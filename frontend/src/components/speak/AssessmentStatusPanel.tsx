@@ -33,7 +33,6 @@ const controlStyle = {
 
 export const AssessmentStatusPanel = ({
   canCancel,
-  contextMode,
   handoffHint,
   lifecycleState,
   notesValue,
@@ -47,6 +46,7 @@ export const AssessmentStatusPanel = ({
   statusMessage,
   submitDisabled,
   submitDisabledHelp,
+  submitDescribedBy,
   translate,
   warningMessage,
   labelValue,
@@ -61,7 +61,7 @@ export const AssessmentStatusPanel = ({
   mediaMessage,
 }: {
   canCancel: boolean;
-  contextMode: "inline" | "optional";
+  /** Extra guidance for in-flight or stopped assessments; empty when the status line says it all. */
   handoffHint: string;
   labelValue: string;
   lifecycleState: string;
@@ -76,6 +76,8 @@ export const AssessmentStatusPanel = ({
   statusMessage: string;
   submitDisabled: boolean;
   submitDisabledHelp: string | null;
+  /** Element describing why Submit is disabled when no dedicated help is shown (the take status line). */
+  submitDescribedBy?: string;
   translate: Translate;
   warningMessage: string | null;
   assessmentStatus?: AssessmentStatusResponse;
@@ -159,22 +161,30 @@ export const AssessmentStatusPanel = ({
         {warningMessage}
       </p>
     ) : null}
-    {contextMode === "optional" ? (
-      <details
-        data-testid="speak.optional_context"
-        data-semantic-id="speak.optional_context"
-        style={{ display: "grid", gap: "0.75rem" }}
-      >
-        <summary style={{ cursor: "pointer", fontWeight: 700, color: "var(--color-text)" }}>
-          {translate("speak.optional_context_summary")}
-        </summary>
-        <div style={{ display: "grid", gap: "0.875rem", paddingTop: "0.75rem" }}>
-          {contextFields}
-        </div>
-      </details>
-    ) : (
-      contextFields
-    )}
+    <details
+      data-testid="speak.optional_context"
+      data-semantic-id="speak.optional_context"
+      style={{ display: "grid", gap: "0.75rem" }}
+    >
+      <summary style={{ cursor: "pointer", fontWeight: 700, color: "var(--color-text)" }}>
+        {translate("speak.optional_context_summary")}
+      </summary>
+      <div style={{ display: "grid", gap: "0.875rem", paddingTop: "0.75rem" }}>
+        {contextFields}
+        <p
+          style={{
+            margin: 0,
+            color: "var(--color-text-muted)",
+            fontSize: "0.84rem",
+            lineHeight: 1.45,
+          }}
+          data-testid="speak.runtime_detail"
+          data-semantic-id="speak.runtime_detail"
+        >
+          {runtimeDetail}
+        </p>
+      </div>
+    </details>
     <div
       style={{
         display: "grid",
@@ -185,6 +195,7 @@ export const AssessmentStatusPanel = ({
         role={uploading ? undefined : "status"}
         aria-live={uploading ? "off" : "polite"}
         aria-atomic="true"
+        data-testid="speak.assessment_status"
         style={{
           margin: 0,
           color:
@@ -200,7 +211,7 @@ export const AssessmentStatusPanel = ({
       >
         {statusMessage}
       </p>
-      <p
+      {handoffHint ? <p
         style={{
           margin: 0,
           color: "var(--color-text-muted)",
@@ -211,7 +222,7 @@ export const AssessmentStatusPanel = ({
         data-semantic-id="speak.handoff_hint"
       >
         {handoffHint}
-      </p>
+      </p> : null}
       {phaseMessage ? (
         <p
           style={{
@@ -253,7 +264,7 @@ export const AssessmentStatusPanel = ({
         type="button"
         onClick={onSubmit}
         disabled={submitDisabled}
-        aria-describedby={submitDisabledHelp ? "speak-submit-help" : undefined}
+        aria-describedby={submitDisabledHelp ? "speak-submit-help" : submitDisabled ? submitDescribedBy : undefined}
         variant="primary"
         data-testid="speak.submit"
         data-semantic-id="speak.submit"
@@ -276,18 +287,6 @@ export const AssessmentStatusPanel = ({
         {translate("speak.wait_retry")}
       </Button>}
     </div>
-    <p
-      style={{
-        margin: 0,
-        color: "var(--color-text-muted)",
-        fontSize: "0.84rem",
-        lineHeight: 1.45,
-      }}
-      data-testid="speak.runtime_detail"
-      data-semantic-id="speak.runtime_detail"
-    >
-      {runtimeDetail}
-    </p>
     </section>
   );
 };

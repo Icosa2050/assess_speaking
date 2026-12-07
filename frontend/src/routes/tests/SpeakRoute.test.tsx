@@ -1271,20 +1271,36 @@ describe("Speak route", () => {
     expect(await screen.findByTestId("speak.runtime_detail")).toHaveTextContent(
       "Runtime: ollama_local · llama3.2:3b · Whisper small",
     );
-    expect(within(statusPanel).getByTestId("speak.handoff_hint")).toHaveTextContent(
-      "Record or upload one take. You can listen before sending it.",
-    );
+    // Runtime details, label and notes wait behind one closed disclosure.
+    expect(screen.getByTestId("speak.runtime_detail")).not.toBeVisible();
+    expect(within(statusPanel).getByTestId("speak.optional_context")).not.toHaveAttribute("open");
+    expect(within(statusPanel).getByText("Add optional context")).toBeVisible();
+    expect(within(statusPanel).getByTestId("speak.label")).not.toBeVisible();
+    expect(within(statusPanel).getByTestId("speak.notes")).not.toBeVisible();
+    // One status line: the recorder states the missing take; the panel does not repeat it.
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("No recording is attached yet.");
+    expect(screen.getAllByText("No recording is attached yet.")).toHaveLength(1);
+    expect(within(statusPanel).queryByTestId("speak.handoff_hint")).not.toBeInTheDocument();
+    expect(within(statusPanel).queryByTestId("speak.submit_disabled_help")).not.toBeInTheDocument();
+    expect(statusPanel).not.toHaveTextContent("Record or upload");
     expect(screen.queryByTestId("speak.recording_ready_checkpoint")).not.toBeInTheDocument();
-    expect(within(statusPanel).getByTestId("speak.submit_disabled_help")).toHaveTextContent(
-      "Record or upload audio before submitting for review.",
+    expect(screen.getByTestId("speak.submit")).toHaveAttribute("aria-describedby", "speak-recording-status");
+    expect(screen.getByTestId("speak.recording_status")).toHaveAttribute("id", "speak-recording-status");
+    // The rules are a short hint under the recorder, without the encoding detail.
+    const recorder = screen.getByTestId("speak.recording_panel");
+    expect(within(recorder).getByTestId("speak.minimum_duration")).toHaveTextContent(
+      "Use connected sentences about the topic. You need at least 30 s for feedback.",
     );
-    expect(within(statusPanel).queryByTestId("speak.optional_context")).not.toBeInTheDocument();
-    expect(within(statusPanel).getByTestId("speak.label")).toBeVisible();
-    expect(within(statusPanel).getByTestId("speak.notes")).toBeVisible();
-    expect(screen.getByTestId("speak.submit")).toHaveAttribute(
-      "aria-describedby",
-      "speak-submit-help",
-    );
+    expect(document.body).not.toHaveTextContent("encoding");
+    // Prompt and recorder share the first row; the step rail follows them.
+    const workspace = screen.getByTestId("speak.workspace");
+    expect(within(screen.getByTestId("speak.prompt_column")).getByRole("heading", { name: "Speaking brief" })).toBeVisible();
+    expect(within(screen.getByTestId("speak.recorder_column")).getByTestId("speak.recording_panel")).toBe(recorder);
+    expect(workspace.compareDocumentPosition(screen.getByTestId("speak.status_rail")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The timer measures the take against the minimum and the 120 s goal.
+    expect(within(recorder).getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:00");
+    expect(within(recorder).getByTestId("speak.recording_timer")).toHaveTextContent("/ 2:00");
+    expect(within(recorder).getByTestId("speak.recording_timer_caption")).toHaveTextContent("Minimum 30 s · goal 120 s");
     const recordModeButton = screen.getByRole("button", { name: "Record" });
     const uploadModeButton = screen.getByRole("button", { name: "Upload" });
     const startButton = screen.getByRole("button", { name: "Start recording" });
@@ -1445,15 +1461,17 @@ describe("Speak route", () => {
     const statusPanel = await screen.findByTestId("speak.status_panel");
     expect(await screen.findByTestId("speak.first_take_milestone")).toHaveTextContent("First take recorded on this Mac");
     expect(window.localStorage.getItem("assess-speaking.first-take-recorded")).toBe("1");
-    expect(statusPanel).toHaveTextContent("Record at least 30 seconds before requesting a review.");
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds before requesting a review.");
+    expect(statusPanel).not.toHaveTextContent("Record at least 30 seconds");
     expect(statusPanel).not.toHaveTextContent("A recording is attached and ready for assessment.");
     expect(screen.getByRole("button", { name: "Remove recording" })).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
 
     await waitFor(() => {
-      expect(within(statusPanel).getByText("No recording is attached yet.")).toBeVisible();
+      expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("No recording is attached yet.");
     });
+    expect(screen.queryByTestId("speak.recording_timer")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove recording" })).not.toBeInTheDocument();
     const uploadInput = screen.getByTestId("speak.upload_input");
     expect(uploadInput).toBeInTheDocument();
@@ -1470,7 +1488,7 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
     fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
 
-    expect(await screen.findByTestId("speak.status_panel")).toHaveTextContent("Record at least 30 seconds");
+    expect(await screen.findByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds");
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
   });
 
@@ -1484,7 +1502,7 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove recording" }));
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
     fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
-    expect(await screen.findByTestId("speak.status_panel")).toHaveTextContent("Record at least 30 seconds");
+    expect(await screen.findByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds");
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
   });
 
@@ -1501,19 +1519,16 @@ describe("Speak route", () => {
     });
 
     const statusPanel = await screen.findByTestId("speak.status_panel");
-    expect(
-      await within(statusPanel).findByText("A recording is attached and ready for assessment."),
-    ).toBeVisible();
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(
+      "A recording is attached and ready for assessment.",
+    ));
+    expect(screen.getAllByText("A recording is attached and ready for assessment.")).toHaveLength(1);
     expect(screen.getByTestId("speak.status_rail_step_submit")).toHaveAttribute(
       "data-step-state",
       "active",
     );
-    expect(screen.getByTestId("speak.recording_ready_checkpoint")).toHaveTextContent(
-      "Take ready",
-    );
-    expect(screen.getByTestId("speak.recording_ready_checkpoint")).toHaveTextContent(
-      "Listen back if you want to check the take before sending it.",
-    );
+    expect(screen.queryByTestId("speak.recording_ready_checkpoint")).not.toBeInTheDocument();
+    expect(within(statusPanel).queryByTestId("speak.handoff_hint")).not.toBeInTheDocument();
     expect(within(statusPanel).getByTestId("speak.submit")).toBeEnabled();
     expect(within(statusPanel).getByTestId("speak.optional_context")).toBeInTheDocument();
     expect(within(statusPanel).queryByTestId("speak.assessment_progress")).not.toBeInTheDocument();
@@ -1528,10 +1543,10 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByTestId("speak.remove_recording"));
 
     await waitFor(() => {
-      expect(within(statusPanel).getByText("No recording is attached yet.")).toBeVisible();
+      expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("No recording is attached yet.");
     });
     expect(screen.queryByTestId("speak.remove_recording")).not.toBeInTheDocument();
-    expect(within(statusPanel).queryByTestId("speak.optional_context")).not.toBeInTheDocument();
+    expect(within(statusPanel).getByTestId("speak.optional_context")).not.toHaveAttribute("open");
     expect(screen.getByTestId("speak.submit")).toBeDisabled();
   });
 
@@ -1553,11 +1568,9 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByRole("link", { name: "Speak" }));
 
     const statusPanel = await screen.findByTestId("speak.status_panel");
-    expect(
-      within(statusPanel).getByText(
-        "A recording was selected earlier, but the audio file is no longer available.",
-      ),
-    ).toBeVisible();
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(
+      "A recording was selected earlier, but the audio file is no longer available.",
+    );
     expect(within(statusPanel).getByTestId("speak.submit")).toBeDisabled();
     expect(screen.queryByTestId("speak.recording_ready_checkpoint")).not.toBeInTheDocument();
 
@@ -1600,17 +1613,16 @@ describe("Speak route", () => {
     expect(stopTrack).toHaveBeenCalled();
     expect(FakeMediaRecorder.instances[0]?.mimeType).toBe("audio/webm;codecs=opus");
     const statusPanel = await screen.findByTestId("speak.status_panel");
-    expect(statusPanel).toHaveTextContent("Record at least 30 seconds before requesting a review.");
+    // The too-short notice appears once, on the recorder's status line.
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds before requesting a review.");
+    expect(screen.getAllByText(/Record at least 30 seconds/)).toHaveLength(1);
     expect(statusPanel).not.toHaveTextContent("A recording is attached and ready for assessment.");
-    expect(within(statusPanel).getByTestId("speak.handoff_hint")).toHaveTextContent(
-      "Record at least 30 seconds before requesting a review.",
-    );
+    expect(within(statusPanel).queryByTestId("speak.handoff_hint")).not.toBeInTheDocument();
     expect(within(statusPanel).getByTestId("speak.submit")).toBeDisabled();
+    expect(within(statusPanel).getByTestId("speak.submit")).toHaveAttribute("aria-describedby", "speak-recording-status");
     expect(mockedUploadAudio).not.toHaveBeenCalled();
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
-    expect(screen.getByTestId("speak.recording_ready_checkpoint")).toHaveTextContent(
-      "Take ready",
-    );
+    expect(screen.queryByTestId("speak.recording_ready_checkpoint")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove recording" })).toBeVisible();
   });
 
@@ -1775,6 +1787,8 @@ describe("Speak route", () => {
         }),
       );
     });
+    expect(within(statusPanel).getByTestId("speak.runtime_detail")).toHaveTextContent("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper small");
+    fireEvent.click(within(statusPanel).getByText("Add optional context"));
     expect(within(statusPanel).getByText("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper small")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel assessment" }));

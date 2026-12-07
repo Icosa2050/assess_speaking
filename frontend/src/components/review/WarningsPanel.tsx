@@ -55,12 +55,13 @@ const gateLabel = (gateKey: string, translate: Translate): string => {
 };
 
 export const WarningsPanel = ({
-  failedGates,
+  failedGates = [],
   requiresHumanReview,
   translate,
   warnings,
 }: {
-  failedGates: string[];
+  /** Omit where a quality-check list on the same page already names the failed checks. */
+  failedGates?: string[];
   requiresHumanReview: boolean;
   translate: Translate;
   warnings: string[];

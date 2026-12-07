@@ -587,11 +587,13 @@ export const SpeakRoute = () => {
     model: runtime?.model || "-",
     whisper: effectiveWhisperModel,
   });
-  const assessmentContextMode = hasAttachment ? "optional" : "inline";
+  // The recorder's status line is the one place that describes the take
+  // (missing, ready, saved, too short). The assessment panel only speaks up
+  // once an upload or assessment is running, stopped, or failed.
+  const takeStatusOnly = lifecycleState === "idle" && !isSubmitting && uploadProgress === null &&
+    !cancelError && !retryError && !pollError;
   const submitDisabledHelp = draftRecovery.retryParentCheckPending ? translate("draft.history_error")
-    : readinessBlocked ? translate("first_run.readiness_changed_body")
-    : shortRecording ? translate("speak.recording_too_short")
-      : !hasAttachment ? translate("speak.submit_disabled_no_audio") : null;
+    : readinessBlocked ? translate("first_run.readiness_changed_body") : null;
   const confidencePhase: SpeakConfidencePhase =
     lifecycleState === "failed" || lifecycleState === "cancelled"
       ? "failed"
@@ -601,8 +603,8 @@ export const SpeakRoute = () => {
           ? "submit"
           : "record";
   const handoffHint =
-    shortRecording
-      ? translate("speak.recording_too_short")
+    takeStatusOnly
+      ? ""
       : lifecycleState === "cancelled"
       ? translate("speak.handoff_cancelled")
       : lifecycleState === "failed"
@@ -611,9 +613,7 @@ export const SpeakRoute = () => {
           ? translate("speak.handoff_assessing")
           : isSubmitting
             ? translate("speak.handoff_submitting")
-            : hasAttachment
-              ? translate("speak.handoff_ready")
-              : translate("speak.handoff_idle");
+            : "";
 
   const uploaded = Boolean(savedUpload.current || recording.job.assessmentId);
   const mediaMessage = recording.job.assessmentId
@@ -952,90 +952,6 @@ export const SpeakRoute = () => {
           </StatusBanner>
         </div>
       ) : null}
-      <section style={cardStyle}>
-        <h2
-          style={{
-            margin: 0,
-            fontSize: "1.45rem",
-            color: "var(--color-text)",
-          }}
-        >
-          {translate("speak.prompt_title")}
-        </h2>
-        <p
-          style={{
-            margin: 0,
-            color: "var(--color-text-muted)",
-            fontWeight: 600,
-          }}
-        >
-          {draft.themeLabel || translate("speak.prompt_title")}
-        </p>
-        <p
-          style={{
-            margin: 0,
-            color: "var(--color-text-muted)",
-            fontWeight: 600,
-          }}
-          data-testid="speak.session_summary"
-          data-semantic-id="speak.session_summary"
-        >
-          {sessionSummary}
-        </p>
-        <blockquote
-          style={{
-            margin: 0,
-            padding: "1rem",
-            borderLeft: "4px solid var(--color-selected-border)",
-            borderRadius: "0 8px 8px 0",
-            backgroundColor: "var(--color-surface-subtle)",
-            color: "var(--color-text)",
-            fontSize: "1.05rem",
-            lineHeight: 1.55,
-            fontWeight: 600,
-          }}
-        >
-          {draft.promptText || translate("speak.prompt_placeholder")}
-        </blockquote>
-      </section>
-
-      {draft.retryOfSessionId && draft.retryGoalEligible && (
-        <Card as="section" data-testid="speak-retry-brief" style={{ display: "grid", gap: "var(--space-3)" }}>
-          <h2 ref={retryBriefHeadingRef} tabIndex={-1} style={{ margin: 0, fontSize: "var(--font-size-title)" }}>{translate("retry.brief_title")}</h2>
-          <p style={{ margin: 0 }}>{translate("retry.brief_context", { task: draft.themeLabel || draft.promptText })}</p>
-          <p style={{ margin: 0 }} data-testid="speak-retry-goal-text">
-            {draft.coachingGoal.trim()
-              ? translate("retry.goal_value", { goal: draft.coachingGoal.trim() })
-              : translate("retry.no_goal")}
-          </p>
-          <Field label={translate("retry.goal_label")} value={draft.coachingGoal} maxLength={12000}
-            disabled={recordingActive || isSubmitting || assessmentLocksTake}
-            onChange={event => {
-              const coachingGoal = event.target.value;
-              updateDraft({ coachingGoal });
-              if (draftRecovery.supported) void draftRecovery.saveSetup({ ...draft, coachingGoal }).catch(() => undefined);
-            }}
-            hint={translate("retry.brief_hint")} data-testid="speak-retry-goal" />
-          <Button variant="quiet" disabled={recordingActive || isSubmitting || assessmentLocksTake}
-            onClick={() => {
-              updateDraft({ coachingGoal: "" });
-              if (draftRecovery.supported) void draftRecovery.saveSetup({ ...draft, coachingGoal: "" }).catch(() => undefined);
-            }}>
-            {translate("retry.clear_goal")}
-          </Button>
-        </Card>
-      )}
-
-      <SpeakStatusRail phase={confidencePhase} translate={translate} />
-
-      {firstTakeJustRecorded && recordedDurationSec !== null && inputMode === "record" ? (
-        <div data-testid="speak.first_take_milestone">
-          <StatusBanner title={translate("first_run.milestone_title")} tone="success">
-            {translate("first_run.milestone_body")}
-          </StatusBanner>
-        </div>
-      ) : null}
-
       <div
         style={{
           display: "grid",
@@ -1043,86 +959,174 @@ export const SpeakRoute = () => {
           gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))",
           alignItems: "start",
         }}
+        data-testid="speak.workspace"
       >
-        <fieldset disabled={isSubmitting || localSaveState === "saving" || assessmentLocksTake} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <p data-testid="speak.minimum_duration">{translate("speak.recording_too_short")}</p>
-        <SharingSummary route={sharingQuery.data} locale={locale} />
-      <RecorderPanel onMicrophoneStatusChange={setMicrophoneStatus}
-          onRecordingActiveChange={setRecordingActive}
-          microphoneSetupPassed={microphoneSetupPassed}
-          microphoneDeviceId={microphoneDeviceId}
-          microphoneVoiceProcessing={microphoneVoiceProcessing}
-          onSetupMicrophone={() => navigate("/runtime-setup#runtime-setup-microphone")}
-          canRemove={Boolean(attachedFile)}
-          downloadName={attachedFile?.name}
-          inputMode={inputMode}
-          onFileSelected={handleFileSelected}
-          onBeforeReplace={confirmReplace}
-          onPrepareRecording={draftRecovery.supported ? prepareRecording : undefined}
-          onBeforeRemove={confirmRemove}
-          onInputModeChange={handleInputModeChange}
-          onRemove={() => { void handleRemove(); }}
-          previewUrl={previewUrl}
-          preferStatusMessage={draftRecovery.supported && localSaveState === "saved" && lifecycleState === "idle" && !isSubmitting}
-          showReadyCheckpoint={(!draftRecovery.supported || localSaveState === "saved") && hasAttachment && lifecycleState === "idle" && !isSubmitting}
-          statusMessage={statusMessage}
-          statusTone={
-            cancelError || retryError || pollError || localSaveState === "failed" || lifecycleState === "failed"
-              ? "error"
-              : lifecycleState === "cancelled"
-                ? "warning"
-                : shortRecording ? "warning"
-                : localSaveState === "saved" || (!draftRecovery.supported && hasAttachment)
-                  ? "success"
-                  : "info"
-          }
-          translate={translate}
-        />
-        {draftRecovery.browserOnly && attachedFile ? <p role="note">{translate("draft.browser_unsupported")}</p> : null}
-        {draftRecovery.supported && inputMode === "upload" && attachedFile && localSaveState !== "saved" && localSaveState !== "saving" ? (
-          <div style={{ display: "grid", gap: "var(--space-2)" }}>
-            <p>{translate("draft.save_upload_note")}</p>
-            <Button onClick={() => void keepSelectedFile()}>{translate("draft.save_upload_action")}</Button>
-          </div>
-        ) : null}
-        {draftRecovery.supported && inputMode === "record" && attachedFile && localSaveState === "failed" && recordedDurationSec !== null ? (
-          <Button onClick={() => void saveRecordedTake(attachedFile, recordedDurationSec)}>{translate("draft.retry_save_action")}</Button>
-        ) : null}
-        </fieldset>
-        <AssessmentStatusPanel
-          assessmentStatus={lifecycleState === "queued" || lifecycleState === "running" ? assessmentStatusQuery.data : undefined}
-          pollFailed={Boolean(pollError)}
-          uploadStartedAt={uploadStartedAt}
-          uploadUpdatedAt={uploadUpdatedAt}
-          uploading={uploadProgress !== null}
-          uploaded={uploaded}
-          canRetry={!readinessBlocked && Boolean(recording.job.assessmentId) && Boolean(attachedFile) && !shortRecording && Boolean(sharingQuery.data?.available) && (lifecycleState === "failed" || lifecycleState === "cancelled")}
-          retryDisabled={recordingActive || localSaveState === "saving" || isSubmitting}
-          mediaMessage={mediaMessage}
-          canCancel={uploadProgress !== null || lifecycleState === "queued" || lifecycleState === "running"}
-          contextMode={assessmentContextMode}
-          handoffHint={handoffHint}
-          labelValue={recording.labelInput}
-          lifecycleState={lifecycleState}
-          notesValue={recording.notesInput}
-          onCancel={handleCancel}
-          onRetry={handleRetry}
-          onLabelChange={(value) => updateRecordingInputs(value, recording.notesInput)}
-          onNotesChange={(value) => updateRecordingInputs(recording.labelInput, value)}
-          onSubmit={() => void handleSubmit()}
-          phaseMessage={phaseMessage(translate, recording.job.phase, lifecycleState)}
-          runtimeDetail={runtimeDetail}
-          statusMessage={uploadProgress !== null ? translate("speak.upload_progress", { percent: uploadProgress }) : isSubmitting ? translate("speak.assessing") : statusMessage}
-          submitDisabled={!canSubmitLiveAttachment || isSubmitting}
-          submitDisabledHelp={submitDisabledHelp}
-          translate={translate}
-          warningMessage={
-            runtime?.requires_api_key && !runtime.has_api_key
-              ? translate(runtime.provider === "chatgpt" || runtime.provider === "xai" || runtime.provider === "groq" ? "chatgpt.missing_access" : "speak.openrouter_missing_key")
-              : null
-          }
-        />
+        <div style={{ display: "grid", gap: "1rem", minWidth: 0 }} data-testid="speak.prompt_column">
+          <section style={cardStyle}>
+            <h2
+              style={{
+                margin: 0,
+                fontSize: "1.45rem",
+                color: "var(--color-text)",
+              }}
+            >
+              {translate("speak.prompt_title")}
+            </h2>
+            <p
+              style={{
+                margin: 0,
+                color: "var(--color-text-muted)",
+                fontWeight: 600,
+              }}
+            >
+              {draft.themeLabel || translate("speak.prompt_title")}
+            </p>
+            <p
+              style={{
+                margin: 0,
+                color: "var(--color-text-muted)",
+                fontWeight: 600,
+              }}
+              data-testid="speak.session_summary"
+              data-semantic-id="speak.session_summary"
+            >
+              {sessionSummary}
+            </p>
+            <blockquote
+              style={{
+                margin: 0,
+                padding: "1rem",
+                borderLeft: "4px solid var(--color-selected-border)",
+                borderRadius: "0 8px 8px 0",
+                backgroundColor: "var(--color-surface-subtle)",
+                color: "var(--color-text)",
+                fontSize: "1.05rem",
+                lineHeight: 1.55,
+                fontWeight: 600,
+              }}
+            >
+              {draft.promptText || translate("speak.prompt_placeholder")}
+            </blockquote>
+          </section>
+          {draft.retryOfSessionId && draft.retryGoalEligible && (
+            <Card as="section" data-testid="speak-retry-brief" style={{ display: "grid", gap: "var(--space-3)" }}>
+              <h2 ref={retryBriefHeadingRef} tabIndex={-1} style={{ margin: 0, fontSize: "var(--font-size-title)" }}>{translate("retry.brief_title")}</h2>
+              <p style={{ margin: 0 }}>{translate("retry.brief_context", { task: draft.themeLabel || draft.promptText })}</p>
+              <p style={{ margin: 0 }} data-testid="speak-retry-goal-text">
+                {draft.coachingGoal.trim()
+                  ? translate("retry.goal_value", { goal: draft.coachingGoal.trim() })
+                  : translate("retry.no_goal")}
+              </p>
+              <Field label={translate("retry.goal_label")} value={draft.coachingGoal} maxLength={12000}
+                disabled={recordingActive || isSubmitting || assessmentLocksTake}
+                onChange={event => {
+                  const coachingGoal = event.target.value;
+                  updateDraft({ coachingGoal });
+                  if (draftRecovery.supported) void draftRecovery.saveSetup({ ...draft, coachingGoal }).catch(() => undefined);
+                }}
+                hint={translate("retry.brief_hint")} data-testid="speak-retry-goal" />
+              <Button variant="quiet" disabled={recordingActive || isSubmitting || assessmentLocksTake}
+                onClick={() => {
+                  updateDraft({ coachingGoal: "" });
+                  if (draftRecovery.supported) void draftRecovery.saveSetup({ ...draft, coachingGoal: "" }).catch(() => undefined);
+                }}>
+                {translate("retry.clear_goal")}
+              </Button>
+            </Card>
+          )}
+          <SharingSummary route={sharingQuery.data} locale={locale} />
+        </div>
+        <div style={{ display: "grid", gap: "1rem", minWidth: 0 }} data-testid="speak.recorder_column">
+          <fieldset disabled={isSubmitting || localSaveState === "saving" || assessmentLocksTake} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <RecorderPanel onMicrophoneStatusChange={setMicrophoneStatus}
+            onRecordingActiveChange={setRecordingActive}
+            microphoneSetupPassed={microphoneSetupPassed}
+            microphoneDeviceId={microphoneDeviceId}
+            microphoneVoiceProcessing={microphoneVoiceProcessing}
+            onSetupMicrophone={() => navigate("/runtime-setup#runtime-setup-microphone")}
+            canRemove={Boolean(attachedFile)}
+            goalSeconds={draft.durationSec > 0 ? draft.durationSec : undefined}
+          takeSeconds={inputMode === "record" && attachedFile ? recordedDurationSec : null}
+            hint={translate("speak.recording_hint", { minimum: MIN_REVIEW_SECONDS })}
+            downloadName={attachedFile?.name}
+            inputMode={inputMode}
+            onFileSelected={handleFileSelected}
+            onBeforeReplace={confirmReplace}
+            onPrepareRecording={draftRecovery.supported ? prepareRecording : undefined}
+            onBeforeRemove={confirmRemove}
+            onInputModeChange={handleInputModeChange}
+            onRemove={() => { void handleRemove(); }}
+            previewUrl={previewUrl}
+            preferStatusMessage={draftRecovery.supported && localSaveState === "saved" && lifecycleState === "idle" && !isSubmitting}
+            showReadyCheckpoint={false}
+            statusMessage={statusMessage}
+            statusTone={
+              cancelError || retryError || pollError || localSaveState === "failed" || lifecycleState === "failed"
+                ? "error"
+                : lifecycleState === "cancelled"
+                  ? "warning"
+                  : shortRecording ? "warning"
+                  : localSaveState === "saved" || (!draftRecovery.supported && hasAttachment)
+                    ? "success"
+                    : "info"
+            }
+            translate={translate}
+          />
+          {draftRecovery.browserOnly && attachedFile ? <p role="note">{translate("draft.browser_unsupported")}</p> : null}
+          {draftRecovery.supported && inputMode === "upload" && attachedFile && localSaveState !== "saved" && localSaveState !== "saving" ? (
+            <div style={{ display: "grid", gap: "var(--space-2)" }}>
+              <p>{translate("draft.save_upload_note")}</p>
+              <Button onClick={() => void keepSelectedFile()}>{translate("draft.save_upload_action")}</Button>
+            </div>
+          ) : null}
+          {draftRecovery.supported && inputMode === "record" && attachedFile && localSaveState === "failed" && recordedDurationSec !== null ? (
+            <Button onClick={() => void saveRecordedTake(attachedFile, recordedDurationSec)}>{translate("draft.retry_save_action")}</Button>
+          ) : null}
+          </fieldset>
+          {firstTakeJustRecorded && recordedDurationSec !== null && inputMode === "record" ? (
+            <div data-testid="speak.first_take_milestone">
+              <StatusBanner title={translate("first_run.milestone_title")} tone="success">
+                {translate("first_run.milestone_body")}
+              </StatusBanner>
+            </div>
+          ) : null}
+          <AssessmentStatusPanel
+            assessmentStatus={lifecycleState === "queued" || lifecycleState === "running" ? assessmentStatusQuery.data : undefined}
+            pollFailed={Boolean(pollError)}
+            uploadStartedAt={uploadStartedAt}
+            uploadUpdatedAt={uploadUpdatedAt}
+            uploading={uploadProgress !== null}
+            uploaded={uploaded}
+            canRetry={!readinessBlocked && Boolean(recording.job.assessmentId) && Boolean(attachedFile) && !shortRecording && Boolean(sharingQuery.data?.available) && (lifecycleState === "failed" || lifecycleState === "cancelled")}
+            retryDisabled={recordingActive || localSaveState === "saving" || isSubmitting}
+            mediaMessage={mediaMessage}
+            canCancel={uploadProgress !== null || lifecycleState === "queued" || lifecycleState === "running"}
+            handoffHint={handoffHint}
+            labelValue={recording.labelInput}
+            lifecycleState={lifecycleState}
+            notesValue={recording.notesInput}
+            onCancel={handleCancel}
+            onRetry={handleRetry}
+            onLabelChange={(value) => updateRecordingInputs(value, recording.notesInput)}
+            onNotesChange={(value) => updateRecordingInputs(recording.labelInput, value)}
+            onSubmit={() => void handleSubmit()}
+            phaseMessage={phaseMessage(translate, recording.job.phase, lifecycleState)}
+            runtimeDetail={runtimeDetail}
+            statusMessage={uploadProgress !== null ? translate("speak.upload_progress", { percent: uploadProgress }) : isSubmitting ? translate("speak.assessing")
+              : takeStatusOnly ? "" : statusMessage}
+            submitDisabled={!canSubmitLiveAttachment || isSubmitting}
+            submitDisabledHelp={submitDisabledHelp}
+            submitDescribedBy="speak-recording-status"
+            translate={translate}
+            warningMessage={
+              runtime?.requires_api_key && !runtime.has_api_key
+                ? translate(runtime.provider === "chatgpt" || runtime.provider === "xai" || runtime.provider === "groq" ? "chatgpt.missing_access" : "speak.openrouter_missing_key")
+                : null
+            }
+          />
+        </div>
       </div>
+      <SpeakStatusRail phase={confidencePhase} translate={translate} />
     </div>
   );
 };

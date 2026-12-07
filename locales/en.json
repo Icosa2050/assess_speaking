@@ -468,7 +468,12 @@
     "recording_device_busy": "The microphone is busy. Close other apps using it or use Upload.",
     "recording_failed": "Recording failed. Use Upload or try again.",
     "recording_empty": "No audio was captured. Try again or use Upload.",
-    "recording_too_short": "Record at least 30 seconds before requesting a review. Use connected sentences about the topic, then record again. When recording in the app, continue to 31 seconds to allow for encoding.",
+    "recording_too_short": "Record at least 30 seconds before requesting a review. Use connected sentences about the topic, then record again.",
+    "recording_hint": "Use connected sentences about the topic. You need at least {minimum} s for feedback.",
+    "timer_label": "Recording time",
+    "timer_target": "Minimum {minimum} s · goal {goal} s",
+    "timer_minimum_reached": "Minimum reached. Keep going towards {goal} s.",
+    "timer_goal_reached": "Goal reached. Finish your thought, then stop.",
     "microphone_setup_required": "Complete the microphone test and confirm clear playback in Setup before recording. Changing microphone or processing settings requires another test.",
     "upload": "Or upload an audio file",
     "upload_choose": "Choose audio file",
@@ -714,6 +719,13 @@
       "c1": "Can express ideas fluently on demanding topics with clear structure, precision, and flexible language."
     },
     "baseline_metric": "Metric",
+    "metric_names": {
+      "wpm": "Speaking pace (words per minute)",
+      "fillers": "Filler words",
+      "cohesion_markers": "Linking words",
+      "complexity_index": "Sentence variety"
+    },
+    "duration_spoken": "You spoke for {spoken} s of a {goal} s goal.",
     "baseline_expected": "Expected",
     "baseline_actual": "Actual",
     "baseline_ok": "Status",

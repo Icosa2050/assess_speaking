@@ -72,9 +72,47 @@ const hiddenFileInputStyle = {
 
 const idleLevels = Array<number>(9).fill(0);
 
+const formatClock = (totalSeconds: number): string => {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+/** Live take length against the review minimum and the task's goal. */
+const RecordingTimer = ({ elapsedSeconds, goalSeconds, recording, translate }: {
+  elapsedSeconds: number;
+  goalSeconds: number;
+  recording: boolean;
+  translate: Translate;
+}) => {
+  const scale = Math.max(goalSeconds, MIN_CAPTURE_SECONDS);
+  const percent = (value: number) => `${Math.min(100, (value / scale) * 100)}%`;
+  // The minimum counts as reached only past the encoder margin, so a take
+  // stopped the moment the caption changes still decodes to 30 seconds.
+  const state = elapsedSeconds >= scale ? "goal" : elapsedSeconds >= MIN_CAPTURE_SECONDS ? "minimum" : "target";
+  const caption = state === "goal" ? translate("speak.timer_goal_reached")
+    : state === "minimum" ? translate("speak.timer_minimum_reached", { goal: goalSeconds })
+      : translate("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: goalSeconds });
+  return (
+    <div className={styles.timer} data-testid="speak.recording_timer" data-timer-state={state} data-recording={recording || undefined}>
+      <p className={styles.timerRow}>
+        <span className={styles.timerValue} role="timer" aria-label={translate("speak.timer_label")}>{formatClock(elapsedSeconds)}</span>
+        <span className={styles.timerGoal} aria-hidden="true">{`/ ${formatClock(goalSeconds)}`}</span>
+      </p>
+      <div className={styles.timerTrack} aria-hidden="true">
+        <span className={styles.timerFill} style={{ width: percent(elapsedSeconds) }} />
+        <span className={styles.timerMinimum} style={{ insetInlineStart: percent(MIN_REVIEW_SECONDS) }} />
+      </div>
+      <p className={styles.timerCaption} data-testid="speak.recording_timer_caption">{caption}</p>
+    </div>
+  );
+};
+
 export const RecorderPanel = ({
   canRemove,
   maxSeconds = MAX_RECORDING_SECONDS,
+  goalSeconds,
+  takeSeconds = null,
+  hint,
   allowUpload = true,
   onRecordingActiveChange,
   onRecordingStarted,
@@ -105,6 +143,12 @@ export const RecorderPanel = ({
   microphoneVoiceProcessing?: boolean;
   onSetupMicrophone?: () => void;
   maxSeconds?: number;
+  /** Target take length; when set, record mode shows a timer against it. */
+  goalSeconds?: number;
+  /** Length of the attached take (also after draft recovery); shown on the timer when not recording. */
+  takeSeconds?: number | null;
+  /** Short recording rules shown under the recorder controls. */
+  hint?: string;
   allowUpload?: boolean;
   onRecordingActiveChange?: (active: boolean) => void;
   onRecordingStarted?: () => void;
@@ -305,6 +349,15 @@ export const RecorderPanel = ({
     }
     previousInputModeRef.current = inputMode;
   }, [inputMode, stopRecording]);
+
+  // A removed take must not leave its length on the goal timer.
+  useEffect(() => {
+    if (goalSeconds && !previewUrl && recorderPhase === "idle") {
+      elapsedSecondsRef.current = 0;
+      setElapsedSeconds(0);
+    }
+    // Only a cleared preview resets the timer; phase changes keep the last take.
+  }, [previewUrl, goalSeconds]);
 
   const afterConfirmation = (confirm: (() => boolean | Promise<boolean>) | undefined, accepted: () => void, denied?: () => void) => {
     const decision = confirm?.() ?? true;
@@ -573,6 +626,11 @@ export const RecorderPanel = ({
           ))}
         </div>
       </div>
+      {goalSeconds && inputMode === "record" ? (
+        <RecordingTimer goalSeconds={goalSeconds}
+          elapsedSeconds={recorderPhase === "recording" || takeSeconds === null ? elapsedSeconds : takeSeconds}
+          recording={recorderPhase === "recording"} translate={translate} />
+      ) : null}
       {signalWarning && <p role="status" data-testid="speak.signal_warning">{signalWarning}</p>}
       <div
         aria-label={translate("speak.input_method")}
@@ -678,7 +736,13 @@ export const RecorderPanel = ({
           {translate("speak.upload_help")}
         </p>
       ) : null}
+      {hint ? (
+        <p className={styles.hint} data-testid="speak.minimum_duration" data-semantic-id="speak.minimum_duration">
+          {hint}
+        </p>
+      ) : null}
       <p
+        id="speak-recording-status"
         aria-live="polite"
         className={styles.status}
         data-tone={visibleStatusTone}

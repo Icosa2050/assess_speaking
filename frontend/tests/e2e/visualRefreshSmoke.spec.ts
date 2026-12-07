@@ -676,7 +676,7 @@ test("renders primary visual-refresh artifacts without serif typography", async 
   await expect(page.getByRole("heading", { name: "Feedback summary" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Quality checks" })).toBeVisible();
   await expect(page.getByTestId("review-quality-summary")).toHaveText("5 of 5 checks passed");
-  await expect(page.getByTestId("review-gates-disclosure")).not.toHaveAttribute("open", "");
+  await expect(page.getByTestId("review-gates").getByRole("listitem")).toHaveCount(5);
   await expect(page.getByTestId("review-evidence-disclosure")).not.toHaveAttribute("open", "");
   await expectNoVisibleSerifTypography(page);
   await captureScreenshot(page, "visual-refresh-smoke-review-desktop.png");
@@ -707,12 +707,10 @@ test("renders primary visual-refresh artifacts without serif typography", async 
   await expect(page).toHaveURL(/\/review$/);
   await expect(page.getByTestId("review-next-step-card")).toBeVisible();
   await expect(page.getByTestId("review-quality-summary")).toContainText("3 of 5 checks passed");
-  await expect(page.getByTestId("review-gates-disclosure")).toHaveAttribute("open", "");
-  await expect(page.getByTestId("review-failed-gates")).toBeVisible();
-  await expect(page.getByTestId("review-failed-gate-item-0")).toBeVisible();
-  await expect(page.getByTestId("review-failed-gate-item-1")).toBeVisible();
-  await expect(page.getByTestId("review-gate-topic")).toBeVisible();
-  await expect(page.getByTestId("review-gate-content-validity")).toBeVisible();
+  // Failed checks are listed once, in Quality checks, not again in the warnings box.
+  await expect(page.getByTestId("review-failed-gates")).toHaveCount(0);
+  await expect(page.getByTestId("review-gate-topic")).toHaveAttribute("data-gate-state", "fail");
+  await expect(page.getByTestId("review-gate-content-validity")).toHaveAttribute("data-gate-state", "fail");
   await expect(page.getByTestId("review-requires-human-review")).toBeVisible();
   await expect(page.getByTestId("review-human-review-guidance")).toBeVisible();
   await expectNoVisibleSerifTypography(page);

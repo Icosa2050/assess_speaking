@@ -67,3 +67,6 @@
 .compactNext { display: grid; gap: var(--space-2); border-top: 1px solid var(--color-border-decorative); padding-top: var(--space-4); }
 .compactNext h3 { margin: 0; color: var(--color-text); font-size: var(--font-size-title); }
 .compactNext p { margin: 0; color: var(--color-text); line-height: var(--line-height-body); }
+/* The selected goal reads as a selected chip; "Try again" stays the one filled primary action. */
+.goalOptions button[aria-pressed="true"],
+.goalOptions button[aria-pressed="true"]:is(:hover, :active):not(:disabled) { background: var(--color-selected); border-color: var(--color-selected-border); box-shadow: inset 0 0 0 1px var(--color-selected-border); }

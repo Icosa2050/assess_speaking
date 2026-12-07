@@ -123,7 +123,9 @@ test(`${entry}-started recording requires the setup sample and playback confirma
   await page.getByTestId("speak.record_stop").click();
   await expect(page.getByTestId("speak.recording_visualizer")).toHaveAttribute("data-recording-state", "ready");
   await expect(page.getByTestId("speak.submit")).toBeDisabled();
-  await expect(page.getByTestId("speak.status_panel")).toContainText("Record at least 30 seconds");
+  // The too-short notice is the recorder's one status line; the Assessment panel does not repeat it.
+  await expect(page.getByTestId("speak.recording_status")).toContainText("Record at least 30 seconds");
+  await expect(page.getByTestId("speak.status_panel")).not.toContainText("Record at least 30 seconds");
   await page.getByRole("link", { name: "Practice", exact: true }).click();
   await expect(page.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuenow", "100");
 });

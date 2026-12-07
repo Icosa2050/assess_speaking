@@ -468,7 +468,12 @@
     "recording_device_busy": "Das Mikrofon wird bereits verwendet. Schließe andere Apps, die darauf zugreifen, oder lade eine Audiodatei hoch.",
     "recording_failed": "Die Aufnahme ist fehlgeschlagen. Versuche es erneut oder lade eine Audiodatei hoch.",
     "recording_empty": "Die Aufnahme enthält keinen Ton. Versuche es erneut oder lade eine Audiodatei hoch.",
-    "recording_too_short": "Nimm mindestens 30 Sekunden auf, bevor du eine Auswertung anforderst. Sprich zusammenhängende Sätze zum Thema und nimm erneut auf. Nimm in der App bis zu 31 Sekunden auf, um die Kodierung auszugleichen.",
+    "recording_too_short": "Nimm mindestens 30 Sekunden auf, bevor du eine Auswertung anforderst. Sprich zusammenhängende Sätze zum Thema und nimm erneut auf.",
+    "recording_hint": "Sprich in zusammenhängenden Sätzen zum Thema. Für eine Auswertung brauchst du mindestens {minimum} s.",
+    "timer_label": "Aufnahmezeit",
+    "timer_target": "Minimum {minimum} s · Ziel {goal} s",
+    "timer_minimum_reached": "Minimum erreicht. Sprich weiter bis {goal} s.",
+    "timer_goal_reached": "Ziel erreicht. Beende deinen Gedanken und stoppe dann.",
     "microphone_setup_required": "Führe vor der Aufnahme den Mikrofontest in der Einrichtung durch und bestätige die klare Wiedergabe. Nach Änderungen am Mikrofon oder der Verarbeitung ist ein neuer Test nötig.",
     "upload": "Oder eine Audiodatei hochladen",
     "upload_choose": "Audiodatei auswählen",
@@ -714,6 +719,13 @@
       "c1": "Kann sich auch zu anspruchsvollen Themen flüssig, klar strukturiert und präzise ausdrücken und die Sprache flexibel einsetzen."
     },
     "baseline_metric": "Metrik",
+    "metric_names": {
+      "wpm": "Sprechtempo (Wörter pro Minute)",
+      "fillers": "Füllwörter",
+      "cohesion_markers": "Verbindungswörter",
+      "complexity_index": "Satzvielfalt"
+    },
+    "duration_spoken": "Du hast {spoken} s gesprochen, Ziel waren {goal} s.",
     "baseline_expected": "Soll",
     "baseline_actual": "Ist",
     "baseline_ok": "Status",
