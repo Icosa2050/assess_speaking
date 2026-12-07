@@ -160,6 +160,45 @@ describe("useWhisperModelDownload", () => {
     expect(mockedGetStatus.mock.calls.length).toBe(pollsAfterCompletion);
   });
 
+  it("keeps tracking a download after the selection moves to another model", async () => {
+    let smallFinished = false;
+    mockedGetStatus.mockImplementation(async (model) => {
+      if (model !== "small") {
+        return modelStatus({ model, repo_id: `Systran/faster-whisper-${model}` });
+      }
+      return smallFinished
+        ? modelStatus({ cached: true, cached_path: "/cache/small", download: download({ status: "completed", progress: 1 }) })
+        : modelStatus({ download: download({ status: "running", progress: 0.4, total_bytes: 10 }) });
+    });
+    mockedPostDownload.mockResolvedValue(modelStatus({ download: download({ status: "queued", stage: "queued" }) }));
+
+    const queryClient = createQueryClient();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result, rerender } = renderHook(({ model }) => useWhisperModelDownload(model), {
+      wrapper,
+      initialProps: { model: "small" },
+    });
+    await waitFor(() => expect(result.current.statusQuery.isSuccess).toBe(true));
+    await act(() => result.current.start());
+
+    rerender({ model: "medium" });
+    await waitFor(() => expect(result.current.statusQuery.data?.model).toBe("medium"));
+    expect(result.current.view.phase).toBe("idle");
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: queryKeys.readiness });
+
+    smallFinished = true;
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness }));
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.diagnostics });
+
+    const smallPolls = () => mockedGetStatus.mock.calls.filter(([model]) => model === "small").length;
+    const pollsAfterCompletion = smallPolls();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(smallPolls()).toBe(pollsAfterCompletion);
+  });
+
   it("shows a failed job's real error and starts a new job on retry", async () => {
     let attempt = 0;
     mockedGetStatus.mockImplementation(async () =>
