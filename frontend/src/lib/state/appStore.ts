@@ -3,6 +3,14 @@ import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { MicrophoneStatus } from "@/lib/setup/microphone";
+import {
+  clearMicrophoneCheck,
+  deviceChangeInvalidates,
+  listAudioInputs,
+  persistMicrophoneCheck,
+  readMicrophoneCheck,
+  rememberedInputMissing,
+} from "@/lib/setup/microphoneCheck";
 import { persistAppearance, type Appearance } from "./appearance";
 import { desktopBridge } from "@/lib/runtime/desktopBridge";
 import { clearRetryDraft, persistRetryDraft, readRetryDraft } from "./retryBriefStorage";
@@ -349,12 +357,31 @@ export const AppStoreProvider = ({
 
   if (storeRef.current === null) {
     const restored = desktopBridge.hasDraftStore() ? null : readRetryDraft();
-    storeRef.current = createAppStore({ draft: restored ?? undefined, retryRestorePending: Boolean(restored?.retryOfSessionId && restored.retryGoalEligible) });
+    const microphoneCheck = readMicrophoneCheck();
+    storeRef.current = createAppStore({
+      draft: restored ?? undefined,
+      retryRestorePending: Boolean(restored?.retryOfSessionId && restored.retryGoalEligible),
+      ...(microphoneCheck ? {
+        microphoneDeviceId: microphoneCheck.deviceId,
+        microphoneVoiceProcessing: microphoneCheck.voiceProcessing,
+        microphoneStatus: "ready" as const,
+        microphoneSetupPassed: true,
+      } : {}),
+    });
   }
 
   useEffect(() => {
     const activeStore = storeRef.current!;
     const unsubscribeDraft = activeStore.subscribe((state, previous) => {
+      // A confirmed sample is remembered for its device and processing setting;
+      // any invalidation (setting change, capture error, revocation) forgets it.
+      if (state.microphoneSetupPassed !== previous.microphoneSetupPassed) {
+        if (state.microphoneSetupPassed) {
+          persistMicrophoneCheck({ deviceId: state.microphoneDeviceId, voiceProcessing: state.microphoneVoiceProcessing, passedAt: Date.now() });
+        } else {
+          clearMicrophoneCheck();
+        }
+      }
       if (desktopBridge.hasDraftStore()) return;
       if (state.recording.assessmentState === "completed") {
         clearRetryDraft();
@@ -364,12 +391,26 @@ export const AppStoreProvider = ({
     });
     let disposed = false;
     let permission: PermissionStatus | undefined;
+    // Only an explicit denial invalidates. WebKit reports "prompt" again on each
+    // launch, which re-asks for access when recording, not for a new sample.
     const changed = () => {
-      if (permission?.state !== "granted") activeStore.getState().invalidateMicrophoneSetup();
+      if (permission?.state === "denied") activeStore.getState().invalidateMicrophoneSetup();
     };
-    const deviceChanged = () => activeStore.getState().invalidateMicrophoneSetup();
+    const checkInputs = (invalidates: (deviceId: string, inputs: MediaDeviceInfo[] | undefined) => boolean, reset: boolean) => {
+      const deviceId = activeStore.getState().microphoneDeviceId;
+      void listAudioInputs().then(inputs => {
+        const current = activeStore.getState();
+        if (disposed || current.microphoneDeviceId !== deviceId || !invalidates(deviceId, inputs)) return;
+        if (reset) current.setMicrophoneDeviceId("");
+        else current.invalidateMicrophoneSetup();
+      });
+    };
+    // Plugging in unrelated hardware keeps a pass for a specific, still-connected input.
+    const deviceChanged = () => checkInputs(deviceChangeInvalidates, false);
     navigator.mediaDevices?.addEventListener?.("devicechange", deviceChanged);
-    // Reading permission does not prompt; revocation invalidates the required sample check.
+    // A remembered input that is gone at launch falls back to the system default.
+    if (activeStore.getState().microphoneSetupPassed) checkInputs(rememberedInputMissing, true);
+    // Reading permission does not prompt; denial invalidates the required sample check.
     if (navigator.permissions?.query) {
       void navigator.permissions.query({ name: "microphone" as PermissionName }).then(result => {
         if (disposed) return;

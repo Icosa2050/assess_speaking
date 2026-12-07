@@ -1,12 +1,14 @@
 import { connectInputMeter, microphoneContext, rememberInputSettings } from "@/lib/setup/audioMeter";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useAppStore } from "@/lib/state/appStore";
+import { useAppStore, useAppStoreApi } from "@/lib/state/appStore";
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
+import { deviceChangeInvalidates, listAudioInputs, MICROPHONE_CHECK_MAX_AGE_DAYS } from "@/lib/setup/microphoneCheck";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
 import { preferredRecordingMimeType } from "@/lib/setup/audioCapture";
 import styles from "./SetupReadinessPanel.module.css";
+import panelStyles from "./MicrophoneTestPanel.module.css";
 
 export const useMicrophoneTest = () => {
   const status = useAppStore(state => state.microphoneStatus);
@@ -17,6 +19,7 @@ export const useMicrophoneTest = () => {
   const setVoiceProcessing = useAppStore(state => state.setMicrophoneVoiceProcessing);
   const setStatus = useAppStore(state => state.setMicrophoneStatus);
   const setPassed = useAppStore(state => state.setMicrophoneSetupPassed);
+  const storeApi = useAppStoreApi();
   const [phase, setPhase] = useState<"idle" | "requesting" | "listening" | "finalizing">("idle");
   const [level, setLevel] = useState(0);
   const [peak, setPeak] = useState(0);
@@ -52,11 +55,11 @@ export const useMicrophoneTest = () => {
     if (context && context.state !== "closed") void context.close().catch(() => undefined);
   }, []);
 
+  // Permission-free enumeration can be unavailable; the default input still works.
   const refreshDevices = useCallback(async () => {
-    try {
-      const inputs = await navigator.mediaDevices?.enumerateDevices?.();
-      if (mounted.current && inputs) setDevices(inputs.filter(device => device.kind === "audioinput"));
-    } catch { /* Permission-free enumeration can be unavailable; default input still works. */ }
+    const inputs = await listAudioInputs();
+    if (mounted.current && inputs) setDevices(inputs);
+    return inputs;
   }, []);
 
   const stop = useCallback(() => {
@@ -71,8 +74,11 @@ export const useMicrophoneTest = () => {
     const changed = () => {
       // Permission grants may expose input labels and trigger devicechange while
       // a test is starting. Its live track is checked by the ended listener.
-      if (!resources.current.context) stop();
-      void refreshDevices();
+      // Unrelated hardware changes keep a pass for a still-connected input.
+      void refreshDevices().then(inputs => {
+        if (mounted.current && !resources.current.context &&
+          deviceChangeInvalidates(storeApi.getState().microphoneDeviceId, inputs)) stop();
+      });
     };
     navigator.mediaDevices?.addEventListener?.("devicechange", changed);
     return () => {
@@ -82,7 +88,7 @@ export const useMicrophoneTest = () => {
       if (previewRef.current) URL.revokeObjectURL(previewRef.current);
       previewRef.current = "";
     };
-  }, [release, refreshDevices, stop]);
+  }, [release, refreshDevices, stop, storeApi]);
 
   const start = useCallback(async () => {
     release(); clearPreview();
@@ -149,7 +155,14 @@ export const useMicrophoneTest = () => {
         resources.current.deadline = window.setTimeout(() => finish("error"), 2_000);
         try { recorder.stop(); } catch { finish("error"); }
       }, 5_000);
-    } catch (error) { finish(microphoneErrorStatus(error)); }
+    } catch (error) {
+      // A remembered input can be gone after a restart: fall back to the system default for the retry.
+      if (deviceId && (error as { name?: string } | null)?.name === "OverconstrainedError") {
+        if (current === generation.current) setDeviceId("");
+        finish("missing"); return;
+      }
+      finish(microphoneErrorStatus(error));
+    }
   }, [release, clearPreview, setStatus, setPassed, deviceId, voiceProcessing, setDeviceId, refreshDevices]);
 
   const confirm = () => {
@@ -163,19 +176,31 @@ export const useMicrophoneTest = () => {
     start, stop, confirm, reject, selectDevice, changeProcessing, markListened: () => setListened(true) };
 };
 
+const RETRY_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout", "busy", "missing", "error", "unsupported"]);
+const PERMISSION_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout"]);
+
 export const MicrophoneTestPanel = ({ test, translate }: {
   test: ReturnType<typeof useMicrophoneTest>;
-  translate: (key: string) => string;
+  translate: (key: string, vars?: Record<string, string | number>) => string;
 }) => {
   const active = test.phase !== "idle";
+  const reviewable = !active && Boolean(test.preview) && test.status === "needs_review";
+  const awaitingPlayback = reviewable && !test.listened;
+  const startLabel = active ? "microphone_test_stop"
+    : RETRY_STATUSES.has(test.status) ? "microphone_test_retry"
+    : test.preview || test.status !== "unknown" ? "microphone_test_again"
+    : null;
+  // One filled button at a time: confirming a sample outranks testing again, and a pass needs no action.
+  const startVariant = active || reviewable || test.passed ? "secondary" : "primary";
+  const help = test.phase === "requesting" ? translate("runtime_setup.microphone_permission_waiting_help")
+    : !active && PERMISSION_STATUSES.has(test.status) ? translate("runtime_setup.microphone_permission_blocked_help")
+    : !active && test.passed ? translate("runtime_setup.microphone_test_remembered", { days: MICROPHONE_CHECK_MAX_AGE_DAYS })
+    : "";
   return (
     <section id="runtime-setup-microphone" className={styles.panel} aria-labelledby="microphone-test-title">
       <div className={styles.header}>
         <h2 id="microphone-test-title" className={styles.title}>{translate("runtime_setup.microphone_test_title")}</h2>
         <p className={styles.body}>{translate("runtime_setup.microphone_test_body")}</p>
-        <p role="status" data-testid="microphone-test-status">
-          {translate(`runtime_setup.microphone_test_${active ? test.phase : test.status}`)}
-        </p>
       </div>
       <div className={styles.microphoneControls}>
         <Select label={translate("runtime_setup.microphone_device")} id="microphone-device" data-testid="microphone-device" value={test.deviceId} disabled={active}
@@ -191,21 +216,33 @@ export const MicrophoneTestPanel = ({ test, translate }: {
         <meter id="microphone-input-level" min={0} max={100} value={test.level}
           style={{ width: "100%", height: "1.5rem", accentColor: test.peak >= 0.98 ? "var(--color-recording)" : "var(--color-brand)" }} />
         <p data-testid="microphone-level-guidance">{translate(test.peak >= 0.98 ? "runtime_setup.microphone_test_clipping" : "runtime_setup.microphone_adjustment")}</p>
-        <Button variant={active ? "secondary" : "primary"} type="button" data-testid="microphone-test-start" onClick={active ? test.stop : test.start}>
-          {translate(active ? "runtime_setup.microphone_test_stop" : "runtime_setup.setup_guide_check_microphone")}
-        </Button>
-        {test.preview ? <div>
+        {test.preview ? <div className={panelStyles.playback}>
           <p>{translate("runtime_setup.microphone_listen")}</p>
-          <audio data-testid="microphone-test-playback" controls style={{ width: "100%", maxWidth: "100%" }} src={test.preview} onEnded={test.markListened} />
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.75rem" }}>
-            <Button variant="primary" type="button" data-testid="microphone-test-confirm" disabled={active || test.status !== "needs_review" || !test.listened} onClick={test.confirm}>
-              {translate("runtime_setup.microphone_confirm")}
-            </Button>
-            <Button type="button" data-testid="microphone-test-reject" disabled={active} onClick={test.reject}>
-              {translate("runtime_setup.microphone_reject")}
+          <audio data-testid="microphone-test-playback" controls src={test.preview} onEnded={test.markListened} />
+        </div> : null}
+        <div className={panelStyles.result}>
+          <p role="status" className={panelStyles.status} data-testid="microphone-test-status">
+            {translate(`runtime_setup.microphone_test_${active ? test.phase : test.status}`)}
+          </p>
+          {help ? <p className={panelStyles.help} data-testid="microphone-test-help">{help}</p> : null}
+          <div className={panelStyles.actions}>
+            {reviewable ? <>
+              <Button variant="primary" type="button" data-testid="microphone-test-confirm" disabled={!test.listened}
+                aria-describedby={awaitingPlayback ? "microphone-confirm-hint" : undefined} onClick={test.confirm}>
+                {translate("runtime_setup.microphone_confirm")}
+              </Button>
+              <Button type="button" data-testid="microphone-test-reject" onClick={test.reject}>
+                {translate("runtime_setup.microphone_reject")}
+              </Button>
+            </> : null}
+            <Button variant={startVariant} type="button" data-testid="microphone-test-start" onClick={active ? test.stop : test.start}>
+              {translate(startLabel ? `runtime_setup.${startLabel}` : "runtime_setup.setup_guide_check_microphone")}
             </Button>
           </div>
-        </div> : null}
+          {awaitingPlayback ? <p id="microphone-confirm-hint" className={panelStyles.hint} data-testid="microphone-confirm-hint">
+            {translate("runtime_setup.microphone_confirm_hint")}
+          </p> : null}
+        </div>
       </div>
     </section>
   );
