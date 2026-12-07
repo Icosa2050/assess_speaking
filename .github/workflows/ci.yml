@@ -47,7 +47,9 @@ jobs:
 
   frontend-smoke:
     needs: quality
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is now ubuntu-26.04, where Playwright 1.59.1
+    # refuses to install browsers. Unpin when Playwright is upgraded.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
