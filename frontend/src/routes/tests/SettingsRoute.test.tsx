@@ -366,7 +366,7 @@ describe("Settings route", () => {
     fireEvent.click(screen.getByTestId("settings.connection_row_set_default"));
     await waitFor(() => expect(queryClient.getQueryState(queryKeys.diagnostics)?.isInvalidated).toBe(true));
     fireEvent.click(screen.getByTestId("settings.return"));
-    fireEvent.click(await screen.findByRole("button", { name: "Open Setup Guide" }));
+    fireEvent.click(await screen.findByTestId("home.setup_guide_button"));
     const tutor = await screen.findByTestId("runtime_setup.setup_guide.ai_tutor");
     await waitFor(() => expect(tutor).toHaveAttribute("data-status", "ready"));
   });

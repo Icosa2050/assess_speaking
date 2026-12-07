@@ -19,6 +19,16 @@
     "settings": "Settings",
     "reload_page": "Reload this page to continue"
   },
+  "shell": {
+    "helper_unreachable_title": "Cannot reach the local helper",
+    "helper_unreachable_body": "Vostavo's helper on this Mac is not answering, so setup checks, practice and saved results cannot load. If you closed Vostavo or its Terminal window, start it again, then choose Retry.",
+    "helper_retry": "Retry",
+    "helper_checking": "Checking…",
+    "helper_still_unreachable": "Still no answer. Vostavo keeps checking every few seconds.",
+    "route_error_title": "This page could not be shown",
+    "route_error_body": "Something went wrong while opening this page. Your saved practice is not affected. Reload the page, or go back to the start.",
+    "loading": "Loading…"
+  },
   "locale": {
     "en": "English",
     "de": "German",
@@ -146,7 +156,6 @@
     "out_of_five": "out of 5"
   },
   "home": {
-    "practice_checks": "{ready} of {total} checks ready",
     "title": "Vostavo",
     "body": "Practice speaking and get feedback on your progress.",
     "runtime_setup_title": "Set up local AI",
@@ -160,14 +169,21 @@
     "diagnostics_ready_title": "Ready on this device",
     "diagnostics_ready_body": "Local AI is ready for speaking practice on this device.",
     "diagnostics_unavailable_body": "The setup checks could not run. Open setup to check your connections.",
-    "diagnostics_issues_title": "Please review these notices",
-    "diagnostics_issues_body": "Items to check: {count}. Open the setup guide to see your next steps.",
-    "diagnostics_open_setup_guide": "Open Setup Guide",
     "practice_meter_label": "Practice readiness",
     "primary_title": "Start or resume",
     "primary_body": "Choose a task, record your response, and get feedback.",
     "start_new": "Start new session",
     "resume": "Resume draft",
+    "checks_loading": "Checking this Mac…",
+    "checks_unavailable": "Checks could not run",
+    "checks_missing": "Still needed: {checks}",
+    "checks_all_ready": "All checks ready",
+    "missing_one_title": "One thing left before you can record",
+    "missing_many_title": "{count} things left before you can record",
+    "notices_title": "Worth a look in setup",
+    "notices_body": "You can practice. Setup flagged: {items}.",
+    "resume_unavailable": "Nothing to resume yet. After you start a session, you can pick it up here until you submit your recording.",
+    "setup_intro_returning": "Check the speech tools and microphone on this Mac before your next recording.",
     "secondary_title": "Explore more",
     "secondary_body": "View past results, browse practice topics, or change your settings.",
     "debug_title": "Debug state"

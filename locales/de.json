@@ -19,6 +19,16 @@
     "settings": "Einstellungen",
     "reload_page": "Seite neu laden und fortfahren"
   },
+  "shell": {
+    "helper_unreachable_title": "Der lokale Helfer ist nicht erreichbar",
+    "helper_unreachable_body": "Der Vostavo-Helfer auf diesem Mac antwortet nicht. Deshalb können Einrichtung, Übungen und gespeicherte Ergebnisse nicht laden. Wenn du Vostavo oder sein Terminal-Fenster geschlossen hast, starte es neu und wähle dann „Erneut versuchen“.",
+    "helper_retry": "Erneut versuchen",
+    "helper_checking": "Wird geprüft…",
+    "helper_still_unreachable": "Immer noch keine Antwort. Vostavo prüft alle paar Sekunden erneut.",
+    "route_error_title": "Diese Seite konnte nicht angezeigt werden",
+    "route_error_body": "Beim Öffnen dieser Seite ist etwas schiefgelaufen. Deine gespeicherten Übungen sind nicht betroffen. Lade die Seite neu oder kehre zum Start zurück.",
+    "loading": "Wird geladen…"
+  },
   "locale": {
     "en": "Englisch",
     "de": "Deutsch",
@@ -146,7 +156,6 @@
     "out_of_five": "von 5"
   },
   "home": {
-    "practice_checks": "{ready} von {total} Prüfungen bestanden",
     "title": "Vostavo",
     "body": "Übe frei zu sprechen und erhalte Feedback zu deinen Fortschritten.",
     "runtime_setup_title": "Lokale KI einrichten",
@@ -160,14 +169,21 @@
     "diagnostics_ready_title": "Alles bereit zum Üben",
     "diagnostics_ready_body": "Spracherkennung und KI sind auf diesem Gerät einsatzbereit.",
     "diagnostics_unavailable_body": "Die Einrichtung konnte nicht geprüft werden. Öffne die Einrichtung, um die Verbindungen zu prüfen.",
-    "diagnostics_issues_title": "Bitte prüfe die folgenden Hinweise",
-    "diagnostics_issues_body": "Noch zu prüfen: {count}. Öffne die Einrichtung, um die nächsten Schritte zu sehen.",
-    "diagnostics_open_setup_guide": "Einrichtung öffnen",
     "practice_meter_label": "Bereit zum Üben",
     "primary_title": "Neu starten oder fortsetzen",
     "primary_body": "Wähle eine Aufgabe, nimm deine Antwort auf und erhalte eine Auswertung.",
     "start_new": "Neue Übung starten",
     "resume": "Entwurf fortsetzen",
+    "checks_loading": "Dieser Mac wird geprüft…",
+    "checks_unavailable": "Prüfungen konnten nicht laufen",
+    "checks_missing": "Noch nötig: {checks}",
+    "checks_all_ready": "Alle Prüfungen bestanden",
+    "missing_one_title": "Noch ein Schritt, bevor du aufnehmen kannst",
+    "missing_many_title": "Noch {count} Schritte, bevor du aufnehmen kannst",
+    "notices_title": "Ein Blick in die Einrichtung lohnt sich",
+    "notices_body": "Du kannst üben. Die Einrichtung meldet: {items}.",
+    "resume_unavailable": "Noch nichts zum Fortsetzen. Sobald du eine Übung startest, kannst du sie hier fortsetzen, bis du deine Aufnahme absendest.",
+    "setup_intro_returning": "Prüfe vor deiner nächsten Aufnahme die Sprachwerkzeuge und das Mikrofon auf diesem Mac.",
     "secondary_title": "Weitere Bereiche",
     "secondary_body": "Sieh dir frühere Ergebnisse an, wähle ein Thema oder passe deine Einstellungen an.",
     "debug_title": "Technische Details"

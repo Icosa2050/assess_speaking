@@ -19,6 +19,16 @@
     "settings": "Ajustes",
     "reload_page": "Recarga esta página para continuar"
   },
+  "shell": {
+    "helper_unreachable_title": "No se puede conectar con el asistente local",
+    "helper_unreachable_body": "El asistente de Vostavo en este Mac no responde, así que no se pueden cargar la configuración, la práctica ni los resultados guardados. Si cerraste Vostavo o su ventana de Terminal, ábrelo de nuevo y elige «Reintentar».",
+    "helper_retry": "Reintentar",
+    "helper_checking": "Comprobando…",
+    "helper_still_unreachable": "Sigue sin responder. Vostavo vuelve a comprobarlo cada pocos segundos.",
+    "route_error_title": "No se pudo mostrar esta página",
+    "route_error_body": "Algo salió mal al abrir esta página. Tu práctica guardada no se ha visto afectada. Recarga la página o vuelve al inicio.",
+    "loading": "Cargando…"
+  },
   "locale": {
     "en": "Inglés",
     "de": "Alemán",
@@ -146,7 +156,6 @@
     "out_of_five": "de 5"
   },
   "home": {
-    "practice_checks": "{ready} de {total} comprobaciones listas",
     "title": "Vostavo",
     "body": "Practica tu expresión oral con ejercicios guiados, evaluaciones y recomendaciones.",
     "runtime_setup_title": "Configurar la IA local",
@@ -160,14 +169,21 @@
     "diagnostics_ready_title": "Dispositivo listo",
     "diagnostics_ready_body": "La IA local está lista para que practiques tu expresión oral en este dispositivo.",
     "diagnostics_unavailable_body": "No se pudieron ejecutar las comprobaciones iniciales. Si no puedes continuar, abre Configurar la IA local.",
-    "diagnostics_issues_title": "Avisos por revisar",
-    "diagnostics_issues_body": "Elementos por revisar: {count}. Abre la guía de configuración para ver los siguientes pasos.",
-    "diagnostics_open_setup_guide": "Abrir guía de configuración",
     "practice_meter_label": "Preparación para la práctica",
     "primary_title": "Empieza o retoma una sesión",
     "primary_body": "Elige un ejercicio, graba tu respuesta y consulta los resultados.",
     "start_new": "Iniciar nueva sesión",
     "resume": "Retomar borrador",
+    "checks_loading": "Comprobando este Mac…",
+    "checks_unavailable": "No se pudieron hacer las comprobaciones",
+    "checks_missing": "Falta: {checks}",
+    "checks_all_ready": "Todas las comprobaciones listas",
+    "missing_one_title": "Te falta una cosa para poder grabar",
+    "missing_many_title": "Te faltan {count} cosas para poder grabar",
+    "notices_title": "Conviene revisar la configuración",
+    "notices_body": "Puedes practicar. La configuración señala: {items}.",
+    "resume_unavailable": "Todavía no hay nada que retomar. Cuando inicies una sesión, podrás retomarla aquí hasta que envíes tu grabación.",
+    "setup_intro_returning": "Antes de tu próxima grabación, comprueba las herramientas de voz y el micrófono de este Mac.",
     "secondary_title": "Más opciones",
     "secondary_body": "Consulta el historial, explora la biblioteca o cambia los ajustes cuando lo necesites.",
     "debug_title": "Estado de depuración"

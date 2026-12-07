@@ -24,37 +24,11 @@ const isActionableDiagnosticStatus = (status: string): boolean => {
   return normalizedStatus !== "ok" && normalizedStatus !== "info";
 };
 
-const diagnosticsCopy = (
-  state: DiagnosticsCardState,
-  itemCount: number,
-  translate: ReturnType<typeof createTranslator>,
-): { body: string; title: string } => {
-  switch (state) {
-    case "loading":
-      return {
-        title: translate("home.diagnostics_title"),
-        body: translate("home.diagnostics_loading"),
-      };
-    case "setup":
-      return {
-        title: translate("home.diagnostics_next_step_title"),
-        body: translate("first_run.home_next"),
-      };
-    case "ready":
-      return {
-        title: translate("home.diagnostics_ready_title"),
-        body: translate("home.diagnostics_ready_body"),
-      };
-    case "unavailable":
-      return {
-        title: translate("home.diagnostics_title"),
-        body: translate("home.diagnostics_unavailable_body"),
-      };
-    case "checks":
-      return {
-        title: translate("home.diagnostics_issues_title"),
-        body: translate("home.diagnostics_issues_body", { count: itemCount }),
-      };
+const formatList = (locale: string, items: string[]): string => {
+  try {
+    return new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(items);
+  } catch {
+    return items.join(", ");
   }
 };
 
@@ -94,6 +68,11 @@ export const HomeRoute = () => {
     queryFn: () => apiClient.getDiagnostics(),
   });
 
+  const historyQuery = useQuery({
+    queryKey: queryKeys.history,
+    queryFn: () => apiClient.getHistory(),
+  });
+
   const readinessQuery = useReadiness();
 
   useEffect(() => {
@@ -113,17 +92,72 @@ export const HomeRoute = () => {
   }).filter(row => row.key !== "sample_check");
   const requiredPracticeChecks = practiceChecks.filter(isBlockingSetupReadinessRow);
   const readyChecks = requiredPracticeChecks.filter(row => row.status === "ready").length;
+  const missingChecks = requiredPracticeChecks.filter(row => row.status === "setup");
+  const missingCheckNames = formatList(locale, missingChecks.map(row => translate(row.titleKey)));
   const allChecksReady = requiredPracticeChecks.length === 0 || canRecord(practiceChecks);
+  const readinessUnavailable = readinessQuery.isError && !readinessQuery.data;
   const diagnosticsCardState: DiagnosticsCardState = (() => {
     if (readinessQuery.isPending || diagnosticsQuery.isPending) return "loading";
-    if ((readinessQuery.isError && !readinessQuery.data) || (diagnosticsQuery.isError && !diagnosticsQuery.data)) return "unavailable";
+    if (readinessUnavailable || (diagnosticsQuery.isError && !diagnosticsQuery.data)) return "unavailable";
+    if (missingChecks.length > 0 || !allChecksReady) return "setup";
     if (actionableDiagnostics.length > 0) return "checks";
-    return allChecksReady ? "ready" : "setup";
+    return "ready";
   })();
-  const diagnosticsMessage = diagnosticsCopy(diagnosticsCardState, actionableDiagnostics.length, translate);
+  const diagnosticsTitle = (() => {
+    switch (diagnosticsCardState) {
+      case "loading":
+      case "unavailable":
+        return translate("home.diagnostics_title");
+      case "setup":
+        if (missingChecks.length === 1) return translate("home.missing_one_title");
+        if (missingChecks.length > 1) return translate("home.missing_many_title", { count: missingChecks.length });
+        return translate("home.diagnostics_next_step_title");
+      case "checks":
+        return translate("home.notices_title");
+      case "ready":
+        return translate("home.diagnostics_ready_title");
+    }
+  })();
+  const diagnosticsBody = (() => {
+    switch (diagnosticsCardState) {
+      case "loading":
+        return <p className={styles.cardBody}>{translate("home.diagnostics_loading")}</p>;
+      case "unavailable":
+        return <p className={styles.cardBody}>{translate("home.diagnostics_unavailable_body")}</p>;
+      case "setup":
+        return missingChecks.length > 0 ? (
+          <ul className={styles.missingList} data-testid="home.missing_checks">
+            {missingChecks.map(row => (
+              <li key={row.key} className={styles.missingItem}>
+                <strong>{translate(row.titleKey)}</strong>
+                <span>{translate(row.detailKey)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className={styles.cardBody}>{translate("first_run.home_next")}</p>;
+      case "checks": {
+        const flagged = actionableDiagnostics.map(item => item.title_key ? translate(item.title_key) : "").filter(Boolean);
+        return (
+          <p className={styles.cardBody}>
+            {flagged.length > 0
+              ? translate("home.notices_body", { items: formatList(locale, flagged) })
+              : translate("home.diagnostics_body")}
+          </p>
+        );
+      }
+      case "ready":
+        return <p className={styles.cardBody}>{translate("home.diagnostics_ready_body")}</p>;
+    }
+  })();
   const practiceReadinessScore = practiceReadinessPercent(readyChecks, requiredPracticeChecks.length);
-  const practiceReadinessLabel = translate("home.practice_checks", { ready: readyChecks, total: requiredPracticeChecks.length });
+  const practiceReadinessLabel = readinessQuery.isPending ? translate("home.checks_loading")
+    : readinessUnavailable ? translate("home.checks_unavailable")
+      : missingChecks.length > 0 ? translate("home.checks_missing", { checks: missingCheckNames })
+        : translate("home.checks_all_ready");
   const resumeDisabled = !hasSetupDraft(draft);
+  const hasPracticeAttempt = hasReviewState(review) || (historyQuery.data?.items.length ?? 0) > 0;
+  // Example cards are for newcomers only; wait for history so returning learners never see them flash.
+  const showExamples = !hasPracticeAttempt && !historyQuery.isPending;
 
   const handleStartNew = async () => {
     if (draftRecovery.active?.take && !await confirmLocalDraft(translate("draft.start_new_confirm"))) return;
@@ -158,7 +192,7 @@ export const HomeRoute = () => {
                 {translate("home.practice_meter_label")}
               </span>
               <h2 className={styles.primaryTitle}>{translate("first_run.local_path_title")}</h2>
-              <p className={styles.cardBody}>{translate("first_run.home_intro")}</p>
+              <p className={styles.cardBody}>{translate(hasPracticeAttempt ? "home.setup_intro_returning" : "first_run.home_intro")}</p>
             </div>
             <ProgressRing
               className={styles.readinessMeter}
@@ -221,6 +255,7 @@ export const HomeRoute = () => {
               type="button"
               onClick={handleResume}
               disabled={resumeDisabled}
+              aria-describedby={resumeDisabled ? "home-resume-reason" : undefined}
               className={`${styles.action} ${styles.secondaryAction} ${resumeDisabled ? styles.disabledAction : ""}`}
               {...semanticAttributes(SEMANTIC_IDS.home.resume)}
             >
@@ -229,10 +264,15 @@ export const HomeRoute = () => {
             </button>
             {rehearsalAction}
           </div>
+          {resumeDisabled ? (
+            <p id="home-resume-reason" className={styles.actionHint} data-testid="home.resume_reason">
+              {translate("home.resume_unavailable")}
+            </p>
+          ) : null}
         </section>
       )}
 
-      <FirstRunPreview locale={locale} />
+      {showExamples ? <FirstRunPreview locale={locale} /> : null}
 
       <section
         className={`${styles.card} ${styles.supportCard}`}
@@ -242,25 +282,27 @@ export const HomeRoute = () => {
           <span className={styles.statusIcon}>
             <Icon name={diagnosticsIcon(diagnosticsCardState)} />
           </span>
-          <h2 className={styles.supportTitle}>{diagnosticsMessage.title}</h2>
+          <h2 className={styles.supportTitle}>{diagnosticsTitle}</h2>
         </div>
-        <p className={styles.cardBody}>{diagnosticsMessage.body}</p>
-        <div className={styles.actionRow}>
-          {draftRecovery.supported && (draftRecovery.hasStoredEntries || draftRecovery.error) && (
-            <button type="button" onClick={draftRecovery.manageDrafts} className={`${styles.action} ${styles.secondaryAction}`}>
-              {translate("draft.manage_saved")}
+        {diagnosticsBody}
+        {runtimeConfigured ? (
+          <div className={styles.actionRow}>
+            {draftRecovery.supported && (draftRecovery.hasStoredEntries || draftRecovery.error) && (
+              <button type="button" onClick={draftRecovery.manageDrafts} className={`${styles.action} ${styles.secondaryAction}`}>
+                {translate("draft.manage_saved")}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate("/runtime-setup")}
+              className={`${styles.action} ${styles.secondaryAction}`}
+              {...semanticAttributes(SEMANTIC_IDS.home.setupGuideButton)}
+            >
+              <Icon name="settings" />
+              {translate("home.runtime_setup_button")}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => navigate("/runtime-setup")}
-            className={`${styles.action} ${styles.secondaryAction}`}
-            {...semanticAttributes(SEMANTIC_IDS.home.setupGuideButton)}
-          >
-            <Icon name="guide" />
-            {translate("home.diagnostics_open_setup_guide")}
-          </button>
-        </div>
+          </div>
+        ) : null}
       </section>
     </div>
   );
