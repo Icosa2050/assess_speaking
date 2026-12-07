@@ -77,6 +77,30 @@ class AppShellServiceTests(unittest.TestCase):
                 openrouter_app_title="Vostavo",
             )
 
+    def test_build_provider_connection_requires_model_for_local_providers(self):
+        for provider_choice in ("ollama_local", "lmstudio_local", "ollama_cloud", "openai_compatible"):
+            with self.subTest(provider_choice=provider_choice):
+                with self.assertRaisesRegex(ValueError, "Choose a provider model"):
+                    build_provider_connection(provider_choice=provider_choice, label="Local", model="  ")
+
+    def test_build_provider_connection_keeps_the_chosen_local_model(self):
+        connection = build_provider_connection(provider_choice="ollama_local", label="Ollama", model="qwen3.5:4b")
+        self.assertEqual(connection.default_model, "qwen3.5:4b")
+
+    def test_local_connections_never_resolve_to_the_cloud_default_model(self):
+        from app_core.runtime_connections import deserialize_connections
+        from app_core.runtime_resolver import resolve_connection_runtime
+        from app_core.state import DEFAULT_MODEL
+
+        connections = deserialize_connections([
+            {"connection_id": "ollama", "provider_kind": "ollama", "base_url": "http://localhost:11434"},
+            {"connection_id": "lmstudio", "provider_kind": "lmstudio", "base_url": "http://localhost:1234/v1"},
+        ])
+        for connection in connections:
+            with self.subTest(provider=connection.provider_kind):
+                self.assertEqual(connection.default_model, "")
+                self.assertNotEqual(resolve_connection_runtime(connection).model, DEFAULT_MODEL)
+
     @mock.patch.dict(
         os.environ,
         {"VOSTAVO_SKIP_BOOTSTRAP": "", "LLM_API_KEY": "", "OPENROUTER_API_KEY": "", "OLLAMA_API_KEY": ""},

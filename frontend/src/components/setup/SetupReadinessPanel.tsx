@@ -32,12 +32,6 @@ export const SetupReadinessPanel = ({
         total: totalCount,
       })
     : translate("runtime_setup.setup_guide_progress_empty");
-  const progressStatus = hasRows
-    ? translate("runtime_setup.setup_guide_progress_status", {
-        ready: readyCount,
-        total: totalCount,
-      })
-    : translate("runtime_setup.setup_guide_progress_empty");
   const unavailableCount = progressRows.filter((row) => row.status === "unavailable").length;
 
   return (
@@ -57,12 +51,15 @@ export const SetupReadinessPanel = ({
           <h2 className={styles.title}>{translate("runtime_setup.setup_guide_title")}</h2>
           <p className={styles.body}>{translate("runtime_setup.setup_guide_body")}</p>
         </div>
+        {/* The count is shown once, inside the ring; the full sentence is the accessible value. */}
         <ProgressRing
           className={`${styles.progress} ${allReady ? styles.progressReady : ""}`}
-          label={progressLabel}
+          label={hasRows ? translate("runtime_setup.setup_guide_progress_caption") : progressLabel}
           max={hasRows ? totalCount : 1}
-          status={progressStatus}
+          showStatus={false}
+          status={progressLabel}
           value={readyCount}
+          valueLabel={hasRows ? `${readyCount}/${totalCount}` : undefined}
         />
         <div className={styles.anchorCopy}>
           <p className={styles.anchorTitle}>{translate(allReady ? "runtime_setup.setup_guide_anchor_title" : "first_run.guide_anchor_pending")}</p>

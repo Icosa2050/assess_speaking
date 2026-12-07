@@ -142,13 +142,15 @@ def build_provider_connection(
         raise ValueError("Use Sign in with ChatGPT to connect this account.")
     if provider_kind_from_choice(provider_choice) in {"xai", "groq", "openrouter"}:
         runtime_base_url(provider_kind_from_choice(provider_choice), base_url)
-        if not str(model or "").strip():
-            raise ValueError("Choose a provider model before saving.")
+    # Never substitute a default here: the global default is a cloud model id
+    # that a local Ollama or LM Studio server cannot run.
+    if not str(model or "").strip():
+        raise ValueError("Choose a provider model before saving.")
     connection = existing_connection or ProviderConnection(connection_id=uuid4().hex)
     connection.connection_id = str(connection.connection_id or uuid4().hex)
     connection.provider_kind = provider_kind_from_choice(provider_choice)
     connection.label = str(label or default_connection_label(provider_choice)).strip() or default_connection_label(provider_choice)
-    connection.default_model = str(model or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    connection.default_model = str(model).strip()
     sanitized_base_url = sanitize_setup_base_url(provider_choice, base_url)
     connection.base_url = str(
         sanitized_base_url or default_setup_base_url(provider_choice) or default_base_url(connection.provider_kind)

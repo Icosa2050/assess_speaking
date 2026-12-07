@@ -21,6 +21,10 @@ const labels: Record<string, string> = {
   "runtime_setup.setup_guide_progress_label": "{ready} of {total} core services ready",
   "runtime_setup.setup_guide_progress_status": "{ready}/{total} core services ready",
   "runtime_setup.setup_guide_progress_empty": "No core services available yet",
+  "runtime_setup.setup_guide_progress_caption": "Required checks ready",
+  "first_run.readiness_media_title": "Media decoder",
+  "first_run.readiness_media_missing": "Audio decoding is missing.",
+  "first_run.check_readiness": "Refresh setup status",
   "runtime_setup.setup_guide_speech_title": "Speech recognition",
   "runtime_setup.setup_guide_speech_setup": "Download a Whisper model before your first assessment.",
   "runtime_setup.setup_guide_ai_title": "AI tutor",
@@ -88,7 +92,7 @@ const setupRows: SetupReadinessRow[] = [
 ];
 
 describe("SetupReadinessPanel", () => {
-  it("renders readiness rows with status, recovery copy, and one action each", () => {
+  it("renders readiness rows with status, recovery copy, and an action only where it fixes the row", () => {
     render(
       <SetupReadinessPanel
         rows={setupRows}
@@ -113,7 +117,7 @@ describe("SetupReadinessPanel", () => {
       "runtime_setup.setup_guide.speech_recognition.action",
     );
 
-    expect(screen.getByRole("button", { name: "Start a session" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Start a session" })).not.toBeInTheDocument();
   });
 
   it("shows derived setup progress in the visual anchor without adding a duplicate action", () => {
@@ -135,10 +139,12 @@ describe("SetupReadinessPanel", () => {
         "We check transcription, feedback, and microphone sound.",
       ),
     ).toBeVisible();
-    expect(
-      screen.getByRole("progressbar", { name: "1 of 3 core services ready" }),
-    ).toHaveAttribute("aria-valuenow", "1");
-    expect(screen.getByText("1/3 core services ready")).toBeVisible();
+    const progress = screen.getByRole("progressbar", { name: "Required checks ready" });
+    expect(progress).toHaveAttribute("aria-valuenow", "1");
+    expect(progress).toHaveAttribute("aria-valuetext", "1 of 3 core services ready");
+    expect(within(progress).getByText("1/3")).toBeInTheDocument();
+    expect(screen.queryByText("1 of 3 core services ready")).not.toBeInTheDocument();
+    expect(screen.queryByText("1/3 core services ready")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Ready to speak" })).not.toBeInTheDocument();
   });
 
@@ -167,11 +173,9 @@ describe("SetupReadinessPanel", () => {
       />,
     );
 
-    expect(screen.getByRole("progressbar", { name: "2 of 3 core services ready" })).toHaveAttribute(
-      "aria-valuemax",
-      "3",
-    );
-    expect(screen.getByText("2/3 core services ready")).toBeVisible();
+    const progress = screen.getByRole("progressbar", { name: "Required checks ready" });
+    expect(progress).toHaveAttribute("aria-valuemax", "3");
+    expect(progress).toHaveAttribute("aria-valuetext", "2 of 3 core services ready");
     expect(screen.getByTestId("runtime_setup.setup_guide.microphone")).toHaveAttribute(
       "data-status",
       "setup",
@@ -192,7 +196,7 @@ describe("SetupReadinessPanel", () => {
       : row.key === "sample_check" ? row : { ...row, status: "ready" as const });
     render(<SetupReadinessPanel rows={rows} translate={translate} onAction={vi.fn()} />);
 
-    expect(screen.getByRole("progressbar", { name: "2 of 2 core services ready" })).toHaveAttribute("aria-valuenow", "2");
+    expect(screen.getByRole("progressbar", { name: "Required checks ready" })).toHaveAttribute("aria-valuenow", "2");
     expect(screen.getByText("Required checks passed. Optional checks can still be reviewed below.")).toBeVisible();
     expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveTextContent("Optional");
     expect(screen.queryByText("Checks needing attention: 1.")).not.toBeInTheDocument();
@@ -208,7 +212,7 @@ describe("SetupReadinessPanel", () => {
 
     expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveTextContent("Needs setup");
     expect(screen.getByText("Start the local tutor app and retry the connection test.")).toBeVisible();
-    expect(screen.getByRole("progressbar", { name: "2 of 3 core services ready" })).toHaveAttribute("aria-valuenow", "2");
+    expect(screen.getByRole("progressbar", { name: "Required checks ready" })).toHaveAttribute("aria-valuetext", "2 of 3 core services ready");
     expect(screen.queryByText("Speech, feedback, and microphone checks passed.")).not.toBeInTheDocument();
   });
 
@@ -261,5 +265,38 @@ describe("SetupReadinessPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connect AI" }));
 
     expect(onAction).toHaveBeenCalledWith("ai_tutor");
+  });
+
+  it("offers no action on Ready rows or on rows that only need a re-check", () => {
+    const rows: SetupReadinessRow[] = [
+      { ...setupRows[0], status: "ready" },
+      { ...setupRows[1], status: "setup" },
+      {
+        key: "media_decoder",
+        status: "setup",
+        titleKey: "first_run.readiness_media_title",
+        detailKey: "first_run.readiness_media_missing",
+        actionKey: "first_run.check_readiness",
+        disabled: false,
+      },
+      setupRows[2],
+      setupRows[3],
+    ];
+    render(<SetupReadinessPanel rows={rows} translate={translate} onAction={vi.fn()} />);
+
+    expect(within(screen.getByTestId("runtime_setup.setup_guide.speech_recognition")).queryByRole("button")).toBeNull();
+    expect(within(screen.getByTestId("runtime_setup.setup_guide.media_decoder")).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).getByRole("button", { name: "Connect AI" })).toBeEnabled();
+  });
+
+  it("offers the practice run once every required check is ready", () => {
+    const onAction = vi.fn();
+    const rows = setupRows.map((row) => ({ ...row, status: "ready" as const, disabled: false }));
+    render(<SetupReadinessPanel rows={rows} translate={translate} onAction={onAction} />);
+
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Start a session" }));
+    expect(onAction).toHaveBeenCalledWith("sample_check");
   });
 });

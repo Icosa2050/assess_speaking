@@ -100,7 +100,10 @@ export const HomeRoute = () => {
     setCurrentPage("home");
   }, [setCurrentPage]);
 
-  const runtimeConfigured = Boolean(runtimeQuery.data?.configured);
+  // A saved connection that has not passed its readiness check keeps Home in setup mode.
+  const aiTutorCheck = readinessQuery.data?.checks.find((check) => check.key === "ai_tutor");
+  const runtimeConfigured = Boolean(runtimeQuery.data?.configured) &&
+    (!aiTutorCheck || aiTutorCheck.blocking === false || aiTutorCheck.state === "available");
   const diagnosticsItems = diagnosticsQuery.data?.items ?? [];
   const actionableDiagnostics = diagnosticsItems.filter((item) =>
     isActionableDiagnosticStatus(item.status),

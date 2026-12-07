@@ -28,7 +28,7 @@ def deserialize_connections(raw_connections: object) -> list[ProviderConnection]
             provider_kind=provider_kind,
             label=str(raw.get("label") or default_connection_label(provider_kind)).strip() or default_connection_label(provider_kind),
             base_url=str(raw.get("base_url") or default_base_url(provider_kind)).strip(),
-            default_model=str(raw.get("default_model") or raw.get("model") or ("" if provider_kind in {"chatgpt", "xai", "groq", "openrouter"} else DEFAULT_MODEL)).strip(),
+            default_model=str(raw.get("default_model") or raw.get("model") or ("" if provider_kind in {"chatgpt", "xai", "groq", "openrouter", "ollama", "lmstudio"} else DEFAULT_MODEL)).strip(),
             auth_mode="bearer" if str(raw.get("auth_mode") or "").strip().lower() == "bearer" else "none",
             secret_ref=str(raw.get("secret_ref") or connection_secret_ref(connection_id)).strip() or connection_secret_ref(connection_id),
             is_default=bool(raw.get("is_default")),

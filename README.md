@@ -34,7 +34,7 @@ brew install ffmpeg
 Optional local LLM mode:
 ```bash
 brew install ollama
-ollama pull llama3.1
+ollama pull qwen3.5:4b
 ollama list
 ```
 
@@ -78,9 +78,12 @@ On a fresh checkout, first run `./scripts/setup_env.sh`,
 prerequisites; it does not install packages automatically. `scripts/run_app.py`
 is the backend/bootstrap tool and does not open the practice UI.
 
-1. Open **Set up local AI** and select **Ollama (local)**.
-2. Detect local models, choose **qwen3.5:4b**, test the connection, and save.
-   Install that model with `ollama pull qwen3.5:4b` if it is absent.
+1. Open **Set up local AI**. If Ollama is not installed, use **Get Ollama**,
+   then copy the command shown there (`ollama pull qwen3.5:4b`) and run it in
+   Terminal.
+2. **Ollama local** starts with the recommended model **qwen3.5:4b**. Test the
+   connection, then save. A save without a passing test is shown as "Saved, but
+   not working yet" and the setup checklist stays open.
 3. Choose a cached Whisper model for transcription. This Mac has `large-v3`;
    use the download control only when the chosen model is missing.
 4. Open **Session Setup**, enter a learner name, select English or Italian and
@@ -135,7 +138,7 @@ Optional flags `-v/--voice`, `-t/--text`, `-o/--output`, `--language`, and `--ce
 ```bash
 python assess_speaking.py --list-ollama
 python assess_speaking.py --selftest --provider openrouter --llm-model google/gemini-3.1-pro-preview
-python assess_speaking.py --selftest --provider ollama --llm-model llama3.1
+python assess_speaking.py --selftest --provider ollama --llm-model qwen3.5:4b
 ```
 
 ## 5) Run an assessment
@@ -150,7 +153,7 @@ python assess_speaking.py sample.wav \
 
 Local Ollama mode:
 ```bash
-python assess_speaking.py sample.wav --provider ollama --llm-model llama3.1 > report.json
+python assess_speaking.py sample.wav --provider ollama --llm-model qwen3.5:4b > report.json
 cat report.json
 ```
 
@@ -400,8 +403,9 @@ the live runtime-health opt-in.
 - Default provider is **OpenRouter**.
 - Use `--llm-timeout` or `LLM_TIMEOUT_SEC` to bound remote rubric requests.
 - **Ollama** remains available as the local provider option.
-- Other local options: `llama3.2:3b` (fast), `qwen2.5:14b` (stronger); pick according
-  to RAM and speed requirements.
+- The recommended local model is `qwen3.5:4b`. Other local options:
+  `llama3.2:3b` (fast), `qwen2.5:14b` (stronger); pick according to RAM and
+  speed requirements.
 - Objective metrics include **WPM**, pauses (≥300 ms), filler count, cohesion
   markers, and a heuristic complexity index (relative clauses / conditionals).
 - If the rubric path degrades or the detected language does not match the

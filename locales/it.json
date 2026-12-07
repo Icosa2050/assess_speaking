@@ -74,7 +74,7 @@
     "current_path_title": "Controlla questo Mac prima di esercitarti",
     "current_path_body": "Puoi mantenere il servizio scelto. Controlla ogni parte necessaria prima di registrare; le opzioni cloud possono inviare audio o testo a quel servizio.",
     "prerequisite_mac": "Servono Internet e spazio libero per il download iniziale dello strumento vocale.",
-    "prerequisite_download": "Installa l’app tutor locale consigliata qui sotto e un modello, poi scarica lo strumento vocale.",
+    "prerequisite_download": "Installa Ollama, l’app gratuita che esegue il tuo tutor IA su questo Mac, e scarica il modello consigliato. Poi scarica il modello vocale.",
     "prerequisite_microphone": "Collega un microfono, registra cinque secondi e conferma che la riproduzione è chiara.",
     "check_readiness": "Aggiorna lo stato della configurazione",
     "readiness_media_title": "Decodifica audio",
@@ -122,7 +122,14 @@
     "milestone_title": "Primo tentativo registrato su questo Mac",
     "milestone_body": "Una prima registrazione su questo Mac conta come progresso, anche senza punteggio. Riprova quando vuoi.",
     "milestone_unscored": "Una registrazione su questo Mac conta come progresso. Qui non c’è un punteggio; puoi riprovare.",
-    "milestone_next": "Fai un altro tentativo"
+    "milestone_next": "Fai un altro tentativo",
+    "check_again": "Controlla di nuovo",
+    "tutor_app_get_ollama": "Scarica Ollama",
+    "tutor_app_get_lmstudio": "Scarica LM Studio",
+    "tutor_app_command": "Poi apri Terminale ed esegui questo comando per scaricare il modello consigliato:",
+    "tutor_app_copy": "Copia comando",
+    "tutor_app_copied": "Comando copiato.",
+    "tutor_app_copy_failed": "Impossibile copiare. Seleziona il comando e copialo tu."
   },
   "history_slice10": {
     "chart_table_caption": "Dati del grafico: {metric}",
@@ -276,7 +283,7 @@
       },
       "ollama_local": {
         "label": "Ollama locale",
-        "hint": "Usa un modello Ollama installato come `llama3` o `llama3.2:3b`."
+        "hint": "Usa un modello installato in Ollama. Consigliamo {model}."
       },
       "ollama_cloud": {
         "label": "Ollama cloud",
@@ -284,7 +291,7 @@
       },
       "lmstudio_local": {
         "label": "LM Studio locale",
-        "hint": "Usa l'ID del modello caricato in LM Studio, ad esempio `qwen2.5`."
+        "hint": "Carica un modello in LM Studio e avvia il suo server locale, poi rilevalo qui sotto."
       },
       "openrouter": {
         "label": "OpenRouter",
@@ -373,6 +380,18 @@
       "ready_detail": "Il modello selezionato ora è disponibile nella cache locale.",
       "default_headline": "Download del modello Whisper in corso…",
       "default_detail": "Raccolta delle informazioni sull'avanzamento in corso."
+    },
+    "setup_guide_progress_caption": "Controlli richiesti pronti",
+    "model_required": "Inserisci il nome di un modello prima di salvare.",
+    "save_untested": "Salvato, ma non funziona ancora. Prova la connessione per completare la configurazione del tutor IA.",
+    "connection_errors": {
+      "local_not_running": "{app} non è in esecuzione. Apri l’app {app}, poi riprova.",
+      "lmstudio_not_running": "Il server di LM Studio non è in esecuzione. Apri LM Studio, avvia il suo server locale, poi riprova.",
+      "remote_unreachable": "{app} non è raggiungibile. Controlla la connessione a internet e l’indirizzo, poi riprova.",
+      "timeout": "{app} ha impiegato troppo a rispondere. Verifica che sia in esecuzione, poi riprova.",
+      "ollama_model_missing": "Ollama non ha ancora il modello {model}. Esegui {command} nel Terminale, poi riprova.",
+      "model_missing": "{app} non ha il modello {model}. Caricalo in {app}, poi riprova.",
+      "unauthorized": "{app} non ha accettato la chiave API. Controlla la chiave, poi riprova."
     }
   },
   "setup": {

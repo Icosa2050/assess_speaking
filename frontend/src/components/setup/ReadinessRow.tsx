@@ -3,6 +3,7 @@ import type {
   SetupReadinessRow as SetupReadinessRowModel,
   SetupReadinessStatus,
 } from "@/lib/setup/readiness";
+import { resolveSetupReadinessAction } from "@/lib/setup/readiness";
 import { Button } from "@/components/ui/Button";
 
 import styles from "./SetupReadinessPanel.module.css";
@@ -27,6 +28,17 @@ const statusClass = (status: SetupReadinessStatus): string => {
     case "setup":
       return styles.statusSetup;
   }
+};
+
+/**
+ * A row only offers an action that fixes it. Ready checks and checks whose only
+ * remedy is a re-check get none: the single "Check again" at the top covers them.
+ * The practice-run row is the next step, so it appears once it is possible.
+ */
+export const readinessRowHasAction = (row: SetupReadinessRowModel): boolean => {
+  if (row.key === "sample_check") return row.status === "ready" && !row.disabled;
+  if (row.status === "ready") return false;
+  return resolveSetupReadinessAction(row.key).kind !== "refresh";
 };
 
 export const ReadinessRow = ({
@@ -56,15 +68,17 @@ export const ReadinessRow = ({
         </p>
       ) : null}
     </div>
-    <Button
-      type="button"
-      className={styles.rowAction}
-      disabled={row.disabled}
-      onClick={() => onAction(row.key)}
-      data-testid={`runtime_setup.setup_guide.${row.key}.action`}
-      data-semantic-id={`runtime_setup.setup_guide.${row.key}.action`}
-    >
-      {translate(row.actionKey)}
-    </Button>
+    {readinessRowHasAction(row) ? (
+      <Button
+        type="button"
+        className={styles.rowAction}
+        disabled={row.disabled}
+        onClick={() => onAction(row.key)}
+        data-testid={`runtime_setup.setup_guide.${row.key}.action`}
+        data-semantic-id={`runtime_setup.setup_guide.${row.key}.action`}
+      >
+        {translate(row.actionKey)}
+      </Button>
+    ) : null}
   </li>
 );

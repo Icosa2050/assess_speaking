@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChatGPTConnection } from "./ChatGPTConnection";
 
 import type { ConnectionSecretState, RuntimeConnectionDraft } from "@/lib/api/types";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
+import { defaultModelForProvider, RECOMMENDED_LOCAL_TUTOR_MODEL } from "@/lib/setup/localTutor";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
 type RuntimeConnectionFormState =
@@ -15,7 +16,8 @@ type RuntimeConnectionFormState =
   | "default-failed"
   | "delete-failed"
   | "save-failed"
-  | "saved";
+  | "saved"
+  | "saved-untested";
 
 type RuntimeConnectionFormVariant = "runtime-setup" | "settings";
 
@@ -135,21 +137,26 @@ const providerLabel = (
 const providerHint = (
   translate: ReturnType<typeof createTranslator>,
   providerChoice: string,
-): string => translate(`runtime_setup.provider_options.${providerChoice}.hint`, { value: providerChoice });
+): string => translate(`runtime_setup.provider_options.${providerChoice}.hint`, {
+  value: providerChoice,
+  model: RECOMMENDED_LOCAL_TUTOR_MODEL,
+});
+
+const isErrorState = (state: RuntimeConnectionFormState): boolean =>
+  state === "test-failed" || state === "save-failed" || state === "default-failed" || state === "delete-failed";
+
+/** Prefer the recommended model when detection finds it, otherwise the first one found. */
+const preferredDetectedModel = (models: string[]): string =>
+  models.find((model) => model === RECOMMENDED_LOCAL_TUTOR_MODEL) ?? String(models[0] || "").trim();
 
 const formStateColor = (state: RuntimeConnectionFormState): string => {
   if (state === "saved" || state === "test-succeeded") {
     return "var(--color-success)";
   }
-  if (
-    state === "test-failed" ||
-    state === "save-failed" ||
-    state === "default-failed" ||
-    state === "delete-failed"
-  ) {
+  if (isErrorState(state)) {
     return "var(--color-error)";
   }
-  if (state === "testing" || state === "saving" || state === "editing") {
+  if (state === "testing" || state === "saving" || state === "editing" || state === "saved-untested") {
     return "var(--color-warning)";
   }
   return "var(--color-text-muted)";
@@ -157,6 +164,7 @@ const formStateColor = (state: RuntimeConnectionFormState): string => {
 
 type RuntimeConnectionFormProps = {
   detectedModelMessage?: string;
+  detectedModelTone?: "info" | "error";
   detectedModels?: string[];
   initialDraft: RuntimeConnectionDraft;
   initialSecretState: ConnectionSecretState;
@@ -178,6 +186,7 @@ type RuntimeConnectionFormProps = {
 
 export const RuntimeConnectionForm = ({
   detectedModelMessage = "",
+  detectedModelTone = "info",
   detectedModels = [],
   initialDraft,
   initialSecretState,
@@ -202,6 +211,8 @@ export const RuntimeConnectionForm = ({
   const [draft, setDraft] = useState<RuntimeConnectionDraft>(() => normalizeDraft(initialDraft));
   const [clearStage, setClearStage] = useState<"idle" | "confirming" | "undo">("idle");
   const [localValidationMessage, setLocalValidationMessage] = useState("");
+  const [modelMissing, setModelMissing] = useState(false);
+  const modelInputRef = useRef<HTMLInputElement>(null);
   const [replaceSecret, setReplaceSecret] = useState(false);
   const [showAdvancedProviders, setShowAdvancedProviders] = useState(false);
 
@@ -209,6 +220,7 @@ export const RuntimeConnectionForm = ({
     setDraft(normalizeDraft(initialDraft));
     setClearStage("idle");
     setLocalValidationMessage("");
+    setModelMissing(false);
     setReplaceSecret(false);
     setShowAdvancedProviders(false);
   }, [initialDraftSeed, initialSecretState, resetToken]);
@@ -220,15 +232,22 @@ export const RuntimeConnectionForm = ({
   const normalizedDraft = useMemo(() => normalizeDraft(draft), [draft]);
 
   useEffect(() => {
-    const firstDetectedModel = String(detectedModels[0] || "").trim();
-    if (!firstDetectedModel || normalizedDraft.model) {
+    const detectedModel = preferredDetectedModel(detectedModels);
+    // Replace the untouched recommended default when this Mac has other models only.
+    const replaceDefault =
+      normalizedDraft.provider_choice === "ollama_local" &&
+      normalizedDraft.model === RECOMMENDED_LOCAL_TUTOR_MODEL &&
+      !detectedModels.includes(normalizedDraft.model);
+    if (!detectedModel || (normalizedDraft.model && !replaceDefault)) {
       return;
     }
+    setModelMissing(false);
+    setLocalValidationMessage("");
     setDraft((current) => ({
       ...current,
-      model: firstDetectedModel,
+      model: detectedModel,
     }));
-  }, [detectedModels, normalizedDraft.model]);
+  }, [detectedModels, normalizedDraft.model, normalizedDraft.provider_choice]);
 
   const isDirty =
     JSON.stringify(normalizedDraft) !== JSON.stringify(normalizedInitialDraft) || clearStage !== "idle";
@@ -273,13 +292,15 @@ export const RuntimeConnectionForm = ({
 
   const updateDraft = (updates: Partial<RuntimeConnectionDraft>) => {
     setLocalValidationMessage("");
+    setModelMissing(false);
     setDraft((current) => ({
       ...current,
       ...updates,
     }));
   };
 
-  const validateDraft = (candidate: RuntimeConnectionDraft): boolean => {
+  const validateDraft = (candidate: RuntimeConnectionDraft, { requireModel = false } = {}): boolean => {
+    setModelMissing(false);
     if (candidate.provider_choice === "groq" && !GROQ_FEEDBACK_MODELS.some((model) => model.id === candidate.model)) {
       setLocalValidationMessage(translate("runtime_setup.groq_models.choose"));
       return false;
@@ -289,6 +310,12 @@ export const RuntimeConnectionForm = ({
       !isValidOpenRouterHttpReferer(candidate.openrouter_http_referer || "")
     ) {
       setLocalValidationMessage(translate(`${copyRoot}.openrouter_http_referer_invalid`));
+      return false;
+    }
+    if (requireModel && !String(candidate.model || "").trim()) {
+      setModelMissing(true);
+      setLocalValidationMessage(translate("runtime_setup.model_required"));
+      modelInputRef.current?.focus();
       return false;
     }
     setLocalValidationMessage("");
@@ -310,7 +337,7 @@ export const RuntimeConnectionForm = ({
         normalizeBaseUrlForComparison(currentBaseUrl) ===
           normalizeBaseUrlForComparison(providerDefaultBaseUrl(previousProviderChoice));
 
-      const nextDefaultModel = nextProviderChoice === "groq" ? "openai/gpt-oss-120b" : "";
+      const nextDefaultModel = defaultModelForProvider(nextProviderChoice);
       return {
         ...current,
         provider_choice: nextProviderChoice,
@@ -325,6 +352,7 @@ export const RuntimeConnectionForm = ({
       onProviderChange?.(nextProviderChoice);
     }
     setLocalValidationMessage("");
+    setModelMissing(false);
     setClearStage("idle");
     setReplaceSecret(false);
   };
@@ -455,12 +483,24 @@ export const RuntimeConnectionForm = ({
             <input
               value={normalizedDraft.model}
               onChange={(event) => updateDraft({ model: event.target.value })}
-              style={inputStyle}
+              ref={modelInputRef}
+              aria-invalid={modelMissing || undefined}
+              aria-describedby={modelMissing ? "runtime-connection-model-error" : undefined}
+              style={{ ...inputStyle, ...(modelMissing ? { borderColor: "var(--color-error)" } : {}) }}
               type="text"
               {...semanticAttributes(SEMANTIC_IDS.runtimeConnection.model)}
             />
           )}
         </label>
+
+        {modelMissing ? (
+          <p
+            id="runtime-connection-model-error"
+            style={{ margin: 0, lineHeight: 1.55, color: "var(--color-error)", fontWeight: 600 }}
+          >
+            {translate("runtime_setup.model_required")}
+          </p>
+        ) : null}
 
         {providerChoice !== "groq" && detectedModels.length > 0 ? (
           <label style={fieldStyle}>
@@ -492,7 +532,19 @@ export const RuntimeConnectionForm = ({
         ) : null}
 
         {providerChoice !== "groq" && detectedModelMessage ? (
-          <p style={{ margin: 0, lineHeight: 1.55, color: "var(--color-text-muted)" }}>{detectedModelMessage}</p>
+          <p
+            role={detectedModelTone === "error" ? "alert" : "status"}
+            style={{
+              margin: 0,
+              lineHeight: 1.55,
+              color: detectedModelTone === "error" ? "var(--color-error)" : "var(--color-text-muted)",
+              fontWeight: detectedModelTone === "error" ? 600 : undefined,
+            }}
+            data-tone={detectedModelTone}
+            data-testid="runtime_connection.detected_models_status"
+          >
+            {detectedModelMessage}
+          </p>
         ) : null}
 
         <label style={fieldStyle}>
@@ -669,10 +721,13 @@ export const RuntimeConnectionForm = ({
 
         {displayedStatusMessage ? (
           <p
+            id="runtime-connection-form-status"
+            role={isErrorState(effectiveState) ? "alert" : "status"}
             style={{
               margin: 0,
               lineHeight: 1.55,
               color: formStateColor(effectiveState),
+              fontWeight: isErrorState(effectiveState) || effectiveState === "saved-untested" ? 600 : undefined,
             }}
             {...semanticAttributes(SEMANTIC_IDS.runtimeConnection.formStatus, { state: effectiveState })}
           >
@@ -698,7 +753,7 @@ export const RuntimeConnectionForm = ({
             type="button"
             disabled={isBusy}
             onClick={() => {
-              if (validateDraft(normalizedDraft)) {
+              if (validateDraft(normalizedDraft, { requireModel: true })) {
                 onSave({
                   draft: normalizedDraft,
                   clearSavedSecret: clearStage === "undo",
