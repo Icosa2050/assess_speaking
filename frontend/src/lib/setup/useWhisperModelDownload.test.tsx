@@ -9,6 +9,8 @@ import { createQueryClient, queryKeys } from "@/lib/query/queryClient";
 import {
   deriveWhisperDownloadView,
   formatDownloadBytes,
+  resetTrackedWhisperDownloads,
+  useWhisperDownloadCompletion,
   useWhisperModelDownload,
   whisperModelQueryKey,
 } from "./useWhisperModelDownload";
@@ -58,12 +60,20 @@ const modelStatus = (overrides: Partial<WhisperModelStatusResponse> = {}): Whisp
   ...overrides,
 });
 
-const renderDownloadHook = (modelSize = "small") => {
+// Mounts the app-level completion owner (AppFrame in the app) separately from the route hook,
+// so a test can unmount the route while the owner keeps running.
+const renderWithCompletionOwner = () => {
   const queryClient = createQueryClient();
   const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
+  renderHook(() => useWhisperDownloadCompletion(), { wrapper });
+  return { queryClient, invalidateSpy, wrapper };
+};
+
+const renderDownloadHook = (modelSize = "small") => {
+  const { queryClient, invalidateSpy, wrapper } = renderWithCompletionOwner();
   const rendered = renderHook(() => useWhisperModelDownload(modelSize), { wrapper });
   return { ...rendered, queryClient, invalidateSpy };
 };
@@ -121,6 +131,7 @@ describe("useWhisperModelDownload", () => {
   beforeEach(() => {
     mockedGetStatus.mockReset();
     mockedPostDownload.mockReset();
+    resetTrackedWhisperDownloads();
   });
 
   afterEach(() => {
@@ -172,11 +183,7 @@ describe("useWhisperModelDownload", () => {
     });
     mockedPostDownload.mockResolvedValue(modelStatus({ download: download({ status: "queued", stage: "queued" }) }));
 
-    const queryClient = createQueryClient();
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    );
+    const { invalidateSpy, wrapper } = renderWithCompletionOwner();
     const { result, rerender } = renderHook(({ model }) => useWhisperModelDownload(model), {
       wrapper,
       initialProps: { model: "small" },
@@ -197,6 +204,26 @@ describe("useWhisperModelDownload", () => {
     const pollsAfterCompletion = smallPolls();
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(smallPolls()).toBe(pollsAfterCompletion);
+  });
+
+  it("refreshes setup status when a download finishes after its route unmounted", async () => {
+    let finished = false;
+    mockedGetStatus.mockImplementation(async () =>
+      finished
+        ? modelStatus({ cached: true, cached_path: "/cache/small", download: download({ status: "completed", progress: 1 }) })
+        : modelStatus({ download: download({ status: "running", progress: 0.4, total_bytes: 10 }) }),
+    );
+    mockedPostDownload.mockResolvedValue(modelStatus({ download: download({ status: "queued", stage: "queued" }) }));
+
+    const { invalidateSpy, wrapper } = renderWithCompletionOwner();
+    const route = renderHook(() => useWhisperModelDownload("small"), { wrapper });
+    await waitFor(() => expect(route.result.current.statusQuery.isSuccess).toBe(true));
+    await act(() => route.result.current.start());
+    route.unmount();
+
+    finished = true;
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness }));
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.diagnostics });
   });
 
   it("shows a failed job's real error and starts a new job on retry", async () => {
