@@ -93,7 +93,9 @@ jobs:
 
   frontend-smoke:
     needs: quality
-    runs-on: ubuntu-latest
+    # Playwright 1.55 `install --with-deps` rejects ubuntu-latest (26.04);
+    # unpin when the frontend Playwright version supports the newer image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
