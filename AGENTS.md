@@ -26,7 +26,7 @@
 
 - When asked what is blocking, run or explicitly verify both the backend and the frontend before reporting status.
 - Frontend baseline: run `npm --prefix frontend test`, `npm --prefix frontend run typecheck`, and a localhost Vite smoke when browser/UI behavior is in scope.
-- Backend baseline: use `/Users/bernhard/Development/assess_speaking-codex-v6/.venv/bin/python -m pytest` for focused backend/API tests and a localhost `/v1/health` smoke when runtime behavior is in scope.
+- Backend baseline: use `./scripts/run_tests.sh` (equivalent to `./scripts/python.sh -m pytest`) for focused backend/API tests and a localhost `/v1/health` smoke when runtime behavior is in scope.
 - If browser or screenshot automation is reported blocked, rerun the smallest relevant Playwright or Browser probe and record the exact command, date, and error.
 
 ## npm Dependency Safety
@@ -42,9 +42,9 @@ For any change touching `frontend/package.json`, npm lockfiles, install scripts,
 
 ## Python Environment
 
-- Use the repository virtual environment at `/Users/bernhard/Development/assess_speaking-codex-v6/.venv` for Python commands, tests, and tooling.
-- Prefer `/Users/bernhard/Development/assess_speaking-codex-v6/.venv/bin/python` (or activate `.venv`) instead of the system `python3`.
-- If the virtual environment is missing or stale, bootstrap it with `./scripts/setup_env.sh .venv` from the repo root, then rerun the command inside that environment.
+- Use the checkout-local virtual environment at `.venv` (repo root of the current checkout or worktree) for Python commands, tests, and tooling. Do not point at another checkout's `.venv` or any absolute machine-specific path.
+- Run Python through `./scripts/python.sh` (it execs `.venv/bin/python`) and tests through `./scripts/run_tests.sh`, instead of the system `python3`. Activating `.venv` (`source .venv/bin/activate`) is also fine.
+- If `.venv` is missing or stale (`./scripts/python.sh` exits with "was not found"), bootstrap it from the repo root with `./scripts/setup_env.sh .venv` (needs Python 3.11+; override with `PYTHON_BIN=...`), then rerun the command. Each new worktree needs its own bootstrap because `.venv/` is gitignored.
 
 ## Standing Claude CLI Review Approval
 
