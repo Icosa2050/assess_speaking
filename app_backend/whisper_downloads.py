@@ -93,7 +93,7 @@ class WhisperDownloadManager:
         self._update(job, status=JobStatus.RUNNING, stage="starting")
         try:
             self._download(model_size, progress_callback=lambda event: self._on_progress(job, event))
-        except Exception as exc:  # noqa: BLE001 - every failure must reach the polling client
+        except Exception as exc:  # quality: allow[broad-except] any failure must end the job, or the client polls forever
             detail = str(exc).strip() or exc.__class__.__name__
             logger.warning("Whisper model download failed for %s: %s", model_size, detail)
             self._update(
