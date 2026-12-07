@@ -76,21 +76,6 @@ const helperTextStyle = {
   lineHeight: 1.45,
 } as const;
 
-const stepperStyle = {
-  display: "grid",
-  gap: "0.75rem",
-  padding: "0.875rem",
-  borderRadius: "8px",
-  backgroundColor: "var(--color-surface-subtle)",
-  border: "1px solid var(--color-selected-border)",
-} as const;
-
-const stepListStyle = {
-  display: "grid",
-  gap: "0.5rem",
-  gridTemplateColumns: "repeat(auto-fit, minmax(8.75rem, 1fr))",
-} as const;
-
 const actionRowStyle = {
   display: "flex",
   flexWrap: "wrap",
@@ -130,6 +115,7 @@ const semanticAttributes = (id: string): Record<string, string> => ({
 const SETUP_ERRORS_ID = "setup-errors";
 const SETUP_SPEAKER_ERROR_ID = "setup-error-speaker-id";
 const SETUP_THEME_ERROR_ID = "setup-error-theme";
+const SETUP_LANGUAGE_ERROR_ID = "setup-error-practice-language";
 
 const isCefrLevel = (value: string): value is CefrLevel =>
   (CEFR_LEVELS as readonly string[]).includes(value);
@@ -204,9 +190,11 @@ export const ThemeForm = ({
 }) => {
   const speakerError = translate("setup.error_speaker_id");
   const themeError = translate("setup.error_theme");
+  const languageError = translate("setup.error_practice_language");
   const hasErrors = errors.length > 0;
   const hasSpeakerError = errors.includes(speakerError);
   const hasThemeError = errors.includes(themeError);
+  const hasLanguageError = errors.includes(languageError);
   const describedBy = (fieldErrorId?: string): string | undefined =>
     hasErrors ? [SETUP_ERRORS_ID, fieldErrorId].filter(Boolean).join(" ") : undefined;
   const speakerDescriptionId = "setup-speaker-id-help";
@@ -216,47 +204,10 @@ export const ThemeForm = ({
     .filter(Boolean)
     .join(" ");
   const themeDescribedBy = describedBy(hasThemeError ? SETUP_THEME_ERROR_ID : undefined);
-
-  const stepButtonStyle = (active: boolean) =>
-    ({
-      minHeight: "44px",
-      padding: "0.7rem 0.8rem",
-      borderRadius: "8px",
-      border: active ? "1px solid var(--color-selected-border)" : "1px solid var(--color-border-control)",
-      backgroundColor: active ? "var(--color-selected)" : "var(--color-surface)",
-      color: "var(--color-text)",
-      cursor: "pointer",
-      font: "inherit",
-      fontWeight: 700,
-      textAlign: "left",
-    }) as const;
+  const languageDescribedBy = describedBy(hasLanguageError ? SETUP_LANGUAGE_ERROR_ID : undefined);
 
   return (
-    <section style={sectionStyle}>
-      <div style={stepperStyle} {...semanticAttributes("setup.wizard")}>
-        <p style={helperTextStyle}>{translate("setup.wizard_intro")}</p>
-        <div style={stepListStyle}>
-          <button
-            type="button"
-            onClick={() => onSetupStepChange("learner")}
-            aria-current={setupStep === "learner" ? "step" : undefined}
-            style={stepButtonStyle(setupStep === "learner")}
-            {...semanticAttributes("setup.step_learner")}
-          >
-            1. {translate("setup.wizard_step_learner")}
-          </button>
-          <button
-            type="button"
-            onClick={() => onSetupStepChange("practice")}
-            aria-current={setupStep === "practice" ? "step" : undefined}
-            style={stepButtonStyle(setupStep === "practice")}
-            {...semanticAttributes("setup.step_practice")}
-          >
-            2. {translate("setup.wizard_step_practice")}
-          </button>
-        </div>
-      </div>
-
+    <section style={sectionStyle} {...semanticAttributes("setup.wizard")}>
       <h2
         style={{
           margin: 0,
@@ -296,7 +247,9 @@ export const ThemeForm = ({
                   ? SETUP_SPEAKER_ERROR_ID
                   : error === themeError
                     ? SETUP_THEME_ERROR_ID
-                    : `${SETUP_ERRORS_ID}-${index}`
+                    : error === languageError
+                      ? SETUP_LANGUAGE_ERROR_ID
+                      : `${SETUP_ERRORS_ID}-${index}`
               }
               key={`${error}-${index}`}
             >
@@ -307,7 +260,9 @@ export const ThemeForm = ({
       ) : null}
 
       <fieldset style={fieldsetStyle}>
-        <legend style={legendStyle}>{translate("setup.learner_profile_title")}</legend>
+        <legend style={legendStyle} {...semanticAttributes("setup.section_learner")}>
+          1. {translate("setup.learner_profile_title")}
+        </legend>
         <p style={groupBodyStyle}>{translate("setup.learner_profile_body")}</p>
 
         <label htmlFor="setup-speaker-id" style={labelStyle}>
@@ -326,6 +281,30 @@ export const ThemeForm = ({
         <p id={speakerDescriptionId} style={helperTextStyle}>
           {translate("setup.speaker_id_help")}
         </p>
+        <label htmlFor="setup-learning-language" style={labelStyle}>
+          <span>{translate("setup.practice_language_question")}</span>
+          <select
+            id="setup-learning-language"
+            value={selectedLanguage}
+            onChange={(event) => onSelectedLanguageChange(event.currentTarget.value)}
+            aria-describedby={languageDescribedBy}
+            aria-invalid={hasLanguageError}
+            required
+            style={controlStyle}
+            {...semanticAttributes("setup.learning_language")}
+          >
+            {selectedLanguage ? null : (
+              <option value="" disabled>
+                {translate("setup.practice_language_placeholder")}
+              </option>
+            )}
+            {availableLanguages.map((languageCode) => (
+              <option key={languageCode} value={languageCode}>
+                {languageLabelFor(languageCode)}
+              </option>
+            ))}
+          </select>
+        </label>
         <p
           style={{
             ...helperTextStyle,
@@ -355,38 +334,25 @@ export const ThemeForm = ({
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => onSetupStepChange("learner")}
-            style={secondaryButtonStyle}
-            {...semanticAttributes("setup.change_details")}
-          >
-            {translate("setup.change_details")}
-          </button>
+          <div style={actionRowStyle}>
+            <button
+              type="button"
+              onClick={onRecommendedStart}
+              style={secondaryButtonStyle}
+              {...semanticAttributes("setup.recommended_start")}
+            >
+              {translate("setup.recommended_start")}
+            </button>
+          </div>
         )}
       </fieldset>
 
       {setupStep === "practice" ? (
         <fieldset style={fieldsetStyle}>
-          <legend style={legendStyle}>{translate("setup.session_goal_title")}</legend>
+          <legend style={legendStyle} {...semanticAttributes("setup.section_practice")}>
+            2. {translate("setup.session_goal_title")}
+          </legend>
           <p style={groupBodyStyle}>{translate("setup.session_goal_body")}</p>
-
-          <label htmlFor="setup-learning-language" style={labelStyle}>
-            <span>{translate("setup.learning_language")}</span>
-            <select
-              id="setup-learning-language"
-              value={selectedLanguage}
-              onChange={(event) => onSelectedLanguageChange(event.currentTarget.value)}
-              style={controlStyle}
-              {...semanticAttributes("setup.learning_language")}
-            >
-              {availableLanguages.map((languageCode) => (
-                <option key={languageCode} value={languageCode}>
-                  {languageLabelFor(languageCode)}
-                </option>
-              ))}
-            </select>
-          </label>
 
           <label htmlFor="setup-cefr-level" style={labelStyle}>
             <span>{translate("setup.cefr")}</span>

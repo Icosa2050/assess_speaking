@@ -46,6 +46,9 @@ const mockedGetDiagnostics = vi.mocked(apiClient.getDiagnostics);
 const mockedGetReadiness = vi.mocked(apiClient.getReadiness);
 const mockedGetHistory = vi.mocked(apiClient.getHistory);
 const STORAGE_KEY = "assess-speaking.session-setup.theme-library";
+const PRACTICE_LANGUAGE = "Which language do you want to practise?";
+const choosePracticeLanguage = (languageCode: string) =>
+  fireEvent.change(screen.getByLabelText(PRACTICE_LANGUAGE), { target: { value: languageCode } });
 const createLocalStorageMock = () => {
   const store = new Map<string, string>();
 
@@ -72,8 +75,7 @@ describe("Session Setup route", () => {
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en", draftAdapter: adapter,
       appState: { draft: saved.setup, preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
     fireEvent.click(await screen.findByRole("button", { name: "Continue without resuming" }));
-    fireEvent.click(await screen.findByTestId("setup.change_details"));
-    fireEvent.click(screen.getByTestId("setup.recommended_start"));
+    fireEvent.click(await screen.findByTestId("setup.recommended_start"));
     fireEvent.click(await screen.findByRole("button", { name: "Start speaking" }));
     await waitFor(() => expect(adapter.replaceSetup).toHaveBeenCalledWith(expect.any(Object), saved));
     expect(adapter.discard).not.toHaveBeenCalled();
@@ -90,7 +92,8 @@ describe("Session Setup route", () => {
     const first = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en",
       draftAdapter: seedAdapter, appState: { draft: { speakerId: "Alex" },
         preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
-    fireEvent.click(await screen.findByTestId("setup.recommended_start"));
+    fireEvent.change(await screen.findByLabelText(PRACTICE_LANGUAGE), { target: { value: "it" } });
+    fireEvent.click(screen.getByTestId("setup.recommended_start"));
     // Readiness can still be pending after the practice step appears.
     fireEvent.click(await screen.findByRole("button", { name: "Start speaking" }));
     await waitFor(() => expect(seedAdapter.saveSetup).toHaveBeenCalledOnce());
@@ -128,8 +131,7 @@ describe("Session Setup route", () => {
       appState: { draft: setup, preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     fireEvent.click(await screen.findByRole("link", { name: "Session Setup" }));
-    fireEvent.click(await screen.findByTestId("setup.change_details"));
-    fireEvent.click(screen.getByTestId("setup.recommended_start"));
+    fireEvent.click(await screen.findByTestId("setup.recommended_start"));
     fireEvent.click(await screen.findByRole("button", { name: "Start speaking" }));
     await waitFor(() => expect(adapter.replaceSetup).toHaveBeenCalledOnce());
     expect(adapter.replaceSetup.mock.calls[0][0]).toMatchObject({
@@ -236,9 +238,14 @@ describe("Session Setup route", () => {
       de: { label: "Deutsch", themes: [{ title: "Gespeichertes Thema", level: "B1", task_family: "free_monologue" }] },
     }));
     rerender(<AppFrame />);
-    const language = await screen.findByLabelText("Learning language") as HTMLSelectElement;
-    expect(within(language).getAllByRole("option").map((option) => option.textContent)).toEqual(["English", "Italiano"]);
+    const language = await screen.findByLabelText(PRACTICE_LANGUAGE) as HTMLSelectElement;
+    // The saved German draft is not offered, so the learner is asked instead of being given a guess.
+    expect(within(language).getAllByRole("option").map((option) => option.textContent))
+      .toEqual(["Choose a language", "English", "Italiano"]);
+    expect(language).toHaveValue("");
+    choosePracticeLanguage("en");
     expect(language).toHaveValue("en");
+    expect(within(language).getAllByRole("option")).toHaveLength(2);
     expect(screen.getByLabelText("Theme")).toHaveValue("My last trip abroad");
     expect(screen.queryAllByText("Meine letzte Reise ins Ausland")).toHaveLength(0);
     expect(screen.queryByText("Gespeichertes Thema")).not.toBeInTheDocument();
@@ -305,7 +312,16 @@ describe("Session Setup route", () => {
 
     const wizard = await screen.findByTestId("setup.wizard");
     expect(wizard).toHaveAttribute("data-semantic-id", "setup.wizard");
-    expect(screen.getByTestId("setup.step_learner")).toHaveAttribute("aria-current", "step");
+    // One form with numbered sections, not tab-like step buttons.
+    expect(within(wizard).queryByRole("button", { name: /Learner basics|Practice details/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId("setup.section_learner")).toHaveTextContent("1. Learner basics");
+    expect(screen.queryByTestId("setup.section_practice")).not.toBeInTheDocument();
+    // An English-interface learner who has chosen nothing is asked, not handed an Italian task.
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveValue("");
+    expect(screen.getByTestId("setup.recommendation_hint")).toHaveTextContent(
+      "Choose your practice language to see a recommended starter.",
+    );
+    expect(screen.queryByText(/Il mio ultimo viaggio/)).not.toBeInTheDocument();
     expect(screen.getByTestId("setup.recommended_start")).toHaveAttribute(
       "data-semantic-id",
       "setup.recommended_start",
@@ -323,12 +339,28 @@ describe("Session Setup route", () => {
       target: { value: "maria" },
     });
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose the language you want to practise.");
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveAttribute(
+      "aria-describedby",
+      expect.stringContaining("setup-error-practice-language"),
+    );
+    expect(screen.queryByTestId("setup.section_practice")).not.toBeInTheDocument();
 
-    expect(screen.getByTestId("setup.step_practice")).toHaveAttribute("aria-current", "step");
-    expect(screen.getByLabelText("Learning language")).toHaveValue("it");
+    choosePracticeLanguage("en");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByTestId("setup.recommendation_hint")).toHaveTextContent(
+      "Recommended starter: English · B1 · 90 s",
+    );
+    fireEvent.click(screen.getByTestId("setup.recommended_start"));
+
+    expect(screen.getByTestId("setup.section_practice")).toHaveTextContent("2. Practice details");
+    expect(screen.getByTestId("setup.section_learner")).toBeVisible();
+    expect(screen.queryByTestId("setup.customize_details")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveValue("en");
     expect(screen.getByLabelText("Level for this practice")).toHaveValue("B1");
     expect(screen.getByLabelText("Speaking time goal")).toHaveValue("90");
-    expect(screen.getByLabelText("Theme")).toHaveValue("Il mio ultimo viaggio all'estero");
+    expect(screen.getByLabelText("Theme")).toHaveValue("My last trip abroad");
     expect(screen.queryByLabelText("Save this topic for reuse")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Today's speaking brief" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Your practice summary" })).toBeVisible();
@@ -347,10 +379,26 @@ describe("Session Setup route", () => {
     });
 
     expect(store.getState().draft.speakerId).toBe("maria");
-    expect(store.getState().draft.learningLanguage).toBe("it");
+    expect(store.getState().draft.learningLanguage).toBe("en");
     expect(store.getState().draft.cefrLevel).toBe("B1");
-    expect(store.getState().draft.themeLabel).toBe("Il mio ultimo viaggio all'estero");
+    expect(store.getState().draft.themeLabel).toBe("My last trip abroad");
     expect(store.getState().draft.durationSec).toBe(90);
+    expect(window.localStorage.getItem("assess-speaking.session-setup.practice-language")).toBe("en");
+  });
+
+  it("preselects the last-used practice language for the next session", async () => {
+    const { rerender } = renderWithProviders(<></>, {
+      initialEntries: ["/session-setup"],
+      locale: "de",
+      appState: { preferences: { activeConnectionId: "conn-primary", setupComplete: true } },
+    });
+    window.localStorage.setItem("assess-speaking.session-setup.practice-language", "en");
+    rerender(<AppFrame />);
+
+    const language = await screen.findByLabelText("Welche Sprache möchtest du üben?");
+    expect(language).toHaveValue("en");
+    expect(within(language).queryByRole("option", { name: "Sprache auswählen" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("setup.recommendation_hint")).toHaveTextContent("Empfohlener Start: English · B1 · 90 s");
   });
 
   it("does not call cloud transcription ready without its selected Groq account", async () => {
@@ -373,6 +421,7 @@ describe("Session Setup route", () => {
     });
 
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
+    choosePracticeLanguage("it");
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
     await waitFor(() => expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Device setup needed"));
     expect(screen.queryByText("Your checks are ready")).not.toBeInTheDocument();
@@ -392,6 +441,7 @@ describe("Session Setup route", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en" });
 
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
+    choosePracticeLanguage("it");
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
     expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Device setup needed");
     expect(screen.queryByRole("button", { name: "Start speaking" })).not.toBeInTheDocument();
@@ -411,6 +461,7 @@ describe("Session Setup route", () => {
     });
 
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
+    choosePracticeLanguage("it");
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
     await waitFor(() => expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Device setup needed"));
     expect(screen.queryByRole("button", { name: "Start speaking" })).not.toBeInTheDocument();
@@ -450,8 +501,7 @@ describe("Session Setup route", () => {
       },
     });
 
-    fireEvent.click(await screen.findByTestId("setup.change_details"));
-    fireEvent.click(screen.getByTestId("setup.recommended_start"));
+    fireEvent.click(await screen.findByTestId("setup.recommended_start"));
 
     expect(screen.getByLabelText("Level for this practice")).toHaveValue("B1");
     expect(screen.getByLabelText("Theme")).toHaveValue("My last trip abroad");
@@ -525,7 +575,7 @@ describe("Session Setup route", () => {
 
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
 
-    expect(screen.getByLabelText("Learning language")).toHaveValue("en");
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveValue("en");
     expect(screen.getByLabelText("Level for this practice")).toHaveValue("B1");
     expect(screen.getByLabelText("Theme")).toHaveValue("My last trip abroad");
     fireEvent.click(await screen.findByRole("button", { name: "Start speaking" }));
@@ -590,12 +640,16 @@ describe("Session Setup route", () => {
     });
 
     expect(screen.getByTestId("setup.recommendation_hint")).toHaveTextContent(
+      "Choose your practice language to see a recommended starter.",
+    );
+    choosePracticeLanguage("it");
+    expect(screen.getByTestId("setup.recommendation_hint")).toHaveTextContent(
       "Recommended starter: Italiano · B1 · 90 s",
     );
 
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
 
-    expect(screen.getByLabelText("Learning language")).toHaveValue("it");
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveValue("it");
     expect(screen.getByLabelText("Theme")).toHaveValue("Il mio ultimo viaggio all'estero");
   });
 
@@ -619,7 +673,7 @@ describe("Session Setup route", () => {
       target: { value: "bern" },
     });
     fireEvent.click(screen.getByTestId("setup.customize_details"));
-    fireEvent.change(screen.getByLabelText("Learning language"), {
+    fireEvent.change(screen.getByLabelText(PRACTICE_LANGUAGE), {
       target: { value: "en" },
     });
     fireEvent.change(screen.getByLabelText("Level for this practice"), {
@@ -676,7 +730,7 @@ describe("Session Setup route", () => {
       target: { value: "alex" },
     });
     fireEvent.click(screen.getByTestId("setup.customize_details"));
-    fireEvent.change(screen.getByLabelText("Learning language"), {
+    fireEvent.change(screen.getByLabelText(PRACTICE_LANGUAGE), {
       target: { value: "en" },
     });
     fireEvent.click(screen.getByTestId("setup.advanced_topic"));
@@ -743,7 +797,7 @@ describe("Session Setup route", () => {
       target: { value: "alex" },
     });
     fireEvent.click(screen.getByTestId("setup.customize_details"));
-    fireEvent.change(screen.getByLabelText("Learning language"), {
+    fireEvent.change(screen.getByLabelText(PRACTICE_LANGUAGE), {
       target: { value: "en" },
     });
     const visibleLibraryTheme = String((screen.getByLabelText("Theme") as HTMLSelectElement).value);
@@ -791,6 +845,14 @@ describe("Session Setup route", () => {
     fireEvent.click(screen.getByTestId("setup.advanced_topic"));
     fireEvent.click(await screen.findByRole("button", { name: "Start speaking" }));
 
+    const languageAlert = await screen.findByRole("alert");
+    expect(languageAlert).toHaveTextContent("Learner name or nickname is required.");
+    expect(languageAlert).toHaveTextContent("Choose the language you want to practise.");
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveAttribute("aria-invalid", "true");
+
+    choosePracticeLanguage("it");
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveAttribute("aria-invalid", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Start speaking" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Learner name or nickname is required.");
     expect(alert).toHaveTextContent("Choose or enter a theme.");
@@ -827,6 +889,7 @@ describe("Session Setup route", () => {
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), {
       target: { value: "alex" },
     });
+    choosePracticeLanguage("it");
     fireEvent.click(screen.getByTestId("setup.customize_details"));
     fireEvent.change(screen.getByLabelText("Level for this practice"), {
       target: { value: "Z9" },

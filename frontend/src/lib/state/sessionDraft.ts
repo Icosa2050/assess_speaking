@@ -130,8 +130,8 @@ export const buildSessionDraft = (
 ): SessionDraft => ({
   sessionId: overrides.sessionId ?? createDraftSessionId(),
   speakerId: overrides.speakerId ?? "",
-  learningLanguage: overrides.learningLanguage ?? "it",
-  learningLanguageLabel: overrides.learningLanguageLabel ?? "Italiano",
+  learningLanguage: overrides.learningLanguage ?? "",
+  learningLanguageLabel: overrides.learningLanguageLabel ?? "",
   cefrLevel: overrides.cefrLevel ?? "B1",
   themeId: overrides.themeId ?? "",
   themeLabel: overrides.themeLabel ?? "",

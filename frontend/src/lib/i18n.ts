@@ -210,6 +210,10 @@ export const createTranslator =
   (key: string, vars?: Record<string, string | number>): string =>
     t(key, { locale, vars });
 
+/** A UI language's own name ("Deutsch", "Français"), so learners can find it in any interface language. */
+export const uiLocaleNativeName = (locale: UiLocale): string =>
+  t(`locale.${locale}`, { locale, fallback: locale.toUpperCase() });
+
 export const flattenLocaleKeys = (mapping: LocaleTree, prefix = ""): Set<string> => {
   const keys = new Set<string>();
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { flattenLocaleKeys, loadLocaleMessages, t } from "@/lib/i18n";
+import { flattenLocaleKeys, loadLocaleMessages, t, uiLocaleNativeName } from "@/lib/i18n";
 import { SUPPORTED_UI_LOCALES } from "@/lib/state/sessionDraft";
 
 const placeholders = (text: string) =>
@@ -36,6 +36,25 @@ describe("translation catalog integrity", () => {
       for (const key of ["draft.privacy", "draft.saved_on_mac", "draft.submit_uncertain"] as const) {
         expect(t(key, { locale, vars: { detail: "error" } }), `${locale}:${key}`).toContain(submit);
       }
+    }
+  });
+
+  it("names every interface language in its own language", () => {
+    expect(SUPPORTED_UI_LOCALES.map(uiLocaleNativeName)).toEqual([
+      "English",
+      "Deutsch",
+      "Español",
+      "Français",
+      "Italiano",
+    ]);
+  });
+
+  it("translates the timed rehearsal workflow instead of falling back to English", () => {
+    const rehearsalKeys = [...englishKeys].filter((key) => key.startsWith("rehearsal."));
+    expect(rehearsalKeys.length).toBeGreaterThan(40);
+    for (const locale of SUPPORTED_UI_LOCALES.filter((candidate) => candidate !== "en")) {
+      const untranslated = rehearsalKeys.filter((key) => t(key, { locale }) === t(key, { locale: "en" }));
+      expect(untranslated, locale).toEqual([]);
     }
   });
 

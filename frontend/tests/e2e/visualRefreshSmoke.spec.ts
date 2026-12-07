@@ -354,6 +354,7 @@ test("report finalization marks Coach complete and Finalizing current", async ({
   await page.goto("/");
   await page.getByTestId("home.start_new").click();
   await page.getByTestId("setup.speaker_id").fill("finalize-test");
+  await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
   await page.getByTestId("setup.continue").click();
   await attachAudio(page);
@@ -410,6 +411,7 @@ test("assessment wait explains a stall and recovers without a second upload", as
   await page.goto("/");
   await page.getByTestId("home.start_new").click();
   await page.getByTestId("setup.speaker_id").fill("wait-test");
+  await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
   await page.getByTestId("setup.continue").click();
   await attachAudio(page);
@@ -481,6 +483,7 @@ test("cancelled upload keeps local media without claiming a lost confirmation", 
   await page.goto("/");
   await page.getByTestId("home.start_new").click();
   await page.getByTestId("setup.speaker_id").fill("upload-abort-test");
+  await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
   await page.getByTestId("setup.continue").click();
   await attachAudio(page);
@@ -630,6 +633,7 @@ test("renders primary visual-refresh artifacts without serif typography", async 
   await expect(page.getByTestId("setup.recommended_start")).toBeVisible();
   await expectMobileRouteAudit(page, "visual-refresh-smoke-session-setup-mobile.png");
   await page.getByTestId("setup.speaker_id").fill(speakerId);
+  await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
   await expect(page.getByTestId("setup.runtime_callout")).toContainText("Continue to the recording step");
   await expect(page.getByTestId("setup.continue")).toHaveText("Start speaking");
@@ -814,6 +818,7 @@ test("system default and explicit themes keep the journal card usable at desktop
   await page.goto("/");
   await page.getByTestId("home.start_new").click();
   await page.getByTestId("setup.speaker_id").fill(speakerId);
+  await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
   await page.getByTestId("setup.continue").click();
   await expect(page).toHaveURL(/\/speak$/);
@@ -840,6 +845,7 @@ test("system default and explicit themes keep the journal card usable at desktop
     await captureScreenshot(page, `migration-form-${suffix}`);
 
     await speaker.fill(speakerId);
+    await page.getByTestId("setup.learning_language").selectOption("it");
     await page.getByTestId("setup.recommended_start").click();
     await page.getByTestId("setup.continue").click();
     const recordMode = page.getByTestId("speak.input_mode_record");
@@ -1400,6 +1406,7 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
     await page.getByTestId("home.start_new").click();
     await audit("session-setup", theme);
     await page.getByTestId("setup.speaker_id").fill(speakerId);
+    await page.getByTestId("setup.learning_language").selectOption("it");
     await page.getByTestId("setup.recommended_start").click();
     await page.getByTestId("setup.continue").click();
     await audit("speak", theme);

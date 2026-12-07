@@ -103,6 +103,7 @@ test(`${entry}-started recording requires the setup sample and playback confirma
   await expect(page.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuenow", "80");
   await page.getByTestId("home.start_new").click();
   await page.getByTestId("setup.speaker_id").fill("microphone-browser-test");
+  await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
   await page.getByTestId("setup.continue").click();
   if (entry === "drawer") {

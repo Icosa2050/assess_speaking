@@ -380,6 +380,7 @@ test.describe("review and history replacement flow", () => {
     await page.getByTestId("home.start_new").click();
     await expect(page).toHaveURL(/\/session-setup$/);
     await page.getByTestId("setup.speaker_id").fill("playwright-review-history");
+    await page.getByTestId("setup.learning_language").selectOption("it");
     await page.getByTestId("setup.recommended_start").click();
     await page.getByTestId("setup.continue").click();
     await expect(page).toHaveURL(/\/speak$/);

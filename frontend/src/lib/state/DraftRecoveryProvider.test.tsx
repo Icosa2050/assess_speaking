@@ -17,7 +17,7 @@ const bytes = new TextEncoder().encode("finalized browser audio");
 const digest = createHash("sha256").update(bytes).digest("hex");
 const draft = (): SavedDraft => ({
   version: 1, draftId: "a".repeat(32), speakerId: "alex",
-  setup: buildSessionDraft({ speakerId: "Alex", themeId: "trip", themeLabel: "Describe a trip", promptText: "Tell us about a trip." }),
+  setup: buildSessionDraft({ speakerId: "Alex", learningLanguage: "it", themeId: "trip", themeLabel: "Describe a trip", promptText: "Tell us about a trip." }),
   createdAt: Date.now() - 1000, updatedAt: Date.now(), expiresAt: Date.now() + 86400000,
   revision: 2, status: "take_ready",
   take: { mediaId: "b".repeat(32), originalFilename: "take.webm", mime: "audio/webm", size: bytes.length,

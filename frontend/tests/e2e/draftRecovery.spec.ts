@@ -153,6 +153,7 @@ const backend = async (page: Page, requests: Requests) => {
 const save = async (page: Page) => {
   await page.goto("/session-setup");
   await page.getByTestId("setup.speaker_id").fill("Alex");
+  await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
   await page.getByTestId("setup.continue").click();
   await page.getByTestId("speak.input_mode_upload").click();
