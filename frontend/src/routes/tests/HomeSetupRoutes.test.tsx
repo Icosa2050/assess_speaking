@@ -38,6 +38,12 @@ import { AppFrame } from "@/App";
 import { practiceReadinessPercent } from "@/routes/HomeRoute";
 import { draftAdapterFixture } from "@/test/draftAdapterFixture";
 
+// Poll the Whisper download status quickly so download tests do not wait 1.5 s per poll.
+vi.mock("@/lib/query/queryClient", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/query/queryClient")>();
+  return { ...actual, pollingIntervals: { ...actual.pollingIntervals, liveMs: 20 } };
+});
+
 const mockedGetRuntime = vi.mocked(apiClient.getRuntime);
 const mockedGetDiagnostics = vi.mocked(apiClient.getDiagnostics);
 const mockedGetReadiness = vi.mocked(apiClient.getReadiness);
@@ -46,6 +52,14 @@ const mockedGetWhisperModelStatus = vi.mocked(apiClient.getWhisperModelStatus);
 const mockedPostWhisperModelDownload = vi.mocked(apiClient.postWhisperModelDownload);
 const mockedPostRuntimeSettingsTestConnection = vi.mocked(apiClient.postRuntimeSettingsTestConnection);
 const mockedPutRuntimeSettings = vi.mocked(apiClient.putRuntimeSettings);
+
+// The download route starts a background job; the status route later reports it finished.
+const whisperDownload = (status: "running" | "completed") => ({
+  status, stage: status === "running" ? "downloading" : "ready",
+  downloaded_bytes: status === "running" ? 100 : 400, total_bytes: 400, completed_files: 0, total_files: 4,
+  progress: status === "running" ? 0.25 : 1, error: null, started_at: null, updated_at: null,
+});
+const DOWNLOAD_POLL_WAIT = { timeout: 2_000 };
 
 const optionalTutorReadiness = () => {
   const response = readinessWith("ai_tutor", "not_configured");
@@ -964,11 +978,12 @@ describe("Home and Runtime Setup routes", () => {
       })
       .mockResolvedValue({
         model: "small", repo_id: "systran/faster-whisper-small", cached: true, cached_path: "/tmp/small",
-        recommended: true, recommendation_reason: "Practice tier",
+        recommended: true, recommendation_reason: "Practice tier", download: whisperDownload("completed"),
       });
     mockedPostWhisperModelDownload.mockImplementation(async () => {
       mockedGetReadiness.mockResolvedValue(readyReadiness);
-      return { model: "small", repo_id: "systran/faster-whisper-small", cached: true, cached_path: "/tmp/small", recommended: true, recommendation_reason: "Practice tier" };
+      return { model: "small", repo_id: "systran/faster-whisper-small", cached: false, cached_path: "",
+        recommended: true, recommendation_reason: "Practice tier", download: whisperDownload("running") };
     });
 
     renderWithProviders(<AppFrame />, {
@@ -978,7 +993,8 @@ describe("Home and Runtime Setup routes", () => {
     const speech = await screen.findByTestId("runtime_setup.setup_guide.speech_recognition");
     await waitFor(() => expect(speech).toHaveAttribute("data-status", "setup"));
     fireEvent.click(screen.getByTestId("runtime_setup.download_model"));
-    await waitFor(() => expect(speech).toHaveAttribute("data-status", "ready"));
+    expect(await screen.findByRole("progressbar", { name: "Whisper model download progress" })).toBeInTheDocument();
+    await waitFor(() => expect(speech).toHaveAttribute("data-status", "ready"), DOWNLOAD_POLL_WAIT);
     expect(mockedGetDiagnostics).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("button", { name: "Choose a practice task" }));
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
@@ -1013,11 +1029,12 @@ describe("Home and Runtime Setup routes", () => {
       model, repo_id: `systran/faster-whisper-${model}`, cached: model === "medium" && mediumCached,
       cached_path: model === "medium" && mediumCached ? "/tmp/medium" : "",
       recommended: true, recommendation_reason: "Practice tier",
+      download: model === "medium" && mediumCached ? whisperDownload("completed") : null,
     }));
     mockedPostWhisperModelDownload.mockImplementation(async (model) => {
       mediumCached = true;
-      return { model, repo_id: `systran/faster-whisper-${model}`, cached: true,
-        cached_path: "/tmp/medium", recommended: true, recommendation_reason: "Practice tier" };
+      return { model, repo_id: `systran/faster-whisper-${model}`, cached: false,
+        cached_path: "", recommended: true, recommendation_reason: "Practice tier", download: whisperDownload("running") };
     });
     mockedPutRuntimeSettings.mockImplementation(async (request) => {
       savedModel = request.whisper_model;
@@ -1034,7 +1051,7 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.change(screen.getByLabelText("Whisper model"), { target: { value: "medium" } });
     expect(screen.getByText(/Practice still uses the saved speech model/)).toHaveTextContent("medium");
     fireEvent.click(screen.getByTestId("runtime_setup.download_model"));
-    await waitFor(() => expect(screen.getByTestId("runtime_setup.whisper_status")).toHaveTextContent("/tmp/medium"));
+    await waitFor(() => expect(screen.getByTestId("runtime_setup.whisper_status")).toHaveTextContent("/tmp/medium"), DOWNLOAD_POLL_WAIT);
     expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("medium");
     expect(speech).toHaveAttribute("data-status", "setup");
     expect(screen.queryByRole("button", { name: "Choose a practice task" })).not.toBeInTheDocument();

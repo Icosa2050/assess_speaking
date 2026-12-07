@@ -6,12 +6,14 @@ import { SavedConnectionsPanel } from "@/components/settings/SavedConnectionsPan
 import { Button } from "@/components/ui/Button";
 import { JournalPanel } from "@/components/settings/JournalPanel";
 import { SupportPanel } from "@/components/settings/SupportPanel";
+import { WhisperDownloadProgress } from "@/components/setup/WhisperDownloadProgress";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
+import { useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore } from "@/lib/state/appStore";
 import { SUPPORTED_UI_LOCALES, type UiLocale } from "@/lib/state/sessionDraft";
 import tauriConfig from "../../src-tauri/tauri.conf.json";
@@ -93,7 +95,6 @@ export const SettingsRoute = () => {
   const [selectedWhisperModel, setSelectedWhisperModel] = useState("small");
   const [connectionMessage, setConnectionMessage] = useState("");
   const [preferencesMessage, setPreferencesMessage] = useState("");
-  const [whisperMessage, setWhisperMessage] = useState("");
   const [licensesOpen, setLicensesOpen] = useState(false);
   const [licensesText, setLicensesText] = useState("");
   const [licensesLoading, setLicensesLoading] = useState(false);
@@ -104,11 +105,9 @@ export const SettingsRoute = () => {
   const runtimeQuery = useQuery({ queryKey: queryKeys.runtime, queryFn: () => apiClient.getRuntime() });
   const runtimeSettingsQuery = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
   const readinessQuery = useReadiness();
-  const whisperStatusQuery = useQuery({
-    queryKey: ["runtime", "whisper", selectedWhisperModel],
-    queryFn: () => apiClient.getWhisperModelStatus(selectedWhisperModel),
-    enabled: Boolean(selectedWhisperModel),
-  });
+  const whisperDownload = useWhisperModelDownload(selectedWhisperModel);
+  const whisperStatusQuery = whisperDownload.statusQuery;
+  const whisperDownloadView = whisperDownload.view;
 
   useEffect(() => { setCurrentPage("settings"); }, [setCurrentPage]);
   useEffect(() => {
@@ -219,22 +218,14 @@ export const SettingsRoute = () => {
       setConnectionMessage(translate("settings.delete_failed", { detail }));
     } finally { setIsBusy(false); }
   };
-  const handleDownloadModel = async () => {
-    setIsBusy(true);
-    setWhisperMessage("");
-    try {
-      const status = await apiClient.postWhisperModelDownload(selectedWhisperModel);
-      setWhisperMessage(translate("settings.whisper_downloaded", { path: status.cached_path || status.model }));
-      await queryClient.invalidateQueries({ queryKey: ["runtime", "whisper", selectedWhisperModel] });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
-    } catch (caught) {
-      const detail = caught instanceof Error ? caught.message : String(caught);
-      setWhisperMessage(translate("settings.whisper_download_failed", { detail }));
-    } finally { setIsBusy(false); }
-  };
-  const whisperStatusMessage = whisperStatusQuery.data?.cached
-    ? translate("settings.whisper_cached", { path: whisperStatusQuery.data.cached_path })
-    : whisperMessage || translate("settings.whisper_not_cached");
+  const whisperStatusMessage =
+    whisperDownloadView.phase === "failed"
+      ? translate("settings.whisper_download_failed", { detail: whisperDownloadView.errorDetail })
+      : whisperDownloadView.phase === "ready"
+        ? translate("settings.whisper_downloaded", { path: whisperStatusQuery.data?.cached_path || selectedWhisperModel })
+        : whisperStatusQuery.data?.cached
+          ? translate("settings.whisper_cached", { path: whisperStatusQuery.data.cached_path })
+          : translate("settings.whisper_not_cached");
   const openLicenses = async () => {
     if (licensesOpen) { setLicensesOpen(false); return; }
     setLicensesOpen(true);
@@ -354,19 +345,34 @@ export const SettingsRoute = () => {
         </Button>
         {preferencesMessage ? <p role="status">{preferencesMessage}</p> : null}
 
-        <p style={{ margin: 0, lineHeight: 1.55, color: whisperStatusQuery.data?.cached ? "var(--color-success)" : "var(--color-warning)" }}>
+        <p
+          role={whisperDownloadView.phase === "failed" ? "alert" : undefined}
+          style={{
+            margin: 0,
+            lineHeight: 1.55,
+            color:
+              whisperDownloadView.phase === "failed"
+                ? "var(--color-error)"
+                : whisperStatusQuery.data?.cached
+                  ? "var(--color-success)"
+                  : "var(--color-warning)",
+          }}
+        >
           {whisperStatusMessage}
         </p>
+        <WhisperDownloadProgress view={whisperDownloadView} translate={translate} locale={locale} />
 
         <button
           type="button"
-          disabled={isBusy}
+          disabled={isBusy || whisperDownload.isBusy}
           onClick={() => {
-            void handleDownloadModel();
+            void whisperDownload.start();
           }}
           style={{ ...actionButtonStyle, width: "fit-content" }}
         >
-          {translate("settings.whisper_download")}
+          {whisperDownloadView.phase === "failed"
+            ? translate("runtime_setup.whisper_download_retry")
+            : translate("settings.whisper_download")}
         </button>
 
         <div

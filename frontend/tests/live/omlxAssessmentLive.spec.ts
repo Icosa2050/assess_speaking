@@ -39,9 +39,15 @@ test("transcribes Italian audio, gets oMLX feedback, and reloads the saved histo
   expect(whisperResponse.ok()).toBeTruthy();
   let whisperStatus = await whisperResponse.json();
   if (!whisperStatus.cached && process.env.OMLX_E2E_DOWNLOAD_WHISPER === "1") {
-    const download = await request.post(`${whisperUrl}/download`, { timeout: 600_000 });
-    expect(download.ok(), "Whisper model download must complete").toBeTruthy();
-    whisperStatus = await download.json();
+    // The route starts a background download; poll the status route until the job finishes.
+    const download = await request.post(`${whisperUrl}/download`);
+    expect(download.ok(), "Whisper model download must start").toBeTruthy();
+    await expect.poll(async () => {
+      whisperStatus = await (await request.get(whisperUrl)).json();
+      return whisperStatus.download?.status;
+    }, { timeout: 600_000, intervals: [2_000] }).toMatch(/^(completed|failed)$/);
+    expect(whisperStatus.download?.status,
+      `Whisper model download failed: ${whisperStatus.download?.error?.detail ?? ""}`).toBe("completed");
   }
   expect(whisperStatus.cached,
     "Whisper is missing; set OMLX_E2E_DOWNLOAD_WHISPER=1 for the first run").toBe(true);

@@ -171,6 +171,19 @@ export interface RuntimeConnectionTestResponse {
   content_preview: string;
 }
 
+export interface WhisperModelDownloadState {
+  status: JobStatus;
+  stage: string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  completed_files: number;
+  total_files: number;
+  progress: number | null;
+  error: ErrorResponse | null;
+  started_at: string | null;
+  updated_at: string | null;
+}
+
 export interface WhisperModelStatusResponse {
   model: string;
   repo_id: string;
@@ -178,6 +191,8 @@ export interface WhisperModelStatusResponse {
   cached_path: string;
   recommended: boolean;
   recommendation_reason: string;
+  /** Background download job; absent until a download has been started in this backend session. */
+  download?: WhisperModelDownloadState | null;
 }
 
 export interface ErrorResponse {
