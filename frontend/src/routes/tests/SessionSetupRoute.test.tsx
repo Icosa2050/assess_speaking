@@ -321,6 +321,10 @@ describe("Session Setup route", () => {
     expect(screen.getByTestId("setup.recommendation_hint")).toHaveTextContent(
       "Choose your practice language to see a recommended starter.",
     );
+    // DESIGN.md: the action that starts practice is the filled primary button, not a pale tint.
+    expect(screen.getByTestId("setup.recommended_start").className).toContain("primary");
+    expect(screen.getByTestId("setup.recommended_start")).not.toHaveAttribute("style");
+    expect(screen.getByTestId("setup.customize_details").className).toContain("secondary");
     expect(screen.queryByText(/Il mio ultimo viaggio/)).not.toBeInTheDocument();
     expect(screen.getByTestId("setup.recommended_start")).toHaveAttribute(
       "data-semantic-id",
@@ -357,6 +361,9 @@ describe("Session Setup route", () => {
     expect(screen.getByTestId("setup.section_practice")).toHaveTextContent("2. Practice details");
     expect(screen.getByTestId("setup.section_learner")).toBeVisible();
     expect(screen.queryByTestId("setup.customize_details")).not.toBeInTheDocument();
+    // Once details are open, only the continue action stays primary.
+    expect(screen.getByTestId("setup.continue").className).toContain("primary");
+    expect(screen.getByTestId("setup.recommended_start").className).toContain("secondary");
     expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveValue("en");
     expect(screen.getByLabelText("Level for this practice")).toHaveValue("B1");
     expect(screen.getByLabelText("Speaking time goal")).toHaveValue("90");

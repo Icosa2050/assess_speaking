@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/Button";
 import { CEFR_LEVELS, DURATION_OPTIONS, type CefrLevel, type DurationOption } from "@/lib/state/sessionDraft";
 
 export interface ThemeOption {
@@ -81,30 +82,6 @@ const actionRowStyle = {
   flexWrap: "wrap",
   gap: "0.75rem",
   alignItems: "center",
-} as const;
-
-const secondaryButtonStyle = {
-  minHeight: "44px",
-  padding: "0.75rem 0.95rem",
-  borderRadius: "8px",
-  border: "1px solid var(--color-border-control)",
-  backgroundColor: "var(--color-surface)",
-  color: "var(--color-text)",
-  fontWeight: 700,
-  font: "inherit",
-  cursor: "pointer",
-} as const;
-
-const primaryButtonStyle = {
-  minHeight: "44px",
-  padding: "0.875rem 1rem",
-  borderRadius: "8px",
-  border: "1px solid var(--color-selected-border)",
-  backgroundColor: "var(--color-selected)",
-  color: "var(--color-text)",
-  fontWeight: 700,
-  font: "inherit",
-  cursor: "pointer",
 } as const;
 
 const semanticAttributes = (id: string): Record<string, string> => ({
@@ -316,33 +293,30 @@ export const ThemeForm = ({
         </p>
         {setupStep === "learner" ? (
           <div style={actionRowStyle}>
-            <button
-              type="button"
+            <Button
+              variant="primary"
               onClick={onRecommendedStart}
-              style={primaryButtonStyle}
               {...semanticAttributes("setup.recommended_start")}
             >
               {translate("setup.recommended_start")}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
               onClick={() => onSetupStepChange("practice")}
-              style={secondaryButtonStyle}
               {...semanticAttributes("setup.customize_details")}
             >
               {translate("setup.customize_details")}
-            </button>
+            </Button>
           </div>
         ) : (
           <div style={actionRowStyle}>
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={onRecommendedStart}
-              style={secondaryButtonStyle}
               {...semanticAttributes("setup.recommended_start")}
             >
               {translate("setup.recommended_start")}
-            </button>
+            </Button>
           </div>
         )}
       </fieldset>
@@ -496,14 +470,13 @@ export const ThemeForm = ({
       ) : null}
 
       {setupStep === "practice" ? (
-        <button
-          type="button"
+        <Button
+          variant="primary"
           onClick={onSubmit}
-          style={primaryButtonStyle}
           {...semanticAttributes("setup.continue")}
         >
           {primaryActionLabel}
-        </button>
+        </Button>
       ) : null}
     </section>
   );
