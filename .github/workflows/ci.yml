@@ -35,6 +35,10 @@ jobs:
       - name: Run backend rollout quality checks
         run: python scripts/check_quality.py
 
+      - name: Require resolved and integrity for every npm lockfile entry
+        timeout-minutes: 1
+        run: python scripts/check_npm_lockfile.py
+
       - name: Run duplication checks
         timeout-minutes: 3
         run: |
