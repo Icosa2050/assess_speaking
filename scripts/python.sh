@@ -10,7 +10,7 @@ if [[ ! -x "${VENV_PYTHON}" ]]; then
 error: ${VENV_PYTHON} was not found.
 
 Create the project virtual environment first:
-  ./scripts/setup_env.sh
+  ./scripts/setup_env.sh .venv
 EOF
   exit 1
 fi

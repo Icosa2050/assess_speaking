@@ -29,7 +29,7 @@ Known remaining CodeRabbit review coverage:
 - `branding`
 - `corpora`
 - `.github`
-- root files such as `.env.example`, `.gitignore`, `README.md`, `requirements.txt`, `assess_speaking.py`, `streamlit_app.py`, and `assess_core`
+- root files such as `.env.example` (since removed), `.gitignore`, `README.md`, `requirements.txt`, `assess_speaking.py`, `streamlit_app.py`, and `assess_core`
 
 This plan turns the reviewed findings into implementation slices. Each slice is file-based and touches no more than four files, matching the repo instructions. CodeRabbit severity is used as an input, not as an automatic truth: every finding must be verified against current code before editing.
 

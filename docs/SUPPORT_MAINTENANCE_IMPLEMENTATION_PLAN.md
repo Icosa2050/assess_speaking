@@ -21,10 +21,10 @@ It keeps:
 ### Task 1. Add unified runtime metadata
 
 Files:
-1. `/Users/bernhard/Development/assess_speaking-codex-v6/app_shell/bootstrap.py`
-2. `/Users/bernhard/Development/assess_speaking-codex-v6/app_backend/lifecycle.py`
-3. `/Users/bernhard/Development/assess_speaking-codex-v6/scripts/run_app.py`
-4. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_run_app.py`
+1. `app_shell/bootstrap.py`
+2. `app_backend/lifecycle.py`
+3. `scripts/run_app.py`
+4. `tests/test_run_app.py`
 
 Done when:
 1. `RuntimeMetadata` is defined authoritatively in `app_shell/bootstrap.py`
@@ -38,10 +38,10 @@ Done when:
 ### Task 2. Add backend maintenance and bundle contracts
 
 Files:
-1. `/Users/bernhard/Development/assess_speaking-codex-v6/app_backend/contracts.py`
-2. `/Users/bernhard/Development/assess_speaking-codex-v6/app_backend/app.py`
-3. `/Users/bernhard/Development/assess_speaking-codex-v6/app_shell/backend_client.py`
-4. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_app_backend_api.py`
+1. `app_backend/contracts.py`
+2. `app_backend/app.py`
+3. `app_shell/backend_client.py`
+4. `tests/test_app_backend_api.py`
 
 Done when:
 1. storage summary endpoint exists
@@ -52,10 +52,10 @@ Done when:
 ### Task 3. Build support-bundle generation and redaction
 
 Files:
-1. `/Users/bernhard/Development/assess_speaking-codex-v6/app_backend/support_bundle.py`
-2. `/Users/bernhard/Development/assess_speaking-codex-v6/app_shell/services.py`
-3. `/Users/bernhard/Development/assess_speaking-codex-v6/app_shell/diagnostics.py`
-4. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_app_shell_services.py`
+1. `app_backend/support_bundle.py`
+2. `app_shell/services.py`
+3. `app_shell/diagnostics.py`
+4. `tests/test_app_shell_services.py`
 
 Done when:
 1. bundle manifest contains platform, version, shared runtime metadata, and
@@ -70,10 +70,10 @@ Done when:
 ### Task 4. Add cleanup engine and retention rules
 
 Files:
-1. `/Users/bernhard/Development/assess_speaking-codex-v6/app_backend/maintenance.py`
-2. `/Users/bernhard/Development/assess_speaking-codex-v6/app_backend/config.py`
-3. `/Users/bernhard/Development/assess_speaking-codex-v6/app_backend/jobs.py`
-4. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_app_backend_config.py`
+1. `app_backend/maintenance.py`
+2. `app_backend/config.py`
+3. `app_backend/jobs.py`
+4. `tests/test_app_backend_config.py`
 
 Done when:
 1. `tmp/` can be safely purged
@@ -84,10 +84,10 @@ Done when:
 ### Task 5. Wire startup cleanup into backend launch
 
 Files:
-1. `/Users/bernhard/Development/assess_speaking-codex-v6/app_backend/lifecycle.py`
-2. `/Users/bernhard/Development/assess_speaking-codex-v6/scripts/run_backend.py`
-3. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_run_backend.py`
-4. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_app_backend_lifecycle.py`
+1. `app_backend/lifecycle.py`
+2. `scripts/run_backend.py`
+3. `tests/test_run_backend.py`
+4. `tests/test_app_backend_lifecycle.py`
 
 Done when:
 1. safe cleanup runs before ordinary backend work
@@ -100,10 +100,10 @@ Done when:
 ### Task 6. Design and implement Settings support surface
 
 Files:
-1. `/Users/bernhard/Development/assess_speaking-codex-v6/pages/06_Settings.py`
-2. `/Users/bernhard/Development/assess_speaking-codex-v6/app_shell/page_helpers.py`
-3. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_app_shell_pages.py`
-4. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_app_shell_page_helpers.py`
+1. `pages/06_Settings.py`
+2. `app_shell/page_helpers.py`
+3. `tests/test_app_shell_pages.py`
+4. `tests/test_app_shell_page_helpers.py`
 
 Blocking rule:
 1. discuss the Settings approach with PAL before implementing the screen change
@@ -123,10 +123,10 @@ Done when:
 ### Task 7. Extend diagnostics with maintenance warnings
 
 Files:
-1. `/Users/bernhard/Development/assess_speaking-codex-v6/app_shell/diagnostics.py`
-2. `/Users/bernhard/Development/assess_speaking-codex-v6/app_shell/page_helpers.py`
-3. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_app_shell_diagnostics.py`
-4. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_app_shell_page_helpers.py`
+1. `app_shell/diagnostics.py`
+2. `app_shell/page_helpers.py`
+3. `tests/test_app_shell_diagnostics.py`
+4. `tests/test_app_shell_page_helpers.py`
 
 Done when:
 1. diagnostics warn about oversized or stale `tmp/`
@@ -139,10 +139,10 @@ Done when:
 ### Task 8. Localize new support and cleanup copy
 
 Files:
-1. `/Users/bernhard/Development/assess_speaking-codex-v6/locales/en.json`
-2. `/Users/bernhard/Development/assess_speaking-codex-v6/locales/it.json`
-3. `/Users/bernhard/Development/assess_speaking-codex-v6/locales/de.json`
-4. `/Users/bernhard/Development/assess_speaking-codex-v6/tests/test_app_shell_i18n.py`
+1. `locales/en.json`
+2. `locales/it.json`
+3. `locales/de.json`
+4. `tests/test_app_shell_i18n.py`
 
 Done when:
 1. new support strings are localized
@@ -151,10 +151,10 @@ Done when:
 ### Task 9. Finish locale batch and update docs
 
 Files:
-1. `/Users/bernhard/Development/assess_speaking-codex-v6/locales/fr.json`
-2. `/Users/bernhard/Development/assess_speaking-codex-v6/locales/es.json`
-3. `/Users/bernhard/Development/assess_speaking-codex-v6/README.md`
-4. `/Users/bernhard/Development/assess_speaking-codex-v6/docs/LOCAL_BACKEND_ARCHITECTURE.md`
+1. `locales/fr.json`
+2. `locales/es.json`
+3. `README.md`
+4. `docs/LOCAL_BACKEND_ARCHITECTURE.md`
 
 Done when:
 1. locale batch is complete
