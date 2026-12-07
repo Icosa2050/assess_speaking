@@ -62,6 +62,8 @@ const whisperDownload = (status: "running" | "completed") => ({
 });
 const DOWNLOAD_POLL_WAIT = { timeout: 2_000 };
 
+const SETUP_BUTTON_NAME = /^(get ready to practice|set up local ai|open setup guide)$/i;
+
 const optionalTutorReadiness = () => {
   const response = readinessWith("ai_tutor", "not_configured");
   response.ready = true;
@@ -170,7 +172,7 @@ describe("Home and Runtime Setup routes", () => {
       "MicrophoneRecord a test sample, listen to it and confirm clear sound before recording.",
     ]);
     expect(screen.queryByText("Please review these notices")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /set up local ai|open setup guide|get ready to practice/i })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: SETUP_BUTTON_NAME })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Set up local AI" })).toHaveAttribute(
       "data-semantic-id",
       "home.setup_guide_button",
@@ -272,7 +274,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByTestId("rehearsal-screen")).toBeVisible();
   });
 
-  it("labels the German UI sample as an Italian response task", async () => {
+  it("keeps the German UI sample task language-neutral", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: false, provider: "", model: "", base_url: "",
       requires_api_key: false, has_api_key: false,
@@ -280,9 +282,22 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "de" });
 
     const preview = await screen.findByTestId("first-run.preview");
-    expect(preview).toHaveTextContent("Antworte auf Italienisch");
-    expect(preview).toHaveTextContent("Beispiel · Italienisch · B1");
+    expect(preview).toHaveTextContent("Antworte in der Sprache, die du übst");
+    expect(preview).toHaveTextContent("Beispiel · B1 · 90 Sekunden");
+    expect(preview).not.toHaveTextContent("Italienisch");
     expect(preview).toHaveTextContent("BEISPIELBERICHT · NUR ZUR VERANSCHAULICHUNG");
+  });
+
+  it.each([
+    ["en", "Italian"], ["de", "Italienisch"], ["es", "italiano"], ["fr", "italien"], ["it", "in italiano"],
+  ] as const)("does not tie the %s example task to Italian", async (locale, italian) => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: false, provider: "", model: "", base_url: "",
+      requires_api_key: false, has_api_key: false,
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale });
+    const preview = await screen.findByTestId("first-run.preview");
+    expect(preview.textContent?.toLowerCase()).not.toContain(italian.toLowerCase());
   });
 
   it("does not call stale saved preferences ready when the runtime is not configured", async () => {
@@ -325,7 +340,10 @@ describe("Home and Runtime Setup routes", () => {
     expect(missing).toHaveTextContent("AI tutor");
     expect(missing).toHaveTextContent("The selected service needs a saved account key.");
     expect(screen.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuetext", "Still needed: AI tutor");
-    fireEvent.click(screen.getByRole("button", { name: "Set up local AI" }));
+    // Home may be in setup mode (primary button) or practice mode (support-card button); either way there is one.
+    const setupButtons = screen.getAllByRole("button", { name: SETUP_BUTTON_NAME });
+    expect(setupButtons).toHaveLength(1);
+    fireEvent.click(setupButtons[0]);
     const tutor = await screen.findByTestId("runtime_setup.setup_guide.ai_tutor");
     await waitFor(() => expect(tutor).toHaveAttribute("data-status", "setup"));
     expect(tutor).toHaveTextContent("The selected service needs a saved account key.");
@@ -347,6 +365,7 @@ describe("Home and Runtime Setup routes", () => {
     const meter = screen.getByRole("progressbar", { name: "Practice readiness" });
     expect(meter).toHaveAttribute("aria-valuetext", "Still needed: AI tutor and Microphone");
     expect(screen.queryByText(/checks ready/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: SETUP_BUTTON_NAME })).toHaveLength(1);
   });
 
   it("explains why Resume draft is disabled and drops the reason once a draft exists", async () => {
