@@ -81,7 +81,7 @@ def resolve_connection_runtime(connection: ProviderConnection) -> RuntimeConfig:
     metadata = dict(connection.provider_metadata or {})
     runtime = RuntimeConfig(
         provider=provider,
-        model=str(connection.default_model if provider in {"openrouter", "chatgpt", "xai", "groq"} else connection.default_model or DEFAULT_MODEL),
+        model=str(connection.default_model if provider in {"openrouter", "chatgpt", "xai", "groq", "ollama", "lmstudio"} else connection.default_model or DEFAULT_MODEL),
         base_url=runtime_base_url(provider, connection.base_url),
         api_key=_connection_api_key(connection, provider),
         connection_id=str(connection.connection_id or ""),

@@ -84,7 +84,7 @@
     "current_path_title": "Check this Mac before practice",
     "current_path_body": "Your chosen service can stay in place. Check each required part below before recording; cloud choices may send audio or text to that service.",
     "prerequisite_mac": "Have an internet connection and free space for the one-time speech download.",
-    "prerequisite_download": "Install the recommended local tutor app shown below and download one model, then download the speech tool.",
+    "prerequisite_download": "Install Ollama, the free app that runs your AI tutor on this Mac, and download the recommended model. Then download the speech model.",
     "prerequisite_microphone": "Connect a microphone, record a five-second test, and confirm the playback sounds clear.",
     "check_readiness": "Refresh setup status",
     "readiness_media_title": "Media decoder",
@@ -92,21 +92,21 @@
     "readiness_storage_title": "Storage",
     "readiness_storage_ready": "Practice files can be saved.",
     "readiness_not_configured": "Choose a tutor or speech option in Setup.",
-    "readiness_configure": "Save a connection or select a speech model, then refresh setup status.",
+    "readiness_configure": "Save a connection or select a speech model, then check again.",
     "readiness_credential_missing": "The selected service needs a saved account key.",
-    "readiness_add_credential": "Add the key to the selected connection, save it, then refresh setup status.",
+    "readiness_add_credential": "Add the key to the selected connection, save it, then check again.",
     "readiness_service_unreachable": "The local tutor service cannot be reached.",
-    "readiness_start_service": "Start the local tutor app and check its address, then refresh setup status.",
+    "readiness_start_service": "Start the local tutor app and confirm its address, then check again.",
     "readiness_model_not_cached": "The selected speech model is not cached.",
-    "readiness_download_model": "Download the saved speech model, then refresh setup status.",
+    "readiness_download_model": "Download the saved speech model, then check again.",
     "readiness_model_unavailable": "The selected tutor model is not available in the local service.",
     "readiness_select_model": "Download or load that model in the tutor app, or select an available model.",
     "readiness_media_missing": "The media decoder is unavailable.",
-    "readiness_install_media": "Install or repair the media decoder, then refresh setup status.",
+    "readiness_install_media": "Install or repair the media decoder, then check again.",
     "readiness_storage_unwritable": "Practice storage is not writable.",
-    "readiness_fix_storage": "Check available space and folder permissions, then refresh setup status.",
+    "readiness_fix_storage": "Free up space or fix the folder permissions, then check again.",
     "readiness_backend_unavailable": "The backend readiness check could not run.",
-    "readiness_retry_backend": "Check that the app service is running, then refresh setup status.",
+    "readiness_retry_backend": "Make sure the app service is running, then check again.",
     "readiness_configure_cloud_speech": "Configure cloud transcription",
     "readiness_manage_cloud_speech": "Manage cloud transcription",
     "cloud_speech_ready": "Groq cloud transcription is selected and its saved key is present.",
@@ -126,13 +126,20 @@
     "rescue_ai_tutor": "The tutor connection could not be confirmed. Start the local tutor app, test the connection below, then check again.",
     "ai_missing_key": "This service needs an account key before feedback can run.",
     "rescue_ai_credential": "Add the key to the chosen connection below, save it, and check again.",
-    "rescue_cloud_speech": "Select a saved Groq account with a key in cloud settings, then refresh setup status.",
+    "rescue_cloud_speech": "Select a saved Groq account with a key in cloud settings, then check again.",
     "cloud_speech_missing": "Cloud transcription needs a selected saved Groq account with a key.",
     "rescue_microphone": "The microphone test did not pass. Check permission and input volume, then record and listen to another sample.",
     "milestone_title": "First take recorded on this Mac",
     "milestone_body": "A first recording on this Mac counts as progress, even without a score. Try another take when you are ready.",
     "milestone_unscored": "A recording on this Mac counts as progress. A score is not available here; try another take when you are ready.",
-    "milestone_next": "Try another take"
+    "milestone_next": "Try another take",
+    "check_again": "Check again",
+    "tutor_app_get_ollama": "Get Ollama",
+    "tutor_app_get_lmstudio": "Get LM Studio",
+    "tutor_app_command": "Then open Terminal and run this command to download the recommended model:",
+    "tutor_app_copy": "Copy command",
+    "tutor_app_copied": "Command copied.",
+    "tutor_app_copy_failed": "Could not copy. Select the command and copy it yourself."
   },
   "history_slice10": {
     "chart_table_caption": "Chart data: {metric}",
@@ -298,7 +305,7 @@
       },
       "ollama_local": {
         "label": "Ollama local",
-        "hint": "Use an installed Ollama model such as `llama3` or `llama3.2:3b`."
+        "hint": "Use a model installed in Ollama. We recommend {model}."
       },
       "ollama_cloud": {
         "label": "Ollama cloud",
@@ -306,7 +313,7 @@
       },
       "lmstudio_local": {
         "label": "LM Studio local",
-        "hint": "Use the loaded LM Studio model id, for example `qwen2.5`."
+        "hint": "Load a model in LM Studio and start its local server, then detect it below."
       },
       "openrouter": {
         "label": "OpenRouter",
@@ -395,6 +402,18 @@
       "ready_detail": "The selected model is now cached locally.",
       "default_headline": "Downloading Whisper model...",
       "default_detail": "Progress information is being collected."
+    },
+    "setup_guide_progress_caption": "Required checks ready",
+    "model_required": "Enter a model name before saving.",
+    "save_untested": "Saved, but not working yet. Test the connection to finish setting up the AI tutor.",
+    "connection_errors": {
+      "local_not_running": "{app} is not running. Open the {app} app, then try again.",
+      "lmstudio_not_running": "The LM Studio server is not running. Open LM Studio, start its local server, then try again.",
+      "remote_unreachable": "{app} could not be reached. Check your internet connection and the address, then try again.",
+      "timeout": "{app} took too long to answer. Make sure it is running, then try again.",
+      "ollama_model_missing": "Ollama does not have the model {model} yet. Run {command} in Terminal, then try again.",
+      "model_missing": "{app} does not have the model {model}. Load it in {app}, then try again.",
+      "unauthorized": "{app} did not accept the API key. Check the key, then try again."
     }
   },
   "setup": {

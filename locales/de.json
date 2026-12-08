@@ -84,7 +84,7 @@
     "current_path_title": "Prüfe diesen Mac vor der Übung",
     "current_path_body": "Dein gewählter Dienst kann bestehen bleiben. Prüfe vor der Aufnahme alle nötigen Teile unten; bei Cloud-Optionen können Audio oder Text an diesen Dienst gesendet werden.",
     "prerequisite_mac": "Für den einmaligen Download brauchst du Internet und freien Speicherplatz.",
-    "prerequisite_download": "Installiere die unten empfohlene lokale Tutor-App mit einem Modell und lade das Sprachwerkzeug herunter.",
+    "prerequisite_download": "Installiere Ollama, die kostenlose App, die deinen KI-Tutor auf diesem Mac ausführt, und lade das empfohlene Modell herunter. Lade danach das Sprachmodell herunter.",
     "prerequisite_microphone": "Schließe ein Mikrofon an, nimm fünf Sekunden auf und bestätige, dass die Wiedergabe klar klingt.",
     "check_readiness": "Einrichtungsstatus aktualisieren",
     "readiness_media_title": "Mediendekoder",
@@ -132,7 +132,14 @@
     "milestone_title": "Erster Versuch auf diesem Mac aufgenommen",
     "milestone_body": "Eine erste Aufnahme auf diesem Mac zählt als Fortschritt, auch ohne Punktzahl. Versuche es erneut, wenn du bereit bist.",
     "milestone_unscored": "Eine Aufnahme auf diesem Mac zählt als Fortschritt. Hier liegt keine Punktzahl vor; du kannst erneut üben.",
-    "milestone_next": "Weiteren Versuch machen"
+    "milestone_next": "Weiteren Versuch machen",
+    "check_again": "Erneut prüfen",
+    "tutor_app_get_ollama": "Ollama herunterladen",
+    "tutor_app_get_lmstudio": "LM Studio herunterladen",
+    "tutor_app_command": "Öffne dann das Terminal und führe diesen Befehl aus, um das empfohlene Modell herunterzuladen:",
+    "tutor_app_copy": "Befehl kopieren",
+    "tutor_app_copied": "Befehl kopiert.",
+    "tutor_app_copy_failed": "Kopieren nicht möglich. Markiere den Befehl und kopiere ihn selbst."
   },
   "history_slice10": {
     "chart_table_caption": "Diagrammdaten: {metric}",
@@ -298,7 +305,7 @@
       },
       "ollama_local": {
         "label": "Ollama lokal",
-        "hint": "Nutze ein installiertes Ollama-Modell wie `llama3` oder `llama3.2:3b`."
+        "hint": "Nutze ein in Ollama installiertes Modell. Wir empfehlen {model}."
       },
       "ollama_cloud": {
         "label": "Ollama Cloud",
@@ -306,7 +313,7 @@
       },
       "lmstudio_local": {
         "label": "LM Studio lokal",
-        "hint": "Nutze die in LM Studio geladene Modell-ID, zum Beispiel `qwen2.5`."
+        "hint": "Lade in LM Studio ein Modell, starte den lokalen Server und erkenne das Modell dann unten."
       },
       "openrouter": {
         "label": "OpenRouter",
@@ -395,6 +402,18 @@
       "ready_detail": "Das ausgewählte Modell ist jetzt lokal im Cache vorhanden.",
       "default_headline": "Whisper-Modell wird heruntergeladen...",
       "default_detail": "Der Download-Fortschritt wird ermittelt."
+    },
+    "setup_guide_progress_caption": "Erforderliche Prüfungen bereit",
+    "model_required": "Gib vor dem Speichern einen Modellnamen ein.",
+    "save_untested": "Gespeichert, funktioniert aber noch nicht. Teste die Verbindung, um den KI-Tutor fertig einzurichten.",
+    "connection_errors": {
+      "local_not_running": "{app} läuft nicht. Öffne die App {app} und versuche es erneut.",
+      "lmstudio_not_running": "Der LM-Studio-Server läuft nicht. Öffne LM Studio, starte den lokalen Server und versuche es erneut.",
+      "remote_unreachable": "{app} ist nicht erreichbar. Prüfe deine Internetverbindung und die Adresse und versuche es erneut.",
+      "timeout": "{app} hat zu lange gebraucht. Prüfe, ob es läuft, und versuche es erneut.",
+      "ollama_model_missing": "Ollama hat das Modell {model} noch nicht. Führe {command} im Terminal aus und versuche es erneut.",
+      "model_missing": "{app} hat das Modell {model} nicht. Lade es in {app} und versuche es erneut.",
+      "unauthorized": "{app} hat den API-Schlüssel nicht akzeptiert. Prüfe den Schlüssel und versuche es erneut."
     }
   },
   "setup": {

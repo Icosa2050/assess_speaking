@@ -303,6 +303,9 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
     provider_choice = str(draft.provider_choice or provider_choice_for_connection(existing_connection, state.prefs.provider)).strip()
     if not provider_choice:
         raise ValueError("Choose a provider before saving the runtime settings.")
+    # Reject before any stored credential below is deleted or replaced.
+    if not str(draft.model or "").strip():
+        raise ValueError("Choose a provider model before saving.")
 
     api_key = str(draft.api_key or "").strip()
     preserve_existing_secret = False

@@ -79,7 +79,11 @@ export const HomeRoute = () => {
     setCurrentPage("home");
   }, [setCurrentPage]);
 
-  const runtimeConfigured = Boolean(runtimeQuery.data?.configured);
+  // A saved connection that has not passed its readiness check keeps Home in setup mode,
+  // unless a stored review can be resumed: Review opens without a working tutor.
+  const aiTutorCheck = readinessQuery.data?.checks.find((check) => check.key === "ai_tutor");
+  const runtimeConfigured = Boolean(runtimeQuery.data?.configured) &&
+    (!aiTutorCheck || aiTutorCheck.blocking === false || aiTutorCheck.state === "available" || hasReviewState(review));
   const diagnosticsItems = diagnosticsQuery.data?.items ?? [];
   const actionableDiagnostics = diagnosticsItems.filter((item) =>
     isActionableDiagnosticStatus(item.status),

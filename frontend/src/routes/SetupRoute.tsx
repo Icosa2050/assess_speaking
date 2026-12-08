@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { CloudSettingsPanel } from "@/components/setup/CloudSettingsPanel";
+import { LocalTutorAppHelp } from "@/components/setup/LocalTutorAppHelp";
 import { RuntimeConnectionForm } from "@/components/setup/RuntimeConnectionForm";
 import { ConnectionStatusPanel } from "@/components/setup/ConnectionStatusPanel";
 import { MicrophoneTestPanel, useMicrophoneTest } from "@/components/setup/MicrophoneTestPanel";
@@ -21,6 +22,7 @@ import type {
 } from "@/lib/api/types";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
+import { defaultModelForProvider, describeConnectionError } from "@/lib/setup/localTutor";
 import {
   buildSetupReadinessRows,
   canEnterSpeak,
@@ -129,7 +131,7 @@ const buildDefaultDraft = (
 ): RuntimeConnectionDraft => ({
   provider_choice: "ollama_local",
   label: translate("runtime_setup.provider_options.ollama_local.label"),
-  model: "",
+  model: defaultModelForProvider("ollama_local"),
   base_url: "http://localhost:11434",
   api_key: "",
   openrouter_http_referer: "",
@@ -152,6 +154,24 @@ const buildDraftFromConnection = (
         openrouter_app_title: connection.openrouter_app_title,
       }
     : buildDefaultDraft(translate);
+
+/** Everything that decides whether a connection works; the label does not. */
+const connectionTestKey = (connection: RuntimeConnectionDraft): string =>
+  JSON.stringify([
+    connection.provider_choice,
+    connection.model,
+    connection.base_url,
+    connection.api_key,
+    connection.openrouter_http_referer,
+    connection.openrouter_app_title,
+  ]);
+
+const errorDetail = (caught: unknown): string =>
+  caught instanceof ApiClientError && caught.code === "validation_error"
+    ? caught.detail
+    : caught instanceof Error
+      ? caught.message
+      : String(caught);
 
 const formStateColor = (tone: "success" | "warning" | "error"): string => {
   if (tone === "success") {
@@ -190,10 +210,13 @@ export const SetupRoute = () => {
   const [detectedModelMessage, setDetectedModelMessage] = useState("");
   const [detectedModels, setDetectedModels] = useState<string[]>([]);
   const [formStatus, setFormStatus] = useState<
-    "idle" | "testing" | "test-succeeded" | "test-failed" | "saving" | "save-failed" | "saved"
+    "idle" | "testing" | "test-succeeded" | "test-failed" | "saving" | "save-failed" | "saved" | "saved-untested"
   >("idle");
   const [formStatusMessage, setFormStatusMessage] = useState("");
   const [isBusy, setIsBusy] = useState(false);
+  const [detectedModelTone, setDetectedModelTone] = useState<"info" | "error">("info");
+  // The most recent connection test: which draft it covered and whether it passed.
+  const [lastTest, setLastTest] = useState<{ key: string; passed: boolean } | null>(null);
   const [cloudOptionsOpen, setCloudOptionsOpen] = useState(hash === "#runtime-setup-cloud");
   const [cloudPanelOpened, setCloudPanelOpened] = useState(hash === "#runtime-setup-cloud");
   const focusedNavigationKey = useRef<string | null>(null);
@@ -318,6 +341,7 @@ export const SetupRoute = () => {
   const requiredRows = readinessRows.filter((row) => row.key !== "sample_check");
   const setupReady = canRecord(requiredRows);
   const setupCanContinue = canEnterSpeak(requiredRows);
+  const aiTutorReady = readinessRows.some((row) => row.key === "ai_tutor" && row.status === "ready");
   const returnCheck = requiredRows.find((row) => row.key !== "microphone" && isBlockingSetupReadinessRow(row) && !canContinueWithCheck(row.status));
 
   const initialDraft = buildDraftFromConnection(editingConnection, translate);
@@ -343,6 +367,7 @@ export const SetupRoute = () => {
 
   const handleDetectLocalModels = async (connection: RuntimeConnectionDraft) => {
     setIsBusy(true);
+    setDetectedModelTone("info");
     setDetectedModelMessage(translate("runtime_setup.detecting_local_models"));
     try {
       const response = await apiClient.postRuntimeSettingsTestConnection({
@@ -367,14 +392,13 @@ export const SetupRoute = () => {
         );
       }
     } catch (caught) {
-      const detail =
-        caught instanceof ApiClientError && caught.code === "validation_error"
-          ? caught.detail
-          : caught instanceof Error
-            ? caught.message
-            : String(caught);
+      const detail = errorDetail(caught);
       setDetectedModels([]);
-      setDetectedModelMessage(translate("runtime_setup.detected_local_models_failed", { detail }));
+      setDetectedModelTone("error");
+      setDetectedModelMessage(
+        describeConnectionError({ detail, providerChoice: connection.provider_choice, translate }) ??
+          translate("runtime_setup.detected_local_models_failed", { detail }),
+      );
     } finally {
       setIsBusy(false);
     }
@@ -383,6 +407,7 @@ export const SetupRoute = () => {
   const handleProviderChange = () => {
     setDetectedModels([]);
     setDetectedModelMessage("");
+    setDetectedModelTone("info");
     setFormStatus("idle");
     setFormStatusMessage("");
   };
@@ -417,6 +442,10 @@ export const SetupRoute = () => {
     try {
       const response = await apiClient.postRuntimeSettingsTestConnection({ connection });
       setDetectedModels(response.discovered_models);
+      // With an empty model the service tests its first listed model, which is also
+      // the one the form fills in; record that model so the following save matches.
+      const testedModel = connection.model || response.discovered_models[0] || "";
+      setLastTest({ key: connectionTestKey({ ...connection, model: testedModel }), passed: true });
       await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
       setFormStatus("test-succeeded");
       setFormStatusMessage(
@@ -428,15 +457,18 @@ export const SetupRoute = () => {
         }),
       );
     } catch (caught) {
-      const detail =
-        caught instanceof ApiClientError && caught.code === "validation_error"
-          ? caught.detail
-          : caught instanceof Error
-            ? caught.message
-            : String(caught);
+      const detail = errorDetail(caught);
+      setLastTest({ key: connectionTestKey(connection), passed: false });
       setFormStatus("test-failed");
       await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
-      setFormStatusMessage(translate("runtime_setup.test_error", { detail }));
+      setFormStatusMessage(
+        describeConnectionError({
+          detail,
+          providerChoice: connection.provider_choice,
+          model: connection.model,
+          translate,
+        }) ?? translate("runtime_setup.test_error", { detail }),
+      );
     } finally {
       setIsBusy(false);
     }
@@ -452,6 +484,25 @@ export const SetupRoute = () => {
     setIsBusy(true);
     setFormStatus("saving");
     setFormStatusMessage(translate("runtime_setup.save_connection"));
+    // A save only counts as working setup when this exact draft passed a test,
+    // or it is the unchanged active connection that readiness already confirms.
+    const unchangedWorkingConnection = Boolean(
+      aiTutorReady &&
+        editingConnection &&
+        editingConnection.connection_id === activeConnection?.connection_id &&
+        connection.connection_id === editingConnection.connection_id &&
+        connection.provider_choice === editingConnection.provider_choice &&
+        connection.model === editingConnection.model &&
+        connection.base_url === editingConnection.base_url &&
+        !connection.api_key &&
+        !clearSavedSecret,
+    );
+    // A test that used the saved key no longer counts once that key is being removed.
+    const credentialRemoved = clearSavedSecret && !connection.api_key;
+    const working = !credentialRemoved &&
+      // A test of this exact draft decides; a failed test beats the readiness fallback,
+      // which only checks that a cloud key exists, not that it works.
+      (lastTest?.key === connectionTestKey(connection) ? lastTest.passed : unchangedWorkingConnection);
     try {
       const response = await apiClient.putRuntimeSettings({
         ui_locale: locale,
@@ -462,14 +513,17 @@ export const SetupRoute = () => {
       const savedConnectionId = connection.connection_id || response.active_connection_id;
       const { restored, restoreFailed } = await restorePreviousActiveConnection(response.active_connection_id);
       setActiveConnectionId(restored?.active_connection_id || response.active_connection_id);
-      setSetupComplete(response.connections.length > 0);
-      setFormStatus("saved");
+      setSetupComplete(working && response.connections.length > 0);
+      setFormStatus(working ? "saved" : "saved-untested");
       const saved = response.connections.find(c => c.connection_id === savedConnectionId);
       const sessionOnly = saved?.provider_metadata.persistent === false;
-      setFormStatusMessage(translate(sessionOnly ? "settings.session_only_saved_notice" : "runtime_setup.save_success"));
+      setFormStatusMessage(translate(!working
+        ? "runtime_setup.save_untested"
+        : sessionOnly ? "settings.session_only_saved_notice" : "runtime_setup.save_success"));
       await handleInvalidateRuntime();
       if (returningToSettings) returnToSettings(savedConnectionId, sessionOnly ? "session-only" : undefined,
-        restoreFailed ? translate("settings.active_restore_failed_notice") : undefined);
+        restoreFailed ? translate("settings.active_restore_failed_notice")
+          : working ? undefined : translate("runtime_setup.save_untested"));
     } catch (caught) {
       const detail = caught instanceof Error ? caught.message : String(caught);
       setFormStatus("save-failed");
@@ -500,12 +554,15 @@ export const SetupRoute = () => {
         <p>{translate(recommendedLocalPath ? "first_run.local_path_body" : "first_run.current_path_body")}</p>
         {recommendedLocalPath ? <ol>
           <li>{translate("first_run.prerequisite_mac")}</li>
-          <li>{translate("first_run.prerequisite_download")}</li>
+          <li>
+            {translate("first_run.prerequisite_download")}
+            <LocalTutorAppHelp translate={translate} />
+          </li>
           <li>{translate("first_run.prerequisite_microphone")}</li>
         </ol> : null}
         <div className={styles.pathActions}>
           <Button variant="primary" onClick={() => void handleInvalidateRuntime()}>
-            {translate("first_run.check_readiness")}
+            {translate("first_run.check_again")}
           </Button>
           {setupCanContinue ? <Button onClick={() => navigate("/session-setup")}>{translate("first_run.choose_task")}</Button> : null}
         </div>
@@ -659,6 +716,7 @@ export const SetupRoute = () => {
             })();
           }}
           detectedModelMessage={detectedModelMessage}
+          detectedModelTone={detectedModelTone}
           detectedModels={detectedModels}
           initialDraft={initialDraft}
           initialSecretState={initialSecretState}

@@ -1,0 +1,85 @@
+import type { createTranslator } from "@/lib/i18n";
+
+type Translate = ReturnType<typeof createTranslator>;
+
+/** The one tutor model the app, its hint text and README.md recommend. */
+export const RECOMMENDED_LOCAL_TUTOR_MODEL = "qwen3.5:4b";
+export const OLLAMA_PULL_COMMAND = `ollama pull ${RECOMMENDED_LOCAL_TUTOR_MODEL}`;
+export const OLLAMA_DOWNLOAD_URL = "https://ollama.com/download";
+export const LM_STUDIO_DOWNLOAD_URL = "https://lmstudio.ai/download";
+
+const LOCAL_APP_NAMES: Record<string, string> = {
+  ollama_local: "Ollama",
+  lmstudio_local: "LM Studio",
+};
+
+/**
+ * Provider-specific starting model. Local providers never get a cloud model id:
+ * Ollama starts with the recommended model, LM Studio waits for detection.
+ */
+export const defaultModelForProvider = (providerChoice: string): string => {
+  if (providerChoice === "ollama_local") return RECOMMENDED_LOCAL_TUTOR_MODEL;
+  if (providerChoice === "groq") return "openai/gpt-oss-120b";
+  return "";
+};
+
+export type ConnectionErrorKind = "not_running" | "timeout" | "model_missing" | "unauthorized" | "unknown";
+
+export const classifyConnectionError = (detail: string): ConnectionErrorKind => {
+  const text = String(detail || "");
+  if (/errno (61|111|113|8)\b|connection refused|econnrefused|failed to establish|no route to host|nodename nor servname|name or service not known|network error/i.test(text)) {
+    return "not_running";
+  }
+  if (/timed out|timeout/i.test(text)) return "timeout";
+  // A status code alone is not evidence: providers also answer 404 for routing
+  // or policy problems (OpenRouter "No endpoints match ..."), which must keep
+  // their own message instead of being turned into "load the model".
+  if (/\bmodel\b[^\n]{0,120}?\b(not found|does not exist)\b|not found, try pulling|model_not_found/i.test(text)) {
+    return "model_missing";
+  }
+  if (/http 40[13]|unauthori[sz]ed|forbidden|invalid api key|incorrect api key/i.test(text)) return "unauthorized";
+  return "unknown";
+};
+
+/**
+ * Plain-language guidance for a failed detection or connection test, or null
+ * when the error is not recognised and the caller should show it as-is.
+ */
+export const describeConnectionError = ({
+  detail,
+  providerChoice,
+  model,
+  translate,
+}: {
+  detail: string;
+  providerChoice: string;
+  model?: string;
+  translate: Translate;
+}): string | null => {
+  const kind = classifyConnectionError(detail);
+  const localApp = LOCAL_APP_NAMES[providerChoice];
+  const app =
+    localApp ?? translate(`runtime_setup.provider_options.${providerChoice}.label`, { value: providerChoice });
+  const modelName = String(model || "").trim();
+  switch (kind) {
+    case "not_running":
+      if (providerChoice === "lmstudio_local") return translate("runtime_setup.connection_errors.lmstudio_not_running");
+      return localApp
+        ? translate("runtime_setup.connection_errors.local_not_running", { app })
+        : translate("runtime_setup.connection_errors.remote_unreachable", { app });
+    case "timeout":
+      return translate("runtime_setup.connection_errors.timeout", { app });
+    case "model_missing":
+      if (!modelName) return null;
+      return providerChoice === "ollama_local"
+        ? translate("runtime_setup.connection_errors.ollama_model_missing", {
+            model: modelName,
+            command: `ollama pull ${modelName}`,
+          })
+        : translate("runtime_setup.connection_errors.model_missing", { app, model: modelName });
+    case "unauthorized":
+      return translate("runtime_setup.connection_errors.unauthorized", { app });
+    default:
+      return null;
+  }
+};

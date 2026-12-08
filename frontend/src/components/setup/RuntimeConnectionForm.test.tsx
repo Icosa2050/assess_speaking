@@ -59,3 +59,85 @@ describe("Groq feedback setup", () => {
     expect(screen.getByTestId("runtime_connection.api_key")).toHaveValue("");
   });
 });
+
+describe("Local tutor setup", () => {
+  const ollamaDraft = { label: "Ollama local", base_url: "http://localhost:11434", provider_choice: "ollama_local", model: "" };
+
+  it("refuses to save while the model is empty and marks the field as an error", () => {
+    const onSave = vi.fn();
+    render(<RuntimeConnectionForm locale="en" initialDraft={ollamaDraft} initialSecretState="absent" onTest={vi.fn()} onSave={onSave} />);
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a model name before saving.");
+    const model = screen.getByTestId("runtime_connection.model");
+    expect(model).toHaveAttribute("aria-invalid", "true");
+    expect(model).toHaveFocus();
+    expect(model).toHaveAccessibleDescription("Enter a model name before saving.");
+    fireEvent.change(screen.getByTestId("runtime_connection.model"), { target: { value: "qwen3.5:4b" } });
+    expect(screen.getByTestId("runtime_connection.model")).not.toHaveAttribute("aria-invalid");
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    expect(onSave).toHaveBeenCalledWith({ clearSavedSecret: false, draft: expect.objectContaining({ model: "qwen3.5:4b" }) });
+  });
+
+  it("still allows an empty-model connection test so the service can be probed", () => {
+    const onTest = vi.fn();
+    render(<RuntimeConnectionForm locale="en" initialDraft={ollamaDraft} initialSecretState="absent" onTest={onTest} onSave={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    expect(onTest).toHaveBeenCalledWith(expect.objectContaining({ model: "" }));
+  });
+
+  it("gives local providers local defaults, never a cloud model id", () => {
+    render(<RuntimeConnectionForm locale="en" initialDraft={{ ...ollamaDraft, model: "qwen3.5:4b" }} initialSecretState="absent" onTest={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByText("Use a model installed in Ollama. We recommend qwen3.5:4b.")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("runtime_setup.advanced_providers_toggle"));
+    const provider = screen.getByTestId("runtime_connection.provider");
+    fireEvent.change(provider, { target: { value: "lmstudio_local" } });
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("");
+    fireEvent.change(provider, { target: { value: "ollama_local" } });
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
+  });
+
+  it("swaps the untouched recommended model for a detected one, and keeps it when installed", () => {
+    const props = { locale: "en" as const, initialDraft: { ...ollamaDraft, model: "qwen3.5:4b" }, initialSecretState: "absent" as const, onTest: vi.fn(), onSave: vi.fn() };
+    const { rerender } = render(<RuntimeConnectionForm {...props} detectedModels={["llama3.2:3b", "qwen3.5:4b"]} />);
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
+    rerender(<RuntimeConnectionForm {...props} detectedModels={["llama3.2:3b"]} />);
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("llama3.2:3b");
+  });
+
+  it("fills an empty model with the first detected model, the one a connection test uses", () => {
+    render(<RuntimeConnectionForm locale="en" initialDraft={ollamaDraft} initialSecretState="absent" onTest={vi.fn()} onSave={vi.fn()}
+      detectedModels={["llama3.2:3b", "qwen3.5:4b"]} />);
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("llama3.2:3b");
+  });
+
+  it("never replaces a model the learner typed, even the recommended one", () => {
+    const detected = ["llama3.2:3b"];
+    const props = { locale: "en" as const, initialDraft: { ...ollamaDraft, model: "qwen3.5:4b" }, initialSecretState: "absent" as const, onTest: vi.fn(), onSave: vi.fn() };
+    const { rerender } = render(<RuntimeConnectionForm {...props} detectedModels={detected} />);
+    const model = screen.getByTestId("runtime_connection.model");
+    expect(model).toHaveValue("llama3.2:3b");
+    // The learner pulls the recommended model and types its name before detecting again.
+    fireEvent.change(model, { target: { value: "qwen3.5:4b" } });
+    expect(model).toHaveValue("qwen3.5:4b");
+    rerender(<RuntimeConnectionForm {...props} detectedModels={detected} />);
+    expect(model).toHaveValue("qwen3.5:4b");
+    // A fresh detection that still lacks it does not override the typed choice either.
+    rerender(<RuntimeConnectionForm {...props} detectedModels={["llama3.2:3b", "mistral"]} />);
+    expect(model).toHaveValue("qwen3.5:4b");
+  });
+
+  it("styles failures as errors and an untested save as a warning", () => {
+    const props = { locale: "en" as const, initialDraft: { ...ollamaDraft, model: "qwen3.5:4b" }, initialSecretState: "absent" as const, onTest: vi.fn(), onSave: vi.fn() };
+    const { rerender } = render(<RuntimeConnectionForm {...props} detectedModelTone="error" detectedModelMessage="Ollama is not running. Open the Ollama app, then try again." />);
+    const detection = screen.getByTestId("runtime_connection.detected_models_status");
+    expect(detection).toHaveAttribute("role", "alert");
+    expect(detection).toHaveStyle({ color: "var(--color-error)" });
+    rerender(<RuntimeConnectionForm {...props} status="test-failed" statusMessage="Ollama is not running." />);
+    expect(screen.getByTestId("runtime_connection.form_status")).toHaveAttribute("role", "alert");
+    rerender(<RuntimeConnectionForm {...props} status="saved-untested" statusMessage="Saved, but not working yet." />);
+    const status = screen.getByTestId("runtime_connection.form_status");
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveStyle({ color: "var(--color-warning)" });
+  });
+});

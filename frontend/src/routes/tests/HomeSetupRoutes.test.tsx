@@ -834,8 +834,14 @@ describe("Home and Runtime Setup routes", () => {
     );
     expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveTextContent("AI tutor");
     expect(screen.getByTestId("runtime_setup.setup_guide.microphone")).toHaveTextContent("Microphone");
-    expect(screen.getByRole("button", { name: "Start a session" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Start a session" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Get Ollama" })).toHaveAttribute("href", "https://ollama.com/download");
+    expect(screen.getByRole("link", { name: "Get LM Studio" })).toHaveAttribute("href", "https://lmstudio.ai/download");
+    expect(screen.getByTestId("runtime_setup.tutor_app.command")).toHaveTextContent("ollama pull qwen3.5:4b");
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
   });
 
   it("does not call cloud transcription ready without its selected Groq account", async () => {
@@ -861,6 +867,11 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByTestId("runtime_setup.local_path")).not.toHaveTextContent("Recommended local path");
     expect(screen.queryByRole("button", { name: "Choose a practice task" })).not.toBeInTheDocument();
     expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action")).toHaveTextContent("Configure cloud transcription");
+    const cloud = document.getElementById("runtime-setup-cloud");
+    const scrollCloud = vi.fn();
+    cloud!.scrollIntoView = scrollCloud;
+    fireEvent.click(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action"));
+    expect(scrollCloud).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
   });
 
   it("marks Groq transcription ready only with its selected saved account and key", async () => {
@@ -896,7 +907,7 @@ describe("Home and Runtime Setup routes", () => {
 
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition")).toHaveAttribute("data-status", "ready"));
     expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition")).toHaveTextContent("Groq cloud transcription is selected and its saved key is present.");
-    expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action")).toHaveTextContent("Manage cloud transcription");
+    expect(screen.queryByTestId("runtime_setup.setup_guide.speech_recognition.action")).not.toBeInTheDocument();
     expect(screen.getByText("All required checks passed. You can choose a task.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Choose a practice task" })).toBeEnabled();
   });
@@ -920,16 +931,10 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
     const speech = await screen.findByTestId("runtime_setup.setup_guide.speech_recognition");
     await waitFor(() => expect(speech).toHaveAttribute("data-status", "ready"));
-    expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action")).toHaveTextContent("Manage cloud transcription");
+    expect(screen.queryByTestId("runtime_setup.setup_guide.speech_recognition.action")).not.toBeInTheDocument();
     expect(await screen.findByText("Saved cloud connections could not be loaded. Retry saved settings before changing Groq transcription.")).toBeVisible();
     const cloud = document.getElementById("runtime-setup-cloud");
     expect(cloud?.querySelector("details")).toHaveAttribute("open");
-    const scrollCloud = vi.fn();
-    cloud!.scrollIntoView = scrollCloud;
-    const whisper = document.getElementById("runtime-setup-whisper");
-    if (whisper) whisper.scrollIntoView = vi.fn();
-    fireEvent.click(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action"));
-    expect(scrollCloud).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
     expect(document.getElementById("runtime-setup-whisper")).toBeNull();
     expect(screen.getByRole("button", { name: "Retry saved settings" })).toBeVisible();
   });
@@ -1353,7 +1358,7 @@ describe("Home and Runtime Setup routes", () => {
         }),
       );
     });
-    expect(screen.getByText("Connection saved and set as active.")).toBeVisible();
+    expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
   });
 
   it("keeps cloud providers behind the advanced toggle on runtime setup", async () => {
@@ -1576,6 +1581,10 @@ describe("Home and Runtime Setup routes", () => {
 
     expect(screen.getByTestId("runtime_connection.api_key")).toBeVisible();
 
+    // A passing test with the key field blank used the saved key; clearing that key must void it.
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent("succeeded"));
+
     fireEvent.click(screen.getByTestId("runtime_connection.clear_saved_key"));
     expect(
       screen.getByText("Confirm that the saved key should be removed from this connection."),
@@ -1597,7 +1606,8 @@ describe("Home and Runtime Setup routes", () => {
         }),
       );
     });
-    expect(screen.getByText("Connection saved and set as active.")).toBeVisible();
+    // Removing the only key leaves the connection unusable until it is tested again.
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
   });
 
   it("blocks invalid OpenRouter referers before saving", async () => {
@@ -1639,4 +1649,179 @@ describe("Home and Runtime Setup routes", () => {
     ).toBeVisible();
     expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
   });
+
+  it("explains a refused local tutor plainly and never reports an untested save as working", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
+    });
+    mockedPostRuntimeSettingsTestConnection.mockRejectedValue(new Error("Network error: [Errno 61] Connection refused"));
+    mockedPutRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-ollama",
+      connections: [{
+        connection_id: "conn-ollama", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
+        label: "Ollama local", model: "qwen3.5:4b", base_url: "http://localhost:11434", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "", last_tested_at: "",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    });
+
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    const plain = "Ollama is not running. Open the Ollama app, then try again.";
+
+    fireEvent.click(await screen.findByTestId("runtime_setup.detect_local_models"));
+    const detection = await screen.findByTestId("runtime_connection.detected_models_status");
+    await waitFor(() => expect(detection).toHaveTextContent(plain));
+    expect(detection).toHaveAttribute("role", "alert");
+    expect(screen.queryByText(/Errno 61/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent(plain));
+    expect(screen.getByTestId("runtime_connection.form_status")).toHaveAttribute("role", "alert");
+
+    fireEvent.change(screen.getByTestId("runtime_connection.model"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent("Enter a model name before saving.");
+    expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("runtime_connection.model"), { target: { value: "qwen3.5:4b" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+      connection: expect.objectContaining({ provider_choice: "ollama_local", model: "qwen3.5:4b" }),
+    })));
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
+  });
+
+  it("keeps Home in setup mode while the saved AI tutor is not reachable", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://localhost:11434/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable"));
+    mockedGetDiagnostics.mockResolvedValue({ items: [] });
+
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en" });
+
+    // Let the runtime and readiness requests settle before judging the hero, so a
+    // configured runtime would already have switched Home to its practice hero.
+    await waitFor(() => {
+      expect(mockedGetRuntime).toHaveBeenCalled();
+      expect(mockedGetReadiness).toHaveBeenCalled();
+    });
+    for (let tick = 0; tick < 5; tick += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    }
+    expect(screen.getByTestId("home.runtime_setup_button")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Get ready to speak on this Mac" })).toBeVisible();
+    expect(screen.queryByTestId("home.start_new")).not.toBeInTheDocument();
+  });
+
+  it("counts an empty-model test as passed for the model the service answered with", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
+    });
+    mockedPostRuntimeSettingsTestConnection.mockResolvedValue({
+      provider: "lmstudio", base_url: "http://localhost:1234/v1", service_base_url: "http://localhost:1234",
+      health_endpoint: "http://localhost:1234/v1/models", discovered_models: ["qwen2.5-3b-instruct", "qwen3.5:4b"],
+      tested_at: "2026-12-08T10:00:00+00:00", content_preview: "ok",
+    });
+    mockedPutRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-lms",
+      connections: [{
+        connection_id: "conn-lms", provider_key: "lmstudio", provider_choice: "lmstudio_local", provider_label: "LM Studio local",
+        label: "LM Studio local", model: "qwen2.5-3b-instruct", base_url: "http://localhost:1234/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "", last_tested_at: "",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    });
+
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    fireEvent.click(await screen.findByRole("button", { name: "Show cloud and advanced providers" }));
+    fireEvent.change(screen.getByTestId("runtime_connection.provider"), { target: { value: "lmstudio_local" } });
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("");
+
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen2.5-3b-instruct"));
+
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+      connection: expect.objectContaining({ provider_choice: "lmstudio_local", model: "qwen2.5-3b-instruct" }),
+    })));
+    expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
+    expect(screen.queryByText(/Saved, but not working yet/)).not.toBeInTheDocument();
+  });
+
+  it("keeps resuming a stored review available while the tutor is unreachable", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://localhost:11434/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable", "unavailable"));
+    mockedGetDiagnostics.mockResolvedValue({ items: [] });
+
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: {
+      draft: {
+        speakerId: "learner", learningLanguage: "en", learningLanguageLabel: "English", cefrLevel: "B2",
+        themeId: "work-home-b2", themeLabel: "Working from home", taskFamily: "opinion_monologue",
+        durationSec: 120, promptId: "work-home-b2", promptText: "Give your opinion on working from home.",
+      },
+      review: { reportId: "stored-report", transcript: "", scoreOverall: 3.5, band: "4", summary: "", payload: {} },
+    } });
+
+    await waitFor(() => {
+      expect(mockedGetRuntime).toHaveBeenCalled();
+      expect(mockedGetReadiness).toHaveBeenCalled();
+    });
+    for (let tick = 0; tick < 5; tick += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    }
+    const resume = screen.getByTestId("home.resume");
+    expect(resume).toBeEnabled();
+    fireEvent.click(resume);
+    // The stored review opens without a working tutor.
+    expect(await screen.findByTestId("review-route")).toBeInTheDocument();
+  });
+
+  it("lets a failed test of the active cloud connection beat its ready readiness check", async () => {
+    const savedCloud = {
+      connection_id: "conn-cloud", provider_key: "openrouter", provider_choice: "openrouter", provider_label: "OpenRouter",
+      label: "Cloud tutor", model: "google/gemini-3.1-pro-preview", base_url: "https://openrouter.ai/api/v1",
+      is_default: true, is_local: false, requires_api_key: true, has_api_key: true, secret_state: "present" as const,
+      last_test_status: "", last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+    };
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "openrouter", model: savedCloud.model, base_url: savedCloud.base_url,
+      requires_api_key: true, has_api_key: true,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-cloud", connections: [savedCloud],
+    });
+    mockedPostRuntimeSettingsTestConnection.mockRejectedValue(new Error("HTTP 401: invalid api key"));
+    mockedPutRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-cloud", connections: [savedCloud],
+    });
+
+    renderWithProviders(<AppFrame />, {
+      initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "conn-cloud", setupComplete: true } },
+    });
+    await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.model")).toHaveValue(savedCloud.model));
+
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status"))
+      .toHaveTextContent("OpenRouter did not accept the API key. Check the key, then try again."));
+
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalled());
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
+  });
 });
+

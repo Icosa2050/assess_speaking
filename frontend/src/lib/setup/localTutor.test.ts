@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+
+import { createTranslator } from "@/lib/i18n";
+import { SUPPORTED_UI_LOCALES } from "@/lib/state/sessionDraft";
+
+import {
+  classifyConnectionError,
+  defaultModelForProvider,
+  describeConnectionError,
+  OLLAMA_PULL_COMMAND,
+  RECOMMENDED_LOCAL_TUTOR_MODEL,
+} from "./localTutor";
+
+const translate = createTranslator("en");
+
+describe("localTutor", () => {
+  it("never gives a local provider a cloud model id", () => {
+    expect(defaultModelForProvider("ollama_local")).toBe(RECOMMENDED_LOCAL_TUTOR_MODEL);
+    expect(defaultModelForProvider("lmstudio_local")).toBe("");
+    expect(defaultModelForProvider("openai_compatible")).toBe("");
+    expect(OLLAMA_PULL_COMMAND).toBe(`ollama pull ${RECOMMENDED_LOCAL_TUTOR_MODEL}`);
+  });
+
+  it.each([
+    ["Network error: [Errno 61] Connection refused", "not_running"],
+    ["Network error: [Errno 111] Connection refused", "not_running"],
+    ["Request timed out after 1.5s", "timeout"],
+    ['HTTP 404: {"error":"model \'qwen3.5:4b\' not found"}', "model_missing"],
+    ["HTTP 404: The model `gpt-x` does not exist or you do not have access to it.", "model_missing"],
+    ['HTTP 404: {"error":{"code":"model_not_found"}}', "model_missing"],
+    ["HTTP 404: No endpoints match your zero-data-retention policy", "unknown"],
+    ["HTTP 404", "unknown"],
+    ["HTTP 404: The requested path does not exist", "unknown"],
+    ["HTTP 401: Unauthorized", "unauthorized"],
+    ["Enter a model name or use a provider that exposes models in the health check.", "unknown"],
+  ])("classifies %s as %s", (detail, kind) => {
+    expect(classifyConnectionError(detail)).toBe(kind);
+  });
+
+  it("turns a refused local connection into plain guidance", () => {
+    expect(describeConnectionError({
+      detail: "Network error: [Errno 61] Connection refused",
+      providerChoice: "ollama_local",
+      translate,
+    })).toBe("Ollama is not running. Open the Ollama app, then try again.");
+    expect(describeConnectionError({
+      detail: "Network error: [Errno 61] Connection refused",
+      providerChoice: "lmstudio_local",
+      translate,
+    })).toMatch(/^The LM Studio server is not running/);
+  });
+
+  it("offers the pull command when Ollama lacks the model", () => {
+    expect(describeConnectionError({
+      detail: "HTTP 404: model 'llama3' not found, try pulling it first",
+      providerChoice: "ollama_local",
+      model: "llama3",
+      translate,
+    })).toBe("Ollama does not have the model llama3 yet. Run ollama pull llama3 in Terminal, then try again.");
+  });
+
+  it("keeps a provider's non-model 404 instead of blaming the model", () => {
+    expect(describeConnectionError({
+      detail: "HTTP 404: No endpoints match your zero-data-retention policy",
+      providerChoice: "openrouter",
+      model: "openai/gpt-oss-120b",
+      translate,
+    })).toBeNull();
+  });
+
+  it("leaves unrecognised errors to the caller", () => {
+    expect(describeConnectionError({ detail: "Something odd", providerChoice: "ollama_local", translate })).toBeNull();
+  });
+
+  it("translates the guidance in every supported language", () => {
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      const message = describeConnectionError({
+        detail: "Connection refused",
+        providerChoice: "ollama_local",
+        translate: createTranslator(locale),
+      });
+      expect(message).toContain("Ollama");
+      expect(message).not.toContain("{app}");
+    }
+  });
+});
