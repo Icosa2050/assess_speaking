@@ -920,7 +920,7 @@
         "title": "Local runtime-management contract",
         "description": "Add local-desktop runtime-management API routes and keep the shared frontend parity contract explicit.",
         "details": "Files: app_backend/contracts.py, app_backend/app.py, tests/test_app_backend_api.py, docs/SHARED_FRONTEND_PARITY_INVENTORY.md. Acceptance: GET /v1/runtime remains read-only, local-desktop-only settings/test/default/delete/whisper download endpoints are covered by API tests, RuntimeSettingsResponse carries locale/model/active connection/secret metadata, SupportBundleCreateRequest includes include_runtime_health, and the parity inventory documents the allowed runtime-management endpoints.",
-        "testStrategy": "/Users/bernhard/Development/assess_speaking-codex-v6/.venv/bin/python -m pytest tests/test_app_backend_api.py -q",
+        "testStrategy": "./scripts/python.sh -m pytest tests/test_app_backend_api.py -q",
         "status": "done",
         "dependencies": [],
         "priority": "high",
@@ -990,7 +990,7 @@
         "title": "Final regression and doc re-close",
         "description": "Run the final phase-2 regression set and update docs/task state before re-closing the repaired #52 lane.",
         "details": "Files: frontend/tests/e2e/localGuestFlow.spec.ts, README.md, docs/DESKTOP_HOSTED_PRODUCT_PLAN.md, .taskmaster/tasks/tasks.json. Acceptance: local guest regression covers the repaired runtime/settings flows, docs describe the real phase-2 local-desktop state, #52 is re-closed only after verification, and #53 remains pending behind #52.",
-        "testStrategy": "cd frontend && npm test && npx playwright test tests/e2e/localGuestFlow.spec.ts tests/e2e/settingsSupportFlow.spec.ts; /Users/bernhard/Development/assess_speaking-codex-v6/.venv/bin/python -m pytest tests/test_app_backend_api.py -q",
+        "testStrategy": "(cd frontend && npm test && npx playwright test tests/e2e/localGuestFlow.spec.ts tests/e2e/settingsSupportFlow.spec.ts); ./scripts/python.sh -m pytest tests/test_app_backend_api.py -q",
         "status": "done",
         "dependencies": [
           "62",
