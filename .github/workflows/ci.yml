@@ -35,6 +35,10 @@ jobs:
       - name: Run backend rollout quality checks
         run: python scripts/check_quality.py
 
+      - name: Require resolved and integrity for every npm lockfile entry
+        timeout-minutes: 1
+        run: python scripts/check_npm_lockfile.py
+
       - name: Run duplication checks
         timeout-minutes: 3
         run: |
@@ -43,7 +47,9 @@ jobs:
 
   frontend-smoke:
     needs: quality
-    runs-on: ubuntu-latest
+    # Playwright 1.55 `install --with-deps` rejects ubuntu-latest (26.04);
+    # unpin when the frontend Playwright version supports the newer image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
