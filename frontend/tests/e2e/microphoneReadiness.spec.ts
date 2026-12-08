@@ -135,7 +135,9 @@ test("denied microphone access gives guidance and never counts as ready", async 
   });
   await page.goto("/runtime-setup");
   await page.getByTestId("microphone-test-start").click();
-  await expect(page.getByTestId("microphone-test-status")).toContainText("access was denied");
+  await expect(page.getByTestId("microphone-test-status")).toContainText("access is blocked");
+  await expect(page.getByTestId("microphone-test-help")).toContainText("System Settings › Privacy & Security › Microphone");
+  await expect(page.getByTestId("microphone-test-start")).toHaveText("Try again");
   await expect(page.getByTestId("runtime_setup.setup_guide.microphone")).toHaveAttribute("data-status", "unavailable");
   await page.getByRole("link", { name: "Practice", exact: true }).click();
   await expect(page.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuenow", "80");
@@ -178,7 +180,9 @@ test("rehearsal requires calibration and retains learner choices through setup",
     await page.getByTestId("microphone-processing").uncheck();
     await page.getByTestId("microphone-test-start").click();
     await expect(page.getByTestId("microphone-test-status")).toContainText("Input is too high", { timeout: 10_000 });
-    await expect(page.getByTestId("microphone-test-confirm")).toBeDisabled();
+    // An unusable sample cannot be confirmed; testing again is the only offered action.
+    await expect(page.getByTestId("microphone-test-confirm")).toHaveCount(0);
+    await expect(page.getByTestId("microphone-test-start")).toHaveText("Test again");
     await expect(page.getByTestId("runtime_setup.setup_guide.microphone")).toHaveAttribute("data-status", "unavailable");
     await page.getByRole("link", { name: "Practice", exact: true }).click();
     await expect(page.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuenow", "80");
