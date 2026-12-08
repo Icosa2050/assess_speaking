@@ -2,6 +2,8 @@ import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/renderWithProviders";
+import controlStyles from "@/components/ui/controls.module.css";
+import { createAppStore } from "@/lib/state/appStore";
 import { MicrophoneTestPanel, useMicrophoneTest } from "./MicrophoneTestPanel";
 
 const getUserMedia = vi.fn();
@@ -14,6 +16,8 @@ let encoderStalled = false;
 const Test = () => <MicrophoneTestPanel test={useMicrophoneTest()} translate={key => key} />;
 const click = () => fireEvent.click(screen.getByTestId("microphone-test-start"));
 const tick = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const primaries = () => Array.from(document.getElementsByClassName(controlStyles.primary)).map(button => button.getAttribute("data-testid"));
+const startLabel = () => screen.getByTestId("microphone-test-start").textContent;
 const confirm = () => {
   fireEvent.ended(screen.getByTestId("microphone-test-playback"));
   fireEvent.click(screen.getByTestId("microphone-test-confirm"));
@@ -53,6 +57,8 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 it("requires a five-second sample, full playback and explicit confirmation, retaining readiness after navigation", async () => {
   const { store, unmount } = renderWithProviders(<Test />);
   expect(getUserMedia).not.toHaveBeenCalled(); amplitude = 0.04;
+  expect(primaries()).toEqual(["microphone-test-start"]);
+  expect(startLabel()).toBe("runtime_setup.setup_guide_check_microphone");
   click(); await tick(4900);
   expect(getUserMedia).toHaveBeenCalledWith({ audio: { autoGainControl: false, echoCancellation: true, noiseSuppression: true } });
   expect(store.getState().microphoneSetupPassed).toBe(false);
@@ -60,9 +66,19 @@ it("requires a five-second sample, full playback and explicit confirmation, reta
   await tick(200);
   expect(store.getState().microphoneStatus).toBe("needs_review");
   expect(screen.getByTestId("microphone-test-confirm")).toBeDisabled();
+  // The disabled confirmation explains itself, and only it is a filled button.
+  expect(screen.getByTestId("microphone-confirm-hint")).toHaveTextContent("runtime_setup.microphone_confirm_hint");
+  expect(screen.getByTestId("microphone-test-confirm")).toHaveAttribute("aria-describedby", "microphone-confirm-hint");
+  expect(primaries()).toEqual(["microphone-test-confirm"]);
+  expect(startLabel()).toBe("runtime_setup.microphone_test_again");
   expect(track.stop).toHaveBeenCalledOnce(); expect(close).toHaveBeenCalledOnce();
-  confirm();
+  fireEvent.ended(screen.getByTestId("microphone-test-playback"));
+  expect(screen.getByTestId("microphone-test-confirm")).toBeEnabled();
+  expect(screen.queryByTestId("microphone-confirm-hint")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("microphone-test-confirm"));
   expect(store.getState().microphoneSetupPassed).toBe(true);
+  expect(primaries()).toEqual([]);
+  expect(screen.getByTestId("microphone-test-help")).toHaveTextContent("runtime_setup.microphone_test_remembered");
   expect(store.getState().microphoneDeviceId).toBe("tested-mic");
   unmount(); expect(revoke).toHaveBeenCalledWith("blob:test-sample");
   store.getState().beginNewSession(); renderWithProviders(<Test />, { store });
@@ -74,8 +90,11 @@ it.each([[0, "silent"], [0.005, "quiet"], [0.99, "clipping"]])("rejects unsuitab
   amplitude = input as number;
   const { store } = renderWithProviders(<Test />); click(); await tick(5100);
   expect(store.getState().microphoneStatus).toBe(status);
-  confirm(); expect(store.getState().microphoneSetupPassed).toBe(false);
-  expect(screen.getByTestId("microphone-test-confirm")).toBeDisabled();
+  fireEvent.ended(screen.getByTestId("microphone-test-playback"));
+  expect(screen.queryByTestId("microphone-test-confirm")).not.toBeInTheDocument();
+  expect(store.getState().microphoneSetupPassed).toBe(false);
+  expect(primaries()).toEqual(["microphone-test-start"]);
+  expect(startLabel()).toBe("runtime_setup.microphone_test_again");
 });
 
 it("allows the user to reject crackling that a level meter cannot detect", async () => {
@@ -83,7 +102,9 @@ it("allows the user to reject crackling that a level meter cannot detect", async
   const { store } = renderWithProviders(<Test />); click(); await tick(5100);
   fireEvent.click(screen.getByTestId("microphone-test-reject"));
   expect(store.getState().microphoneStatus).toBe("distorted");
-  confirm(); expect(store.getState().microphoneSetupPassed).toBe(false);
+  expect(screen.queryByTestId("microphone-test-confirm")).not.toBeInTheDocument();
+  expect(store.getState().microphoneSetupPassed).toBe(false);
+  expect(primaries()).toEqual(["microphone-test-start"]);
 });
 
 it("invalidates confirmation and uses the changed processing setting for the next sample", async () => {
@@ -156,8 +177,79 @@ it("invalidates a previous check when permission is revoked or the input device 
   await tick(0); expect(store.getState().microphoneSetupPassed).toBe(true);
   act(() => { permission.state = "denied"; permission.dispatchEvent(new Event("change")); });
   expect(store.getState().microphoneSetupPassed).toBe(false);
-  act(() => { store.getState().setMicrophoneSetupPassed(true); devices.dispatchEvent(new Event("devicechange")); });
+  await act(async () => { store.getState().setMicrophoneSetupPassed(true); devices.dispatchEvent(new Event("devicechange")); await vi.advanceTimersByTimeAsync(0); });
   expect(store.getState().microphoneSetupPassed).toBe(false);
   unmount(); store.getState().setMicrophoneSetupPassed(true); devices.dispatchEvent(new Event("devicechange"));
   expect(store.getState().microphoneSetupPassed).toBe(true);
+});
+
+it("guides the learner while the permission prompt is pending and offers a retry after a timeout", async () => {
+  getUserMedia.mockImplementationOnce(() => new Promise(() => undefined));
+  const { store } = renderWithProviders(<Test />); click(); await tick(0);
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_requesting");
+  expect(screen.getByTestId("microphone-test-help")).toHaveTextContent("runtime_setup.microphone_permission_waiting_help");
+  expect(startLabel()).toBe("runtime_setup.microphone_test_stop"); expect(primaries()).toEqual([]);
+  await tick(15_000);
+  expect(store.getState().microphoneStatus).toBe("timeout");
+  expect(screen.getByTestId("microphone-test-help")).toHaveTextContent("runtime_setup.microphone_permission_blocked_help");
+  expect(startLabel()).toBe("runtime_setup.microphone_test_retry"); expect(primaries()).toEqual(["microphone-test-start"]);
+  amplitude = 0.04; click(); await tick(5100); confirm();
+  expect(store.getState().microphoneSetupPassed).toBe(true);
+});
+
+it("explains how to allow a blocked microphone", async () => {
+  getUserMedia.mockRejectedValueOnce(new DOMException("blocked", "NotAllowedError"));
+  renderWithProviders(<Test />); click(); await tick(0);
+  expect(screen.getByTestId("microphone-test-help")).toHaveTextContent("runtime_setup.microphone_permission_blocked_help");
+  expect(startLabel()).toBe("runtime_setup.microphone_test_retry");
+});
+
+it("shows a remembered pass without demanding a new sample", () => {
+  renderWithProviders(<Test />, { appState: { microphoneStatus: "ready", microphoneSetupPassed: true, microphoneDeviceId: "usb-mic" } });
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_ready");
+  expect(screen.getByTestId("microphone-test-help")).toHaveTextContent("runtime_setup.microphone_test_remembered");
+  expect(startLabel()).toBe("runtime_setup.microphone_test_again"); expect(primaries()).toEqual([]);
+  expect(getUserMedia).not.toHaveBeenCalled();
+});
+
+it("keeps a pass for a still-connected microphone when other hardware changes", async () => {
+  let inputs = [{ deviceId: "tested-mic", kind: "audioinput", label: "USB" }];
+  const devices = Object.assign(new EventTarget(), { getUserMedia, enumerateDevices: vi.fn(async () => inputs) });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<Test />); click(); await tick(5100); confirm();
+  await act(async () => { devices.dispatchEvent(new Event("devicechange")); await vi.advanceTimersByTimeAsync(0); });
+  expect(store.getState().microphoneSetupPassed).toBe(true);
+  inputs = [{ deviceId: "built-in", kind: "audioinput", label: "Built-in" }];
+  await act(async () => { devices.dispatchEvent(new Event("devicechange")); await vi.advanceTimersByTimeAsync(0); });
+  expect(store.getState().microphoneSetupPassed).toBe(false);
+  expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
+});
+
+it("falls back to the system default when a remembered microphone no longer exists", async () => {
+  getUserMedia.mockRejectedValueOnce(new DOMException("gone", "OverconstrainedError"));
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneDeviceId: "unplugged-mic" } });
+  click(); await tick(0);
+  expect(store.getState()).toMatchObject({ microphoneStatus: "missing", microphoneDeviceId: "" });
+  expect(startLabel()).toBe("runtime_setup.microphone_test_retry");
+  amplitude = 0.04; click(); await tick(0);
+  expect(getUserMedia).toHaveBeenLastCalledWith({ audio: { autoGainControl: false, echoCancellation: true, noiseSuppression: true } });
+});
+
+it("ignores a late device list that was requested before a newer test passed", async () => {
+  const pending: ((inputs: unknown[]) => void)[] = [];
+  const devices = Object.assign(new EventTarget(), {
+    getUserMedia, enumerateDevices: vi.fn(() => new Promise<unknown[]>(resolve => { pending.push(resolve); })),
+  });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<Test />, { store: createAppStore({ microphoneDeviceId: "tested-mic" }) });
+  const lateList = pending.length;
+  act(() => { devices.dispatchEvent(new Event("devicechange")); });
+  click(); await tick(5100); confirm();
+  expect(store.getState().microphoneSetupPassed).toBe(true);
+  // Resolve every outstanding lookup with a list that lacks the tested input; the stale one must not act.
+  await act(async () => { pending.slice(lateList).forEach(resolve => resolve([])); await vi.advanceTimersByTimeAsync(0); });
+  expect(store.getState().microphoneSetupPassed).toBe(true);
+  expect(screen.getByTestId("microphone-test-playback")).toBeInTheDocument();
 });
