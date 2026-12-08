@@ -496,7 +496,10 @@ export const SetupRoute = () => {
         !connection.api_key &&
         !clearSavedSecret,
     );
-    const working = passedTestKey === connectionTestKey(connection) || unchangedWorkingConnection;
+    // A test that used the saved key no longer counts once that key is being removed.
+    const credentialRemoved = clearSavedSecret && !connection.api_key;
+    const working = !credentialRemoved &&
+      (passedTestKey === connectionTestKey(connection) || unchangedWorkingConnection);
     try {
       const response = await apiClient.putRuntimeSettings({
         ui_locale: locale,

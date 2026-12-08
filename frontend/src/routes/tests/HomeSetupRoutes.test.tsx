@@ -1446,6 +1446,10 @@ describe("Home and Runtime Setup routes", () => {
 
     expect(screen.getByTestId("runtime_connection.api_key")).toBeVisible();
 
+    // A passing test with the key field blank used the saved key; clearing that key must void it.
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent("succeeded"));
+
     fireEvent.click(screen.getByTestId("runtime_connection.clear_saved_key"));
     expect(
       screen.getByText("Confirm that the saved key should be removed from this connection."),
