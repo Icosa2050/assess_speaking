@@ -215,7 +215,8 @@ export const SetupRoute = () => {
   const [formStatusMessage, setFormStatusMessage] = useState("");
   const [isBusy, setIsBusy] = useState(false);
   const [detectedModelTone, setDetectedModelTone] = useState<"info" | "error">("info");
-  const [passedTestKey, setPassedTestKey] = useState<string | null>(null);
+  // The most recent connection test: which draft it covered and whether it passed.
+  const [lastTest, setLastTest] = useState<{ key: string; passed: boolean } | null>(null);
   const [cloudOptionsOpen, setCloudOptionsOpen] = useState(hash === "#runtime-setup-cloud");
   const [cloudPanelOpened, setCloudPanelOpened] = useState(hash === "#runtime-setup-cloud");
   const focusedNavigationKey = useRef<string | null>(null);
@@ -444,7 +445,7 @@ export const SetupRoute = () => {
       // With an empty model the service tests its first listed model, which is also
       // the one the form fills in; record that model so the following save matches.
       const testedModel = connection.model || response.discovered_models[0] || "";
-      setPassedTestKey(connectionTestKey({ ...connection, model: testedModel }));
+      setLastTest({ key: connectionTestKey({ ...connection, model: testedModel }), passed: true });
       await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
       setFormStatus("test-succeeded");
       setFormStatusMessage(
@@ -457,7 +458,7 @@ export const SetupRoute = () => {
       );
     } catch (caught) {
       const detail = errorDetail(caught);
-      setPassedTestKey(null);
+      setLastTest({ key: connectionTestKey(connection), passed: false });
       setFormStatus("test-failed");
       await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
       setFormStatusMessage(
@@ -499,7 +500,9 @@ export const SetupRoute = () => {
     // A test that used the saved key no longer counts once that key is being removed.
     const credentialRemoved = clearSavedSecret && !connection.api_key;
     const working = !credentialRemoved &&
-      (passedTestKey === connectionTestKey(connection) || unchangedWorkingConnection);
+      // A test of this exact draft decides; a failed test beats the readiness fallback,
+      // which only checks that a cloud key exists, not that it works.
+      (lastTest?.key === connectionTestKey(connection) ? lastTest.passed : unchangedWorkingConnection);
     try {
       const response = await apiClient.putRuntimeSettings({
         ui_locale: locale,
