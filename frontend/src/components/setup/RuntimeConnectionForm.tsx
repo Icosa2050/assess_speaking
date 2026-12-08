@@ -209,6 +209,8 @@ export const RuntimeConnectionForm = ({
   const [localValidationMessage, setLocalValidationMessage] = useState("");
   const [modelMissing, setModelMissing] = useState(false);
   const modelInputRef = useRef<HTMLInputElement>(null);
+  // True once the learner edits or picks a model; only an untouched default may be replaced.
+  const modelEditedRef = useRef(false);
   const [replaceSecret, setReplaceSecret] = useState(false);
   const [showAdvancedProviders, setShowAdvancedProviders] = useState(false);
 
@@ -219,6 +221,7 @@ export const RuntimeConnectionForm = ({
     setModelMissing(false);
     setReplaceSecret(false);
     setShowAdvancedProviders(false);
+    modelEditedRef.current = false;
   }, [initialDraftSeed, initialSecretState, resetToken]);
 
   const normalizedInitialDraft = useMemo(
@@ -227,15 +230,21 @@ export const RuntimeConnectionForm = ({
   );
   const normalizedDraft = useMemo(() => normalizeDraft(draft), [draft]);
 
+  const draftRef = useRef(normalizedDraft);
+  draftRef.current = normalizedDraft;
+
+  // Runs for each new detection result only, never because the learner typed a model.
   useEffect(() => {
     // The first listed model is the one a connection test uses when Model is empty.
     const detectedModel = String(detectedModels[0] || "").trim();
+    const current = draftRef.current;
     // Replace the untouched recommended default when this Mac has other models only.
     const replaceDefault =
-      normalizedDraft.provider_choice === "ollama_local" &&
-      normalizedDraft.model === RECOMMENDED_LOCAL_TUTOR_MODEL &&
-      !detectedModels.includes(normalizedDraft.model);
-    if (!detectedModel || (normalizedDraft.model && !replaceDefault)) {
+      !modelEditedRef.current &&
+      current.provider_choice === "ollama_local" &&
+      current.model === RECOMMENDED_LOCAL_TUTOR_MODEL &&
+      !detectedModels.includes(current.model);
+    if (!detectedModel || (current.model && !replaceDefault)) {
       return;
     }
     setModelMissing(false);
@@ -244,7 +253,7 @@ export const RuntimeConnectionForm = ({
       ...current,
       model: detectedModel,
     }));
-  }, [detectedModels, normalizedDraft.model, normalizedDraft.provider_choice]);
+  }, [detectedModels]);
 
   const isDirty =
     JSON.stringify(normalizedDraft) !== JSON.stringify(normalizedInitialDraft) || clearStage !== "idle";
@@ -288,6 +297,7 @@ export const RuntimeConnectionForm = ({
         : initialSecretState;
 
   const updateDraft = (updates: Partial<RuntimeConnectionDraft>) => {
+    if ("model" in updates) modelEditedRef.current = true;
     setLocalValidationMessage("");
     setModelMissing(false);
     setDraft((current) => ({
@@ -346,6 +356,8 @@ export const RuntimeConnectionForm = ({
       };
     });
     if (providerChanged) {
+      // The new provider starts from its own default model, which detection may replace.
+      modelEditedRef.current = false;
       onProviderChange?.(nextProviderChoice);
     }
     setLocalValidationMessage("");

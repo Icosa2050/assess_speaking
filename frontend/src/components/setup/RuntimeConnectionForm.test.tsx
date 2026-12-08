@@ -111,6 +111,22 @@ describe("Local tutor setup", () => {
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("llama3.2:3b");
   });
 
+  it("never replaces a model the learner typed, even the recommended one", () => {
+    const detected = ["llama3.2:3b"];
+    const props = { locale: "en" as const, initialDraft: { ...ollamaDraft, model: "qwen3.5:4b" }, initialSecretState: "absent" as const, onTest: vi.fn(), onSave: vi.fn() };
+    const { rerender } = render(<RuntimeConnectionForm {...props} detectedModels={detected} />);
+    const model = screen.getByTestId("runtime_connection.model");
+    expect(model).toHaveValue("llama3.2:3b");
+    // The learner pulls the recommended model and types its name before detecting again.
+    fireEvent.change(model, { target: { value: "qwen3.5:4b" } });
+    expect(model).toHaveValue("qwen3.5:4b");
+    rerender(<RuntimeConnectionForm {...props} detectedModels={detected} />);
+    expect(model).toHaveValue("qwen3.5:4b");
+    // A fresh detection that still lacks it does not override the typed choice either.
+    rerender(<RuntimeConnectionForm {...props} detectedModels={["llama3.2:3b", "mistral"]} />);
+    expect(model).toHaveValue("qwen3.5:4b");
+  });
+
   it("styles failures as errors and an untested save as a warning", () => {
     const props = { locale: "en" as const, initialDraft: { ...ollamaDraft, model: "qwen3.5:4b" }, initialSecretState: "absent" as const, onTest: vi.fn(), onSave: vi.fn() };
     const { rerender } = render(<RuntimeConnectionForm {...props} detectedModelTone="error" detectedModelMessage="Ollama is not running. Open the Ollama app, then try again." />);
