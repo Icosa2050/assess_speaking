@@ -70,9 +70,10 @@ for (const language of ["en", "it"] as const) {
         await page.getByTestId("rehearsal-save-part").click();
         if (index === 2) await expect(page.getByTestId("rehearsal-analyse")).toBeEnabled();
         if (index === 0) {
+          // Reload only once the part is saved; reloading mid-save would test a different recovery path.
+          await expect(page.getByTestId("rehearsal-screen")).toContainText("1/3");
           await page.reload();
-          await page.getByRole("button", { name: /oral-/ }).click();
-          await calibrateMicrophone(page, "/rehearsal");
+          // The confirmed microphone test is remembered across reloads; the next parts record without a new sample.
           await page.getByRole("button", { name: /oral-/ }).click();
           await expect(page.getByTestId("rehearsal-screen")).toContainText(language === "en" ? "Part 2 of 3" : "Parte 2 di 3");
         }
@@ -124,8 +125,9 @@ for (const language of ["en", "it"] as const) {
       await page.getByTestId("rehearsal-retry-2").click();
       await page.getByTestId("rehearsal-prepare").click();
       await page.getByTestId("rehearsal-speak").click();
-      await calibrateMicrophone(page, "/rehearsal");
-      await page.getByRole("button", { name: /oral-/ }).first().click();
+      // Still remembered after the reloads above: no microphone test detour before recording.
+      await expect(page.getByTestId("speak.microphone_setup")).toHaveCount(0);
+      await expect(page.getByTestId("speak.record_start")).toBeEnabled();
       await page.getByTestId("speak.record_start").click();
       await expect(page.getByTestId("speak.record_stop")).toBeVisible();
       await page.waitForTimeout(45_000);
