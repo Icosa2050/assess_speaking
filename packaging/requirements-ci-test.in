@@ -1,0 +1,16 @@
+# Hashed CI test lock input: the shipped macOS runtime set plus test-only tools.
+# Every package shared with packaging/requirements-macos-arm64.txt must keep the
+# exact version pinned there; tests/test_dependency_locks.py enforces this.
+#
+# Regenerate after changing either lock input:
+#   uv pip compile packaging/requirements-ci-test.in \
+#     --constraint packaging/requirements-macos-arm64.txt \
+#     --universal --python-version 3.12 --generate-hashes \
+#     --output-file packaging/requirements-ci-test.txt
+-r requirements-macos-arm64.in
+
+# Test-only tools (versions mirror requirements.txt).
+pytest==8.4.2
+pytest-playwright==0.7.1
+playwright==1.55.0
+coverage==7.5.4
