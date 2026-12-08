@@ -145,10 +145,6 @@ const providerHint = (
 const isErrorState = (state: RuntimeConnectionFormState): boolean =>
   state === "test-failed" || state === "save-failed" || state === "default-failed" || state === "delete-failed";
 
-/** Prefer the recommended model when detection finds it, otherwise the first one found. */
-const preferredDetectedModel = (models: string[]): string =>
-  models.find((model) => model === RECOMMENDED_LOCAL_TUTOR_MODEL) ?? String(models[0] || "").trim();
-
 const formStateColor = (state: RuntimeConnectionFormState): string => {
   if (state === "saved" || state === "test-succeeded") {
     return "var(--color-success)";
@@ -232,7 +228,8 @@ export const RuntimeConnectionForm = ({
   const normalizedDraft = useMemo(() => normalizeDraft(draft), [draft]);
 
   useEffect(() => {
-    const detectedModel = preferredDetectedModel(detectedModels);
+    // The first listed model is the one a connection test uses when Model is empty.
+    const detectedModel = String(detectedModels[0] || "").trim();
     // Replace the untouched recommended default when this Mac has other models only.
     const replaceDefault =
       normalizedDraft.provider_choice === "ollama_local" &&

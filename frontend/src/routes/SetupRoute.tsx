@@ -441,7 +441,10 @@ export const SetupRoute = () => {
     try {
       const response = await apiClient.postRuntimeSettingsTestConnection({ connection });
       setDetectedModels(response.discovered_models);
-      setPassedTestKey(connectionTestKey(connection));
+      // With an empty model the service tests its first listed model, which is also
+      // the one the form fills in; record that model so the following save matches.
+      const testedModel = connection.model || response.discovered_models[0] || "";
+      setPassedTestKey(connectionTestKey({ ...connection, model: testedModel }));
       await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
       setFormStatus("test-succeeded");
       setFormStatusMessage(

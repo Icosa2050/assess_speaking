@@ -1579,5 +1579,43 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByRole("heading", { name: "Get ready to speak on this Mac" })).toBeVisible();
     expect(screen.queryByTestId("home.start_new")).not.toBeInTheDocument();
   });
+
+  it("counts an empty-model test as passed for the model the service answered with", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
+    });
+    mockedPostRuntimeSettingsTestConnection.mockResolvedValue({
+      provider: "lmstudio", base_url: "http://localhost:1234/v1", service_base_url: "http://localhost:1234",
+      health_endpoint: "http://localhost:1234/v1/models", discovered_models: ["qwen2.5-3b-instruct", "qwen3.5:4b"],
+      tested_at: "2026-12-08T10:00:00+00:00", content_preview: "ok",
+    });
+    mockedPutRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-lms",
+      connections: [{
+        connection_id: "conn-lms", provider_key: "lmstudio", provider_choice: "lmstudio_local", provider_label: "LM Studio local",
+        label: "LM Studio local", model: "qwen2.5-3b-instruct", base_url: "http://localhost:1234/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "", last_tested_at: "",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    });
+
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    fireEvent.click(await screen.findByRole("button", { name: "Show cloud and advanced providers" }));
+    fireEvent.change(screen.getByTestId("runtime_connection.provider"), { target: { value: "lmstudio_local" } });
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("");
+
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen2.5-3b-instruct"));
+
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+      connection: expect.objectContaining({ provider_choice: "lmstudio_local", model: "qwen2.5-3b-instruct" }),
+    })));
+    expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
+    expect(screen.queryByText(/Saved, but not working yet/)).not.toBeInTheDocument();
+  });
 });
 

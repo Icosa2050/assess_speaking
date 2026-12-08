@@ -105,6 +105,12 @@ describe("Local tutor setup", () => {
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("llama3.2:3b");
   });
 
+  it("fills an empty model with the first detected model, the one a connection test uses", () => {
+    render(<RuntimeConnectionForm locale="en" initialDraft={ollamaDraft} initialSecretState="absent" onTest={vi.fn()} onSave={vi.fn()}
+      detectedModels={["llama3.2:3b", "qwen3.5:4b"]} />);
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("llama3.2:3b");
+  });
+
   it("styles failures as errors and an untested save as a warning", () => {
     const props = { locale: "en" as const, initialDraft: { ...ollamaDraft, model: "qwen3.5:4b" }, initialSecretState: "absent" as const, onTest: vi.fn(), onSave: vi.fn() };
     const { rerender } = render(<RuntimeConnectionForm {...props} detectedModelTone="error" detectedModelMessage="Ollama is not running. Open the Ollama app, then try again." />);
