@@ -669,6 +669,64 @@ class BackendApiTests(unittest.TestCase):
                     self.assertFalse(changed_url_payload["has_api_key"])
                     self.assertNotIn((secret_store.SERVICE_NAME, base_url_changed.secret_ref), keyring.secrets)
 
+    def test_runtime_settings_rejects_empty_model_before_touching_saved_secret(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            app_data_dir = Path(tmpdir) / "app-data"
+            config = build_backend_runtime_config(
+                log_dir=app_data_dir / "reports",
+                app_data_dir=app_data_dir,
+                cache_dir=Path(tmpdir) / "cache",
+                port=8776,
+            )
+            keyring = FakeKeyringModule()
+            keyring_status = secret_store.SecretStoreStatus(persistent=True, backend_name="mock-keyring")
+
+            with mock.patch("app_core.secret_store._load_keyring_module", return_value=(keyring, keyring_status)):
+                bootstrap_app_environment(
+                    log_dir=config.app_data.reports_dir,
+                    app_data_dir=config.app_data.root,
+                    cache_dir=config.app_data.cache_root,
+                    whisper_cache_dir=config.app_data.whisper_cache_dir,
+                )
+                state = AppState(prefs=AppPreferences())
+                state.prefs.log_dir = str(config.app_data.reports_dir)
+                state.prefs.whisper_cache_dir = str(config.app_data.whisper_cache_dir)
+                saved = build_provider_connection(
+                    provider_choice="openai_compatible",
+                    label="Gateway",
+                    model="gateway-model",
+                    base_url="https://gateway.example.test/v1",
+                    api_key="gateway-key",
+                )
+                save_provider_connection(state, saved, api_key="gateway-key", persist_draft=False)
+                persist_runtime_settings_seed(config, state)
+                self.assertIn((secret_store.SERVICE_NAME, saved.secret_ref), keyring.secrets)
+
+                with mock.patch.dict(os.environ, {"VOSTAVO_SKIP_BOOTSTRAP": "0"}), TestClient(create_app(config)) as client:
+                    for clear_saved_secret, base_url in ((True, "https://gateway.example.test/v1"), (False, "https://other.example.test/v1")):
+                        with self.subTest(clear_saved_secret=clear_saved_secret, base_url=base_url):
+                            response = client.put(
+                                "/v1/runtime/settings",
+                                json={
+                                    "ui_locale": "en",
+                                    "whisper_model": "small",
+                                    "clear_saved_secret": clear_saved_secret,
+                                    "connection": {
+                                        "connection_id": saved.connection_id,
+                                        "provider_choice": "openai_compatible",
+                                        "label": "Gateway",
+                                        "model": "  ",
+                                        "base_url": base_url,
+                                        "api_key": "",
+                                        "openrouter_http_referer": "",
+                                        "openrouter_app_title": "",
+                                    },
+                                },
+                            )
+                            self.assertEqual(response.status_code, 400)
+                            self.assertEqual(response.json()["detail"]["detail"], "Choose a provider model before saving.")
+                            self.assertIn((secret_store.SERVICE_NAME, saved.secret_ref), keyring.secrets)
+
     def test_runtime_settings_does_not_persist_environment_fallback_as_saved_secret(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             app_data_dir = Path(tmpdir) / "app-data"
