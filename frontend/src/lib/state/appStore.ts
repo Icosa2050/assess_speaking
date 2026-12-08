@@ -372,10 +372,14 @@ export const AppStoreProvider = ({
 
   useEffect(() => {
     const activeStore = storeRef.current!;
+    // Only the latest device lookup may act, and only while the pass it judges is unchanged:
+    // an older list can predate a reconnect and a newly confirmed sample.
+    let latestCheck = 0;
     const unsubscribeDraft = activeStore.subscribe((state, previous) => {
       // A confirmed sample is remembered for its device and processing setting;
       // any invalidation (setting change, capture error, revocation) forgets it.
       if (state.microphoneSetupPassed !== previous.microphoneSetupPassed) {
+        latestCheck += 1;
         if (state.microphoneSetupPassed) {
           persistMicrophoneCheck({ deviceId: state.microphoneDeviceId, voiceProcessing: state.microphoneVoiceProcessing, passedAt: Date.now() });
         } else {
@@ -397,10 +401,11 @@ export const AppStoreProvider = ({
       if (permission?.state === "denied") activeStore.getState().invalidateMicrophoneSetup();
     };
     const checkInputs = (invalidates: (deviceId: string, inputs: MediaDeviceInfo[] | undefined) => boolean, reset: boolean) => {
+      const check = ++latestCheck;
       const deviceId = activeStore.getState().microphoneDeviceId;
       void listAudioInputs().then(inputs => {
         const current = activeStore.getState();
-        if (disposed || current.microphoneDeviceId !== deviceId || !invalidates(deviceId, inputs)) return;
+        if (disposed || check !== latestCheck || current.microphoneDeviceId !== deviceId || !invalidates(deviceId, inputs)) return;
         if (reset) current.setMicrophoneDeviceId("");
         else current.invalidateMicrophoneSetup();
       });

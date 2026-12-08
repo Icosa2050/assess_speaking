@@ -87,4 +87,16 @@ describe("remembered microphone check", () => {
     expect(api.getState().microphoneSetupPassed).toBe(false);
     expect(stored()).toBeNull();
   });
+
+  it("ignores a launch lookup that resolves after a reconnect was already checked", async () => {
+    const pending: ((inputs: MediaDeviceInfo[]) => void)[] = [];
+    devices.enumerateDevices = vi.fn(() => new Promise<MediaDeviceInfo[]>(resolve => { pending.push(resolve); }));
+    persistMicrophoneCheck({ deviceId: "usb-mic", voiceProcessing: true, passedAt: Date.now() });
+    await launch();
+    expect(pending).toHaveLength(1);
+    act(() => { devices.dispatchEvent(new Event("devicechange")); });
+    await act(async () => { pending[1]([input("usb-mic")]); await Promise.resolve(); });
+    await act(async () => { pending[0]([input("built-in")]); await Promise.resolve(); });
+    expect(api.getState()).toMatchObject({ microphoneSetupPassed: true, microphoneDeviceId: "usb-mic" });
+  });
 });

@@ -75,9 +75,12 @@ export const useMicrophoneTest = () => {
       // Permission grants may expose input labels and trigger devicechange while
       // a test is starting. Its live track is checked by the ended listener.
       // Unrelated hardware changes keep a pass for a still-connected input.
+      // A late list must not judge a test or selection that started after it was requested.
+      const requested = generation.current;
+      const selected = storeApi.getState().microphoneDeviceId;
       void refreshDevices().then(inputs => {
-        if (mounted.current && !resources.current.context &&
-          deviceChangeInvalidates(storeApi.getState().microphoneDeviceId, inputs)) stop();
+        if (mounted.current && requested === generation.current && !resources.current.context &&
+          selected === storeApi.getState().microphoneDeviceId && deviceChangeInvalidates(selected, inputs)) stop();
       });
     };
     navigator.mediaDevices?.addEventListener?.("devicechange", changed);

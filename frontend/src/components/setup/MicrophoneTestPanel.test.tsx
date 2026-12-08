@@ -3,6 +3,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import controlStyles from "@/components/ui/controls.module.css";
+import { createAppStore } from "@/lib/state/appStore";
 import { MicrophoneTestPanel, useMicrophoneTest } from "./MicrophoneTestPanel";
 
 const getUserMedia = vi.fn();
@@ -233,4 +234,22 @@ it("falls back to the system default when a remembered microphone no longer exis
   expect(startLabel()).toBe("runtime_setup.microphone_test_retry");
   amplitude = 0.04; click(); await tick(0);
   expect(getUserMedia).toHaveBeenLastCalledWith({ audio: { autoGainControl: false, echoCancellation: true, noiseSuppression: true } });
+});
+
+it("ignores a late device list that was requested before a newer test passed", async () => {
+  const pending: ((inputs: unknown[]) => void)[] = [];
+  const devices = Object.assign(new EventTarget(), {
+    getUserMedia, enumerateDevices: vi.fn(() => new Promise<unknown[]>(resolve => { pending.push(resolve); })),
+  });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<Test />, { store: createAppStore({ microphoneDeviceId: "tested-mic" }) });
+  const lateList = pending.length;
+  act(() => { devices.dispatchEvent(new Event("devicechange")); });
+  click(); await tick(5100); confirm();
+  expect(store.getState().microphoneSetupPassed).toBe(true);
+  // Resolve every outstanding lookup with a list that lacks the tested input; the stale one must not act.
+  await act(async () => { pending.slice(lateList).forEach(resolve => resolve([])); await vi.advanceTimersByTimeAsync(0); });
+  expect(store.getState().microphoneSetupPassed).toBe(true);
+  expect(screen.getByTestId("microphone-test-playback")).toBeInTheDocument();
 });
