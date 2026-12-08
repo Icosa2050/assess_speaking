@@ -31,7 +31,10 @@ export const classifyConnectionError = (detail: string): ConnectionErrorKind => 
     return "not_running";
   }
   if (/timed out|timeout/i.test(text)) return "timeout";
-  if (/http 404|model ['"]?[^'"]*['"]? not found|not found, try pulling|model_not_found|does not exist/i.test(text)) {
+  // A status code alone is not evidence: providers also answer 404 for routing
+  // or policy problems (OpenRouter "No endpoints match ..."), which must keep
+  // their own message instead of being turned into "load the model".
+  if (/\bmodel\b[^\n]{0,120}?\b(not found|does not exist|not loaded)\b|not found, try pulling|model_not_found/i.test(text)) {
     return "model_missing";
   }
   if (/http 40[13]|unauthori[sz]ed|forbidden|invalid api key|incorrect api key/i.test(text)) return "unauthorized";

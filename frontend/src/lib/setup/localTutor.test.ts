@@ -26,6 +26,11 @@ describe("localTutor", () => {
     ["Network error: [Errno 111] Connection refused", "not_running"],
     ["Request timed out after 1.5s", "timeout"],
     ['HTTP 404: {"error":"model \'qwen3.5:4b\' not found"}', "model_missing"],
+    ["HTTP 404: The model `gpt-x` does not exist or you do not have access to it.", "model_missing"],
+    ['HTTP 404: {"error":{"code":"model_not_found"}}', "model_missing"],
+    ["HTTP 404: No endpoints match your zero-data-retention policy", "unknown"],
+    ["HTTP 404", "unknown"],
+    ["HTTP 404: The requested path does not exist", "unknown"],
     ["HTTP 401: Unauthorized", "unauthorized"],
     ["Enter a model name or use a provider that exposes models in the health check.", "unknown"],
   ])("classifies %s as %s", (detail, kind) => {
@@ -52,6 +57,15 @@ describe("localTutor", () => {
       model: "llama3",
       translate,
     })).toBe("Ollama does not have the model llama3 yet. Run ollama pull llama3 in Terminal, then try again.");
+  });
+
+  it("keeps a provider's non-model 404 instead of blaming the model", () => {
+    expect(describeConnectionError({
+      detail: "HTTP 404: No endpoints match your zero-data-retention policy",
+      providerChoice: "openrouter",
+      model: "openai/gpt-oss-120b",
+      translate,
+    })).toBeNull();
   });
 
   it("leaves unrecognised errors to the caller", () => {
