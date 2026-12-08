@@ -92,7 +92,8 @@ export const HomeRoute = () => {
   }).filter(row => row.key !== "sample_check");
   const requiredPracticeChecks = practiceChecks.filter(isBlockingSetupReadinessRow);
   const readyChecks = requiredPracticeChecks.filter(row => row.status === "ready").length;
-  const missingChecks = requiredPracticeChecks.filter(row => row.status === "setup");
+  // "unavailable" covers a denied, missing or failed microphone: it still blocks recording.
+  const missingChecks = requiredPracticeChecks.filter(row => row.status === "setup" || row.status === "unavailable");
   const missingCheckNames = formatList(locale, missingChecks.map(row => translate(row.titleKey)));
   const allChecksReady = requiredPracticeChecks.length === 0 || canRecord(practiceChecks);
   const readinessUnavailable = readinessQuery.isError && !readinessQuery.data;
@@ -130,7 +131,7 @@ export const HomeRoute = () => {
             {missingChecks.map(row => (
               <li key={row.key} className={styles.missingItem}>
                 <strong>{translate(row.titleKey)}</strong>
-                <span>{translate(row.detailKey)}</span>
+                <span>{translate(row.status === "unavailable" && row.rescueKey ? row.rescueKey : row.detailKey)}</span>
               </li>
             ))}
           </ul>

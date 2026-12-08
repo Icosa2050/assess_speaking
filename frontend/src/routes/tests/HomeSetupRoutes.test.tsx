@@ -368,6 +368,40 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getAllByRole("button", { name: SETUP_BUTTON_NAME })).toHaveLength(1);
   });
 
+  it("keeps a denied microphone in the missing list instead of calling all checks ready", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen", base_url: "http://localhost:11434/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    mockedGetDiagnostics.mockResolvedValue({ items: [] });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: { microphoneStatus: "denied" } });
+
+    expect(await screen.findByRole("heading", { name: "One thing left before you can record" })).toBeVisible();
+    const items = within(screen.getByTestId("home.missing_checks")).getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("Microphone");
+    expect(items[0]).toHaveTextContent("The microphone test did not pass. Check permission and input volume");
+    const meter = screen.getByRole("progressbar", { name: "Practice readiness" });
+    expect(meter).toHaveAttribute("aria-valuenow", "80");
+    expect(meter).toHaveAttribute("aria-valuetext", "Still needed: Microphone");
+    expect(screen.queryByText("All checks ready")).not.toBeInTheDocument();
+    expect(screen.queryByText("Ready on this device")).not.toBeInTheDocument();
+  });
+
+  it("counts an unavailable microphone alongside another missing check", async () => {
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable"));
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen", base_url: "http://localhost:11434/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: { microphoneStatus: "missing" } });
+
+    expect(await screen.findByRole("heading", { name: "2 things left before you can record" })).toBeVisible();
+    const items = within(screen.getByTestId("home.missing_checks")).getAllByRole("listitem");
+    expect(items.map(item => item.querySelector("strong")?.textContent)).toEqual(["AI tutor", "Microphone"]);
+    expect(screen.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuetext", "Still needed: AI tutor and Microphone");
+  });
+
   it("explains why Resume draft is disabled and drops the reason once a draft exists", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: true, provider: "ollama", model: "qwen", base_url: "http://localhost:11434/v1",
