@@ -56,11 +56,13 @@ from app_backend.contracts import (
     SupportBundleCreateResponse,
     UploadResponse,
     UploadRequestLookupResponse,
+    WhisperModelDownloadState,
     WhisperModelStatusResponse,
 )
 from assessment_runtime.llm_client import LLMClientError
 from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, JobManager
 from app_backend.maintenance import execute_cleanup
+from app_backend.whisper_downloads import WhisperDownloadManager
 from app_backend.support_bundle import (
     build_storage_summary,
     create_support_bundle as create_support_bundle_archive,
@@ -461,6 +463,11 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     app.state.runtime_config = runtime_config
     app.state.started_at = started_at
     app.state.job_manager = job_manager
+    # Resolve download_whisper_model at call time so tests can patch the module attribute.
+    whisper_downloads = WhisperDownloadManager(
+        lambda model_size, progress_callback: download_whisper_model(model_size, progress_callback=progress_callback)
+    )
+    app.state.whisper_downloads = whisper_downloads
     from app_backend.journal_routes import install_journal_routes
     install_journal_routes(app, runtime_config)
     install_chatgpt_routes(app, runtime_config, _load_persisted_state)
@@ -633,9 +640,10 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise _http_error(404, ErrorCode.VALIDATION, f"Runtime connection {connection_id} does not exist.")
         return _build_runtime_settings_response(state)
 
-    @app.get("/v1/runtime/whisper-models/{model_size}", response_model=WhisperModelStatusResponse, tags=[LOCAL_RUNTIME_TAG])
-    def runtime_whisper_model_status(model_size: str) -> WhisperModelStatusResponse:
-        status = whisper_model_status(str(model_size or "").strip())
+    def _whisper_status_response(
+        model_size: str, download: WhisperModelDownloadState | None
+    ) -> WhisperModelStatusResponse:
+        status = whisper_model_status(model_size)
         return WhisperModelStatusResponse(
             model=str(status.get("model") or model_size),
             repo_id=str(status.get("repo_id") or ""),
@@ -643,26 +651,26 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             cached_path=str(status.get("cached_path") or ""),
             recommended=bool(status.get("recommended")),
             recommendation_reason=str(status.get("recommendation_reason") or ""),
+            download=download,
         )
+
+    @app.get("/v1/runtime/whisper-models/{model_size}", response_model=WhisperModelStatusResponse, tags=[LOCAL_RUNTIME_TAG])
+    def runtime_whisper_model_status(model_size: str) -> WhisperModelStatusResponse:
+        normalized = str(model_size or "").strip()
+        return _whisper_status_response(normalized, whisper_downloads.status(normalized))
 
     @app.post(
         "/v1/runtime/whisper-models/{model_size}/download",
         response_model=WhisperModelStatusResponse,
+        status_code=202,
         tags=[LOCAL_RUNTIME_TAG],
     )
     def runtime_whisper_model_download(model_size: str) -> WhisperModelStatusResponse:
-        try:
-            status = download_whisper_model(str(model_size or "").strip())
-        except OSError as exc:
-            raise _http_error(500, ErrorCode.RUNTIME, str(exc)) from exc
-        return WhisperModelStatusResponse(
-            model=str(status.get("model") or model_size),
-            repo_id=str(status.get("repo_id") or ""),
-            cached=bool(status.get("cached")),
-            cached_path=str(status.get("cached_path") or ""),
-            recommended=bool(status.get("recommended")),
-            recommendation_reason=str(status.get("recommendation_reason") or ""),
-        )
+        """Start (or join) a background download; poll the model status route for progress."""
+        normalized = str(model_size or "").strip()
+        if normalized not in KNOWN_WHISPER_MODELS:
+            raise _http_error(400, ErrorCode.VALIDATION, "Choose a supported Whisper model.")
+        return _whisper_status_response(normalized, whisper_downloads.start(normalized))
 
     @app.get("/v1/maintenance/storage", response_model=MaintenanceStorageResponse, tags=[LOCAL_SUPPORT_TAG])
     def maintenance_storage() -> MaintenanceStorageResponse:

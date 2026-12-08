@@ -221,6 +221,21 @@ class RuntimeConnectionTestResponse(BaseModel):
     content_preview: str = ""
 
 
+class WhisperModelDownloadState(BaseModel):
+    """Background download job for one Whisper model; polled through the model status route."""
+
+    status: JobStatus
+    stage: str = ""
+    downloaded_bytes: int = 0
+    total_bytes: int = 0
+    completed_files: int = 0
+    total_files: int = 0
+    progress: float | None = None
+    error: ErrorResponse | None = None
+    started_at: str | None = None
+    updated_at: str | None = None
+
+
 class WhisperModelStatusResponse(BaseModel):
     model: str
     repo_id: str
@@ -228,6 +243,7 @@ class WhisperModelStatusResponse(BaseModel):
     cached_path: str = ""
     recommended: bool = False
     recommendation_reason: str = ""
+    download: WhisperModelDownloadState | None = None
 
 
 class LocalApiContractResponse(BaseModel):

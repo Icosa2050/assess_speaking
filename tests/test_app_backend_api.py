@@ -188,8 +188,15 @@ class BackendApiTests(unittest.TestCase):
 
             with mock.patch("app_backend.app.download_whisper_model", side_effect=OSError("disk denied")):
                 failed_download = client.post("/v1/runtime/whisper-models/small/download")
-            self.assertEqual(failed_download.status_code, 500)
-            self.assertEqual(failed_download.json()["detail"]["code"], "runtime_error")
+                self.assertEqual(failed_download.status_code, 202)
+                self.assertTrue(app.state.whisper_downloads.wait("small", timeout=5))
+            failed_status = client.get("/v1/runtime/whisper-models/small").json()["download"]
+            self.assertEqual(failed_status["status"], "failed")
+            self.assertEqual(failed_status["error"], {"code": "runtime_error", "detail": "disk denied"})
+
+            unknown_model = client.post("/v1/runtime/whisper-models/not-a-model/download")
+            self.assertEqual(unknown_model.status_code, 400)
+            self.assertEqual(unknown_model.json()["detail"]["code"], "validation_error")
 
             missing_default = client.post("/v1/runtime/settings/connections/missing/default")
             self.assertEqual(missing_default.status_code, 404)
@@ -804,10 +811,17 @@ class BackendApiTests(unittest.TestCase):
                 mock_status.assert_called_once_with("medium")
 
                 downloaded = client.post("/v1/runtime/whisper-models/medium/download")
-                self.assertEqual(downloaded.status_code, 200)
-                self.assertTrue(downloaded.json()["cached"])
-                self.assertEqual(downloaded.json()["cached_path"], "/tmp/medium")
-                mock_download.assert_called_once_with("medium")
+                self.assertEqual(downloaded.status_code, 202)
+                self.assertIn(downloaded.json()["download"]["status"], {"queued", "running", "completed"})
+                self.assertTrue(client.app.state.whisper_downloads.wait("medium", timeout=5))
+                mock_download.assert_called_once()
+                self.assertEqual(mock_download.call_args.args, ("medium",))
+                self.assertTrue(callable(mock_download.call_args.kwargs["progress_callback"]))
+
+                finished = client.get("/v1/runtime/whisper-models/medium")
+                self.assertEqual(finished.status_code, 200)
+                self.assertEqual(finished.json()["download"]["status"], "completed")
+                self.assertEqual(finished.json()["download"]["progress"], 1.0)
 
     def test_runtime_test_connection_provider_failure_has_structured_error_and_cors(self):
         with tempfile.TemporaryDirectory() as tmpdir:

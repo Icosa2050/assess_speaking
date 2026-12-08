@@ -33,6 +33,11 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
   },
 }));
 
+// Poll the Whisper download status quickly so download tests stay fast.
+vi.mock("@/lib/query/queryClient", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/query/queryClient")>();
+  return { ...actual, pollingIntervals: { ...actual.pollingIntervals, liveMs: 20 } };
+});
 vi.mock("@/lib/rehearsal/maintenance", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/rehearsal/maintenance")>(),
   journalRecoveryStatus: vi.fn().mockResolvedValue({transaction: null, archived: [], completed: []}),
@@ -58,6 +63,7 @@ const mockedCreateSupportBundle = vi.mocked(apiClient.createSupportBundle);
 const mockedDownloadSupportBundle = vi.mocked(apiClient.downloadSupportBundle);
 const mockedGetRuntimeSettings = vi.mocked(apiClient.getRuntimeSettings);
 const mockedGetWhisperModelStatus = vi.mocked(apiClient.getWhisperModelStatus);
+const mockedPostWhisperModelDownload = vi.mocked(apiClient.postWhisperModelDownload);
 const mockedPostRuntimeSettingsSetDefault = vi.mocked(apiClient.postRuntimeSettingsSetDefault);
 const mockedPostRuntimeSettingsTestConnection = vi.mocked(apiClient.postRuntimeSettingsTestConnection);
 const mockedPutRuntimeSettings = vi.mocked(apiClient.putRuntimeSettings);
@@ -208,6 +214,53 @@ describe("Settings route", () => {
     await act(async () => pending.resolve(runtimeSettings()));
     expect(await screen.findByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
     expect(screen.getByRole("heading", { name: "Set up a provider" })).toHaveFocus();
+  });
+
+  it("shows Whisper download progress, the real failure, and a working retry", async () => {
+    let attempt = 0;
+    let server: "idle" | "running" | "failed" | "done" = "idle";
+    let finishRunningJob = false;
+    const base = { model: "large-v3", repo_id: "systran/faster-whisper-large-v3", recommended: true, recommendation_reason: "" };
+    const job = (status: "running" | "failed" | "completed") => ({
+      status, stage: status === "running" ? "downloading" : status, downloaded_bytes: 400_000_000, total_bytes: 800_000_000,
+      completed_files: 1, total_files: 4, progress: status === "completed" ? 1 : 0.5,
+      error: status === "failed" ? { code: "runtime_error" as const, detail: "connection reset by peer" } : null,
+      started_at: null, updated_at: null,
+    });
+    const currentStatus = () => {
+      if (server === "running" && finishRunningJob) server = attempt === 1 ? "failed" : "done";
+      if (server === "done") return { ...base, cached: true, cached_path: "/tmp/whisper/large-v3", download: job("completed") };
+      return { ...base, cached: false, cached_path: "", download: server === "idle" ? null : job(server) };
+    };
+    mockedGetWhisperModelStatus.mockImplementation(async () => currentStatus());
+    mockedPostWhisperModelDownload.mockImplementation(async () => {
+      attempt += 1;
+      server = "running";
+      finishRunningJob = false;
+      return currentStatus();
+    });
+
+    renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
+    expect(await screen.findByText("This model is not cached yet and will need to be downloaded once.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Download selected Whisper model" }));
+
+    expect(await screen.findByRole("progressbar", { name: "Whisper model download progress" })).toHaveAttribute("value", "50");
+    expect(screen.getByText("Downloading: 50% (400 MB of 800 MB).")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Download selected Whisper model" })).toBeDisabled();
+
+    finishRunningJob = true;
+    expect(await screen.findByRole("alert")).toHaveTextContent("Whisper download failed: connection reset by peer");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    const retry = screen.getByRole("button", { name: "Retry download" });
+    expect(retry).toBeEnabled();
+
+    fireEvent.click(retry);
+    await screen.findByRole("progressbar", { name: "Whisper model download progress" });
+    finishRunningJob = true;
+    expect(await screen.findByText("Whisper model is ready at /tmp/whisper/large-v3.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Download selected Whisper model" })).toBeEnabled();
+    expect(mockedPostWhisperModelDownload).toHaveBeenCalledTimes(2);
+    expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("large-v3");
   });
 
   it("shows release identity, licenses and provider privacy in Settings", async () => {

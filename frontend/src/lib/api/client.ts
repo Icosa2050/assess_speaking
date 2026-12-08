@@ -267,11 +267,9 @@ export const createApiClient = (baseUrl?: string) => ({
     requestJson<WhisperModelStatusResponse>(
       `/v1/runtime/whisper-models/${pathSegment(modelSize)}/download`,
       { method: "POST" },
-      {
-        ...options,
-        baseUrl,
-        timeoutMs: options?.timeoutMs ?? LONG_RUNNING_TIMEOUT_MS,
-      },
+      // Returns as soon as the backend has started (or joined) the background job;
+      // progress is polled through getWhisperModelStatus.
+      { ...options, baseUrl },
     ),
 
   uploadAudio: (file: File, options?: ClientOptions & { filename?: string; requestId?: string; onProgress?: (percent: number) => void }) => {

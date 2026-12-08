@@ -12,6 +12,7 @@ import { queryKeys } from "@/lib/query/queryClient";
 import { AppStoreProvider, useAppStore } from "@/lib/state/appStore";
 import { DraftRecoveryProvider } from "@/lib/state/DraftRecoveryProvider";
 import { hasSetupDraft } from "@/lib/state/sessionDraft";
+import { useWhisperDownloadCompletion } from "@/lib/setup/useWhisperModelDownload";
 import { HomeRoute } from "@/routes/HomeRoute";
 
 const RehearsalRoute = lazy(() => import("@/routes/RehearsalRoute").then(module => ({ default: module.RehearsalRoute })));
@@ -76,6 +77,8 @@ export const AppFrame = () => {
   const translate = useMemo(() => createTranslator(locale), [locale]);
   // Keep readiness warm for guarded Speak links after a History reload and retry.
   useQuery({ queryKey: queryKeys.runtime, queryFn: () => apiClient.getRuntime() });
+  // Whisper downloads keep running after their Setup/Settings route unmounts; refresh readiness when they finish.
+  useWhisperDownloadCompletion();
 
   const localizedRoutes = useMemo<LocalizedRoute[]>(
     () =>

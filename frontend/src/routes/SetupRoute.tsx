@@ -7,6 +7,7 @@ import { RuntimeConnectionForm } from "@/components/setup/RuntimeConnectionForm"
 import { ConnectionStatusPanel } from "@/components/setup/ConnectionStatusPanel";
 import { MicrophoneTestPanel, useMicrophoneTest } from "@/components/setup/MicrophoneTestPanel";
 import { SetupReadinessPanel } from "@/components/setup/SetupReadinessPanel";
+import { WhisperDownloadProgress } from "@/components/setup/WhisperDownloadProgress";
 import { FirstRunPreview } from "@/components/setup/FirstRunPreview";
 import { Button } from "@/components/ui/Button";
 import { Card, Disclosure } from "@/components/ui/Card";
@@ -30,6 +31,7 @@ import {
   type SetupReadinessKey,
 } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
+import { useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore } from "@/lib/state/appStore";
 import styles from "./SetupRoute.module.css";
 
@@ -185,7 +187,6 @@ export const SetupRoute = () => {
   const microphoneTest = useMicrophoneTest();
 
   const [selectedWhisperModel, setSelectedWhisperModel] = useState("small");
-  const [whisperMessage, setWhisperMessage] = useState("");
   const [detectedModelMessage, setDetectedModelMessage] = useState("");
   const [detectedModels, setDetectedModels] = useState<string[]>([]);
   const [formStatus, setFormStatus] = useState<
@@ -212,11 +213,10 @@ export const SetupRoute = () => {
     queryFn: () => apiClient.getRuntimeSettings(),
   });
 
-  const whisperStatusQuery = useQuery({
-    queryKey: ["runtime", "whisper", selectedWhisperModel],
-    queryFn: () => apiClient.getWhisperModelStatus(selectedWhisperModel),
-    enabled: Boolean(selectedWhisperModel) && runtimeSettingsQuery.data?.asr_provider !== "groq",
+  const whisperDownload = useWhisperModelDownload(selectedWhisperModel, {
+    enabled: runtimeSettingsQuery.data?.asr_provider !== "groq",
   });
+  const whisperStatusQuery = whisperDownload.statusQuery;
   const savedWhisperModel = String(runtimeSettingsQuery.data?.whisper_model || "").trim();
 
   useEffect(() => {
@@ -286,9 +286,17 @@ export const SetupRoute = () => {
 
   const whisperMessageFromDiagnostics =
     renderDiagnosticText(whisperItem, translate) ?? translate("runtime_setup.cache_missing");
-  const whisperStatusMessage = whisperStatusQuery.data?.cached
-    ? translate("runtime_setup.cache_ready", { path: whisperStatusQuery.data.cached_path })
-    : whisperMessage || whisperMessageFromDiagnostics;
+  const whisperDownloadView = whisperDownload.view;
+  const whisperStatusMessage =
+    whisperDownloadView.phase === "failed"
+      ? translate("runtime_setup.whisper_download_failed", { detail: whisperDownloadView.errorDetail })
+      : whisperDownloadView.phase === "ready"
+        ? translate("runtime_setup.whisper_ready", {
+            path: whisperStatusQuery.data?.cached_path || selectedWhisperModel,
+          })
+        : whisperStatusQuery.data?.cached
+          ? translate("runtime_setup.cache_ready", { path: whisperStatusQuery.data.cached_path })
+          : whisperMessageFromDiagnostics;
   const readinessRows = buildSetupReadinessRows({
     readiness: readinessQuery.data,
     readinessError: readinessQuery.isError && !readinessQuery.data,
@@ -331,29 +339,6 @@ export const SetupRoute = () => {
       queryClient.invalidateQueries({ queryKey: ["runtime", "settings"] }),
       queryClient.invalidateQueries({ queryKey: ["runtime", "whisper", selectedWhisperModel] }),
     ]);
-  };
-
-  const handleDownloadModel = async () => {
-    setIsBusy(true);
-    setWhisperMessage("");
-    try {
-      const status = await apiClient.postWhisperModelDownload(selectedWhisperModel);
-      setWhisperMessage(
-        translate("runtime_setup.whisper_ready", {
-          path: status.cached_path || status.model,
-        }),
-      );
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["runtime", "whisper", selectedWhisperModel] }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.diagnostics }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.readiness }),
-      ]);
-    } catch (caught) {
-      const detail = caught instanceof Error ? caught.message : String(caught);
-      setWhisperMessage(translate("runtime_setup.whisper_download_failed", { detail }));
-    } finally {
-      setIsBusy(false);
-    }
   };
 
   const handleDetectLocalModels = async (connection: RuntimeConnectionDraft) => {
@@ -593,10 +578,16 @@ export const SetupRoute = () => {
           {translate("first_run.save_speech_selection", { model: selectedWhisperModel })}
         </p> : null}
         <p
+          role={whisperDownloadView.phase === "failed" ? "alert" : undefined}
           style={{
             margin: 0,
             lineHeight: 1.55,
-            color: whisperStatusQuery.data?.cached ? "var(--color-success)" : "var(--color-warning)",
+            color:
+              whisperDownloadView.phase === "failed"
+                ? "var(--color-error)"
+                : whisperStatusQuery.data?.cached
+                  ? "var(--color-success)"
+                  : "var(--color-warning)",
           }}
           {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.whisperStatus, {
             cached: Boolean(whisperStatusQuery.data?.cached),
@@ -605,6 +596,7 @@ export const SetupRoute = () => {
         >
           {whisperStatusMessage}
         </p>
+        <WhisperDownloadProgress view={whisperDownloadView} translate={translate} locale={locale} />
         <p
           style={{
             margin: 0,
@@ -616,14 +608,16 @@ export const SetupRoute = () => {
         </p>
         <button
           type="button"
-          disabled={isBusy}
+          disabled={isBusy || whisperDownload.isBusy}
           onClick={() => {
-            void handleDownloadModel();
+            void whisperDownload.start();
           }}
           style={{ ...actionButtonStyle, width: "fit-content" }}
           {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.downloadModel)}
         >
-          {translate("runtime_setup.download_model")}
+          {whisperDownloadView.phase === "failed"
+            ? translate("runtime_setup.whisper_download_retry")
+            : translate("runtime_setup.download_model")}
         </button>
       </section>}
 
