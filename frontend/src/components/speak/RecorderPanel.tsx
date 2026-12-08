@@ -86,9 +86,15 @@ const RecordingTimer = ({ elapsedSeconds, goalSeconds, recording, translate }: {
 }) => {
   const scale = Math.max(goalSeconds, MIN_CAPTURE_SECONDS);
   const percent = (value: number) => `${Math.min(100, (value / scale) * 100)}%`;
-  // The minimum counts as reached only past the encoder margin, so a take
-  // stopped the moment the caption changes still decodes to 30 seconds.
-  const state = elapsedSeconds >= scale ? "goal" : elapsedSeconds >= MIN_CAPTURE_SECONDS ? "minimum" : "target";
+  // Live wall-clock time runs about one encoder margin ahead of the decoded
+  // take. While recording, require that margin so a take stopped the moment the
+  // caption changes still decodes to the minimum. An attached take is already
+  // its decoded length: judge it like the submit check, with the same margin
+  // at the goal so a take stopped on "Goal reached" keeps that state.
+  const margin = MIN_CAPTURE_SECONDS - MIN_REVIEW_SECONDS;
+  const minimumAt = recording ? MIN_CAPTURE_SECONDS : MIN_REVIEW_SECONDS;
+  const goalAt = recording ? scale : scale - margin;
+  const state = elapsedSeconds >= goalAt ? "goal" : elapsedSeconds >= minimumAt ? "minimum" : "target";
   const caption = state === "goal" ? translate("speak.timer_goal_reached")
     : state === "minimum" ? translate("speak.timer_minimum_reached", { goal: goalSeconds })
       : translate("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: goalSeconds });
