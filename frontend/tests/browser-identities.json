@@ -106,7 +106,7 @@
     [
       "e2e/readinessContract.spec.ts",
       "",
-      "ready Groq speech shows cloud processing copy and cloud settings action"
+      "ready Groq speech shows cloud processing copy and no action on the Ready row"
     ],
     [
       "e2e/readinessContract.spec.ts",
