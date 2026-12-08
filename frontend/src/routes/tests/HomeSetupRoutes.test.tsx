@@ -1223,7 +1223,7 @@ describe("Home and Runtime Setup routes", () => {
         }),
       );
     });
-    expect(screen.getByText("Connection saved and set as active.")).toBeVisible();
+    expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
   });
 
   it("keeps cloud providers behind the advanced toggle on runtime setup", async () => {
@@ -1472,7 +1472,7 @@ describe("Home and Runtime Setup routes", () => {
       );
     });
     // Removing the only key leaves the connection unusable until it is tested again.
-    expect(screen.getByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
   });
 
   it("blocks invalid OpenRouter referers before saving", async () => {
