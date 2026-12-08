@@ -468,7 +468,12 @@
     "recording_device_busy": "Il microfono è occupato. Chiudi le altre app che lo usano o usa Carica.",
     "recording_failed": "Registrazione non riuscita. Usa Carica o riprova.",
     "recording_empty": "Nessun audio acquisito. Riprova o usa Carica.",
-    "recording_too_short": "Registra almeno 30 secondi prima di richiedere una valutazione. Usa frasi collegate sul tema e registra di nuovo. Nell’app, continua fino a 31 secondi per compensare la codifica.",
+    "recording_too_short": "Registra almeno 30 secondi prima di richiedere una valutazione. Usa frasi collegate sul tema e registra di nuovo.",
+    "recording_hint": "Parla con frasi collegate sul tema. Per ricevere una valutazione servono almeno {minimum} s.",
+    "timer_label": "Tempo di registrazione",
+    "timer_target": "Minimo {minimum} s · obiettivo {goal} s",
+    "timer_minimum_reached": "Minimo raggiunto. Continua fino a {goal} s.",
+    "timer_goal_reached": "Obiettivo raggiunto. Concludi il pensiero, poi ferma.",
     "microphone_setup_required": "Completa il test del microfono nelle impostazioni e conferma una riproduzione chiara prima di registrare. Cambiare microfono o elaborazione richiede un nuovo test.",
     "upload": "Oppure carica un file audio",
     "upload_choose": "Scegli file audio",
@@ -714,6 +719,13 @@
       "c1": "Sai esprimerti con scioltezza su temi complessi, con una struttura chiara, precisione e un uso flessibile della lingua."
     },
     "baseline_metric": "Metrica",
+    "metric_names": {
+      "wpm": "Velocità di parola (parole al minuto)",
+      "fillers": "Riempitivi",
+      "cohesion_markers": "Connettivi",
+      "complexity_index": "Varietà delle frasi"
+    },
+    "duration_spoken": "Hai parlato per {spoken} s su un obiettivo di {goal} s.",
     "baseline_expected": "Atteso",
     "baseline_actual": "Rilevato",
     "baseline_ok": "Stato",

@@ -468,7 +468,12 @@
     "recording_device_busy": "El micrófono está ocupado. Cierra las aplicaciones que lo estén usando o usa Subir archivo.",
     "recording_failed": "No se pudo grabar. Vuelve a intentarlo o usa Subir archivo.",
     "recording_empty": "No se ha capturado audio. Vuelve a intentarlo o usa Subir archivo.",
-    "recording_too_short": "Graba al menos 30 segundos antes de solicitar una evaluación. Usa frases conectadas sobre el tema y vuelve a grabar. En la aplicación, continúa hasta 31 segundos para compensar la codificación.",
+    "recording_too_short": "Graba al menos 30 segundos antes de solicitar una evaluación. Usa frases conectadas sobre el tema y vuelve a grabar.",
+    "recording_hint": "Habla con frases conectadas sobre el tema. Necesitas al menos {minimum} s para recibir una evaluación.",
+    "timer_label": "Tiempo de grabación",
+    "timer_target": "Mínimo {minimum} s · objetivo {goal} s",
+    "timer_minimum_reached": "Mínimo alcanzado. Sigue hasta {goal} s.",
+    "timer_goal_reached": "Objetivo alcanzado. Termina tu idea y luego detén la grabación.",
     "microphone_setup_required": "Completa la prueba del micrófono en la configuración y confirma una reproducción clara antes de grabar. Cambiar el micrófono o el procesamiento requiere otra prueba.",
     "upload": "O sube un archivo de audio",
     "upload_choose": "Elegir archivo de audio",
@@ -714,6 +719,13 @@
       "c1": "Puede expresar ideas con fluidez sobre temas complejos, con una estructura clara, precisión y un uso flexible del lenguaje."
     },
     "baseline_metric": "Indicador",
+    "metric_names": {
+      "wpm": "Ritmo al hablar (palabras por minuto)",
+      "fillers": "Muletillas",
+      "cohesion_markers": "Conectores",
+      "complexity_index": "Variedad de frases"
+    },
+    "duration_spoken": "Hablaste {spoken} s de un objetivo de {goal} s.",
     "baseline_expected": "Esperado",
     "baseline_actual": "Observado",
     "baseline_ok": "Estado",

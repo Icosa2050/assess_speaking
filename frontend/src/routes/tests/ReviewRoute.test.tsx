@@ -470,6 +470,14 @@ describe("Review route", () => {
     expectDecorativeIcon(changeTaskButton);
     expectDecorativeIcon(historyButton);
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    // "Try again" is the one filled primary action; goal chips and the other actions are lighter.
+    expect(tryAgainButton.className).toMatch(/primary/);
+    expect(changeTaskButton.className).toMatch(/secondary/);
+    expect(historyButton.className).toMatch(/quiet/);
+    expect(within(nextStepCard).getAllByRole("button").filter(button => /primary/.test(button.className))).toEqual([tryAgainButton]);
+    const suggestedGoal = within(nextStepCard).getByRole("button", { name: /Suggested:/ });
+    expect(suggestedGoal).toHaveAttribute("aria-pressed", "true");
+    expect(suggestedGoal.className).not.toMatch(/primary/);
 
     expect(await screen.findByTestId("review-summary")).toBeVisible();
     expect(screen.queryByTestId("review-coach-summary")).not.toBeInTheDocument();
@@ -484,12 +492,18 @@ describe("Review route", () => {
     expect(screen.getByRole("heading", { name: "Feedback summary" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Quality checks" })).toBeVisible();
     expect(screen.getByTestId("review-quality-summary")).toHaveTextContent("5 of 5 checks passed");
-    expect(screen.getByTestId("review-gates-disclosure")).not.toHaveAttribute("open");
-    expect(screen.getByTestId("review-validation-toggle")).toHaveTextContent("Show quality check details");
-    fireEvent.click(screen.getByTestId("review-validation-toggle"));
-    expect(screen.getByTestId("review-gate-content-validity")).toHaveTextContent("Content validity");
-    expect(screen.getByTestId("review-gate-content-validity")).toHaveTextContent("Pass");
+    // Each quality check is listed once, visibly, without a second disclosure of the same checks.
+    expect(within(screen.getByTestId("review-gates")).getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.getByTestId("review-gate-content-validity")).toHaveTextContent("Content validity: Pass");
+    expect(screen.getByTestId("review-gate-content-validity")).toBeVisible();
+    expect(screen.getAllByText("Content validity: Pass")).toHaveLength(1);
+    expect(screen.queryByTestId("review-gates-disclosure")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-duration-explanation")).not.toBeInTheDocument();
     expect(screen.getByTestId("review-baseline")).toHaveTextContent("Pass");
+    // Baseline rows use learner-facing metric names instead of raw keys.
+    expect(screen.getByTestId("review-baseline-metric-cohesion_markers")).toHaveTextContent("Linking words");
+    expect(screen.getByTestId("review-baseline-metric-fluency")).toHaveTextContent("Fluency");
+    expect(screen.getByTestId("review-baseline")).not.toHaveTextContent("cohesion_markers");
     expect(screen.getByRole("heading", { name: "Transcript and reference" })).toBeVisible();
     expect(screen.getByTestId("review-evidence-disclosure")).not.toHaveAttribute("open");
     expect(screen.getByTestId("review-evidence-toggle")).toHaveTextContent(
@@ -498,6 +512,54 @@ describe("Review route", () => {
     fireEvent.click(screen.getByTestId("review-evidence-toggle"));
     expect(screen.getByTestId("review-evidence-disclosure")).toHaveAttribute("open");
     expect(screen.getByDisplayValue("Full transcript text")).toBeVisible();
+  });
+
+  it("explains a failed duration check once, beside the check, with friendly metric names", async () => {
+    renderWithProviders(<AppFrame />, {
+      initialEntries: ["/review"],
+      locale: "en",
+      appState: {
+        ...validDraftState,
+        review: {
+          reportId: "report-short",
+          transcript: "Full transcript text",
+          scoreOverall: 3.5,
+          band: "4",
+          summary: "Focus on connectors.",
+          payload: {
+            ...reviewPayload,
+            metrics: { duration_sec: 31.4 },
+            baseline_comparison: { level: "B1", targets: {
+              wpm: { expected: "≥80", actual: 32.9, status: "not_assessed" },
+              fillers: { expected: "≤6", actual: 0, status: "not_assessed" },
+              complexity_index: { expected: "-", actual: 0, status: "not_assessed" },
+            } },
+            report: {
+              ...reviewPayload.report,
+              input: { expected_language: "en", target_duration_sec: 90 },
+              checks: { ...reviewPayload.report.checks, duration_pass: false },
+              warnings: [],
+              requires_human_review: false,
+            },
+          },
+        },
+      },
+    });
+
+    const durationCheck = await screen.findByTestId("review-gate-duration");
+    expect(durationCheck).toHaveAttribute("data-gate-state", "fail");
+    expect(within(durationCheck).getByTestId("review-duration-explanation")).toHaveTextContent(
+      "You spoke for 31 s of a 90 s goal.",
+    );
+    expect(screen.getAllByText("You spoke for 31 s of a 90 s goal.")).toHaveLength(1);
+    expect(screen.getByTestId("review-quality-summary")).toHaveTextContent("4 of 5 checks passed");
+    // The failed check is not repeated as a second list in the warnings box.
+    expect(screen.queryByTestId("review-warnings")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-failed-gates")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Duration: Failed")).toHaveLength(1);
+    expect(screen.getByTestId("review-baseline-metric-wpm")).toHaveTextContent("Speaking pace (words per minute)");
+    expect(screen.getByTestId("review-baseline-metric-fillers")).toHaveTextContent("Filler words");
+    expect(screen.getByTestId("review-baseline-metric-complexity_index")).toHaveTextContent("Sentence variety");
   });
 
   it("shows the still-assessing guard when the recording job is still running", async () => {

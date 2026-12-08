@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { createTranslator } from "@/lib/i18n";
 import { RecorderPanel } from "./RecorderPanel";
 
 const props = { microphoneSetupPassed: true, canRemove: false, inputMode: "record" as const, onInputModeChange: vi.fn(), onRemove: vi.fn(),
@@ -278,4 +279,61 @@ it("preserves a take but reports its actual short duration when the wall timer e
     await waitFor(() => expect(selected).toHaveBeenCalledWith(expect.any(File), 24.5));
     expect(screen.getByTestId("speak.recording_status").textContent).toBe("speak.recording_too_short");
   } finally { probe.mockRestore(); now.mockRestore(); }
+});
+
+const en = createTranslator("en");
+it("shows no goal timer or hint unless the route asks for them", () => {
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} />);
+  expect(screen.queryByTestId("speak.recording_timer")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("speak.minimum_duration")).not.toBeInTheDocument();
+});
+it.each([
+  [null, "0:00", "target", "Minimum 30 s · goal 90 s"],
+  [29.6, "0:29", "target", "Minimum 30 s · goal 90 s"],
+  // A take stopped as the live caption flips at 0:31 decodes to about 30 s; it is submittable.
+  [30.4, "0:30", "minimum", "Minimum reached. Keep going towards 90 s."],
+  [31, "0:31", "minimum", "Minimum reached. Keep going towards 90 s."],
+  [88.9, "1:28", "minimum", "Minimum reached. Keep going towards 90 s."],
+  // A take stopped on "Goal reached" at 1:30 decodes to about 89 s and keeps that state.
+  [89.2, "1:29", "goal", "Goal reached. Finish your thought, then stop."],
+  [90, "1:30", "goal", "Goal reached. Finish your thought, then stop."],
+])("measures an attached %s s take against the 30 s minimum and the 90 s goal", (take, clock, state, caption) => {
+  render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} takeSeconds={take}
+    previewUrl={take === null ? "" : "blob:take"} hint={en("speak.recording_hint", { minimum: 30 })} />);
+  const timer = screen.getByTestId("speak.recording_timer");
+  expect(timer).toHaveAttribute("data-timer-state", state);
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent(clock);
+  expect(timer).toHaveTextContent("/ 1:30");
+  expect(screen.getByTestId("speak.recording_timer_caption")).toHaveTextContent(caption);
+  expect(screen.getByTestId("speak.minimum_duration")).toHaveTextContent("You need at least 30 s for feedback.");
+});
+it("runs the goal timer live while recording and hides it for uploads", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    microphone();
+    class FakeRecorder {
+      static isTypeSupported() { return true; }
+      state = "inactive"; mimeType = "audio/webm";
+      start() { this.state = "recording"; }
+      requestData() {}
+      stop() { this.state = "inactive"; }
+    }
+    vi.stubGlobal("MediaRecorder", FakeRecorder);
+    const { rerender } = render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} />);
+    fireEvent.click(screen.getByTestId("speak.record_start"));
+    await screen.findByTestId("speak.record_stop");
+    expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-recording", "true");
+    // Live wall-clock time keeps the encoder margin: 0:30 is not yet the minimum.
+    now.mockReturnValue(130_000);
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:30");
+    expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-timer-state", "target");
+    now.mockReturnValue(136_000);
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:36");
+    expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-timer-state", "minimum");
+    rerender(<RecorderPanel {...props} translate={en} inputMode="upload" onFileSelected={vi.fn()} goalSeconds={90} />);
+    expect(screen.queryByTestId("speak.recording_timer")).not.toBeInTheDocument();
+  } finally { now.mockRestore(); }
 });

@@ -276,3 +276,36 @@ describe("Optional style in saved feedback", () => {
     expect(screen.queryByTestId("review-style-suggestions")).not.toBeInTheDocument();
   });
 });
+
+describe("Quality check duration context", () => {
+  const translate = createTranslator("en");
+  const shortTake = (metrics: Record<string, unknown>, input: Record<string, unknown>) => selectReviewSummary({
+    band: "", reportId: "short", scoreOverall: null, summary: "", transcript: "",
+    payload: { metrics, report: { checks: { ...eligibleChecks, duration_pass: false }, input } },
+  });
+
+  it("reads the spoken duration from report metrics when payload metrics are absent", () => {
+    const summary = selectReviewSummary({ band: "", reportId: "r", scoreOverall: null, summary: "", transcript: "",
+      payload: { report: { checks: eligibleChecks, metrics: { duration_sec: 44 } } } });
+    expect(summary.spokenDurationSec).toBe(44);
+  });
+
+  it("rounds the spoken and goal durations beside a failed Duration check", () => {
+    render(<ReviewSummary summary={shortTake({ duration_sec: 31.6 }, { target_duration_sec: 90 })} translate={translate} />);
+    expect(screen.getByTestId("review-duration-explanation")).toHaveTextContent("You spoke for 32 s of a 90 s goal.");
+  });
+
+  it("omits the sentence when either duration is unknown", () => {
+    render(<ReviewSummary summary={shortTake({ duration_sec: 31 }, {})} translate={translate} />);
+    expect(screen.getByTestId("review-gate-duration")).toHaveTextContent("Duration: Failed");
+    expect(screen.queryByTestId("review-duration-explanation")).not.toBeInTheDocument();
+  });
+
+  it("humanises an unmapped baseline metric key", () => {
+    const summary = selectReviewSummary({ band: "", reportId: "r", scoreOverall: null, summary: "", transcript: "",
+      payload: { metrics: { duration_sec: 120 }, report: { checks: eligibleChecks },
+        baseline_comparison: { level: "B1", targets: { pause_ratio: { expected: "-", actual: 0.1 } } } } });
+    render(<ReviewSummary summary={summary} translate={translate} />);
+    expect(screen.getByTestId("review-baseline-metric-pause_ratio")).toHaveTextContent("Pause ratio");
+  });
+});

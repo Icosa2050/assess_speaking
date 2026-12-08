@@ -468,7 +468,12 @@
     "recording_device_busy": "Le microphone est déjà utilisé. Ferme les autres applications qui l’utilisent ou importe un fichier audio.",
     "recording_failed": "L’enregistrement a échoué. Réessaie ou importe un fichier audio.",
     "recording_empty": "Aucun son n’a été enregistré. Réessaie ou importe un fichier audio.",
-    "recording_too_short": "Enregistre au moins 30 secondes avant de demander une évaluation. Utilise des phrases liées au sujet, puis enregistre à nouveau. Dans l’application, continue jusqu’à 31 secondes pour tenir compte de l’encodage.",
+    "recording_too_short": "Enregistre au moins 30 secondes avant de demander une évaluation. Utilise des phrases liées au sujet, puis enregistre à nouveau.",
+    "recording_hint": "Parle en phrases liées sur le sujet. Il faut au moins {minimum} s pour obtenir un retour.",
+    "timer_label": "Durée d’enregistrement",
+    "timer_target": "Minimum {minimum} s · objectif {goal} s",
+    "timer_minimum_reached": "Minimum atteint. Continue jusqu’à {goal} s.",
+    "timer_goal_reached": "Objectif atteint. Termine ton idée, puis arrête.",
     "microphone_setup_required": "Termine le test du microphone dans la configuration et confirme une lecture claire avant d’enregistrer. Un changement de microphone ou de traitement exige un nouveau test.",
     "upload": "Ou importer un fichier audio",
     "upload_choose": "Choisir un fichier audio",
@@ -714,6 +719,13 @@
       "c1": "Peut exprimer ses idées avec aisance sur des sujets exigeants, en structurant clairement son propos et en utilisant la langue avec précision et souplesse."
     },
     "baseline_metric": "Indicateur",
+    "metric_names": {
+      "wpm": "Débit de parole (mots par minute)",
+      "fillers": "Mots de remplissage",
+      "cohesion_markers": "Mots de liaison",
+      "complexity_index": "Variété des phrases"
+    },
+    "duration_spoken": "Tu as parlé {spoken} s sur un objectif de {goal} s.",
     "baseline_expected": "Valeur attendue",
     "baseline_actual": "Valeur observée",
     "baseline_ok": "État",

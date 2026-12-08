@@ -13,3 +13,13 @@ describe("transcript uncertainty warnings", () => {
     expect(screen.queryByText("llm skipped transcript uncertain")).not.toBeInTheDocument();
   });
 });
+
+describe("failed quality checks", () => {
+  it("lists failed checks only for callers that have no quality-check list of their own", () => {
+    const translate = createTranslator("en");
+    const { rerender } = render(<WarningsPanel warnings={[]} translate={translate} failedGates={["duration_pass"]} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-failed-gate-item-0")).toHaveTextContent("Duration");
+    rerender(<WarningsPanel warnings={[]} translate={translate} requiresHumanReview={false} />);
+    expect(screen.queryByTestId("review-warnings")).not.toBeInTheDocument();
+  });
+});

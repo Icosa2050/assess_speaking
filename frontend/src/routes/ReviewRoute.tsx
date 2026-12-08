@@ -46,19 +46,6 @@ const primaryButtonStyle = {
   cursor: "pointer",
 } as const;
 
-const secondaryButtonStyle = {
-  ...primaryButtonStyle,
-  backgroundColor: "var(--color-surface)",
-  border: "1px solid var(--color-border-control)",
-} as const;
-
-const tertiaryButtonStyle = {
-  ...secondaryButtonStyle,
-  backgroundColor: "transparent",
-  border: "1px solid transparent",
-  color: "var(--color-text-muted)",
-} as const;
-
 const nextStepCardStyle = {
   ...cardStyle,
   border: "1px solid var(--color-selected-border)",
@@ -434,7 +421,7 @@ export const ReviewRoute = () => {
                 <strong>{translate("retry.choose_goal")}</strong>
                 <div className={styles.goalOptions} role="group" aria-label={translate("retry.choose_goal")}>
                   {goalOptions.map((option, index) => (
-                    <Button key={option} variant={chosenGoal === option ? "primary" : "secondary"}
+                    <Button key={option} variant="secondary"
                       aria-pressed={chosenGoal === option} onClick={() => setChosenGoal(option.slice(0, 12000))}>
                       {index === 0 ? translate("retry.suggested_goal", { goal: option }) : option}
                     </Button>
@@ -465,36 +452,33 @@ export const ReviewRoute = () => {
             <div
               className={styles.actionRow}
             >
-              <button
-                type="button"
+              <Button
+                variant="primary"
                 onClick={handleTryAgain}
-                style={primaryButtonStyle}
                 data-testid="review-action-try-again"
                 data-semantic-id="review-action-try-again"
               >
                 <Icon name="play" size={18} />
                 {translate("review.try_again")}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="secondary"
                 onClick={handleChangeTask}
-                style={secondaryButtonStyle}
                 data-testid="review-action-new-setup"
                 data-semantic-id="review-action-new-setup"
               >
                 <Icon name="target" size={18} />
                 {translate("review.new_setup")}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="quiet"
                 onClick={() => navigate("/history")}
-                style={tertiaryButtonStyle}
                 data-testid="review-action-view-history"
                 data-semantic-id="review-action-view-history"
               >
                 <Icon name="history" size={18} />
                 {translate("review.view_history")}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -506,7 +490,6 @@ export const ReviewRoute = () => {
         translate={translate}
         warningsSlot={
           <WarningsPanel
-            failedGates={summary.failedGates}
             requiresHumanReview={summary.requiresHumanReview}
             translate={translate}
             warnings={summary.warnings}

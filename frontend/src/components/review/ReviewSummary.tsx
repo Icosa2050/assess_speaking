@@ -27,6 +27,7 @@ export type ReviewDisplaySummary = {
   generalPracticeTips: boolean;
   transcriptUncertain: boolean;
   targetDurationSec: number | null;
+  spokenDurationSec: number | null;
   gates: Record<GateKey, boolean | null>;
   label: string;
   learningLanguage: string;
@@ -72,10 +73,14 @@ const detailGridStyle = {
   gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
 } as const;
 
-const qualityChipGridStyle = {
+const qualityListStyle = {
   display: "flex",
   flexWrap: "wrap",
+  alignItems: "flex-start",
   gap: "0.5rem",
+  margin: 0,
+  padding: 0,
+  listStyle: "none",
 } as const;
 
 const disclosureSummaryStyle = {
@@ -231,6 +236,8 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const rubric = toRecord(report.rubric);
   const progressDelta = toRecord(report.progress_delta);
   const baseline = toRecord(payload.baseline_comparison);
+  const payloadMetrics = toRecord(payload.metrics);
+  const metrics = Object.keys(payloadMetrics).length > 0 ? payloadMetrics : toRecord(report.metrics);
 
   const recurringGrammar = Array.isArray(rubric.recurring_grammar_errors)
     ? rubric.recurring_grammar_errors
@@ -299,6 +306,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
       ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema", "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning)),
     transcriptUncertain: asTextList(report.warnings).includes("transcript_uncertain"),
     targetDurationSec: asNumberOrNull(reportInput.target_duration_sec),
+    spokenDurationSec: asNumberOrNull(metrics.duration_sec),
     gates: {
       language_pass: gateValue(checks.language_pass),
       topic_pass: gateValue(checks.topic_pass),
@@ -409,6 +417,22 @@ const gateItems = (summary: ReviewDisplaySummary, translate: Translate) =>
     ["review-gate-duration", translate("review.gate_duration"), summary.gates.duration_pass],
     ["review-gate-min-words", translate("review.gate_words"), summary.gates.min_words_pass],
   ] as const;
+
+/** Plain-language duration context for a failed Duration check. */
+const durationExplanation = (summary: ReviewDisplaySummary, translate: Translate): string =>
+  summary.gates.duration_pass === false && summary.spokenDurationSec !== null && summary.targetDurationSec !== null
+    ? translate("review.duration_spoken", {
+        spoken: Math.round(summary.spokenDurationSec),
+        goal: Math.round(summary.targetDurationSec),
+      })
+    : "";
+
+const metricLabel = (metric: string, translate: Translate): string => {
+  const translated = translate(`review.metric_names.${metric}`);
+  if (!translated.startsWith("[")) return translated;
+  const words = metric.replaceAll("_", " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : metric;
+};
 
 const qualitySummary = (summary: ReviewDisplaySummary, translate: Translate): string => {
   const items = gateItems(summary, translate);
@@ -793,7 +817,9 @@ export const ReviewSummary = ({
                     backgroundColor: "var(--color-surface-subtle)",
                   }}
                 >
-                  <span style={{ color: "var(--color-text)", fontWeight: 600 }}>{metric}</span>
+                  <span style={{ color: "var(--color-text)", fontWeight: 600 }} data-testid={`review-baseline-metric-${metric}`}>
+                    {metricLabel(metric, translate)}
+                  </span>
                   <span style={{ color: "var(--color-text-muted)" }}>{String(entry.expected ?? "-")}</span>
                   <span style={{ color: "var(--color-text-muted)" }}>{String(entry.actual ?? "-")}</span>
                   <span style={{ color: "var(--color-text-muted)" }}>
@@ -819,56 +845,40 @@ export const ReviewSummary = ({
       >
         {qualitySummary(summary, translate)}
       </p>
-      <div
-        style={qualityChipGridStyle}
-        data-testid="review-quality-chips"
-        data-semantic-id="review-quality-chips"
+      <ul
+        style={qualityListStyle}
+        data-testid="review-gates"
+        data-semantic-id="review-gates"
       >
-        {gateItems(summary, translate).map(([testId, label, value]) => (
-          <span
-            key={`${testId}-chip`}
-            style={{
-              border: "1px solid var(--color-border-decorative)",
-              borderRadius: "8px",
-              backgroundColor: value === false ? "var(--color-warning-bg)" : "var(--color-surface-subtle)",
-              color: value === false ? "var(--color-warning)" : "var(--color-text-muted)",
-              fontWeight: 650,
-              padding: "0.45rem 0.6rem",
-            }}
-            data-testid={`${testId}-chip`}
-            data-semantic-id={`${testId}-chip`}
-          >
-            {`${label}: ${gateStatus(value, translate)}`}
-          </span>
-        ))}
-      </div>
-      <details
-        open={summary.failedGates.length > 0}
-        data-testid="review-gates-disclosure"
-        data-semantic-id="review-gates-disclosure"
-      >
-        <summary
-          style={disclosureSummaryStyle}
-          data-testid="review-validation-toggle"
-          data-semantic-id="review-validation-toggle"
-        >
-          {translate("review.quality_details_summary")}
-        </summary>
-        <div
-          style={disclosureContentStyle}
-          data-testid="review-gates"
-          data-semantic-id="review-gates"
-        >
-          <div style={metricGridStyle}>
-            {gateItems(summary, translate).map(([testId, label, value]) => (
-              <div key={testId} style={cardStyle} data-testid={testId} data-semantic-id={testId}>
-                <strong style={{ color: "var(--color-text-muted)" }}>{label}</strong>
-                <span style={{ color: "var(--color-text)", fontWeight: 700 }}>{gateStatus(value, translate)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </details>
+        {gateItems(summary, translate).map(([testId, label, value]) => {
+          const explanation = testId === "review-gate-duration" ? durationExplanation(summary, translate) : "";
+          return (
+            <li
+              key={testId}
+              style={{
+                display: "grid",
+                gap: "0.2rem",
+                border: "1px solid var(--color-border-decorative)",
+                borderRadius: "8px",
+                backgroundColor: value === false ? "var(--color-warning-bg)" : "var(--color-surface-subtle)",
+                color: value === false ? "var(--color-warning)" : "var(--color-text-muted)",
+                fontWeight: 650,
+                padding: "0.45rem 0.6rem",
+              }}
+              data-testid={testId}
+              data-semantic-id={testId}
+              data-gate-state={value === true ? "pass" : value === false ? "fail" : "unknown"}
+            >
+              <span>{`${label}: ${gateStatus(value, translate)}`}</span>
+              {explanation ? (
+                <span style={{ color: "var(--color-text)", fontWeight: 500 }} data-testid="review-duration-explanation">
+                  {explanation}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
     </section>
 
     <section style={cardStyle} data-testid="review-reference" data-semantic-id="review-reference">
