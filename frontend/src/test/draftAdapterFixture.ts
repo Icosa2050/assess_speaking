@@ -10,7 +10,7 @@ export const savedDraftFixture = (speakerId = "Alex", sessionId = "saved-attempt
   const now = Date.now();
   return {
     version: 1, draftId: id(), speakerId: speakerId.toLowerCase(),
-    setup: buildSessionDraft({ sessionId, speakerId, themeId: "trip", themeLabel: "Describe a trip", promptText: "Describe a trip." }),
+    setup: buildSessionDraft({ sessionId, speakerId, learningLanguage: "it", learningLanguageLabel: "Italiano", themeId: "trip", themeLabel: "Describe a trip", promptText: "Describe a trip." }),
     createdAt: now, updatedAt: now, expiresAt: now + 7 * 86400000, revision: 2, status: "take_ready",
     take: { mediaId: id(), originalFilename: "saved.wav", mime: "audio/wav", size: 5,
       sha256: "a".repeat(64), durationSec: 40, captureEndedAt: now, inputMethod: "upload" }, submission: null,

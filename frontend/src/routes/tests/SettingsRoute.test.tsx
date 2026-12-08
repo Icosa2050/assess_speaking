@@ -497,6 +497,9 @@ describe("Settings route", () => {
     const { store } = renderWithProviders(<AppFrame />, {initialEntries: ["/settings"], locale: "en"});
     await screen.findAllByText("Bravo runtime");
     const localeField = screen.getByTestId("settings.ui_locale");
+    expect([...localeField.querySelectorAll("option")].map(option => option.textContent)).toEqual([
+      "English", "Deutsch", "Español", "Français", "Italiano",
+    ]);
     fireEvent.change(localeField, {target: {value: "de"}});
     fireEvent.click(screen.getByRole("button", {name: "Save preferences"}));
     await waitFor(() => expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ui_locale: "de", whisper_model: "large-v3"}));

@@ -878,6 +878,7 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.click(screen.getByTestId("home.start_new"));
     expect(await screen.findByText("Your checks are ready")).toBeVisible();
     fireEvent.change(screen.getByLabelText("Learner name or nickname"), { target: { value: "maria" } });
+    fireEvent.change(screen.getByLabelText("Which language do you want to practise?"), { target: { value: "it" } });
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
     expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Ready to record");
     expect(screen.getByRole("button", { name: "Start speaking" })).toBeVisible();
@@ -902,6 +903,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByText("All three checks passed. You can choose a task.")).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
+    fireEvent.change(screen.getByLabelText("Which language do you want to practise?"), { target: { value: "it" } });
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
     expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Continue to the recording step");
     fireEvent.click(screen.getByRole("button", { name: "Start speaking" }));
@@ -998,6 +1000,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(mockedGetDiagnostics).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("button", { name: "Choose a practice task" }));
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
+    fireEvent.change(screen.getByLabelText("Which language do you want to practise?"), { target: { value: "it" } });
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
     expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Ready to record");
     expect(screen.getByRole("button", { name: "Start speaking" })).toBeVisible();
@@ -1062,6 +1065,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByRole("button", { name: "Choose a practice task" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Choose a practice task" }));
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
+    fireEvent.change(screen.getByLabelText("Which language do you want to practise?"), { target: { value: "it" } });
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
     expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Ready to record");
     expect(screen.getByRole("button", { name: "Start speaking" })).toBeVisible();

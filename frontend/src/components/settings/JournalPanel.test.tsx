@@ -89,7 +89,7 @@ describe("journal recovery visibility", () => {
   it("checks a browser-only retry brief after Start fresh and keeps its goal if the parent is gone", async () => {
     status.mockResolvedValue(damaged);
     vi.mocked(startFreshJournal).mockResolvedValue(undefined);
-    const brief = buildSessionDraft({ speakerId: "Alex", themeId: "trip", themeLabel: "Trip",
+    const brief = buildSessionDraft({ speakerId: "Alex", learningLanguage: "it", themeId: "trip", themeLabel: "Trip",
       promptText: "Describe a trip", retryOfSessionId: "old-parent", coachingGoal: "Finish clearly", retryGoalEligible: true });
     const lookup = vi.spyOn(apiClient, "getHistoryDetail").mockRejectedValue(new ApiClientError(404, { code: "runtime_error", detail: "Gone" }));
     try {
@@ -106,7 +106,7 @@ describe("journal recovery visibility", () => {
   it("keeps a browser retry link after a temporary history failure and checks it again", async () => {
     status.mockResolvedValue(damaged);
     vi.mocked(startFreshJournal).mockResolvedValue(undefined);
-    const brief = buildSessionDraft({ speakerId: "Alex", themeId: "trip", themeLabel: "Trip",
+    const brief = buildSessionDraft({ speakerId: "Alex", learningLanguage: "it", themeId: "trip", themeLabel: "Trip",
       promptText: "Describe a trip", retryOfSessionId: "existing-parent", coachingGoal: "", retryGoalEligible: true });
     const lookup = vi.spyOn(apiClient, "getHistoryDetail")
       .mockRejectedValueOnce(new ApiClientError(503, { code: "runtime_error", detail: "Starting" }))

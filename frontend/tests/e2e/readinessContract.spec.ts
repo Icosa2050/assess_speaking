@@ -31,6 +31,7 @@ test("unreachable local tutor shows rescue and refreshes to Ready before Speak",
 
   await page.getByRole("button", { name: "Choose a practice task" }).click();
   await page.getByTestId("setup.speaker_id").fill("readiness-journey");
+  await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
   await expect(page.getByRole("button", { name: "Start speaking" })).toBeVisible();
   await page.getByRole("button", { name: "Start speaking" }).click();

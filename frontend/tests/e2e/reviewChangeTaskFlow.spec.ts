@@ -149,6 +149,7 @@ test.describe("review change-task browser flow", () => {
     await expect(page).toHaveURL(/\/session-setup$/);
 
     await page.getByTestId("setup.speaker_id").fill("playwright-review-change-task");
+    await page.getByTestId("setup.learning_language").selectOption("it");
     await page.getByTestId("setup.recommended_start").click();
     await page.getByTestId("setup.continue").click();
 

@@ -8,7 +8,7 @@ import { JournalPanel } from "@/components/settings/JournalPanel";
 import { SupportPanel } from "@/components/settings/SupportPanel";
 import { WhisperDownloadProgress } from "@/components/setup/WhisperDownloadProgress";
 import { apiClient } from "@/lib/api/client";
-import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
+import { createTranslator, semanticAttributes, SEMANTIC_IDS, uiLocaleNativeName } from "@/lib/i18n";
 import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak } from "@/lib/setup/readiness";
@@ -64,18 +64,6 @@ const returnPathMap: Record<SettingsOrigin, string> = {
   history: "/history",
   library: "/library",
   guide: "/guide",
-};
-
-const localeLabel = (
-  locale: UiLocale,
-  displayLocale: UiLocale,
-): string => {
-  if (typeof Intl.DisplayNames !== "function") {
-    return locale.toUpperCase();
-  }
-
-  const labels = new Intl.DisplayNames([displayLocale], { type: "language" });
-  return labels.of(locale) ?? locale.toUpperCase();
 };
 
 export const SettingsRoute = () => {
@@ -313,7 +301,7 @@ export const SettingsRoute = () => {
                 key={option}
                 value={option}
               >
-                {localeLabel(option, locale)}
+                {uiLocaleNativeName(option)}
               </option>
             ))}
           </select>

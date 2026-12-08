@@ -4,7 +4,7 @@ import { buildSessionDraft } from "./sessionDraft";
 import { clearRetryDraft, detachRetryBrief, persistRetryDraft, readRetryDraft, RETRY_DRAFT_STORAGE_KEY, RETRY_DRAFT_TTL_MS } from "./retryBriefStorage";
 
 const retry = () => buildSessionDraft({
-  speakerId: "learner", themeId: "trip", themeLabel: "A trip", promptText: "Describe a trip",
+  speakerId: "learner", learningLanguage: "it", themeId: "trip", themeLabel: "A trip", promptText: "Describe a trip",
   retryOfSessionId: "first", coachingGoal: "End with one reflection", retryGoalEligible: true,
 });
 

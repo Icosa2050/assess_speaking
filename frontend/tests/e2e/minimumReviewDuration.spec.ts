@@ -26,6 +26,7 @@ test("short upload is rejected by the real local worker without a review or hist
   await page.route("**/v1/diagnostics", (route) => route.fulfill({ json: { items: [] } }));
   await page.goto("/session-setup");
   await page.getByTestId("setup.speaker_id").fill("minimum-duration-synthetic");
+  await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
   await page.getByTestId("setup.continue").click();
   await page.getByTestId("speak.input_mode_upload").click();

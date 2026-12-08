@@ -12,6 +12,7 @@ import { createTranslator } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak, canRecord, isCoreSetupReadinessKey } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
+import { initialPracticeLanguage, rememberPracticeLanguage } from "@/lib/setup/practiceLanguagePreference";
 import {
   buildPracticeBrief,
   languageCodes,
@@ -45,14 +46,6 @@ type RecommendedSetup = {
   languageCode: string;
   source: RecommendedSetupSource;
   theme: ThemeEntry | null;
-};
-
-const deriveInitialLanguage = (library: ThemeLibrary, requestedLanguage: string): string => {
-  const available = languageCodes(library);
-  if (available.includes(requestedLanguage)) {
-    return requestedLanguage;
-  }
-  return available[0] ?? "en";
 };
 
 const resolveTaskFamilyLabel = (
@@ -139,8 +132,9 @@ const SessionSetupContent = () => {
 
   const [library, setLibrary] = useState<ThemeLibrary>(() => themeLibraryRepository.load());
   const speakerId = draft.speakerId;
+  // Empty until the learner names the language they practise; never guessed from the interface language.
   const [selectedLanguage, setSelectedLanguage] = useState(() =>
-    deriveInitialLanguage(library, draft.learningLanguage),
+    initialPracticeLanguage(languageCodes(library), draft.learningLanguage),
   );
   const [selectedCefr, setSelectedCefr] = useState<CefrLevel>(draft.cefrLevel);
   const [selectedThemeMode, setSelectedThemeMode] = useState<"library" | "custom">("library");
@@ -173,8 +167,8 @@ const SessionSetupContent = () => {
   );
 
   useEffect(() => {
-    if (!availableLanguages.includes(selectedLanguage)) {
-      setSelectedLanguage(availableLanguages[0] ?? "en");
+    if (selectedLanguage && !availableLanguages.includes(selectedLanguage)) {
+      setSelectedLanguage("");
     }
   }, [availableLanguages, selectedLanguage]);
 
@@ -270,56 +264,35 @@ const SessionSetupContent = () => {
     [availableLanguages, historyQuery.data?.items, library, speakerId],
   );
 
-  const resolveRecommendedSetup = (): RecommendedSetup => {
-    if (historyRecommendation) {
+  const resolveRecommendedSetup = (): RecommendedSetup | null => {
+    // Recent history may suggest the language only while the learner has not chosen one,
+    // and may refine the topic when it matches the chosen language.
+    if (historyRecommendation && (!selectedLanguage || historyRecommendation.languageCode === selectedLanguage)) {
       return historyRecommendation;
     }
-
-    const preferredLanguages = [
-      selectedLanguage,
-      draft.learningLanguage,
-      "it",
-      ...availableLanguages,
-    ].filter((languageCode, index, languages) =>
-      Boolean(languageCode) &&
-      availableLanguages.includes(languageCode) &&
-      languages.indexOf(languageCode) === index,
-    );
-
-    for (const languageCode of preferredLanguages) {
-      const recommendedThemes = themesForLanguageAndLevel(library, languageCode, RECOMMENDED_CEFR);
-      if (recommendedThemes.length > 0) {
-        return {
-          languageCode,
-          source: "generic",
-          theme: recommendedThemes[0],
-        };
-      }
+    if (!selectedLanguage) {
+      return null;
     }
 
+    const recommendedThemes = themesForLanguageAndLevel(library, selectedLanguage, RECOMMENDED_CEFR);
     return {
-      languageCode: availableLanguages[0] ?? "en",
+      languageCode: selectedLanguage,
       source: "generic",
-      theme: availableThemes[0] ?? null,
+      theme: recommendedThemes[0] ?? null,
     };
   };
 
   const recommendationPreview = resolveRecommendedSetup();
-  const recommendationHint =
-    recommendationPreview.source === "history_exact"
-      ? translate("setup.recommendation_hint_exact", {
-          duration: RECOMMENDED_DURATION,
-          language: languageLabel(library, recommendationPreview.languageCode),
-        })
-      : recommendationPreview.source === "history_language"
-        ? translate("setup.recommendation_hint_language", {
-            duration: RECOMMENDED_DURATION,
-            language: languageLabel(library, recommendationPreview.languageCode),
-          })
-        : translate("setup.recommendation_hint_generic", {
-            duration: RECOMMENDED_DURATION,
-            language: languageLabel(library, recommendationPreview.languageCode),
-          });
+  const recommendationHint = !recommendationPreview
+    ? translate("setup.recommendation_hint_choose_language")
+    : translate(`setup.recommendation_hint_${
+        recommendationPreview.source === "history_exact"
+          ? "exact"
+          : recommendationPreview.source === "history_language" ? "language" : "generic"
+      }`, {
+        duration: RECOMMENDED_DURATION,
+        language: languageLabel(library, recommendationPreview.languageCode),
+      });
 
   const handleRecommendedStart = () => {
     const recommended = resolveRecommendedSetup();
@@ -327,11 +300,13 @@ const SessionSetupContent = () => {
     if (!speakerId.trim()) {
       nextErrors.push(translate("setup.error_speaker_id"));
     }
-    if (!recommended.theme) {
+    if (!recommended) {
+      nextErrors.push(translate("setup.error_practice_language"));
+    } else if (!recommended.theme) {
       nextErrors.push(translate("setup.error_theme"));
     }
     setErrors(nextErrors);
-    if (nextErrors.length > 0 || !recommended.theme) {
+    if (nextErrors.length > 0 || !recommended?.theme) {
       return;
     }
 
@@ -356,7 +331,9 @@ const SessionSetupContent = () => {
     if (!speakerId.trim()) {
       nextErrors.push(translate("setup.error_speaker_id"));
     }
-    if (!resolvedThemeLabel) {
+    if (!selectedLanguage) {
+      nextErrors.push(translate("setup.error_practice_language"));
+    } else if (!resolvedThemeLabel) {
       nextErrors.push(translate("setup.error_theme"));
     }
     setErrors(nextErrors);
@@ -417,6 +394,7 @@ const SessionSetupContent = () => {
       return;
     }
     applySetup(nextSetup);
+    rememberPracticeLanguage(nextSetup.learningLanguage);
 
     if (canContinueToSpeak) {
       navigate("/speak");
@@ -551,7 +529,7 @@ const SessionSetupContent = () => {
           },
           {
             label: translate("setup.learning_language"),
-            value: selectedLanguageLabel,
+            value: selectedLanguage ? selectedLanguageLabel : "-",
           },
           {
             label: translate("setup.cefr"),
