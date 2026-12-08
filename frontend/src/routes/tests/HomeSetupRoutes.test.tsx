@@ -1622,6 +1622,37 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByText(/Saved, but not working yet/)).not.toBeInTheDocument();
   });
 
+  it("keeps resuming a stored review available while the tutor is unreachable", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://localhost:11434/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable", "unavailable"));
+    mockedGetDiagnostics.mockResolvedValue({ items: [] });
+
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: {
+      draft: {
+        speakerId: "learner", learningLanguage: "en", learningLanguageLabel: "English", cefrLevel: "B2",
+        themeId: "work-home-b2", themeLabel: "Working from home", taskFamily: "opinion_monologue",
+        durationSec: 120, promptId: "work-home-b2", promptText: "Give your opinion on working from home.",
+      },
+      review: { reportId: "stored-report", transcript: "", scoreOverall: 3.5, band: "4", summary: "", payload: {} },
+    } });
+
+    await waitFor(() => {
+      expect(mockedGetRuntime).toHaveBeenCalled();
+      expect(mockedGetReadiness).toHaveBeenCalled();
+    });
+    for (let tick = 0; tick < 5; tick += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    }
+    const resume = screen.getByTestId("home.resume");
+    expect(resume).toBeEnabled();
+    fireEvent.click(resume);
+    // The stored review opens without a working tutor.
+    expect(await screen.findByTestId("review-route")).toBeInTheDocument();
+  });
+
   it("lets a failed test of the active cloud connection beat its ready readiness check", async () => {
     const savedCloud = {
       connection_id: "conn-cloud", provider_key: "openrouter", provider_choice: "openrouter", provider_label: "OpenRouter",
