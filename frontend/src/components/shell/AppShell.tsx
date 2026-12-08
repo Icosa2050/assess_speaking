@@ -1,11 +1,13 @@
 import { Component, Suspense, type ReactNode } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
-import { SEMANTIC_IDS, semanticAttributes } from "@/lib/i18n";
+import { createTranslator, SEMANTIC_IDS, semanticAttributes } from "@/lib/i18n";
 import { isPracticePath } from "@/lib/navigation";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon, type IconName } from "@/components/ui/Icon";
 
+import { BackendUnreachableBanner } from "./BackendUnreachableBanner";
 import { JournalRecoveryNotice } from "./JournalRecoveryNotice";
 import styles from "./AppShell.module.css";
 
@@ -24,6 +26,7 @@ type NavGroup = {
 
 type AppShellProps = {
   locale?: import("@/lib/state/sessionDraft").UiLocale;
+  homeLabel?: string;
   reloadLabel?: string;
   appName: string;
   navGroups: NavGroup[];
@@ -32,13 +35,29 @@ type AppShellProps = {
   shellBody: string;
 };
 
-class RouteRecovery extends Component<{ children: ReactNode; label: string }, { failed: boolean }> {
+type RouteRecoveryProps = {
+  bodyLabel: string;
+  children: ReactNode;
+  homeLabel?: string;
+  reloadLabel: string;
+  titleLabel: string;
+};
+
+class RouteRecovery extends Component<RouteRecoveryProps, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() {
-    return this.state.failed
-      ? <div role="alert"><button type="button" style={{ font: "inherit" }} onClick={() => window.location.reload()}>{this.props.label}</button></div>
-      : this.props.children;
+    if (!this.state.failed) return this.props.children;
+    return (
+      <Card as="section" className={styles.routeError} role="alert" aria-labelledby="route-error-title" data-testid="shell.route_error">
+        <h2 id="route-error-title" className={styles.routeErrorTitle}>{this.props.titleLabel}</h2>
+        <p className={styles.routeErrorBody}>{this.props.bodyLabel}</p>
+        <div className={styles.routeErrorActions}>
+          <Button variant="primary" onClick={() => window.location.reload()}>{this.props.reloadLabel}</Button>
+          {this.props.homeLabel ? <Link className={styles.routeErrorLink} to="/">{this.props.homeLabel}</Link> : null}
+        </div>
+      </Card>
+    );
   }
 }
 
@@ -68,7 +87,8 @@ const routeIcons: Record<string, IconName> = {
 
 export const AppShell = ({
   locale = "en",
-  reloadLabel = "Reload page",
+  homeLabel,
+  reloadLabel,
   appName,
   navGroups,
   navAriaLabel,
@@ -76,6 +96,7 @@ export const AppShell = ({
   shellBody,
 }: AppShellProps) => {
   const location = useLocation();
+  const translate = createTranslator(locale);
   const dataHash = ["#your-data", "#journal-diagnostics", "#journal-restore", "#journal-fresh"].includes(location.hash);
   const primaryGroups = navGroups.filter((group) => group.id !== "preferences" && group.id !== "context");
   const contextGroups = navGroups.filter((group) => group.id === "context");
@@ -138,6 +159,7 @@ export const AppShell = ({
           </div>
         </header>
 
+        <BackendUnreachableBanner locale={locale} />
         <JournalRecoveryNotice locale={locale} />
         <div className={styles.layout}>
           <Card as="div" className={styles.sidebar}>
@@ -181,8 +203,14 @@ export const AppShell = ({
           </Card>
 
           <main className={styles.main} id="main-content" tabIndex={-1}>
-            <RouteRecovery key={location.pathname} label={reloadLabel}>
-              <Suspense fallback={<p role="status" aria-busy="true">…</p>}>
+            <RouteRecovery
+              key={location.pathname}
+              titleLabel={translate("shell.route_error_title")}
+              bodyLabel={translate("shell.route_error_body")}
+              reloadLabel={reloadLabel ?? translate("nav.reload_page")}
+              homeLabel={location.pathname === "/" ? undefined : homeLabel ?? translate("nav.home")}
+            >
+              <Suspense fallback={<p role="status" aria-busy="true">{translate("shell.loading")}</p>}>
                 <Outlet />
               </Suspense>
             </RouteRecovery>

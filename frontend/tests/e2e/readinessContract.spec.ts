@@ -16,7 +16,8 @@ test("unreachable local tutor shows rescue and refreshes to Ready before Speak",
   } }));
 
   await page.goto("/");
-  await page.getByTestId("home.setup_guide_button").click();
+  // Home shows one setup button: the hero button in setup mode, or the status-card button once practice is possible.
+  await page.getByTestId("home.setup_guide_button").or(page.getByTestId("home.runtime_setup_button")).click();
   const tutor = page.getByTestId("runtime_setup.setup_guide.ai_tutor");
   await expect(tutor).toHaveAttribute("data-status", "setup");
   await expect(tutor).toContainText("The local tutor service cannot be reached.");

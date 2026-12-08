@@ -55,6 +55,40 @@
   color: var(--color-ink-muted);
 }
 
+.helperBanner {
+  margin-bottom: var(--content-gutter);
+}
+
+.routeError {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 60ch;
+}
+
+.routeErrorTitle {
+  margin: 0;
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-heading);
+}
+
+.routeErrorBody {
+  margin: 0;
+  color: var(--color-ink-muted);
+  line-height: var(--line-height-body);
+}
+
+.routeErrorActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.routeErrorLink {
+  color: var(--color-brand);
+  font-weight: var(--weight-semibold);
+}
+
 .layout {
   display: grid;
   gap: var(--content-gutter);

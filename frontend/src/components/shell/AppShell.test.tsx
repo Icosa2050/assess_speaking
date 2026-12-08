@@ -20,10 +20,35 @@ it("recovers when navigating away from a failed route", async () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(screen.getByRole("button", { name: "Reload page" })).toBeInTheDocument();
+    const failure = screen.getByRole("alert");
+    expect(within(failure).getByRole("heading", { name: "This page could not be shown" })).toBeVisible();
+    expect(failure).toHaveTextContent("Your saved practice is not affected.");
+    expect(within(failure).getByRole("button", { name: "Reload this page to continue" })).toBeVisible();
+    expect(within(failure).getByRole("link", { name: "Practice Home" })).toHaveAttribute("href", "/");
     fireEvent.click(screen.getByRole("link", { name: "Healthy route" }));
     expect(await screen.findByText("Route is healthy")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reload page" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "This page could not be shown" })).not.toBeInTheDocument();
+  } finally {
+    errors.mockRestore();
+  }
+});
+
+it("localizes the route failure message and hides the Home link when Home itself failed", () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route element={<AppShell locale="de" appName="Vostavo" shellBody="Üben" navAriaLabel="Navigation" navGroups={[]} />}>
+            <Route index element={<BrokenRoute />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    const failure = screen.getByRole("alert");
+    expect(within(failure).getByRole("heading", { name: "Diese Seite konnte nicht angezeigt werden" })).toBeVisible();
+    expect(within(failure).getByRole("button", { name: "Seite neu laden und fortfahren" })).toBeVisible();
+    expect(within(failure).queryByRole("link")).not.toBeInTheDocument();
   } finally {
     errors.mockRestore();
   }

@@ -91,7 +91,7 @@ test("setup tests real browser audio and carries its result to Home without remo
   expect(await page.evaluate(() => (window as unknown as Window & { testedStream: MediaStream }).testedStream.getTracks().every(track => track.readyState === "ended"))).toBe(true);
   await page.getByRole("link", { name: "Practice", exact: true }).click();
   await expect(page.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuenow", "100");
-  await expect(page.getByText("Please review these notices")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Worth a look in setup" })).toBeVisible();
   await page.getByTestId("home.setup_guide_button").click();
   await expect(row).toHaveAttribute("data-status", "ready");
   expect(await page.evaluate(() => (window as unknown as Window & { microphoneRequests: number }).microphoneRequests)).toBe(1);

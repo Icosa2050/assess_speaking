@@ -21,6 +21,7 @@ vi.mock("@/lib/api/client", () => ({
     getSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
     getResumeSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
     getDiagnostics: vi.fn(),
+    getHistory: vi.fn().mockResolvedValue({ items: [] }),
     getReadiness: vi.fn().mockResolvedValue({ ready: true, checks: [
       "speech_recognition", "ai_tutor", "media_decoder", "storage",
     ].map(key => ({ key, state: "available", blocking: true, reason: "available", detail_args: {} })) }),
@@ -61,6 +62,8 @@ const whisperDownload = (status: "running" | "completed") => ({
 });
 const DOWNLOAD_POLL_WAIT = { timeout: 2_000 };
 
+const SETUP_BUTTON_NAME = /^(get ready to practice|set up local ai|open setup guide)$/i;
+
 const optionalTutorReadiness = () => {
   const response = readinessWith("ai_tutor", "not_configured");
   response.ready = true;
@@ -89,6 +92,7 @@ describe("Home and Runtime Setup routes", () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(apiClient.getHistory).mockResolvedValue({ items: [] });
     mockedGetReadiness.mockResolvedValue(readyReadiness);
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en", whisper_model: "small", active_connection_id: "",
@@ -154,7 +158,7 @@ describe("Home and Runtime Setup routes", () => {
     });
 
     const startNewButton = await screen.findByTestId("home.start_new");
-    const diagnosticsHeading = await screen.findByText("Please review these notices");
+    const diagnosticsHeading = await screen.findByRole("heading", { name: "One thing left before you can record" });
     const readinessMeter = screen.getByRole("progressbar", { name: "Practice readiness" });
 
     expect(startNewButton).toBeVisible();
@@ -162,8 +166,14 @@ describe("Home and Runtime Setup routes", () => {
     expect(readinessMeter).toHaveAttribute("aria-valuemin", "0");
     expect(readinessMeter).toHaveAttribute("aria-valuemax", "100");
     expect(readinessMeter).toHaveAttribute("aria-valuenow", "80");
+    expect(readinessMeter).toHaveAttribute("aria-valuetext", "Still needed: Microphone");
     expect(diagnosticsHeading.closest("section")?.className).toContain("supportCard");
-    expect(screen.getByRole("button", { name: "Open Setup Guide" })).toHaveAttribute(
+    expect(within(screen.getByTestId("home.missing_checks")).getAllByRole("listitem").map(item => item.textContent)).toEqual([
+      "MicrophoneRecord a test sample, listen to it and confirm clear sound before recording.",
+    ]);
+    expect(screen.queryByText("Please review these notices")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: SETUP_BUTTON_NAME })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Set up local AI" })).toHaveAttribute(
       "data-semantic-id",
       "home.setup_guide_button",
     );
@@ -184,7 +194,7 @@ describe("Home and Runtime Setup routes", () => {
       expect(meter).toHaveAttribute("aria-valuenow", "100");
       expect(meter).toHaveTextContent("0/0");
       expect(meter).not.toHaveTextContent("NaN");
-      expect(screen.getByText("0 of 0 checks ready")).toBeVisible();
+      expect(await screen.findByText("All checks ready")).toBeVisible();
       expect(await screen.findByText("Ready on this device")).toBeVisible();
     } finally {
       rows.mockRestore();
@@ -200,7 +210,7 @@ describe("Home and Runtime Setup routes", () => {
       { key: "whisper", status: "ok", title_key: "", detail_key: "", detail_args: {} },
     ] });
     const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en" });
-    expect(await screen.findByText("Next step")).toBeVisible();
+    expect(await screen.findByText("One thing left before you can record")).toBeVisible();
 
     mockedGetDiagnostics.mockRejectedValue(new Error("offline"));
     mockedGetReadiness.mockRejectedValue(new Error("offline"));
@@ -212,7 +222,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     expect(queryClient.getQueryState(["diagnostics"])?.status).toBe("error");
     expect(queryClient.getQueryState(queryKeys.readiness)?.status).toBe("error");
-    expect(screen.getByText("Next step")).toBeVisible();
+    expect(screen.getByText("One thing left before you can record")).toBeVisible();
     expect(screen.queryByText("The setup checks could not run. Open setup to check your connections.")).not.toBeInTheDocument();
   });
 
@@ -254,7 +264,9 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en" });
 
     expect(await screen.findByRole("button", { name: "Get ready to practice" })).toBeVisible();
-    expect(screen.getByTestId("first-run.preview")).toHaveTextContent("SAMPLE REPORT · ILLUSTRATIVE");
+    expect(await screen.findByTestId("first-run.preview")).toHaveTextContent("SAMPLE REPORT · ILLUSTRATIVE");
+    expect(screen.queryByRole("button", { name: "Open Setup Guide" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("home.setup_guide_button")).not.toBeInTheDocument();
     expect(screen.getByTestId("first-run.preview")).toHaveTextContent("This is a sample, never your result or score.");
     expect(screen.getByRole("region", { name: /SAMPLE REPORT · ILLUSTRATIVE/ })).toHaveAccessibleDescription(/never your result or score/);
     expect(screen.getByRole("region", { name: /Example first task/ })).toBeVisible();
@@ -262,7 +274,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByTestId("rehearsal-screen")).toBeVisible();
   });
 
-  it("labels the German UI sample as an Italian response task", async () => {
+  it("keeps the German UI sample task language-neutral", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: false, provider: "", model: "", base_url: "",
       requires_api_key: false, has_api_key: false,
@@ -270,9 +282,22 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "de" });
 
     const preview = await screen.findByTestId("first-run.preview");
-    expect(preview).toHaveTextContent("Antworte auf Italienisch");
-    expect(preview).toHaveTextContent("Beispiel · Italienisch · B1");
+    expect(preview).toHaveTextContent("Antworte in der Sprache, die du übst");
+    expect(preview).toHaveTextContent("Beispiel · B1 · 90 Sekunden");
+    expect(preview).not.toHaveTextContent("Italienisch");
     expect(preview).toHaveTextContent("BEISPIELBERICHT · NUR ZUR VERANSCHAULICHUNG");
+  });
+
+  it.each([
+    ["en", "Italian"], ["de", "Italienisch"], ["es", "italiano"], ["fr", "italien"], ["it", "in italiano"],
+  ] as const)("does not tie the %s example task to Italian", async (locale, italian) => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: false, provider: "", model: "", base_url: "",
+      requires_api_key: false, has_api_key: false,
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale });
+    const preview = await screen.findByTestId("first-run.preview");
+    expect(preview.textContent?.toLowerCase()).not.toContain(italian.toLowerCase());
   });
 
   it("does not call stale saved preferences ready when the runtime is not configured", async () => {
@@ -311,11 +336,110 @@ describe("Home and Runtime Setup routes", () => {
 
     await waitFor(() => expect(screen.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuenow", "80"));
     expect(screen.queryByText("Ready on this device")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open Setup Guide" }));
+    const missing = await screen.findByTestId("home.missing_checks");
+    expect(missing).toHaveTextContent("AI tutor");
+    expect(missing).toHaveTextContent("The selected service needs a saved account key.");
+    expect(screen.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuetext", "Still needed: AI tutor");
+    // Home may be in setup mode (primary button) or practice mode (support-card button); either way there is one.
+    const setupButtons = screen.getAllByRole("button", { name: SETUP_BUTTON_NAME });
+    expect(setupButtons).toHaveLength(1);
+    fireEvent.click(setupButtons[0]);
     const tutor = await screen.findByTestId("runtime_setup.setup_guide.ai_tutor");
     await waitFor(() => expect(tutor).toHaveAttribute("data-status", "setup"));
     expect(tutor).toHaveTextContent("The selected service needs a saved account key.");
     expect(tutor).toHaveTextContent("Add the key to the selected connection");
+  });
+
+  it("names every missing required check on Home instead of only counting them", async () => {
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable"));
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen", base_url: "http://localhost:11434/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en" });
+
+    expect(await screen.findByRole("heading", { name: "2 things left before you can record" })).toBeVisible();
+    const items = within(screen.getByTestId("home.missing_checks")).getAllByRole("listitem");
+    expect(items.map(item => item.querySelector("strong")?.textContent)).toEqual(["AI tutor", "Microphone"]);
+    expect(items[0]).toHaveTextContent("The local tutor service cannot be reached.");
+    const meter = screen.getByRole("progressbar", { name: "Practice readiness" });
+    expect(meter).toHaveAttribute("aria-valuetext", "Still needed: AI tutor and Microphone");
+    expect(screen.queryByText(/checks ready/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: SETUP_BUTTON_NAME })).toHaveLength(1);
+  });
+
+  it("keeps a denied microphone in the missing list instead of calling all checks ready", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen", base_url: "http://localhost:11434/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    mockedGetDiagnostics.mockResolvedValue({ items: [] });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: { microphoneStatus: "denied" } });
+
+    expect(await screen.findByRole("heading", { name: "One thing left before you can record" })).toBeVisible();
+    const items = within(screen.getByTestId("home.missing_checks")).getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("Microphone");
+    expect(items[0]).toHaveTextContent("The microphone test did not pass. Check permission and input volume");
+    const meter = screen.getByRole("progressbar", { name: "Practice readiness" });
+    expect(meter).toHaveAttribute("aria-valuenow", "80");
+    expect(meter).toHaveAttribute("aria-valuetext", "Still needed: Microphone");
+    expect(screen.queryByText("All checks ready")).not.toBeInTheDocument();
+    expect(screen.queryByText("Ready on this device")).not.toBeInTheDocument();
+  });
+
+  it("counts an unavailable microphone alongside another missing check", async () => {
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable"));
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen", base_url: "http://localhost:11434/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: { microphoneStatus: "missing" } });
+
+    expect(await screen.findByRole("heading", { name: "2 things left before you can record" })).toBeVisible();
+    const items = within(screen.getByTestId("home.missing_checks")).getAllByRole("listitem");
+    expect(items.map(item => item.querySelector("strong")?.textContent)).toEqual(["AI tutor", "Microphone"]);
+    expect(screen.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuetext", "Still needed: AI tutor and Microphone");
+  });
+
+  it("explains why Resume draft is disabled and drops the reason once a draft exists", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen", base_url: "http://localhost:11434/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    const first = renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en" });
+    const resume = await screen.findByTestId("home.resume");
+    expect(resume).toBeDisabled();
+    expect(resume).toHaveAccessibleDescription(/Nothing to resume yet\. After you start a session/);
+    expect(screen.getByTestId("home.resume_reason")).toBeVisible();
+    first.unmount();
+
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: {
+      draft: { speakerId: "ana", themeId: "travel", promptText: "Describe a trip.", cefrLevel: "B1" },
+    } });
+    expect(await screen.findByTestId("home.resume")).toBeEnabled();
+    expect(screen.getByTestId("home.resume")).not.toHaveAttribute("aria-describedby");
+    expect(screen.queryByTestId("home.resume_reason")).not.toBeInTheDocument();
+  });
+
+  it("hides the example task and sample report after the first real attempt", async () => {
+    vi.mocked(apiClient.getHistory).mockResolvedValue({ items: [{ session_id: "s1", timestamp: "2026-12-01T10:00:00Z" }] } as never);
+    mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en" });
+
+    expect(await screen.findByText("Check the speech tools and microphone on this Mac before your next recording.")).toBeVisible();
+    await waitFor(() => expect(apiClient.getHistory).toHaveBeenCalled());
+    expect(screen.queryByTestId("first-run.preview")).not.toBeInTheDocument();
+    expect(screen.queryByText(/See an example task/)).not.toBeInTheDocument();
+  });
+
+  it("hides the example cards while a submitted review is in this session even before history loads", async () => {
+    vi.mocked(apiClient.getHistory).mockImplementation(() => new Promise(() => undefined));
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "qwen", base_url: "", requires_api_key: false, has_api_key: false });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: { review: { reportId: "r1" } } });
+
+    expect(await screen.findByTestId("home.start_new")).toBeVisible();
+    expect(screen.queryByTestId("first-run.preview")).not.toBeInTheDocument();
   });
 
   it("treats ok and informational diagnostics as healthy after actual microphone capture", async () => {
@@ -380,14 +504,16 @@ describe("Home and Runtime Setup routes", () => {
       { key: "maintenance", status: "warning", title_key: "", detail_key: "", detail_args: {} },
     ] });
     const { store } = renderWithProviders(<AppFrame />, { locale: "en" });
-    await screen.findByText("Please review these notices");
+    await screen.findByText("One thing left before you can record");
     const meter = screen.getByRole("progressbar", { name: "Practice readiness" });
     expect(meter).toHaveAttribute("aria-valuenow", "80");
     act(() => store.getState().setMicrophoneStatus("ready"));
     expect(meter).toHaveAttribute("aria-valuenow", "80");
     act(() => store.getState().setMicrophoneSetupPassed(true));
     expect(meter).toHaveAttribute("aria-valuenow", "100");
-    expect(screen.getByText("Please review these notices")).toBeVisible();
+    expect(meter).toHaveAttribute("aria-valuetext", "All checks ready");
+    expect(screen.getByRole("heading", { name: "Worth a look in setup" })).toBeVisible();
+    expect(screen.getByText("See what is ready and what still needs to be set up.")).toBeVisible();
     act(() => store.getState().setMicrophoneStatus("denied"));
     expect(meter).toHaveAttribute("aria-valuenow", "80");
   });
@@ -431,22 +557,25 @@ describe("Home and Runtime Setup routes", () => {
       initialEntries: ["/"],
       locale: "en",
       appState: {
+        microphoneStatus: "ready",
+        microphoneSetupPassed: true,
         preferences: {
           setupComplete: true,
         },
       },
     });
 
-    expect(await screen.findByText("Please review these notices")).toBeVisible();
-    expect(screen.getByText("Items to check: 1. Open the setup guide to see your next steps.")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Worth a look in setup" })).toBeVisible();
+    expect(screen.getByText("You can practice. Setup flagged: Whisper model.")).toBeVisible();
+    expect(screen.queryByText(/Items to check/)).not.toBeInTheDocument();
   });
 
   it.each([
-    ["de", "Bitte prüfe die folgenden Hinweise"],
-    ["en", "Please review these notices"],
-    ["fr", "Points à vérifier"],
-    ["es", "Avisos por revisar"],
-    ["it", "Avvisi da verificare"],
+    ["de", "Ein Blick in die Einrichtung lohnt sich"],
+    ["en", "Worth a look in setup"],
+    ["fr", "À vérifier dans la configuration"],
+    ["es", "Conviene revisar la configuración"],
+    ["it", "Da controllare nella configurazione"],
   ] as const)("uses a neutral %s heading for maintenance-only warnings after setup", async (locale, heading) => {
     mockedGetRuntime.mockResolvedValue({
       configured: true,
@@ -485,7 +614,7 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/"],
       locale,
-      appState: { preferences: { setupComplete: true } },
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true, preferences: { setupComplete: true } },
     });
 
     expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
@@ -656,8 +785,9 @@ describe("Home and Runtime Setup routes", () => {
       locale: "en",
     });
 
-    expect(await screen.findByText("Next step")).toBeVisible();
-    expect(screen.getByText("Run the guided checks to prepare your first recording.")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "One thing left before you can record" })).toBeVisible();
+    expect(screen.getByTestId("home.missing_checks")).toHaveTextContent("Microphone");
+    expect(screen.queryByText("Run the guided checks to prepare your first recording.")).not.toBeInTheDocument();
     expect(screen.queryByText("See what is ready and what still needs to be set up.")).not.toBeInTheDocument();
   });
 
@@ -816,7 +946,8 @@ describe("Home and Runtime Setup routes", () => {
 
     expect(await screen.findByText("Ready on this device")).toBeVisible();
     expect(screen.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuenow", "100");
-    expect(screen.getByText("4 of 4 checks ready")).toBeVisible();
+    expect(screen.getByText("All checks ready")).toBeVisible();
+    expect(screen.queryByTestId("home.missing_checks")).not.toBeInTheDocument();
   });
 
   it("offers Speak return without calling an optional check a blocker", async () => {
