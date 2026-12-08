@@ -20,11 +20,11 @@ test("unreachable local tutor shows rescue and refreshes to Ready before Speak",
   const tutor = page.getByTestId("runtime_setup.setup_guide.ai_tutor");
   await expect(tutor).toHaveAttribute("data-status", "setup");
   await expect(tutor).toContainText("The local tutor service cannot be reached.");
-  await expect(tutor).toContainText("Start the local tutor app and check its address");
+  await expect(tutor).toContainText("Start the local tutor app and confirm its address");
   await expect(page.getByRole("button", { name: "Choose a practice task" })).toHaveCount(0);
 
   reachable = true;
-  await page.getByRole("button", { name: "Refresh setup status" }).first().click();
+  await page.getByRole("button", { name: "Check again" }).click();
   await expect(tutor).toHaveAttribute("data-status", "ready");
   await expect(page.getByRole("button", { name: "Choose a practice task" })).toBeEnabled();
   expect(calls).toBeGreaterThanOrEqual(2);
@@ -38,7 +38,7 @@ test("unreachable local tutor shows rescue and refreshes to Ready before Speak",
   await expect(page.getByTestId("speak.record_start")).toBeDisabled();
 });
 
-test("ready Groq speech shows cloud processing copy and cloud settings action", async ({ page }) => {
+test("ready Groq speech shows cloud processing copy and no action on the Ready row", async ({ page }) => {
   const checks = readyReadiness.checks.map((check) => check.key === "speech_recognition"
     ? { ...check, detail_args: { provider: "groq", model: "whisper-large-v3" } } : check);
   await page.route("**/v1/readiness", (route) => route.fulfill({ json: { ready: true, checks } }));
@@ -52,7 +52,9 @@ test("ready Groq speech shows cloud processing copy and cloud settings action", 
   await expect(speech).toHaveAttribute("data-status", "ready");
   await expect(speech).toContainText("Groq cloud transcription is selected and its saved key is present.");
   await expect(speech).not.toContainText("on this device");
-  await expect(page.getByTestId("runtime_setup.setup_guide.speech_recognition.action")).toHaveText("Manage cloud transcription");
+  // Ready rows carry no action; cloud settings stay reachable in the open cloud disclosure.
+  await expect(page.getByTestId("runtime_setup.setup_guide.speech_recognition.action")).toHaveCount(0);
+  await expect(page.locator("#runtime-setup-cloud details")).toHaveAttribute("open", "");
 });
 
 test("Groq readiness opens cloud rescue when saved settings are unavailable", async ({ page }) => {
@@ -60,9 +62,6 @@ test("Groq readiness opens cloud rescue when saved settings are unavailable", as
     ? { ...check, detail_args: { provider: "groq", model: "whisper-large-v3" } } : check);
   await page.route("**/v1/readiness", (route) => route.fulfill({ json: { ready: true, checks } }));
   await page.route("**/v1/runtime/settings", (route) => route.fulfill({ status: 503, json: { detail: "offline" } }));
-  await page.addInitScript(() => {
-    Element.prototype.scrollIntoView = function () { this.setAttribute("data-scrolled", "true"); };
-  });
 
   await page.goto("/runtime-setup");
   const speech = page.getByTestId("runtime_setup.setup_guide.speech_recognition");
@@ -70,8 +69,7 @@ test("Groq readiness opens cloud rescue when saved settings are unavailable", as
   await expect(speech).toContainText("Groq cloud transcription is selected");
   await expect(page.getByText("Saved cloud connections could not be loaded. Retry saved settings before changing Groq transcription.")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#runtime-setup-cloud details")).toHaveAttribute("open", "");
-  await speech.getByRole("button", { name: "Manage cloud transcription" }).click();
-  await expect(page.locator("#runtime-setup-cloud")).toHaveAttribute("data-scrolled", "true");
+  await expect(speech.getByRole("button")).toHaveCount(0);
   await expect(page.locator("#runtime-setup-whisper")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Retry saved settings" })).toBeVisible();
 });
