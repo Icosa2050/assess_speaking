@@ -60,8 +60,8 @@ describe("remembered microphone check", () => {
     expect(api.getState().microphoneDeviceId).toBe("");
   });
 
-  it("falls back to the system default when the remembered input is gone at launch", async () => {
-    inputs = [input("built-in")];
+  it.each([["another input remains", ["built-in"]], ["no input remains", []]])("falls back to the system default when the remembered input is gone at launch (%s)", async (_, remaining) => {
+    inputs = remaining.map(input);
     persistMicrophoneCheck({ deviceId: "usb-mic", voiceProcessing: true, passedAt: Date.now() });
     await launch();
     expect(api.getState()).toMatchObject({ microphoneSetupPassed: false, microphoneStatus: "unknown", microphoneDeviceId: "" });

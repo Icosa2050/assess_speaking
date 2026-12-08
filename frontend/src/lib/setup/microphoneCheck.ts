@@ -69,7 +69,10 @@ const followsSystemDefault = (deviceId: string): boolean => !deviceId || deviceI
  */
 export const rememberedInputMissing = (deviceId: string, inputs: MediaDeviceInfo[] | undefined): boolean => {
   if (followsSystemDefault(deviceId) || !inputs) return false;
+  // No inputs at all: the remembered one is certainly gone.
+  if (inputs.length === 0) return true;
   const visible = inputs.map(input => input.deviceId).filter(Boolean);
+  // A non-empty list with only blank IDs means IDs are hidden, not that the input is gone.
   return visible.length > 0 && !visible.includes(deviceId);
 };
 

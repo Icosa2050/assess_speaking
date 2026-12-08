@@ -51,6 +51,11 @@ describe("device changes", () => {
     expect(rememberedInputMissing("usb-mic", [input("built-in")])).toBe(true);
   });
 
+  it("invalidates when the only input is disconnected and none remain", () => {
+    expect(rememberedInputMissing("usb-mic", [])).toBe(true);
+    expect(deviceChangeInvalidates("usb-mic", [])).toBe(true);
+  });
+
   it("invalidates the system default on any change because it may point elsewhere", () => {
     expect(deviceChangeInvalidates("", [input("built-in")])).toBe(true);
     expect(deviceChangeInvalidates("default", [input("default"), input("built-in")])).toBe(true);
