@@ -1,0 +1,2 @@
+# Installed only after Vostavo.app is frozen and signed; never bundled in the app.
+dmgbuild==1.6.7
