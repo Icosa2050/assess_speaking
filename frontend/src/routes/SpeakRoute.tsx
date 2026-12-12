@@ -837,7 +837,7 @@ export const SpeakRoute = () => {
             await commitReceipt("uploaded", receipt);
             savedUpload.current = { file: attachedFile, audioId: found.audio_id };
           } catch (error) { if (!isAbsentRequest(error)) throw error; }
-        } else if (pending?.uploadRequestId) {
+        } else if (hadPending && pending?.uploadRequestId) {
           try {
             const found = await apiClient.getUploadByRequest(pending.uploadRequestId, {
               sha256: pendingDigest, originalName: attachedFile.name,

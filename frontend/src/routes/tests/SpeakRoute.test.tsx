@@ -1145,6 +1145,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
+    expect(apiClient.getUploadByRequest).not.toHaveBeenCalled();
     expect(adapter.saveTake).toHaveBeenCalledOnce();
   });
 
