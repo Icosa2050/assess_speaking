@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { capture, downloadRecording, playAndSeek, retainJson, sha256 } from "./workflowEvidence";
+import { calibrateMicrophone } from "../journeys/microphone";
 import type { AssessmentStatusResponse, JsonRecord } from "../../src/lib/api/types";
 
 type LiveLanguage = "en" | "it";
@@ -17,7 +18,7 @@ const italianClosing = "Questa esperienza mi ha insegnato che i piccoli dettagli
 const liveSpeech: Record<LiveLanguage, Record<LiveGoal, string>> = {
   en: {
     B1: `Last summer I go to Rome with my cousin. We stay in a small hotel near the station. On the first morning there was many people in the street. I buyed two tickets for the museum. We walked through the old city and I took many photos. In the afternoon it started to rain, so we went into a cafe and ordered soup. The next day we visited a park, talked with a local guide, and watched the sunset. I liked the food and the buildings very much. ${englishClosing}`,
-    B2: `Working from home have changed how my team plans our week. Last month we decides to meet online every morning. There was many messages, and sometimes I did not understood the task. I prepared a quiet desk and wrote notes after each call. One colleague preferred the office because discussions were easier there. Another colleague liked working from home because she could spend less time on trains. We compared the two options and agreed to meet in person twice a week. ${englishClosing}`,
+    B2: `Working from home have changed how my team plans our schedule. Last month we decides to meet online every morning. There was many messages, and sometimes I did not understood the task. I prepared a quiet desk and wrote notes after each call. One colleague preferred the office because discussions were easier there. Another colleague liked working from home because she could spend less time on trains. We compared the two options and agreed to meet in person twice each month. ${englishClosing}`,
     C1: `During a public meeting about digital platforms, the moderator ask everyone to explain their view. There was many opinions about privacy and free speech. Some participants says that public rules should be stricter, while others wanted people to decide for themselves. I tried to explain why clear information matters before anyone agrees to share personal data. The discussion became lively, but most speakers listened respectfully. At the end we wrote down the points we agreed on and the questions we still needed to answer. ${englishClosing}`,
   },
   it: {
@@ -209,6 +210,7 @@ for (const language of ["en", "it"] as const) {
         for (let attempt = 0; attempt < (item.goal === "B1" ? 2 : 1); attempt++) {
           const selectedWhisper = attempt ? alternateWhisper : whisper;
           const selectedModel = attempt ? alternateModel : model;
+          const sameAnalysis = selectedWhisper === whisper && selectedModel === model;
           if (attempt) {
             // Change runtime through the UI while preserving the retry draft in memory.
             await saveSettings(page, language, selectedModel, selectedWhisper);
@@ -216,6 +218,9 @@ for (const language of ["en", "it"] as const) {
             await page.getByTestId("settings.return").click();
             await expect(page).toHaveURL(/\/speak$/);
             await page.getByTestId("speak.input_mode_record").click();
+            await calibrateMicrophone(page, "/speak");
+            await page.getByTestId("speak.input_mode_record").click();
+            await expect(page.getByTestId("speak.record_start")).toBeEnabled();
             await page.getByTestId("speak.record_start").click();
             await expect(page.getByTestId("speak.record_stop")).toBeVisible();
             // This is real elapsed MediaRecorder input, supplied by the generated WAV, not a beep.
@@ -268,6 +273,7 @@ for (const language of ["en", "it"] as const) {
           const uncertain = reportWarnings.includes("transcript_uncertain");
           const rubricFallback = uncertain || (allowGuardedFallback && reportWarnings.includes("llm_invalid_schema"));
           const coachingFallback = reportWarnings.includes("coaching_unavailable");
+          const assessable = (report.eligibility as JsonRecord)?.state === "assessable";
           if (report.rubric && provider !== "openrouter") expect(input.llm_inference_profile).toBe(provider === "lmstudio" ? "lmstudio_bounded_v1" : "ollama_native_schema_no_thinking_v3");
           expect(input.dry_run).not.toBe(true);
           expect(input.fixture_inference).not.toBe(true);
@@ -330,10 +336,18 @@ for (const language of ["en", "it"] as const) {
               for (const field of ["you_said", "better", "why"]) expect(String(fix[field] || "").trim()).not.toBe("");
             }
           }
-          if (attempt) expect(report.progress_delta).toBeNull();
+          if (attempt) {
+            const firstReport = firstPayload!.report as JsonRecord;
+            const comparableRetry = sameAnalysis && assessable && (firstReport.eligibility as JsonRecord)?.state === "assessable";
+            if (comparableRetry) expect(report.progress_delta).toMatchObject({ comparison_verified: true, previous_session_id: firstSession });
+            else expect(report.progress_delta).toBeNull();
+          }
           await expect(page).toHaveURL(/\/review$/, { timeout: 30_000 });
           await expect(page.getByTestId("review-transcript")).toHaveValue(transcript);
-          if (rubricFallback || coachingFallback) await expect(page.getByTestId("review-general-practice-tips")).toBeVisible();
+          if (rubricFallback || coachingFallback) {
+            if (assessable) await expect(page.getByTestId("review-general-practice-tips")).toBeVisible();
+            else await expect(page.getByTestId("review-general-practice-tips")).toHaveCount(0);
+          }
           if (uncertain) await expect(page.getByTestId("review-transcript-uncertain")).toBeVisible();
           await capture(page, testInfo, `attempt-${attempt + 1}-review`);
           const session = String(report.session_id);
@@ -347,7 +361,7 @@ for (const language of ["en", "it"] as const) {
           expect(row.practice).toMatchObject({ model: selectedModel, whisper_model: selectedWhisper });
           expect(row.elapsed_wpm).toBeCloseTo(Number(row.word_count) * 60 / Number((report.metrics as JsonRecord).duration_sec), 1);
           if (attempt) {
-            expect(detail.payload.meta.practice.whisper_model).not.toBe(((firstPayload!.meta as JsonRecord).practice as JsonRecord).whisper_model);
+            if (selectedWhisper !== whisper) expect(detail.payload.meta.practice.whisper_model).not.toBe(((firstPayload!.meta as JsonRecord).practice as JsonRecord).whisper_model);
             const oldDetail = await (await request.get(`${backend}/v1/history/${firstSession}`)).json();
             expect(oldDetail.payload.report).toEqual(firstPayload!.report);
           }
@@ -357,7 +371,10 @@ for (const language of ["en", "it"] as const) {
           await page.getByTestId("history-language-filter").selectOption(language);
           await expect(page.getByTestId("history-detail-caption")).toContainText(session);
           // A changed analysis/model is a distinct comparison cohort even for a linked retry.
-          await expect(page.getByTestId("practice-progress").locator("svg circle")).toHaveCount(attempt && selectedWhisper !== whisper ? 1 : attempt + 1);
+          const firstAssessable = !attempt || ((firstPayload!.report as JsonRecord).eligibility as JsonRecord)?.state === "assessable";
+          const expectedPoints = !assessable ? 0 : (attempt && (!sameAnalysis || !firstAssessable) ? 1 : attempt + 1);
+          await expect(page.getByTestId("practice-progress").locator("svg circle")).toHaveCount(expectedPoints);
+          if (!assessable) await expect(page.getByTestId("practice-no-estimate")).toBeVisible();
           const playbackDuration = await playAndSeek(page, `audio[src$="/${session}/audio"]`);
           expect(playbackDuration).toBeCloseTo(Number((report.metrics as JsonRecord).duration_sec), 0);
           const range = await request.get(`${backend}/v1/history/${session}/audio`, { headers: { Range: "bytes=0-63" } });
