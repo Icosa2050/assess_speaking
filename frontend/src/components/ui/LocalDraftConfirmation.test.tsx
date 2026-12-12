@@ -34,9 +34,15 @@ it("traps Tab, queues requests and restores focus after the last choice", async 
     second = confirmLocalDraft("Second choice?");
   });
   const dialog = screen.getByRole("dialog", { name: "Confirm action" });
+  const body = screen.getByRole("region", { name: "Confirm action" });
+  expect(body).toHaveAttribute("tabindex", "0");
   expect(dialog).toHaveTextContent("First choice?");
   fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+  expect(body).toHaveFocus();
+  fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
   expect(screen.getByTestId("local-confirm-accept")).toHaveFocus();
+  fireEvent.keyDown(dialog, { key: "Tab" });
+  expect(body).toHaveFocus();
   fireEvent.keyDown(dialog, { key: "Tab" });
   expect(screen.getByTestId("local-confirm-cancel")).toHaveFocus();
   fireEvent.click(screen.getByTestId("local-confirm-accept"));

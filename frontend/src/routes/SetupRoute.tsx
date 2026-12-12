@@ -499,10 +499,11 @@ export const SetupRoute = () => {
       !connection.api_key &&
       !clearSavedSecret,
     );
-    // A save counts as working setup when this draft passed a test, or previously
-    // completed setup and readiness still confirm this unchanged active connection.
+    // A save counts as working setup when this draft passed a test, or readiness
+    // confirms an unchanged active connection with prior passing evidence.
     const unchangedWorkingConnection = Boolean(
-      unchangedConnection && setupComplete && aiTutorReady &&
+      unchangedConnection && aiTutorReady &&
+      (setupComplete || editingConnection?.last_test_status === "passed") &&
       editingConnection?.last_test_status !== "failed" &&
       editingConnection?.connection_id === activeConnection?.connection_id,
     );

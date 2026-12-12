@@ -225,6 +225,8 @@ On a second Mac or clean macOS user:
    After the main window loads, record its position and size, run the command
    again, and confirm the same window is focused without moving or resizing.
    Minimize it, run the command again, and confirm it is unminimized.
+   Hide the loaded app with Cmd-H, run the command again, and confirm the same
+   window is shown and focused without moving or resizing.
    Check the startup log under the selected app-data root if it fails.
 
 State and caches remain outside the application bundle. Per-launch independent

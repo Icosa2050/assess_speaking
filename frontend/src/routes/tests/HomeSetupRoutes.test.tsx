@@ -1637,6 +1637,42 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).not.toBeInTheDocument();
   });
 
+  it("recovers a previously passed local connection after readiness returns", async () => {
+    const settings = {
+      ui_locale: "en", whisper_model: "small", active_connection_id: "local-1", asr_provider: "local",
+      connections: [{
+        connection_id: "local-1", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama local", label: "Local tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent",
+        last_test_status: "passed", last_tested_at: "2026-04-30T12:00:00+00:00",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    } as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>;
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue(settings);
+    mockedPutRuntimeSettings.mockResolvedValue(settings);
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable"));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "local-1", setupComplete: true } } });
+
+    const save = await screen.findByTestId("runtime_connection.save_connection");
+    fireEvent.click(save);
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(false));
+
+    mockedGetReadiness.mockResolvedValue(readyReadiness);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
+    fireEvent.click(save);
+    expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+    expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2);
+    expect(mockedPutRuntimeSettings.mock.calls[1][0]).not.toHaveProperty("last_test_status");
+    expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
+  });
+
   it("does not reuse a saved-key test after replacing that key and saving again", async () => {
     let connection = {
       connection_id: "cloud-1", provider_key: "openrouter", provider_choice: "openrouter",

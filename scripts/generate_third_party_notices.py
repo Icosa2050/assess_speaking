@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 from urllib.parse import urlsplit
@@ -120,7 +121,16 @@ def ffmpeg_notice(helper: Path, *, source_version: str = '', source_archive: str
                   require_source_reference: bool = False, allow_gpl_distribution: bool = False) -> str:
     """Record build-interpreter PyAV metadata and frozen-helper libraries."""
     version_output = subprocess.check_output([sys.executable, '-m', 'av', '--version'], text=True).strip()
-    version_output = re.sub(r'--prefix=\S+', '--prefix=<FFMPEG_INSTALL_PREFIX>', version_output)
+    raw_configuration = re.search(r'(?m)^library configuration: (.+)$', version_output)
+    if raw_configuration:
+        try:
+            flags = shlex.split(raw_configuration.group(1))
+        except ValueError as error:
+            raise RuntimeError('PyAV reported malformed FFmpeg configure flags') from error
+        flags = ['--prefix=<FFMPEG_INSTALL_PREFIX>' if flag.startswith('--prefix=') else flag for flag in flags]
+        sanitized = shlex.join(flags)
+        version_output = (version_output[:raw_configuration.start(1)] + sanitized
+                          + version_output[raw_configuration.end(1):])
     pyav = re.search(r'(?m)^PyAV v([^\s]+)$', version_output)
     configuration = re.search(r'(?m)^library configuration: (.+)$', version_output)
     licenses = re.findall(r'(?m)^library license: (.+)$', version_output)

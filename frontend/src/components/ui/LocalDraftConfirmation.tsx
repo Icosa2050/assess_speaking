@@ -11,6 +11,7 @@ export const LocalDraftConfirmation = ({ locale }: { locale: UiLocale }) => {
   const restoreFocus = useRef<HTMLElement | null>(null);
   const settling = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const [request, setRequest] = useState<Confirmation | null>(null);
   const button = (action: "cancel" | "accept") =>
     dialog.current?.querySelector<HTMLButtonElement>(`[data-testid="local-confirm-${action}"]`);
@@ -67,15 +68,15 @@ export const LocalDraftConfirmation = ({ locale }: { locale: UiLocale }) => {
         event.preventDefault();
         finish(false);
       } else if (event.key === "Tab") {
-        if (event.shiftKey && document.activeElement === button("cancel")) {
-          event.preventDefault(); button("accept")?.focus();
-        } else if (!event.shiftKey && document.activeElement === button("accept")) {
-          event.preventDefault(); button("cancel")?.focus();
-        }
+        const focusable = [body.current, button("cancel"), button("accept")]
+          .filter((element): element is HTMLDivElement | HTMLButtonElement => element != null);
+        const current = focusable.indexOf(document.activeElement as HTMLDivElement | HTMLButtonElement);
+        event.preventDefault();
+        focusable[(current + (event.shiftKey ? focusable.length - 1 : 1)) % focusable.length]?.focus();
       }
     }}
   >
-    <div className={styles.body}>
+    <div ref={body} className={styles.body} role="region" aria-labelledby="local-draft-confirm-title" tabIndex={0}>
       <h2 id="local-draft-confirm-title">{translate("common.confirm_title")}</h2>
       <p id="local-draft-confirm-message">{request.message}</p>
     </div>
