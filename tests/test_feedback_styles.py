@@ -83,6 +83,15 @@ def test_invalid_optional_style_is_dropped_for_local_ollama():
     assert rubric.style_suggestions == []
 
 
+def test_blank_optional_style_original_is_dropped_for_local_ollama():
+    invalid = style_payload()
+    invalid["style_suggestions"][0]["original"] = "   "
+    with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(invalid)) as chat:
+        rubric, _ = llm_client.generate_rubric("ollama", "model", "prompt", transcript="The trip was good.")
+    assert chat.call_count == 1
+    assert rubric.style_suggestions == []
+
+
 def test_invalid_optional_style_still_retries_for_other_providers():
     invalid = style_payload()
     invalid["style_suggestions"][0]["original"] = "Invented text"

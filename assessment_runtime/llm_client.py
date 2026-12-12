@@ -389,7 +389,7 @@ def _clean_local_ollama_quotes(payload: dict[str, Any], transcript: str | None) 
         if not isinstance(value, str) or len(value) < 3:
             return value
         candidate = value.strip()
-        if (candidate[0], candidate[-1]) not in {('"', '"'), ("'", "'"), ('“', '”'), ('«', '»')}:
+        if len(candidate) < 3 or (candidate[0], candidate[-1]) not in {('"', '"'), ("'", "'"), ('“', '”'), ('«', '»')}:
             return value
         inner = candidate[1:-1].strip()
         return inner if inner and contains_example(transcript, inner) else value

@@ -107,6 +107,21 @@ def test_local_ollama_removes_outer_quote_marks_only_for_real_evidence():
                                        max_validation_retries=0)
 
 
+@pytest.mark.parametrize("field", ["evidence_quotes", "recurring_grammar_errors"])
+def test_local_ollama_blank_quote_uses_bounded_validation_retry(field):
+    invalid = rubric_payload()
+    if field == "evidence_quotes":
+        invalid[field] = ["   "]
+    else:
+        invalid[field] = [{"category": "verb_conjugation_present", "explanation": "A claimed error",
+                           "examples": ["   "]}]
+    with mock.patch.object(llm_client, "_chat_completion",
+                           side_effect=[json.dumps(invalid), json.dumps(rubric_payload())]) as chat:
+        rubric, _ = llm_client.generate_rubric("ollama", "model", "prompt", transcript="My sister takes the train.")
+    assert chat.call_count == 2
+    assert rubric.evidence_quotes == []
+
+
 @pytest.mark.parametrize("field", ["next_focus", "next_exercise", "coach_summary"])
 def test_blank_generated_coaching_rejected_but_legacy_payload_loads(field):
     payload = coaching_payload()
