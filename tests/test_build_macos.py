@@ -9,6 +9,7 @@ import sys
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
+import zlib
 import pytest
 
 from scripts import build_macos
@@ -363,6 +364,7 @@ def test_dmg_layout_creates_only_two_visible_items_and_deterministic_arrow(tmp_p
     def fake_build_dmg(filename, volume_name, *, settings):
         calls.append((filename, volume_name, settings))
         assert Path(settings['background']).is_file()
+        assert Path(settings['background']).with_name('dmg-background@2x.png').is_file()
 
     with patch.dict(sys.modules, {'dmgbuild': SimpleNamespace(build_dmg=fake_build_dmg)}):
         create_dmg.main(stage, artifact)
@@ -371,7 +373,7 @@ def test_dmg_layout_creates_only_two_visible_items_and_deterministic_arrow(tmp_p
     assert (filename, volume_name) == (str(artifact), 'Vostavo')
     assert settings['files'] == [str(stage / 'Vostavo.app')]
     assert settings['symlinks'] == {'Applications': '/Applications'}
-    assert settings['hide'] == ['.background.png']
+    assert settings['hide'] == ['.background.tiff']
     assert settings['window_rect'] == ((100, 100), (640, 300))
     assert settings['icon_locations'] == {'Vostavo.app': (150, 120), 'Applications': (490, 120)}
     assert settings['default_view'] == 'icon-view'
@@ -381,5 +383,20 @@ def test_dmg_layout_creates_only_two_visible_items_and_deterministic_arrow(tmp_p
     image = background.read_bytes()
     assert image.startswith(b'\x89PNG\r\n\x1a\n')
     assert image[16:24] == (640).to_bytes(4, 'big') + (300).to_bytes(4, 'big')
+    idat_length = int.from_bytes(image[33:37], 'big')
+    raw = zlib.decompress(image[41:41 + idat_length])
+    brand = bytes(create_dmg.light_theme_color('--color-brand'))
+    canvas = bytes(create_dmg.light_theme_color('--color-canvas'))
+    pixels = (raw[row + column:row + column + 3]
+              for row in range(0, len(raw), 1 + 640 * 3)
+              for column in range(1, 1 + 640 * 3, 3))
+    colors = set(pixels)
+    assert brand in colors
+    assert any(color not in (brand, canvas) for color in colors)  # anti-aliased edge
     create_dmg.write_background(background)
     assert background.read_bytes() == image
+    retina = background.with_name('dmg-background@2x.png')
+    retina_image = retina.read_bytes()
+    assert retina_image[16:24] == (1280).to_bytes(4, 'big') + (600).to_bytes(4, 'big')
+    create_dmg.write_background(retina, scale=2)
+    assert retina.read_bytes() == retina_image
