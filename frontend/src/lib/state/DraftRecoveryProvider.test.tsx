@@ -12,6 +12,7 @@ import { buildSessionDraft } from "./sessionDraft";
 import { persistRetryDraft, readLegacyRetryBrief, RETRY_DRAFT_STORAGE_KEY } from "./retryBriefStorage";
 import { hasFreshRetryParent, hasRestoredRetryParent, rememberFreshRetryParents, rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 import { apiClient, ApiClientError } from "@/lib/api/client";
+import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
 
 const bytes = new TextEncoder().encode("finalized browser audio");
 const digest = createHash("sha256").update(bytes).digest("hex");
@@ -75,7 +76,7 @@ const Probe = () => {
 const show = (bridge: DesktopDraftStoreBridge) => render(
   <MemoryRouter initialEntries={["/speak"]}>
     <AppStoreProvider>
-      <DraftRecoveryProvider adapter={createDraftStoreAdapter(bridge)}><Probe /></DraftRecoveryProvider>
+      <DraftRecoveryProvider adapter={createDraftStoreAdapter(bridge)}><Probe /><LocalDraftConfirmation locale="en" /></DraftRecoveryProvider>
     </AppStoreProvider>
   </MemoryRouter>,
 );
@@ -335,13 +336,12 @@ describe("desktop draft recovery gate", () => {
     vi.mocked(bridge.replaceSetup!).mockRejectedValueOnce(new Error("disk unavailable"))
       .mockResolvedValue({ ...prior, setup: { ...prior.setup, sessionId: "next-attempt" }, revision: 3,
         take: null, status: "setup" });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     show(bridge);
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("probe")).toHaveTextContent("Alex|take.webm"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Prepare replacement probe" })); });
-    expect(confirm).toHaveBeenCalledOnce();
-    expect(confirm.mock.calls[0][0]).toContain("Describe a trip");
+    expect(await screen.findByRole("dialog", { name: "Confirm action" })).toHaveTextContent("Describe a trip");
+    fireEvent.click(screen.getByTestId("local-confirm-accept"));
     fireEvent.click(screen.getByRole("button", { name: "Save replacement probe" }));
     await waitFor(() => expect(bridge.replaceSetup).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.getByTestId("draft-error-kind")).toHaveTextContent("storage"));
@@ -350,9 +350,9 @@ describe("desktop draft recovery gate", () => {
     expect(bridge.replaceSetup).toHaveBeenCalledOnce();
     expect(bridge.discard).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Prepare replacement probe" })); });
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     fireEvent.click(screen.getByRole("button", { name: "Save replacement probe" }));
     await waitFor(() => expect(bridge.replaceSetup).toHaveBeenCalledTimes(2));
-    confirm.mockRestore();
   });
 
   it("cleans up a completed report even when Speak is not mounted", async () => {
@@ -429,22 +429,20 @@ describe("desktop draft recovery gate", () => {
 
   it("keeps the only saved take while its assessment is queued", async () => {
     const bridge = fake();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    try {
-      show(bridge);
-      fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
-      await waitFor(() => expect(screen.getByTestId("probe")).toHaveTextContent("Alex|take.webm"));
-      fireEvent.click(screen.getByRole("button", { name: "Queue assessment probe" }));
-      expect(screen.getByTestId("probe-assessment")).toHaveTextContent("queued|true");
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Prepare replacement probe" })); });
-      fireEvent.click(screen.getByRole("button", { name: "Save replacement probe" }));
-      await waitFor(() => expect(screen.getByTestId("draft-error-kind")).toHaveTextContent("conflict"));
-      expect(bridge.replaceSetup).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "Direct replace probe" }));
-      await act(async () => { await Promise.resolve(); });
-      expect(bridge.replaceSetup).not.toHaveBeenCalled();
-      expect(bridge.discard).not.toHaveBeenCalled();
-    } finally { confirm.mockRestore(); }
+    show(bridge);
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("probe")).toHaveTextContent("Alex|take.webm"));
+    fireEvent.click(screen.getByRole("button", { name: "Queue assessment probe" }));
+    expect(screen.getByTestId("probe-assessment")).toHaveTextContent("queued|true");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Prepare replacement probe" })); });
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
+    fireEvent.click(screen.getByRole("button", { name: "Save replacement probe" }));
+    await waitFor(() => expect(screen.getByTestId("draft-error-kind")).toHaveTextContent("conflict"));
+    expect(bridge.replaceSetup).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Direct replace probe" }));
+    await act(async () => { await Promise.resolve(); });
+    expect(bridge.replaceSetup).not.toHaveBeenCalled();
+    expect(bridge.discard).not.toHaveBeenCalled();
   });
 
   it("requires an explicit confirmation before deleting the local draft", async () => {

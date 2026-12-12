@@ -9,6 +9,7 @@ import {
   SUPPORTED_UI_LOCALES,
   type UiLocale,
 } from "@/lib/state/sessionDraft";
+import { isDesktopRuntime } from "@/lib/runtime/desktopBridge";
 
 export interface LocaleTree {
   [key: string]: LocaleTree | string;
@@ -182,14 +183,15 @@ export const loadLocaleMessages = (locale?: string): LocaleTree =>
 
 export const t = (key: string, options: TranslateOptions = {}): string => {
   const strings = loadLocaleMessages(options.locale);
-  let value: LocaleTree | string | undefined = strings;
-
-  for (const part of key.split(".")) {
-    if (typeof value !== "object" || value === null || !(part in value)) {
-      return options.fallback ?? `[${key}]`;
+  const lookup = (path: string): LocaleTree | string | undefined => {
+    let value: LocaleTree | string | undefined = strings;
+    for (const part of path.split(".")) {
+      if (typeof value !== "object" || value === null || !(part in value)) return undefined;
+      value = value[part] as LocaleTree | string;
     }
-    value = value[part] as LocaleTree | string;
-  }
+    return value;
+  };
+  const value = (isDesktopRuntime() ? lookup(`${key}_desktop`) : undefined) ?? lookup(key);
 
   if (typeof value !== "string") {
     return options.fallback ?? `[${key}]`;

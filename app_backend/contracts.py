@@ -192,6 +192,8 @@ class RuntimeSettingsSaveRequest(BaseModel):
     ui_locale: str = ""
     whisper_model: str = ""
     clear_saved_secret: bool = False
+    last_test_status: Literal["", "passed", "failed"] | None = None
+    last_tested_at: str | None = None
     connection: RuntimeConnectionDraft
 
 
