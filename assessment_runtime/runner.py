@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from copy import deepcopy
 import json
+import os
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -42,6 +44,7 @@ class AssessmentRunRequest:
     stage_cache_dir: Path | None = None
     cloud_asr: Callable[[], dict] | None = None
     llm_connection_id: str = ""
+    coaching_resume_payload: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +127,66 @@ def execute_assessment_run(request: AssessmentRunRequest, *, status_callback=Non
         return _execute_assessment_run(request, status_callback=status_callback)
 
 
+def _resume_coaching(request: AssessmentRunRequest, status_callback) -> dict[str, Any]:
+    """Finish feedback for a graded take without changing its assessment."""
+    from assess_core.schemas import AssessmentReport
+    from assessment_runtime.assessment_prompts import coaching_prompt
+    from assessment_runtime.eligibility import eligibility
+    from assessment_runtime.llm_client import generate_coaching_summary
+
+    saved = deepcopy(request.coaching_resume_payload)
+    if not isinstance(saved, dict):
+        raise ValueError("A saved report is required to resume coaching.")
+    report = saved.get("report")
+    if not isinstance(report, dict) or not isinstance(report.get("rubric"), dict) or \
+            eligibility(report, saved.get("metrics"))["state"] != "assessable" or \
+            report.get("scores", {}).get("final") is None or \
+            "coaching_unavailable" not in report.get("warnings", []):
+        raise ValueError("A graded report with unfinished coaching is required.")
+    transcript = saved.get("transcript_full")
+    if not isinstance(transcript, str) or not transcript.strip():
+        raise ValueError("The saved transcript is required to resume coaching.")
+    if status_callback is not None:
+        status_callback("generating_coaching")
+    report_input = report["input"]
+    language = str(report_input.get("expected_language") or report_input.get("learning_language") or "")
+    feedback_language = str(report_input.get("feedback_language") or language)
+    target_duration = float(report_input["target_duration_sec"])
+    prompt = coaching_prompt(
+        metrics=report["metrics"], rubric=report["rubric"],
+        theme=str(report_input["theme"]), target_duration_sec=target_duration,
+        expected_language=language, feedback_language=feedback_language,
+        checks=report["checks"], transcript=transcript,
+    )
+    coaching, _ = generate_coaching_summary(
+        provider=str(request.provider), model=str(request.llm_model), prompt=prompt,
+        timeout_sec=request.llm_timeout_sec or 30.0,
+        openrouter_api_key=os.getenv("OPENROUTER_API_KEY"),
+        base_url=request.llm_base_url,
+        api_key=request.llm_api_key() if callable(request.llm_api_key) else request.llm_api_key,
+        openrouter_http_referer=os.getenv("OPENROUTER_HTTP_REFERER"),
+        openrouter_app_title=os.getenv("OPENROUTER_APP_TITLE"),
+        max_validation_retries=1, target_duration_sec=target_duration,
+        rubric=report["rubric"], transcript=transcript,
+        feedback_language=feedback_language, practice_language=language,
+    )
+    report["coaching"] = coaching.to_dict()
+    report["warnings"] = [warning for warning in report["warnings"] if warning != "coaching_unavailable"]
+    report["errors"] = []
+    report = AssessmentReport.from_dict(report).to_dict()
+    if status_callback is not None:
+        status_callback("finalizing_report")
+    return {
+        "metrics": saved["metrics"],
+        "transcript_full": transcript,
+        "transcript_preview": saved.get("transcript_preview") or report["transcript_preview"],
+        "llm_rubric": saved.get("llm_rubric", ""),
+        "report": report,
+        **({"baseline_comparison": saved["baseline_comparison"]} if "baseline_comparison" in saved else {}),
+        **({"suggested_training": saved["suggested_training"]} if "suggested_training" in saved else {}),
+    }
+
+
 def _execute_assessment_run(
     request: AssessmentRunRequest,
     *,
@@ -131,7 +194,7 @@ def _execute_assessment_run(
 ) -> AssessmentRunResult:
     import assess_speaking as assess_cli
 
-    assessment = assess_cli.run_assessment(
+    assessment = _resume_coaching(request, status_callback) if request.coaching_resume_payload else assess_cli.run_assessment(
         request.audio,
         request.whisper_model,
         request.llm_model,
@@ -173,7 +236,7 @@ def _execute_assessment_run(
         timestamp = StageCache(request.stage_cache_dir).created_at() or timestamp
     meta = _build_meta(request=request, report=report, timestamp=timestamp)
     meta["analysis_timestamp"] = run_dt.isoformat(timespec="seconds")
-    progress_delta = assess_cli.build_progress_delta(
+    progress_delta = None if request.coaching_resume_payload else assess_cli.build_progress_delta(
         resolved_log_dir / "history.csv", report, practice=meta["practice"],
     )
     if progress_delta:

@@ -182,7 +182,7 @@ export const ReviewRoute = () => {
     }
   }, [queryClient, review.reportId]);
   const assessmentId = recording.job.assessmentId;
-  const shouldPoll = !hasReview && Boolean(assessmentId);
+  const shouldPoll = Boolean(assessmentId) && (!hasReview || ["queued", "running"].includes(recording.job.status));
   const isStillAssessing = !hasReview && recording.status === "assessing" && Boolean(assessmentId);
 
   const assessmentQuery = useQuery({
@@ -213,8 +213,14 @@ export const ReviewRoute = () => {
 
     if (response.payload) {
       updateReview(buildStoredReviewState(response.payload, response.report_path ?? response.assessment_id));
+      if (response.status === "completed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.history });
+      }
     }
-  }, [assessmentQuery.data, setRecordingJob, updateReview]);
+    if (response.status === "failed" && response.error?.detail) {
+      setResumeError(response.error.detail);
+    }
+  }, [assessmentQuery.data, queryClient, setRecordingJob, updateReview]);
 
   useEffect(() => {
     if (assessmentQuery.error instanceof ApiClientError) {
@@ -229,7 +235,9 @@ export const ReviewRoute = () => {
   const goalOptions = [...new Set([...(summary.legacyFullText?.nextFocus ? [] : [summary.nextFocus]), ...summary.priorities]
     .map(value => value.trim()).filter(Boolean))];
   const followUp = followUpBrief(summary, draft);
-  const coachTakeaway = summary.compactReport
+  const coachTakeaway = summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null &&
+    (summary.compactReport !== null || !summary.coachSummary)
+    ? translate("review.coaching_unavailable_completed") : summary.compactReport
     ? summary.compactReport.summary || translate("review.compact_unavailable_summary")
     : summary.coachSummary || translate("review.coach_takeaway_placeholder");
 
@@ -309,7 +317,7 @@ export const ReviewRoute = () => {
     >
       {unfinishedAnalysis && <section style={cardStyle}>
         <SharingSummary route={sharingQuery.data} locale={locale} />
-        <button type="button" disabled={resuming || !sharingQuery.data?.available} onClick={() => {
+        <button type="button" disabled={resuming || recording.status === "assessing" || !sharingQuery.data?.available} onClick={() => {
           setResuming(true); setResumeError("");
           const report = (review.payload.report || {}) as Record<string, unknown>;
           const id = String(report.session_id || review.reportId);
@@ -326,7 +334,6 @@ export const ReviewRoute = () => {
           };
           void submit().then(created => {
             resumeSubmission.current = null;
-            updateReview({payload: {}, reportId: "", summary: "", transcript: "", scoreOverall: null, band: ""});
             setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
           }).catch(error => setResumeError(error instanceof Error ? error.message : String(error))).finally(() => setResuming(false));
         }}>{({en: "Resume unfinished analysis", it: "Riprendi l’analisi incompleta", de: "Unvollständige Analyse fortsetzen", es: "Continuar el análisis pendiente", fr: "Reprendre l’analyse inachevée"})[locale]}</button>
@@ -356,7 +363,7 @@ export const ReviewRoute = () => {
             </h2>
             <p
               className={styles.coachTakeaway}
-              lang={summary.compactReport?.summary ? summary.compactReport.feedbackLanguage : undefined}
+              lang={summary.compactReport?.summary && !summary.warnings.includes("coaching_unavailable") ? summary.compactReport.feedbackLanguage : undefined}
               data-testid="review-coach-takeaway"
               data-semantic-id="review-coach-takeaway"
             >
@@ -397,7 +404,8 @@ export const ReviewRoute = () => {
                 <Icon name="target" size={18} />
                 {summary.nextFocus
                   ? translate("review.answer_next_focus", { value: summary.nextFocus })
-                  : translate("review.answer_next_placeholder")}
+                  : translate(summary.warnings.includes("coaching_unavailable")
+                    ? "review.coaching_unavailable_completed" : "review.answer_next_placeholder")}
               </div>
               {summary.nextExercise ? (
                 <div

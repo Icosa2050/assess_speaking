@@ -358,6 +358,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 llm_timeout_sec=practice_llm_timeout_sec(),
                 llm_base_url=request_payload.get("llm_base_url"),
                 llm_connection_id=request_payload.get("llm_connection_id", ""),
+                coaching_resume_payload=request_payload.get("coaching_resume_payload"),
                 llm_api_key="" if request_payload.get("cloud_broker") else current_access_token if credentials is not None else (request_payload.get("llm_api_key") or None),
                 dry_run=bool(request_payload.get("dry_run", False)),
                 log_dir=Path(request_payload["log_dir"]),
@@ -381,6 +382,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         )
     except Exception as exc:  # quality: allow[broad-except] worker boundary must persist a failed job
         detail = str(exc)
+        retained = request_payload.get("coaching_resume_payload")
+        retained_summary = _build_summary(retained) if isinstance(retained, dict) else None
         _update_job_file(
             path,
             status=JobStatus.FAILED.value,
@@ -391,6 +394,9 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 code=ErrorCode.RECORDING_TOO_SHORT if isinstance(exc, RecordingTooShortError) else _error_code_from_detail(detail, provider=str(request_payload.get("provider") or "")),
                 detail=detail,
             ).model_dump(),
+            **({"payload": retained, "report_path": retained.get("report_path"),
+                "summary": retained_summary.model_dump() if retained_summary else None}
+               if isinstance(retained, dict) else {}),
         )
 
     finally:
@@ -652,6 +658,14 @@ class JobManager:
                 raise ValueError("Choose a retained terminal assessment of the same recording to resume.")
             cache_root = Path(prior.get("stage_cache_dir") or (self._config.jobs_dir / (request.resume_assessment_id + "-stages")))
             retained = prior.get("payload") or {}
+            retained_report = retained.get("report") if isinstance(retained, dict) else None
+            from assessment_runtime.eligibility import eligibility
+            if isinstance(retained_report, dict) and isinstance(retained_report.get("rubric"), dict) and \
+                    eligibility(retained_report, retained.get("metrics"))["state"] == "assessable" and \
+                    retained_report.get("scores", {}).get("final") is not None:
+                if "coaching_unavailable" not in retained_report.get("warnings", []):
+                    raise ValueError("This graded assessment has no unfinished coaching to resume.")
+                worker_request["coaching_resume_payload"] = retained
             retained_id = (retained.get("report") or {}).get("session_id")
             if retained_id:
                 from assessment_runtime.checkpoints import StageCache
