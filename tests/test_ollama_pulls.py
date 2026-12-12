@@ -10,6 +10,9 @@ from fastapi.testclient import TestClient
 from app_backend.app import create_app
 from app_backend.config import build_backend_runtime_config
 from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, _NoRedirect, local_ollama_pull_url, pull_ollama_model
+from app_core.runtime_connections import serialize_connections
+from app_core.state import ProviderConnection
+from assessment_runtime.theme_library import save_workspace_prefs
 
 
 @pytest.mark.parametrize("candidate,expected", [
@@ -66,6 +69,13 @@ def test_pull_route_starts_job_and_reports_completion(tmp_path, monkeypatch):
     monkeypatch.setenv("VOSTAVO_HOME", str(tmp_path / "app"))
     monkeypatch.setenv("VOSTAVO_CACHE_HOME", str(tmp_path / "cache"))
     config = build_backend_runtime_config(app_data_dir=tmp_path / "app", cache_dir=tmp_path / "cache", port=8766)
+    save_workspace_prefs(config.app_data.reports_dir, {
+        "connections": serialize_connections([ProviderConnection(
+            connection_id="tutor", provider_kind="ollama", default_model=RECOMMENDED_OLLAMA_MODEL,
+            base_url="http://127.0.0.1:11555/v1", is_default=True, is_local=True,
+        )]),
+        "active_connection_id": "tutor", "setup_complete": True,
+    })
     app = create_app(config)
     seen = []
     def fake_pull(model, *, base_url, progress_callback):
@@ -80,4 +90,17 @@ def test_pull_route_starts_job_and_reports_completion(tmp_path, monkeypatch):
             assert status.status_code == 200
             assert status.json()["download"]["status"] == "completed"
             assert status.json()["download"]["progress"] == 1.0
-    assert seen == [(RECOMMENDED_OLLAMA_MODEL, "http://localhost:11434")]
+    assert seen == [(RECOMMENDED_OLLAMA_MODEL, "http://127.0.0.1:11555/v1")]
+
+
+def test_pull_route_requires_saved_local_ollama_connection(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOSTAVO_HOME", str(tmp_path / "app"))
+    monkeypatch.setenv("VOSTAVO_CACHE_HOME", str(tmp_path / "cache"))
+    config = build_backend_runtime_config(app_data_dir=tmp_path / "app", cache_dir=tmp_path / "cache", port=8766)
+    app = create_app(config)
+    with patch("app_backend.app.pull_ollama_model") as pull:
+        with TestClient(app) as client:
+            response = client.post("/v1/runtime/ollama-model/pull")
+            assert response.status_code == 400
+            assert "Save an Ollama connection" in response.json()["detail"]["detail"]
+        pull.assert_not_called()

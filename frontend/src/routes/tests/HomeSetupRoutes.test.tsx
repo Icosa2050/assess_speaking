@@ -1698,6 +1698,30 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
   });
 
+  it("does not pull an Ollama model while the saved address has unsaved edits", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-ollama",
+      connections: [{
+        connection_id: "conn-ollama", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
+        label: "Ollama local", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1", is_default: true,
+        is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    const pull = await screen.findByRole("button", { name: "Download recommended Ollama model" });
+    await waitFor(() => expect(pull).toBeEnabled());
+    fireEvent.change(screen.getByTestId("runtime_connection.base_url"), { target: { value: "http://127.0.0.1:11556/v1" } });
+    expect(pull).toBeDisabled();
+    fireEvent.click(pull);
+    expect(apiClient.postOllamaModelPull).not.toHaveBeenCalled();
+    expect(screen.getByText("Save the Ollama connection below before downloading its model.")).toBeVisible();
+  });
+
   it("keeps Home in setup mode while the saved AI tutor is not reachable", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://localhost:11434/v1",

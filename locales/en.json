@@ -162,6 +162,7 @@
     "provider_download_failed": "The download page could not be opened. Visit the provider's website and try again.",
     "tutor_app_pull_help": "After starting Ollama, download {model} here. The speech model has a separate Download button below.",
     "tutor_app_pull_start": "Download recommended Ollama model",
+    "tutor_app_save_first": "Save the Ollama connection below before downloading its model.",
     "tutor_app_pull_retry": "Try model download again",
     "tutor_app_pull_in_progress": "Downloading the Ollama model…",
     "tutor_app_pull_percent": "Downloading a model file: {percent}%",

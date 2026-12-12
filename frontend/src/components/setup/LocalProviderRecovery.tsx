@@ -11,9 +11,15 @@ import { LM_STUDIO_DOWNLOAD_URL, OLLAMA_DOWNLOAD_URL } from "@/lib/setup/localTu
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-export const LocalProviderRecovery = ({ row, translate }: { row: SetupReadinessRow; translate: Translate }) => {
+export const LocalProviderRecovery = ({ row, translate, onNavigateToSetup, navigationDisabled = false }: {
+  row: SetupReadinessRow;
+  translate: Translate;
+  onNavigateToSetup?: (target: string) => void;
+  navigationDisabled?: boolean;
+}) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const navigateToSetup = (target: string) => onNavigateToSetup ? onNavigateToSetup(target) : navigate(target);
   const element = useRef<HTMLDivElement>(null);
   const rechecks = useRef(0);
   const [visible, setVisible] = useState(true);
@@ -97,9 +103,9 @@ export const LocalProviderRecovery = ({ row, translate }: { row: SetupReadinessR
       ) : null}
       <Button size="small" onClick={refresh}>{translate("first_run.check_again")}</Button>
       {["model_not_selected", "model_unavailable"].includes(row.reason || "") ? (
-        <Button size="small" onClick={() => navigate("/runtime-setup#runtime-setup-model")}>{translate("first_run.choose_model")}</Button>
+        <Button size="small" disabled={navigationDisabled} onClick={() => navigateToSetup("/runtime-setup#runtime-setup-model")}>{translate("first_run.choose_model")}</Button>
       ) : null}
-      <Button size="small" variant="quiet" onClick={() => navigate("/runtime-setup#runtime-setup-connection")}>{translate("first_run.choose_another_provider")}</Button>
+      <Button size="small" variant="quiet" disabled={navigationDisabled} onClick={() => navigateToSetup("/runtime-setup#runtime-setup-connection")}>{translate("first_run.choose_another_provider")}</Button>
       {launchFailed ? <span role="status">{translate("first_run.provider_launch_failed")}</span> : null}
       {downloadFailed ? <span role="status">{translate("first_run.provider_download_failed")}</span> : null}
     </div>

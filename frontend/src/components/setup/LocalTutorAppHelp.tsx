@@ -12,9 +12,10 @@ import styles from "./LocalTutorAppHelp.module.css";
 
 type LocalTutorAppHelpProps = {
   translate: (key: string, vars?: Record<string, string | number>) => string;
+  canPull?: boolean;
 };
 
-export const LocalTutorAppHelp = ({ translate }: LocalTutorAppHelpProps) => {
+export const LocalTutorAppHelp = ({ translate, canPull = false }: LocalTutorAppHelpProps) => {
   const queryClient = useQueryClient();
   const [starting, setStarting] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
@@ -22,10 +23,11 @@ export const LocalTutorAppHelp = ({ translate }: LocalTutorAppHelpProps) => {
   const pull = useQuery({
     queryKey: ["ollama-model-pull"],
     queryFn: () => apiClient.getOllamaModelPullStatus(),
+    enabled: canPull,
     retry: false,
     refetchInterval: (query) => ["queued", "running"].includes(query.state.data?.download?.status || "") ? 2_000 : false,
   });
-  const download = pull.data?.download;
+  const download = canPull ? pull.data?.download : null;
   const active = download?.status === "queued" || download?.status === "running";
   const progress = download?.progress == null ? null : Math.round(download.progress * 100);
 
@@ -36,6 +38,7 @@ export const LocalTutorAppHelp = ({ translate }: LocalTutorAppHelpProps) => {
   }, [download?.status, queryClient]);
 
   const start = async () => {
+    if (!canPull) return;
     setStarting(true);
     setStartFailed(false);
     try {
@@ -68,9 +71,10 @@ export const LocalTutorAppHelp = ({ translate }: LocalTutorAppHelpProps) => {
         </a>
       </div>
       <p>{translate("first_run.tutor_app_pull_help", { model: RECOMMENDED_LOCAL_TUTOR_MODEL })}</p>
-      <Button size="small" onClick={() => void start()} disabled={starting || active || pull.isPending || pull.isError}>
+      <Button size="small" onClick={() => void start()} disabled={!canPull || starting || active || pull.isPending || pull.isError}>
         {translate(download?.status === "failed" || startFailed ? "first_run.tutor_app_pull_retry" : "first_run.tutor_app_pull_start")}
       </Button>
+      {!canPull ? <p role="status">{translate("first_run.tutor_app_save_first")}</p> : null}
       {active ? (
         <p role="status">{progress == null
           ? translate("first_run.tutor_app_pull_in_progress")
@@ -80,7 +84,7 @@ export const LocalTutorAppHelp = ({ translate }: LocalTutorAppHelpProps) => {
       {download?.status === "completed" ? <p role="status">{translate("first_run.tutor_app_pull_ready")}</p> : null}
       {download?.status === "failed" || startFailed ? <p role="alert">{translate("first_run.tutor_app_pull_failed")}</p> : null}
       {downloadPageFailed ? <p role="alert">{translate("first_run.provider_download_failed")}</p> : null}
-      {pull.isError ? <p role="status">{translate("first_run.tutor_app_pull_unavailable")}</p> : null}
+      {canPull && pull.isError ? <p role="status">{translate("first_run.tutor_app_pull_unavailable")}</p> : null}
     </div>
   );
 };

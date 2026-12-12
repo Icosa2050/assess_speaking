@@ -162,6 +162,7 @@
     "provider_download_failed": "No se pudo abrir la página de descarga. Visita el sitio web del proveedor y vuelve a intentarlo.",
     "tutor_app_pull_help": "Después de iniciar Ollama, descarga aquí {model}. El modelo de voz tiene otro botón de descarga más abajo.",
     "tutor_app_pull_start": "Descargar modelo recomendado de Ollama",
+    "tutor_app_save_first": "Guarda la conexión de Ollama de abajo antes de descargar su modelo.",
     "tutor_app_pull_retry": "Reintentar descarga del modelo",
     "tutor_app_pull_in_progress": "Descargando el modelo de Ollama…",
     "tutor_app_pull_percent": "Descargando un archivo del modelo: {percent} %",

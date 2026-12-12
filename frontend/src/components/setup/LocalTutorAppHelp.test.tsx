@@ -16,7 +16,7 @@ const status = (state: "running" | "completed" | "failed" | null) => ({
     error: null, started_at: null, updated_at: null,
   } : null,
 });
-const renderHelp = () => render(<QueryClientProvider client={new QueryClient()}><LocalTutorAppHelp translate={translate} /></QueryClientProvider>);
+const renderHelp = (canPull = true) => render(<QueryClientProvider client={new QueryClient()}><LocalTutorAppHelp translate={translate} canPull={canPull} /></QueryClientProvider>);
 
 beforeEach(() => {
   vi.spyOn(apiClient, "getOllamaModelPullStatus").mockResolvedValue(status(null));
@@ -28,6 +28,14 @@ afterEach(() => {
 });
 
 describe("LocalTutorAppHelp", () => {
+  it("requires a saved Ollama connection before downloading", () => {
+    const post = vi.spyOn(apiClient, "postOllamaModelPull");
+    renderHelp(false);
+    fireEvent.click(screen.getByRole("button", { name: "Download recommended Ollama model" }));
+    expect(screen.getByRole("button", { name: "Download recommended Ollama model" })).toBeDisabled();
+    expect(screen.getByText("Save the Ollama connection below before downloading its model.")).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  });
   it("links to both apps and gives a no-Terminal model download action", async () => {
     renderHelp();
     expect(screen.getByRole("link", { name: "Get Ollama" })).toHaveAttribute("href", "https://ollama.com/download");

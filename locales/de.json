@@ -162,6 +162,7 @@
     "provider_download_failed": "Die Downloadseite konnte nicht geöffnet werden. Öffne die Website des Anbieters und versuche es erneut.",
     "tutor_app_pull_help": "Starte Ollama und lade dann {model} hier herunter. Für das Sprachmodell gibt es unten eine eigene Download-Schaltfläche.",
     "tutor_app_pull_start": "Empfohlenes Ollama-Modell herunterladen",
+    "tutor_app_save_first": "Speichere unten die Ollama-Verbindung, bevor du das Modell herunterlädst.",
     "tutor_app_pull_retry": "Modelldownload erneut versuchen",
     "tutor_app_pull_in_progress": "Ollama-Modell wird heruntergeladen…",
     "tutor_app_pull_percent": "Modelldatei wird heruntergeladen: {percent} %",

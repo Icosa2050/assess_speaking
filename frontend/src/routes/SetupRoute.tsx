@@ -275,6 +275,7 @@ export const SetupRoute = () => {
       null
     );
   }, [runtimeSettings]);
+  const [connectionDraft, setConnectionDraft] = useState<RuntimeConnectionDraft | null>(null);
   const editingConnection = requestedConnectionId && requestedConnectionId !== "__new__"
     ? runtimeSettings?.connections.find((connection) => connection.connection_id === requestedConnectionId) ?? null
     : requestedConnectionId === "__new__" ? null : activeConnection;
@@ -343,6 +344,13 @@ export const SetupRoute = () => {
   }, [cloudDisclosureOpen]);
   const recommendedLocalPath = !cloudAsr && (!runtime?.configured ||
     ["ollama", "ollama_local"].includes(activeConnection?.provider_choice ?? runtime.provider));
+  const canPullRecommendedModel = Boolean(activeConnection && connectionDraft &&
+    editingConnection?.connection_id === activeConnection.connection_id &&
+    connectionDraft.connection_id === activeConnection.connection_id &&
+    ["ollama", "ollama_local"].includes(activeConnection.provider_choice) &&
+    connectionDraft.provider_choice === activeConnection.provider_choice &&
+    connectionDraft.base_url.trim().replace(/\/+$/, "") === activeConnection.base_url.trim().replace(/\/+$/, "") &&
+    connectionDraft.model === activeConnection.model);
   const requiredRows = readinessRows.filter((row) => row.key !== "sample_check");
   const setupReady = canRecord(requiredRows);
   const setupCanContinue = canEnterSpeak(requiredRows);
@@ -561,7 +569,7 @@ export const SetupRoute = () => {
           <li>{translate("first_run.prerequisite_mac")}</li>
           <li>
             {translate("first_run.prerequisite_download")}
-            <LocalTutorAppHelp translate={translate} />
+            <LocalTutorAppHelp translate={translate} canPull={canPullRecommendedModel} />
           </li>
           <li>{translate("first_run.prerequisite_microphone")}</li>
         </ol> : null}
@@ -734,6 +742,7 @@ export const SetupRoute = () => {
             void handleDetectLocalModels(connection);
           }}
           onProviderChange={handleProviderChange}
+          onDraftChange={setConnectionDraft}
           onSave={(payload) => {
             void handleSave(payload);
           }}

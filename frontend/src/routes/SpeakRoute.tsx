@@ -262,6 +262,18 @@ export const SpeakRoute = () => {
     : readinessBlocked && !ownsTake ? "/runtime-setup" : null;
   const blockedReadinessCheck = speakingChecks.find((row) =>
     row.key !== "microphone" && row.key !== "sample_check" && isBlockingSetupReadinessRow(row) && row.status !== "ready");
+  const recoveryNavigationDisabled = recordingActive || saveInFlight.current || localSaveState === "saving" ||
+    isSubmitting || uploadProgress !== null || (ownsTake && localSaveState === "none");
+  const navigateFromRecovery = (target: string) => {
+    if (recoveryNavigationDisabled) return;
+    if (draftRecovery.supported && attachedFile && localSaveState === "failed") {
+      void Promise.resolve(confirmLocalDraft(translate("draft.save_failed"))).then((confirmed) => {
+        if (confirmed && !saveInFlight.current) navigate(target);
+      });
+      return;
+    }
+    navigate(target);
+  };
 
   const clearAttachment = () => {
     savedUpload.current = null;
@@ -950,7 +962,8 @@ export const SpeakRoute = () => {
             <p>{translate(blockedReadinessCheck?.rescueKey ?? "first_run.readiness_retry_backend")}</p>
             <p>{translate("first_run.readiness_changed_body")}</p>
             <Button onClick={() => void readinessQuery.refetch()}>{translate("first_run.check_readiness")}</Button>
-            {blockedReadinessCheck ? <LocalProviderRecovery row={blockedReadinessCheck} translate={translate} /> : null}
+            {blockedReadinessCheck ? <LocalProviderRecovery row={blockedReadinessCheck} translate={translate}
+              onNavigateToSetup={navigateFromRecovery} navigationDisabled={recoveryNavigationDisabled} /> : null}
           </StatusBanner>
         </div>
       ) : null}

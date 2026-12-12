@@ -64,7 +64,7 @@ from assessment_runtime.llm_client import LLMClientError
 from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, JobManager
 from app_backend.maintenance import execute_cleanup
 from app_backend.whisper_downloads import WhisperDownloadManager
-from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, pull_ollama_model
+from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, local_ollama_pull_url, pull_ollama_model
 from app_backend.support_bundle import (
     build_storage_summary,
     create_support_bundle as create_support_bundle_archive,
@@ -473,13 +473,17 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         lambda model_size, progress_callback: download_whisper_model(model_size, progress_callback=progress_callback)
     )
     app.state.whisper_downloads = whisper_downloads
-    def pull_recommended_ollama(model: str, progress_callback) -> None:
+    def saved_ollama_pull_base_url() -> str:
         state = _load_persisted_state(runtime_config)
         connection = active_connection(state.prefs)
-        base_url = (resolve_connection_runtime(connection).base_url
-                    if connection and connection.is_local and connection.provider_kind == "ollama"
-                    else default_setup_base_url("ollama_local"))
-        pull_ollama_model(model, base_url=base_url, progress_callback=progress_callback)
+        if not connection or not connection.is_local or connection.provider_kind != "ollama":
+            raise ValueError("Save an Ollama connection before downloading its model.")
+        base_url = resolve_connection_runtime(connection).base_url
+        local_ollama_pull_url(base_url)
+        return base_url
+
+    def pull_recommended_ollama(model: str, progress_callback) -> None:
+        pull_ollama_model(model, base_url=saved_ollama_pull_base_url(), progress_callback=progress_callback)
 
     ollama_downloads = WhisperDownloadManager(pull_recommended_ollama)
     app.state.ollama_downloads = ollama_downloads
@@ -693,6 +697,10 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
 
     @app.post("/v1/runtime/ollama-model/pull", response_model=OllamaModelPullResponse, status_code=202, tags=[LOCAL_RUNTIME_TAG])
     def runtime_ollama_model_pull() -> OllamaModelPullResponse:
+        try:
+            saved_ollama_pull_base_url()
+        except ValueError:
+            raise _http_error(400, ErrorCode.VALIDATION, "Save an Ollama connection with a local address before downloading its model.") from None
         return OllamaModelPullResponse(download=ollama_downloads.start(RECOMMENDED_OLLAMA_MODEL))
 
     @app.get("/v1/maintenance/storage", response_model=MaintenanceStorageResponse, tags=[LOCAL_SUPPORT_TAG])
