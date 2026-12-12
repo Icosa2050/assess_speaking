@@ -23,7 +23,7 @@ class RuntimeStatusTests(unittest.TestCase):
         )
         self.assertEqual(
             message,
-            "Your assessment is running via OpenRouter with model `google/gemini-3.1-pro-preview`.",
+            "Your assessment is running via OpenRouter with model google/gemini-3.1-pro-preview.",
         )
 
     def test_job_status_message_mentions_local_provider_and_model_when_running_locally(self):
@@ -39,7 +39,7 @@ class RuntimeStatusTests(unittest.TestCase):
         )
         self.assertEqual(
             message,
-            "Your assessment is running locally with Ollama model `llama3`.",
+            "Your assessment is running locally with Ollama model llama3.",
         )
 
     def test_job_status_message_localizes_provider_aware_copy(self):
@@ -55,7 +55,7 @@ class RuntimeStatusTests(unittest.TestCase):
         )
         self.assertEqual(
             message,
-            "Deine Aufnahme wartet auf die Auswertung mit OpenRouter und dem Modell `google/gemini-3.1-pro-preview`.",
+            "Deine Aufnahme wartet auf die Auswertung mit OpenRouter und dem Modell google/gemini-3.1-pro-preview.",
         )
 
     def test_job_status_message_falls_back_to_generic_unknown_copy(self):

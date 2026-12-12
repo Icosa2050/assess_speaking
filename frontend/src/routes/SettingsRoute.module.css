@@ -1,0 +1,18 @@
+.licenseViewer { min-width: 0; max-width: 100%; }
+.licensePager { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-block: 0.75rem; }
+.licensePager button { min-height: 44px; padding: 0.5rem 0.75rem; }
+.licenseText {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  max-height: 24rem;
+  margin: 0;
+  padding: 0.75rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  border: 1px solid var(--color-border-control);
+  border-radius: 8px;
+}
+.licenseText:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: 2px; }

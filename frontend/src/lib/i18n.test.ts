@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { flattenLocaleKeys, loadLocaleMessages, t, uiLocaleNativeName } from "@/lib/i18n";
 import { SUPPORTED_UI_LOCALES } from "@/lib/state/sessionDraft";
@@ -7,6 +7,7 @@ const placeholders = (text: string) =>
   [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
 
 describe("translation catalog integrity", () => {
+  afterEach(() => { Reflect.deleteProperty(window, "__VOSTAVO_DESKTOP__"); });
   const englishKeys = flattenLocaleKeys(loadLocaleMessages("en"));
 
   for (const locale of SUPPORTED_UI_LOCALES) {
@@ -56,6 +57,28 @@ describe("translation catalog integrity", () => {
       const untranslated = rehearsalKeys.filter((key) => t(key, { locale }) === t(key, { locale: "en" }));
       expect(untranslated, locale).toEqual([]);
     }
+  });
+
+  it("uses desktop storage copy in all five locales and keeps browser copy for the web build", () => {
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      expect(t("journal.body", { locale }).toLowerCase()).toContain(locale === "de" ? "browser" : locale === "fr" ? "navigateur" : locale === "es" ? "navegador" : "browser");
+    }
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {} });
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      for (const key of ["journal.body", "your_data.fresh_intro", "your_data.fresh_replaced", "rehearsal.saved", "rehearsal.saved_notice", "speak.audio_input", "settings.support_bundle_download_started"]) {
+        expect(t(key, { locale }), `${locale}:${key}`).not.toMatch(/browser|navigateur|navegador/i);
+      }
+      expect(t("rehearsal.locked", { locale })).not.toMatch(/tab|onglet|scheda|pestaña/i);
+    }
+  });
+
+  it("does not show Markdown backticks or the obsolete Runtime Setup name", () => {
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      for (const key of englishKeys) {
+        expect(t(key, { locale }), `${locale}:${key}`).not.toContain("`");
+      }
+    }
+    expect(t("diagnostics.whisper_warning_detail", { locale: "en" })).toContain("Set up local AI");
   });
 
   it("preserves accented user input when interpolating translated messages", () => {
