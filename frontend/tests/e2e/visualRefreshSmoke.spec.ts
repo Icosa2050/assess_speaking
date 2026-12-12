@@ -9,7 +9,7 @@ const localeMessages = Object.fromEntries(
     JSON.parse(readFileSync(new URL(`../../../locales/${locale}.json`, import.meta.url), "utf8"))]),
 ) as Record<"de" | "en" | "es" | "fr" | "it", {
   your_data: { state_damaged: string };
-  speak: { assessment_error: string; job_status_cancelled: string };
+  speak: { assessment_error: string; service_error: string; job_status_cancelled: string };
 }>;
 const screenshotDir = process.env.VISUAL_REFRESH_SCREENSHOT_DIR ?? "";
 const desktopViewport = { width: 1280, height: 720 };
