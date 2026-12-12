@@ -212,7 +212,10 @@ describe("Review route", () => {
 
   it("keeps a graded result visible when a coaching-only resume fails", async () => {
     mockedResumeHistory.mockResolvedValue({ assessment_id: "asmt-coaching", status: "queued" });
-    mockedGetAssessmentStatus.mockResolvedValue({
+    mockedGetAssessmentStatus.mockResolvedValueOnce({
+      assessment_id: "asmt-coaching", status: "running", phase: "coaching", progress: 0.6,
+      error: null, payload: null, report_path: null, summary: null,
+    }).mockResolvedValue({
       assessment_id: "asmt-coaching", status: "failed", phase: "failed", progress: 1,
       error: { code: "runtime_error", detail: "Coaching retry failed" },
       payload: reviewPayload, report_path: "/tmp/saved-report.json", summary: null,
@@ -226,10 +229,39 @@ describe("Review route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume unfinished analysis" }));
     await waitFor(() => expect(store.getState().recording.job.assessmentId).toBe("asmt-coaching"));
     expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Coaching retry failed"));
+    await waitFor(() => expect(store.getState().recording.job.status).toBe("running"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Coaching retry failed"), { timeout: 10000 });
+    expect(mockedGetAssessmentStatus).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
     expect(screen.queryByText("No estimate")).not.toBeInTheDocument();
-  });
+  }, 15000);
+
+  it("keeps polling a graded result until resumed coaching completes", async () => {
+    const completedPayload = { ...reviewPayload, report: { ...reviewPayload.report,
+      warnings: [], coaching: { ...reviewPayload.report.coaching, coach_summary: "Use a clear closing example." },
+    } };
+    mockedResumeHistory.mockResolvedValue({ assessment_id: "asmt-coaching", status: "queued" });
+    mockedGetAssessmentStatus.mockResolvedValueOnce({
+      assessment_id: "asmt-coaching", status: "running", phase: "coaching", progress: 0.6,
+      error: null, payload: null, report_path: null, summary: null,
+    }).mockResolvedValue({
+      assessment_id: "asmt-coaching", status: "completed", phase: "completed", progress: 1,
+      error: null, payload: completedPayload, report_path: "/tmp/new-report.json", summary: null,
+    });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Resume unfinished analysis" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Resume unfinished analysis" }));
+    await waitFor(() => expect(store.getState().recording.job.status).toBe("running"));
+    expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
+    await waitFor(() => expect(store.getState().recording.job.status).toBe("completed"), { timeout: 10000 });
+    expect(mockedGetAssessmentStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("review-coach-takeaway")).toHaveTextContent("Use a clear closing example.");
+    expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
+  }, 15000);
 
   it("describes completed unavailable coaching without promising a future recommendation", async () => {
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,

@@ -133,6 +133,8 @@ def _resume_coaching(request: AssessmentRunRequest, status_callback) -> dict[str
     from assessment_runtime.assessment_prompts import coaching_prompt
     from assessment_runtime.eligibility import eligibility
     from assessment_runtime.llm_client import generate_coaching_summary
+    from assess_core.settings import Settings
+    import assess_speaking as assess_cli
 
     saved = deepcopy(request.coaching_resume_payload)
     if not isinstance(saved, dict):
@@ -158,12 +160,19 @@ def _resume_coaching(request: AssessmentRunRequest, status_callback) -> dict[str
         expected_language=language, feedback_language=feedback_language,
         checks=report["checks"], transcript=transcript,
     )
+    settings = Settings.from_env()
+    provider = assess_cli._infer_provider(request.provider, request.llm_model, settings)
+    model = assess_cli._resolve_model(provider, request.llm_model, settings)
+    base_url = assess_cli._resolve_llm_base_url(provider, request.llm_base_url, settings)
+    api_key = request.llm_api_key if request.llm_api_key is not None else (
+        None if provider in {"chatgpt", "xai", "groq"} else assess_cli._resolve_llm_api_key(provider)
+    )
     coaching, _ = generate_coaching_summary(
-        provider=str(request.provider), model=str(request.llm_model), prompt=prompt,
-        timeout_sec=request.llm_timeout_sec or 30.0,
+        provider=provider, model=model, prompt=prompt,
+        timeout_sec=request.llm_timeout_sec if request.llm_timeout_sec is not None else settings.llm_timeout_sec,
         openrouter_api_key=os.getenv("OPENROUTER_API_KEY"),
-        base_url=request.llm_base_url,
-        api_key=request.llm_api_key() if callable(request.llm_api_key) else request.llm_api_key,
+        base_url=base_url,
+        api_key=api_key() if callable(api_key) else api_key,
         openrouter_http_referer=os.getenv("OPENROUTER_HTTP_REFERER"),
         openrouter_app_title=os.getenv("OPENROUTER_APP_TITLE"),
         max_validation_retries=1, target_duration_sec=target_duration,
@@ -172,7 +181,6 @@ def _resume_coaching(request: AssessmentRunRequest, status_callback) -> dict[str
     )
     report["coaching"] = coaching.to_dict()
     report["warnings"] = [warning for warning in report["warnings"] if warning != "coaching_unavailable"]
-    report["errors"] = []
     report = AssessmentReport.from_dict(report).to_dict()
     if status_callback is not None:
         status_callback("finalizing_report")

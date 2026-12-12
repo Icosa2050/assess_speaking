@@ -182,14 +182,15 @@ export const ReviewRoute = () => {
     }
   }, [queryClient, review.reportId]);
   const assessmentId = recording.job.assessmentId;
-  const shouldPoll = Boolean(assessmentId) && (!hasReview || ["queued", "running"].includes(recording.job.status));
+  const hasRunningJob = Boolean(assessmentId) && ["queued", "running"].includes(recording.job.status);
+  const shouldPoll = Boolean(assessmentId) && (!hasReview || hasRunningJob);
   const isStillAssessing = !hasReview && recording.status === "assessing" && Boolean(assessmentId);
 
   const assessmentQuery = useQuery({
     queryKey: queryKeys.assessment(assessmentId || "review"),
     queryFn: () => apiClient.getAssessmentStatus(assessmentId),
     enabled: shouldPoll,
-    refetchInterval: isStillAssessing ? pollingIntervals.assessmentMs : false,
+    refetchInterval: isStillAssessing || hasRunningJob ? pollingIntervals.assessmentMs : false,
   });
 
   useEffect(() => {

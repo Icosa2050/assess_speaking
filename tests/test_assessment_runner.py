@@ -75,6 +75,7 @@ class AssessmentRunnerTests(unittest.TestCase):
         report["input"].update(expected_language="en", feedback_language="en", theme="travel",
                                target_duration_sec=90, speaker_id="bern", task_family="free_monologue")
         report["warnings"] = ["coaching_unavailable"]
+        report["errors"] = ["audio_quality_warning"]
         mock_run_assessment.return_value = {
             "metrics": report["metrics"], "transcript_full": "I took a train to Rome.",
             "transcript_preview": "I took a train to Rome.", "llm_rubric": "{}", "report": report,
@@ -118,6 +119,7 @@ class AssessmentRunnerTests(unittest.TestCase):
             self.assertEqual(mock_run_assessment.call_count, 1)
             self.assertEqual(resumed.report["scores"], first.report["scores"])
             self.assertEqual(resumed.report["rubric"], first.report["rubric"])
+            self.assertEqual(resumed.report["errors"], first.report["errors"])
             self.assertEqual(resumed.report["session_id"], first.report["session_id"])
             self.assertNotIn("coaching_unavailable", resumed.report["warnings"])
             self.assertEqual(history_rows(root)[0]["final_score"], 3.1)
