@@ -320,7 +320,10 @@ def package_dmg(stage: Path, bundle: Path, artifact: Path, *, release: bool,
     if release and not local_sign_only:
         result['app_notarization'] = notarize_and_staple_app(bundle, profile, BUILD / 'Vostavo.zip')
     (stage / 'Applications').symlink_to('/Applications')
-    run(['hdiutil', 'create', '-ov', '-volname', 'Vostavo', '-srcfolder', stage, '-format', 'UDZO', artifact])
+    run(['uv', 'pip', 'install', '--python', BUILD / 'venv/bin/python', '--require-hashes',
+         '-r', ROOT / 'packaging/requirements-dmg-build.txt'])
+    artifact.unlink(missing_ok=True)
+    run([BUILD / 'venv/bin/python', ROOT / 'scripts/create_dmg.py', stage, artifact])
     run(['codesign', '--force', '--sign', signing_identity,
          '--timestamp' if release and not local_sign_only else '--timestamp=none', artifact])
     if release and not local_sign_only:
