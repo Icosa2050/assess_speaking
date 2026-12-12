@@ -177,6 +177,10 @@ def bootstrap_app_environment(
         label="whisper cache",
     )
     resolved_whisper_cache_dir.mkdir(parents=True, exist_ok=True)
+    # Hub versions may read these variables at import time. ASR also passes
+    # cache_dir/download_root explicitly so startup order cannot redirect files.
+    os.environ["HF_HUB_CACHE"] = str(resolved_whisper_cache_dir)
+    os.environ["HUGGINGFACE_HUB_CACHE"] = str(resolved_whisper_cache_dir)
 
     _set_compat_envs(app_data_root=paths.root, cache_root=paths.cache_root, default_only=True)
     _set_default_env("HF_HOME", str(paths.cache_root / "huggingface"))

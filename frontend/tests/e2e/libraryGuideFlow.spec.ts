@@ -3,7 +3,7 @@ import { expect, test, type Page, type Route } from "../fixtures";
 
 const runtimeSettings = {
   ui_locale: "en",
-  whisper_model: "large-v3",
+  whisper_model: "large-v3-turbo",
   active_connection_id: "conn-library-guide",
   connections: [
     {

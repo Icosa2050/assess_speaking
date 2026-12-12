@@ -35,6 +35,7 @@ from app_backend.contracts import (
     HealthResponse,
     HistoryDetailResponse,
     HistoryResponse,
+    JobStatus,
     LOCAL_RUNTIME_MANAGEMENT_ROUTES,
     LOCAL_SUPPORT_API_ROUTES,
     LocalApiContractResponse,
@@ -290,7 +291,7 @@ def _runtime_settings_test_connection_secret(state, draft) -> str:
 
 def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
     state.prefs.ui_locale = str(request.ui_locale or state.prefs.ui_locale or "").strip() or state.prefs.ui_locale
-    state.prefs.whisper_model = str(request.whisper_model or state.prefs.whisper_model or "").strip() or state.prefs.whisper_model
+    state.prefs.whisper_model = DEFAULT_WHISPER_MODEL
 
     existing_connection = _find_runtime_settings_connection(
         state,
@@ -484,6 +485,10 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         lambda model_size, progress_callback: download_whisper_model(model_size, progress_callback=progress_callback)
     )
     app.state.whisper_downloads = whisper_downloads
+    def _whisper_download_active(download: WhisperModelDownloadState | None = None) -> bool:
+        current = download if download is not None else whisper_downloads.status(DEFAULT_WHISPER_MODEL)
+        return current is not None and current.status in {JobStatus.QUEUED, JobStatus.RUNNING}
+
     def saved_ollama_pull_destination() -> str:
         state = _load_persisted_state(runtime_config)
         connection = active_connection(state.prefs)
@@ -538,12 +543,26 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     @app.get("/v1/diagnostics", response_model=DiagnosticsResponse, tags=[PRODUCT_API_TAG])
     def diagnostics() -> DiagnosticsResponse:
         state = _load_persisted_state(runtime_config)
-        return _serialize_diagnostics(state)
+        response = _serialize_diagnostics(state)
+        if _whisper_download_active():
+            for item in response.items:
+                if item.key == "whisper":
+                    item.status = "warning"
+                    item.detail_key = "diagnostics.whisper_warning_detail"
+                    item.detail_args = {"model": DEFAULT_WHISPER_MODEL}
+        return response
 
     @app.get("/v1/readiness", response_model=ReadinessResponse, tags=[PRODUCT_API_TAG])
     def readiness() -> ReadinessResponse:
         state = _load_persisted_state(runtime_config)
-        return collect_readiness(state, runtime_config.app_data)
+        response = collect_readiness(state, runtime_config.app_data)
+        if _whisper_download_active():
+            for check in response.checks:
+                if check.key == "speech_recognition" and check.detail_args.get("provider") == "local":
+                    check.state = "needs_setup"
+                    check.reason = "model_not_cached"
+                    response.ready = False
+        return response
 
     @app.get("/v1/runtime", response_model=RuntimeResponse, tags=[PRODUCT_API_TAG])
     def runtime() -> RuntimeResponse:
@@ -590,10 +609,9 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise _http_error(400, ErrorCode.VALIDATION, "Choose a preference to save.")
         if "ui_locale" in changes and changes["ui_locale"] not in SUPPORTED_UI_LOCALES:
             raise _http_error(400, ErrorCode.VALIDATION, "Choose a supported UI language.")
-        if "whisper_model" in changes and changes["whisper_model"] not in KNOWN_WHISPER_MODELS:
-            raise _http_error(400, ErrorCode.VALIDATION, "Choose a supported Whisper model.")
         prefs = load_workspace_prefs(runtime_config.app_data.reports_dir)
         prefs.update(changes)
+        prefs["whisper_model"] = DEFAULT_WHISPER_MODEL
         save_workspace_prefs(runtime_config.app_data.reports_dir, prefs)
         return RuntimePreferencesResponse(
             ui_locale=str(prefs.get("ui_locale") or DEFAULT_UI_LOCALE),
@@ -680,11 +698,12 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         model_size: str, download: WhisperModelDownloadState | None
     ) -> WhisperModelStatusResponse:
         status = whisper_model_status(model_size)
+        cached = bool(status.get("cached")) and not _whisper_download_active(download)
         return WhisperModelStatusResponse(
             model=str(status.get("model") or model_size),
             repo_id=str(status.get("repo_id") or ""),
-            cached=bool(status.get("cached")),
-            cached_path=str(status.get("cached_path") or ""),
+            cached=cached,
+            cached_path=str(status.get("cached_path") or "") if cached else "",
             recommended=bool(status.get("recommended")),
             recommendation_reason=str(status.get("recommendation_reason") or ""),
             download=download,
@@ -693,6 +712,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     @app.get("/v1/runtime/whisper-models/{model_size}", response_model=WhisperModelStatusResponse, tags=[LOCAL_RUNTIME_TAG])
     def runtime_whisper_model_status(model_size: str) -> WhisperModelStatusResponse:
         normalized = str(model_size or "").strip()
+        if normalized not in KNOWN_WHISPER_MODELS:
+            raise _http_error(400, ErrorCode.VALIDATION, "Only large-v3-turbo is available for local speech recognition.")
         return _whisper_status_response(normalized, whisper_downloads.status(normalized))
 
     @app.post(
@@ -705,7 +726,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         """Start (or join) a background download; poll the model status route for progress."""
         normalized = str(model_size or "").strip()
         if normalized not in KNOWN_WHISPER_MODELS:
-            raise _http_error(400, ErrorCode.VALIDATION, "Choose a supported Whisper model.")
+            raise _http_error(400, ErrorCode.VALIDATION, "Only large-v3-turbo is available for local speech recognition.")
         return _whisper_status_response(normalized, whisper_downloads.start(normalized))
 
     @app.get("/v1/runtime/ollama-model", response_model=OllamaModelPullResponse, tags=[LOCAL_RUNTIME_TAG])
@@ -855,6 +876,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
                 state = _load_persisted_state(runtime_config)
                 cloud = read_settings(runtime_config.app_data.root)
+                if cloud.asr_provider == "local":
+                    request = request.model_copy(update={"whisper": DEFAULT_WHISPER_MODEL})
                 from app_backend.sharing import assessment_route
                 route = assessment_route(state, cloud, request.model_dump())
                 if not route['available'] or not request.sharing_fingerprint or request.sharing_fingerprint != route['fingerprint']:

@@ -9,6 +9,7 @@ from app_backend.app import create_app
 from app_backend.config import build_backend_runtime_config
 from app_backend.contracts import JobStatus
 from app_backend.whisper_downloads import WhisperDownloadManager
+from assessment_runtime.asr import InsufficientDiskSpaceError
 
 
 class _BlockingDownload:
@@ -46,11 +47,11 @@ class WhisperDownloadManagerTests(unittest.TestCase):
         download = _BlockingDownload()
         manager = WhisperDownloadManager(download)
 
-        started = manager.start("small")
+        started = manager.start("large-v3-turbo")
         self.assertIn(started.status, {JobStatus.QUEUED, JobStatus.RUNNING})
         self.assertTrue(download.progress_reported.wait(5))
 
-        running = manager.status("small")
+        running = manager.status("large-v3-turbo")
         self.assertEqual(running.status, JobStatus.RUNNING)
         self.assertEqual(running.stage, "downloading")
         self.assertEqual((running.downloaded_bytes, running.total_bytes), (100, 400))
@@ -58,8 +59,8 @@ class WhisperDownloadManagerTests(unittest.TestCase):
         self.assertAlmostEqual(running.progress, 0.25)
 
         download.release.set()
-        self.assertTrue(manager.wait("small", timeout=5))
-        finished = manager.status("small")
+        self.assertTrue(manager.wait("large-v3-turbo", timeout=5))
+        finished = manager.status("large-v3-turbo")
         self.assertEqual(finished.status, JobStatus.COMPLETED)
         self.assertEqual(finished.progress, 1.0)
         self.assertIsNone(finished.error)
@@ -68,47 +69,55 @@ class WhisperDownloadManagerTests(unittest.TestCase):
         download = _BlockingDownload()
         manager = WhisperDownloadManager(download)
 
-        first = manager.start("medium")
+        first = manager.start("large-v3-turbo")
         self.assertTrue(download.progress_reported.wait(5))
-        second = manager.start("medium")
+        second = manager.start("large-v3-turbo")
 
         self.assertEqual(first.started_at, second.started_at)
-        self.assertEqual(download.calls, ["medium"])
+        self.assertEqual(download.calls, ["large-v3-turbo"])
         download.release.set()
-        self.assertTrue(manager.wait("medium", timeout=5))
-        self.assertEqual(download.calls, ["medium"])
+        self.assertTrue(manager.wait("large-v3-turbo", timeout=5))
+        self.assertEqual(download.calls, ["large-v3-turbo"])
 
     def test_failure_is_reported_and_retry_starts_a_new_job(self):
         failing = _BlockingDownload(error=OSError("network unreachable"))
         manager = WhisperDownloadManager(failing)
 
-        manager.start("base")
+        manager.start("large-v3-turbo")
         failing.release.set()
-        self.assertTrue(manager.wait("base", timeout=5))
-        failed = manager.status("base")
+        self.assertTrue(manager.wait("large-v3-turbo", timeout=5))
+        failed = manager.status("large-v3-turbo")
         self.assertEqual(failed.status, JobStatus.FAILED)
         self.assertEqual(failed.error.code.value, "runtime_error")
         self.assertEqual(failed.error.detail, "network unreachable")
 
         failing._error = None
-        retried = manager.start("base")
+        retried = manager.start("large-v3-turbo")
         self.assertIn(retried.status, {JobStatus.QUEUED, JobStatus.RUNNING})
-        self.assertTrue(manager.wait("base", timeout=5))
-        self.assertEqual(manager.status("base").status, JobStatus.COMPLETED)
-        self.assertEqual(failing.calls, ["base", "base"])
+        self.assertTrue(manager.wait("large-v3-turbo", timeout=5))
+        self.assertEqual(manager.status("large-v3-turbo").status, JobStatus.COMPLETED)
+        self.assertEqual(failing.calls, ["large-v3-turbo", "large-v3-turbo"])
 
     def test_status_is_none_before_any_download(self):
         manager = WhisperDownloadManager(_BlockingDownload())
-        self.assertIsNone(manager.status("small"))
-        self.assertTrue(manager.wait("small", timeout=0))
+        self.assertIsNone(manager.status("large-v3-turbo"))
+        self.assertTrue(manager.wait("large-v3-turbo", timeout=0))
+
+    def test_disk_preflight_failure_has_storage_error_code(self):
+        failing = _BlockingDownload(error=InsufficientDiskSpaceError("not enough space"))
+        manager = WhisperDownloadManager(failing)
+        manager.start("large-v3-turbo")
+        failing.release.set()
+        self.assertTrue(manager.wait("large-v3-turbo", timeout=5))
+        self.assertEqual(manager.status("large-v3-turbo").error.code.value, "storage_error")
 
 
 class WhisperDownloadRouteTests(unittest.TestCase):
     def test_download_route_returns_immediately_and_status_route_reports_progress(self):
         download = _BlockingDownload()
         status_payload = {
-            "model": "small",
-            "repo_id": "Systran/faster-whisper-small",
+            "model": "large-v3-turbo",
+            "repo_id": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
             "cached": False,
             "cached_path": "",
             "recommended": False,
@@ -121,26 +130,28 @@ class WhisperDownloadRouteTests(unittest.TestCase):
             with mock.patch("app_backend.app.download_whisper_model", side_effect=download), mock.patch(
                 "app_backend.app.whisper_model_status", return_value=status_payload
             ):
-                started = client.post("/v1/runtime/whisper-models/small/download")
+                self.assertEqual(client.get("/v1/runtime/whisper-models/small").status_code, 400)
+                self.assertEqual(client.post("/v1/runtime/whisper-models/small/download").status_code, 400)
+                started = client.post("/v1/runtime/whisper-models/large-v3-turbo/download")
                 self.assertEqual(started.status_code, 202)
                 self.assertIn(started.json()["download"]["status"], {"queued", "running"})
                 self.assertTrue(download.progress_reported.wait(5))
 
-                again = client.post("/v1/runtime/whisper-models/small/download")
+                again = client.post("/v1/runtime/whisper-models/large-v3-turbo/download")
                 self.assertEqual(again.status_code, 202)
                 self.assertEqual(again.json()["download"]["started_at"], started.json()["download"]["started_at"])
 
-                polled = client.get("/v1/runtime/whisper-models/small").json()["download"]
+                polled = client.get("/v1/runtime/whisper-models/large-v3-turbo").json()["download"]
                 self.assertEqual(polled["status"], "running")
                 self.assertEqual(polled["downloaded_bytes"], 100)
                 self.assertEqual(polled["total_bytes"], 400)
                 self.assertAlmostEqual(polled["progress"], 0.25)
 
                 download.release.set()
-                self.assertTrue(app.state.whisper_downloads.wait("small", timeout=5))
-                done = client.get("/v1/runtime/whisper-models/small").json()["download"]
+                self.assertTrue(app.state.whisper_downloads.wait("large-v3-turbo", timeout=5))
+                done = client.get("/v1/runtime/whisper-models/large-v3-turbo").json()["download"]
             self.assertEqual(done["status"], "completed")
-            self.assertEqual(download.calls, ["small"])
+            self.assertEqual(download.calls, ["large-v3-turbo"])
 
 
 if __name__ == "__main__":

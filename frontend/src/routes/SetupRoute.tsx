@@ -34,7 +34,7 @@ import {
   type SetupReadinessKey,
 } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
-import { useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
+import { LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore } from "@/lib/state/appStore";
 import styles from "./SetupRoute.module.css";
 
@@ -92,41 +92,6 @@ const renderDiagnosticText = (
   return translate(item.detail_key, item.detail_args as Record<string, string | number>);
 };
 
-const WHISPER_MODEL_ORDER: Record<string, number> = {
-  tiny: 0,
-  base: 1,
-  small: 2,
-  medium: 3,
-  "large-v3-turbo": 4,
-  "large-v3": 5,
-};
-
-// Derived from docs/vostavo_whisper_model_guide.md
-const PRACTICE_WHISPER_GUIDE: Record<string, string> = {
-  en: "small",
-  de: "medium",
-  it: "medium",
-  fr: "medium",
-  es: "medium",
-  pt: "medium",
-  nl: "medium",
-  pl: "large-v3",
-  cs: "large-v3",
-  sk: "large-v3",
-};
-
-const recommendWhisperModel = (languageCode: string, cefrLevel: string): string => {
-  const normalizedLanguage = String(languageCode || "").trim().toLowerCase();
-  const normalizedLevel = String(cefrLevel || "").trim().toUpperCase();
-  if (normalizedLevel === "B2" || normalizedLevel === "C1") {
-    return "large-v3";
-  }
-  return PRACTICE_WHISPER_GUIDE[normalizedLanguage] || "large-v3";
-};
-
-const compareWhisperModelTier = (candidate: string, baseline: string): number =>
-  (WHISPER_MODEL_ORDER[candidate] ?? -1) - (WHISPER_MODEL_ORDER[baseline] ?? -1);
-
 const buildDefaultDraft = (
   translate: ReturnType<typeof createTranslator>,
 ): RuntimeConnectionDraft => ({
@@ -175,16 +140,6 @@ const errorDetail = (caught: unknown): string =>
       ? caught.message
       : String(caught);
 
-const formStateColor = (tone: "success" | "warning" | "error"): string => {
-  if (tone === "success") {
-    return "var(--color-success)";
-  }
-  if (tone === "error") {
-    return "var(--color-error)";
-  }
-  return "var(--color-warning)";
-};
-
 export const SetupRoute = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -214,7 +169,7 @@ export const SetupRoute = () => {
   const translate = createTranslator(locale);
   const microphoneTest = useMicrophoneTest();
 
-  const [selectedWhisperModel, setSelectedWhisperModel] = useState("small");
+  const selectedWhisperModel = LOCAL_WHISPER_MODEL;
   const [detectedModelMessage, setDetectedModelMessage] = useState("");
   const [detectedModels, setDetectedModels] = useState<string[]>([]);
   const [formStatus, setFormStatus] = useState<
@@ -248,17 +203,10 @@ export const SetupRoute = () => {
     enabled: runtimeSettingsQuery.data?.asr_provider !== "groq",
   });
   const whisperStatusQuery = whisperDownload.statusQuery;
-  const savedWhisperModel = String(runtimeSettingsQuery.data?.whisper_model || "").trim();
 
   useEffect(() => {
     setCurrentPage("runtime_setup");
   }, [setCurrentPage]);
-
-  useEffect(() => {
-    if (savedWhisperModel) {
-      setSelectedWhisperModel(savedWhisperModel);
-    }
-  }, [savedWhisperModel]);
 
   const diagnosticsItems = diagnosticsQuery.data?.items ?? [];
   const whisperItem = findDiagnostic(diagnosticsItems, "whisper");
@@ -307,25 +255,18 @@ export const SetupRoute = () => {
     return { restored: null, restoreFailed: false };
   };
 
-  const recommendedWhisperModel = recommendWhisperModel(draft.learningLanguage, draft.cefrLevel);
-  const recommendedModelText = translate("runtime_setup.suggested_defaults", {
-    values: translate("runtime_setup.suggested_model", {
-      value: recommendedWhisperModel,
-    }),
-  });
-  const recommendedModelTone =
-    compareWhisperModelTier(selectedWhisperModel, recommendedWhisperModel) >= 0 ? "success" : "warning";
-
   const whisperMessageFromDiagnostics =
     renderDiagnosticText(whisperItem, translate) ?? translate("runtime_setup.cache_missing");
   const whisperDownloadView = whisperDownload.view;
   const whisperStatusMessage =
     whisperDownloadView.phase === "failed"
-      ? translate("runtime_setup.whisper_download_failed", { detail: whisperDownloadView.errorDetail })
+      ? translate(whisperDownloadView.errorCode === "storage_error" ? "runtime_setup.whisper_disk_space_error" : "runtime_setup.whisper_download_failed")
       : whisperDownloadView.phase === "ready"
         ? translate("runtime_setup.whisper_ready", {
             path: whisperStatusQuery.data?.cached_path || selectedWhisperModel,
           })
+        : whisperDownload.isBusy
+          ? translate("runtime_setup.whisper_downloading")
         : whisperStatusQuery.data?.cached
           ? translate("runtime_setup.cache_ready", { path: whisperStatusQuery.data.cached_path })
           : whisperMessageFromDiagnostics;
@@ -333,6 +274,7 @@ export const SetupRoute = () => {
     readiness: readinessQuery.data,
     readinessError: readinessQuery.isError && !readinessQuery.data,
     readinessPending: readinessQuery.isPending,
+    speechDownloadActive: whisperDownload.isBusy,
     microphoneStatus: microphoneTest.status,
     microphoneSetupPassed: microphoneTest.passed,
   });
@@ -649,28 +591,7 @@ export const SetupRoute = () => {
         <p style={{ margin: 0, lineHeight: 1.6, color: "var(--color-text-muted)" }}>
           {translate("runtime_setup.whisper_guidance")}
         </p>
-        <label style={{ display: "grid", gap: "0.35rem" }}>
-          <span style={{ fontWeight: 600, color: "var(--color-text-muted)" }}>
-            {translate("runtime_setup.whisper_model")}
-          </span>
-          <select
-            value={selectedWhisperModel}
-            onChange={(event) => setSelectedWhisperModel(event.target.value)}
-            style={inputStyle}
-          >
-            {["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"].map((option) => (
-              <option
-                key={option}
-                value={option}
-              >
-                {option}
-              </option>
-            ))}
-          </select>
-        </label>
-        {savedWhisperModel && selectedWhisperModel !== savedWhisperModel ? <p role="status" style={{ margin: 0, lineHeight: 1.55, color: "var(--color-warning)" }}>
-          {translate("first_run.save_speech_selection", { model: selectedWhisperModel })}
-        </p> : null}
+        <p style={{ margin: 0 }}>{translate("runtime_setup.whisper_model")}: {LOCAL_WHISPER_MODEL}</p>
         <p
           role={whisperDownloadView.phase === "failed" ? "alert" : undefined}
           style={{
@@ -679,27 +600,18 @@ export const SetupRoute = () => {
             color:
               whisperDownloadView.phase === "failed"
                 ? "var(--color-error)"
-                : whisperStatusQuery.data?.cached
+                : whisperStatusQuery.data?.cached && !whisperDownload.isBusy
                   ? "var(--color-success)"
                   : "var(--color-warning)",
           }}
           {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.whisperStatus, {
-            cached: Boolean(whisperStatusQuery.data?.cached),
+            cached: Boolean(whisperStatusQuery.data?.cached) && !whisperDownload.isBusy,
             model: selectedWhisperModel,
           })}
         >
           {whisperStatusMessage}
         </p>
         <WhisperDownloadProgress view={whisperDownloadView} translate={translate} locale={locale} />
-        <p
-          style={{
-            margin: 0,
-            lineHeight: 1.55,
-            color: formStateColor(recommendedModelTone),
-          }}
-        >
-          {recommendedModelText}
-        </p>
         <button
           type="button"
           disabled={isBusy || whisperDownload.isBusy}

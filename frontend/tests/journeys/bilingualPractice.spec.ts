@@ -9,7 +9,7 @@ type Goal = keyof typeof samples;
 
 async function configure(request: APIRequestContext, language: Language) {
   const response = await request.put(`${backend}/v1/runtime/settings`, { data: {
-    ui_locale: language, whisper_model: "small",
+    ui_locale: language, whisper_model: "large-v3-turbo",
     connection: { provider_choice: "ollama_local", label: "Journey fixture inference", model: "journey-fixture", base_url: "http://127.0.0.1:11434/v1" },
   } });
   expect(response.ok()).toBeTruthy();

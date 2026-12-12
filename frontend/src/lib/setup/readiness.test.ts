@@ -69,6 +69,17 @@ describe("backend readiness mapping", () => {
     expect(rows.map((row) => row.status)).not.toContain("configured");
   });
 
+  it("does not report local speech ready while its download is active", () => {
+    const rows = buildSetupReadinessRows({ readiness: ready, speechDownloadActive: true });
+    expect(rows[0]).toMatchObject({ status: "setup", backendReady: false, detailKey: "runtime_setup.whisper_downloading" });
+    expect(rows.find((row) => row.key === "sample_check")?.disabled).toBe(true);
+    expect(canEnterSpeak(rows)).toBe(false);
+
+    const cloud = { ...ready, checks: ready.checks.map((check) => check.key === "speech_recognition"
+      ? { ...check, detail_args: { provider: "groq" } } : check) };
+    expect(buildSetupReadinessRows({ readiness: cloud, speechDownloadActive: true })[0].status).toBe("ready");
+  });
+
   it("routes a missing Groq speech credential to cloud setup copy", () => {
     const response = withReason("speech_recognition", "credential_missing");
     response.checks[0].detail_args = { provider: "groq", model: "whisper-large-v3" };

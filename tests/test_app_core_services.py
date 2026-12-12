@@ -146,7 +146,7 @@ class AppShellServiceTests(unittest.TestCase):
         self.assertEqual(hydrated.prefs.ui_locale, "de")
         self.assertEqual(hydrated.prefs.provider, "openrouter")
         self.assertEqual(hydrated.prefs.model, "anthropic/claude-sonnet-4.5")
-        self.assertEqual(hydrated.prefs.whisper_model, "base")
+        self.assertEqual(hydrated.prefs.whisper_model, "large-v3-turbo")
         self.assertEqual(hydrated.prefs.llm_api_key, "")
         self.assertEqual(hydrated.prefs.openrouter_http_referer, "https://example.test/app")
         self.assertEqual(hydrated.prefs.openrouter_app_title, "Assess Speaking Dev")

@@ -30,6 +30,7 @@ import { LocalProviderRecovery } from "@/components/setup/LocalProviderRecovery"
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak, isBlockingSetupReadinessRow, readinessRowDetail } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
+import { LOCAL_WHISPER_MODEL } from "@/lib/setup/useWhisperModelDownload";
 import {
   selectAssessmentLifecycleState,
   selectCanSubmitAssessment,
@@ -41,7 +42,6 @@ import {
   type RecordingInputMethod,
 } from "@/lib/state/sessionDraft";
 
-const DEFAULT_SCORING_WHISPER_MODEL = "large-v3";
 
 const isIndeterminateAssessmentResponse = (error: unknown): boolean =>
   error instanceof TypeError ||
@@ -218,8 +218,7 @@ export const SpeakRoute = () => {
   });
   const speakingChecksPending = !readinessQuery.data && readinessQuery.isPending;
 
-  const effectiveWhisperModel =
-    String(runtimeSettingsQuery.data?.whisper_model || "").trim() || DEFAULT_SCORING_WHISPER_MODEL;
+  const effectiveWhisperModel = LOCAL_WHISPER_MODEL;
   const activeRuntimeConnection = useMemo(
     () => selectRuntimeSettingsConnection(runtimeSettingsQuery.data),
     [runtimeSettingsQuery.data],

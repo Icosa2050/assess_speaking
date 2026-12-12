@@ -613,9 +613,11 @@ class RunAssessmentTests(unittest.TestCase):
             provider="openrouter",
             feedback_enabled=True,
             target_cefr="B1",
+            expected_language="it",
             theme="la mia città",
             target_duration_sec=60.0,
         )
+        self.assertEqual(_mock_transcribe.call_args.kwargs["language"], "it")
         self.assertIn("metrics", result)
         self.assertEqual(result["transcript_preview"], "parlo della mia città e dei trasporti pubblici")
         self.assertIn("baseline_comparison", result)
@@ -624,6 +626,7 @@ class RunAssessmentTests(unittest.TestCase):
         self.assertEqual(result["report"]["input"]["provider"], "openrouter")
         self.assertEqual(result["report"]["scores"]["mode"], "hybrid")
         self.assertEqual(result["report"]["input"]["transcription_basis"], "automatic_asr")
+        self.assertEqual(result["report"]["input"]["asr_decoding_policy"], "local_v2")
         self.assertIn("automatic transcription", result["report"]["input"]["transcription_caveat"])
         self.assertIsNotNone(result["report"]["coaching"])
         self.assertEqual(len(result["report"]["coaching"]["top_3_priorities"]), 3)
@@ -977,7 +980,7 @@ class RunAssessmentTests(unittest.TestCase):
         )
         self.assertEqual(result["report"]["warnings"], ["dry_run"])
         self.assertTrue(result["report"]["requires_human_review"])
-        self.assertEqual(result["report"]["input"]["whisper_model"], "large-v3")
+        self.assertEqual(result["report"]["input"]["whisper_model"], "large-v3-turbo")
         self.assertEqual(result["report"]["scores"]["mode"], "deterministic_only")
         self.assertEqual(len(result["report"]["coaching"]["top_3_priorities"]), 3)
         self.assertIn("baseline_comparison", result)

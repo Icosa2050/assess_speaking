@@ -203,7 +203,6 @@ class RuntimeSettingsSaveRequest(BaseModel):
 
 class RuntimePreferencesPatchRequest(BaseModel):
     ui_locale: str | None = None
-    whisper_model: str | None = None
 
     model_config = {"extra": "forbid"}
 

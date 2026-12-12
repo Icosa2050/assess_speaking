@@ -380,6 +380,7 @@ class SyntheticBenchmarkEvaluationTests(unittest.TestCase):
                 checkpoint_path,
                 manifest_id=contract_suite.manifest_id,
                 suite_id=evaluated.suite_id,
+                whisper_model=self.config.whisper_model,
             )
             restored_case = restored[case.case_id]
             self.assertEqual(restored_case.case_id, case.case_id)
@@ -430,6 +431,25 @@ class SyntheticBenchmarkEvaluationTests(unittest.TestCase):
             self.assertEqual(resumed.run_status, "ok")
             self.assertEqual(len(resumed.cases), 2)
             self.assertTrue(all(case.status == "ok" for case in resumed.cases))
+
+    def test_resume_from_checkpoint_rejects_different_whisper_model(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            contract_suite = self._build_contract_suite(tmp_dir)
+            checkpoint_path = Path(tmp_dir) / "evaluation_checkpoint.jsonl"
+            evaluate_rendered_audio_contract_suite(
+                contract_suite,
+                config=self.config,
+                checkpoint_path=checkpoint_path,
+                runner=self._fake_runner,
+            )
+            with self.assertRaisesRegex(ValueError, "Whisper model"):
+                evaluate_rendered_audio_contract_suite(
+                    contract_suite,
+                    config=replace(self.config, whisper_model="large-v3-turbo"),
+                    checkpoint_path=checkpoint_path,
+                    resume_from_checkpoint=True,
+                    runner=self._fake_runner,
+                )
 
     def test_resume_from_checkpoint_rejects_mismatched_suite_identity(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -492,6 +512,7 @@ class SyntheticBenchmarkEvaluationTests(unittest.TestCase):
                     checkpoint_path,
                     manifest_id="english_monologue_seeds_v1",
                     suite_id="english_monologue_seeds_v1_openrouter_google-gemini-3-1-pro-preview_evaluation_v1",
+                    whisper_model=self.config.whisper_model,
                 )
 
     def test_checkpoint_loader_ignores_truncated_last_line(self):
@@ -516,6 +537,7 @@ class SyntheticBenchmarkEvaluationTests(unittest.TestCase):
                 checkpoint_path,
                 manifest_id=contract_suite.manifest_id,
                 suite_id=evaluated.suite_id,
+                whisper_model=self.config.whisper_model,
             )
             self.assertEqual(set(restored), {case.case_id})
 
@@ -539,6 +561,7 @@ class SyntheticBenchmarkEvaluationTests(unittest.TestCase):
                     checkpoint_path,
                     manifest_id="english_monologue_seeds_v1",
                     suite_id="english_monologue_seeds_v1_openrouter_google-gemini-3-1-pro-preview_evaluation_v1",
+                    whisper_model=self.config.whisper_model,
                 )
 
     def test_checkpoint_loader_uses_last_write_wins_for_duplicate_case_ids(self):
@@ -576,6 +599,7 @@ class SyntheticBenchmarkEvaluationTests(unittest.TestCase):
                 checkpoint_path,
                 manifest_id=contract_suite.manifest_id,
                 suite_id=evaluated.suite_id,
+                whisper_model=self.config.whisper_model,
             )
             self.assertEqual(restored[case.case_id].status, "runner_error")
 

@@ -241,7 +241,7 @@ def test_success_publishes_without_frontend_polling(tmp_path, manager, monkeypat
         'last_test_status':'passed', 'last_tested_at':'2026-04-30T12:00:00+00:00',
         'connection':{'connection_id':connection['connection_id'], 'provider_choice':'chatgpt', 'model':connection['model'], 'base_url':connection['base_url']}})
     assert saved.status_code == 200
-    assert saved.json()['ui_locale'] == 'it' and saved.json()['whisper_model'] == 'large-v3'
+    assert saved.json()['ui_locale'] == 'it' and saved.json()['whisper_model'] == 'large-v3-turbo'
     assert saved.json()['connections'][0]['has_api_key']
     assert saved.json()['connections'][0]['last_test_status'] == 'passed'
     assert client.get('/v1/runtime/settings').json()['connections'][0]['last_tested_at'] == '2026-04-30T12:00:00+00:00'

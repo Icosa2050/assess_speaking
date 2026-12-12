@@ -20,7 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path, help="Path to a calibration manifest JSON file.")
     parser.add_argument("--output", type=Path, help="Destination JSON path. Defaults next to the manifest.")
-    parser.add_argument("--whisper-model", default="tiny")
+    parser.add_argument("--whisper-model", default="large-v3-turbo")
     parser.add_argument("--provider", default=None)
     parser.add_argument("--llm-model", default=None)
     parser.add_argument("--feedback-language", default=None)

@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
     base_url: "http://127.0.0.1:11434/v1", requires_api_key: false, has_api_key: false,
   } }));
   await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
-    ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
+    ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
   } }));
   await page.route("**/v1/runtime/whisper/**", route => route.fulfill({ json: { cached: true, model: "small" } }));
   await page.route("**/v1/runtime/cloud", route => route.fulfill({ json: {

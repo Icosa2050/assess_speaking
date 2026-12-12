@@ -2,11 +2,6 @@ name: Real ASR (Self-hosted M4)
 
 on:
   workflow_dispatch:
-    inputs:
-      whisper_model:
-        description: "faster-whisper model to preload and test"
-        required: false
-        default: "tiny"
 
 concurrency:
   group: real-asr-selfhosted-${{ github.workflow }}-${{ github.ref }}
@@ -21,7 +16,7 @@ jobs:
       PYTHONUNBUFFERED: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
       PYTHON_BIN: /opt/homebrew/bin/python3.12
-      WHISPER_MODEL: ${{ inputs.whisper_model || 'tiny' }}
+      WHISPER_MODEL: large-v3-turbo
       ASR_COMPUTE_TYPE: default
       ASR_FALLBACK_COMPUTE_TYPE: int8
       RUN_AUDIO_INTEGRATION: "1"
@@ -42,6 +37,7 @@ jobs:
           echo "ARTIFACT_DIR=$RUNNER_TEMP/real-asr-artifacts" >> "$GITHUB_ENV"
           echo "XDG_CACHE_HOME=$HOME/.cache/assess-speaking" >> "$GITHUB_ENV"
           echo "HF_HOME=$HOME/.cache/assess-speaking/huggingface" >> "$GITHUB_ENV"
+          echo "WHISPER_CACHE_DIR=$HOME/Library/Caches/Vostavo/whisper" >> "$GITHUB_ENV"
           mkdir -p "$HOME/.cache/assess-speaking/huggingface" "$RUNNER_TEMP/real-asr-artifacts/reports"
 
       - name: Install dependencies
@@ -109,18 +105,18 @@ jobs:
             echo "python_path=$(command -v python)"
             echo "whisper_model=$WHISPER_MODEL"
             echo "xdg_cache_home=$XDG_CACHE_HOME"
-            echo "hf_home=$HF_HOME"
+            echo "whisper_cache_dir=$WHISPER_CACHE_DIR"
             echo "run_id=${GITHUB_RUN_ID}"
             echo "run_attempt=${GITHUB_RUN_ATTEMPT}"
           } > "$ARTIFACT_DIR/metadata.txt"
-          find "$HF_HOME/hub" -maxdepth 2 -type d 2>/dev/null | sort > "$ARTIFACT_DIR/hf-cache-tree.txt" || true
+          find "$WHISPER_CACHE_DIR" -maxdepth 2 -type d 2>/dev/null | sort > "$ARTIFACT_DIR/hf-cache-tree.txt" || true
           find "$ARTIFACT_DIR/reports" -maxdepth 2 -type f | sort > "$ARTIFACT_DIR/report-files.txt" || true
 
       - name: Upload self-hosted ASR artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: real-asr-${{ inputs.whisper_model || 'tiny' }}-${{ github.run_id }}
+          name: real-asr-large-v3-turbo-${{ github.run_id }}
           path: |
             ${{ env.ARTIFACT_DIR }}/sample-audio-integration.log
             ${{ env.ARTIFACT_DIR }}/sample-audio.xml

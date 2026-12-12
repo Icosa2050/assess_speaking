@@ -76,6 +76,11 @@ def test_isolated_keyring_does_not_use_user_storage():
 @pytest.mark.parametrize("has_assessment", [False, True])
 def test_guarded_fallback_is_explicit_and_recorded(monkeypatch, tmp_path, guarded, exit_code, executed, has_assessment):
     output = tmp_path / "evidence"
+    cached_repo = tmp_path / "source-whisper/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo"
+    snapshot = cached_repo / "snapshots/test-revision"
+    snapshot.mkdir(parents=True)
+    for filename in ("config.json", "model.bin", "tokenizer.json"):
+        (snapshot / filename).write_bytes(b"fixture")
     arguments = ["run_live_journeys.py", "--providers", "lmstudio", "--output", str(output)]
     if guarded:
         arguments.append("--allow-guarded-fallback")
@@ -89,13 +94,14 @@ def test_guarded_fallback_is_explicit_and_recorded(monkeypatch, tmp_path, guarde
     def execute(*args, **kwargs):
         from pathlib import Path
         directory = Path(kwargs["env"]["VOSTAVO_OLLAMA_TEST_ROOT"])
+        assert (directory / "cache/whisper" / cached_repo.name / "snapshots/test-revision/model.bin").is_file()
         (directory / "results.json").write_text(json.dumps({"stats": {"expected": executed, "skipped": 1-executed}}))
         return Mock(returncode=exit_code)
     with (
         patch("scripts.run_live_journeys.discover", return_value=available),
         patch("scripts.run_live_journeys.version", return_value="test-version"),
         patch("scripts.run_live_journeys.subprocess.check_output", return_value="test-revision"),
-        patch("assessment_runtime.asr.describe_model_availability", return_value={"cached": True}),
+        patch("assessment_runtime.asr.describe_model_availability", return_value={"cached": True, "cached_path": str(snapshot)}),
         patch("scripts.run_live_journeys.shutil.which", return_value="/test/node"),
         patch("scripts.run_live_journeys.subprocess.run", side_effect=execute) as run,
         patch("scripts.inspect_journey_evidence.inspect", return_value={"assessments": [
