@@ -1,11 +1,18 @@
 import { assertCapturedDuration, calibrateMicrophone } from "./microphone";
 import { expect, test, type Page, type APIRequestContext } from "../fixtures";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const backend = process.env.VOSTAVO_FIXTURE_BACKEND_URL!;
 const samples = { B1: "travel_story.wav", B2: "remote_work.wav", C1: "public_debate.wav" };
 type Language = "en" | "it";
 type Goal = keyof typeof samples;
+
+const localizedServiceError = (language: Language, code: string): string => {
+  const messages = JSON.parse(readFileSync(new URL(`../../../locales/${language}.json`, import.meta.url), "utf8")) as
+    { speak: { service_error: string } };
+  return messages.speak.service_error.replace("{code}", code);
+};
 
 async function configure(request: APIRequestContext, language: Language) {
   const response = await request.put(`${backend}/v1/runtime/settings`, { data: {
@@ -227,11 +234,14 @@ for (const language of ["en", "it"] as const) {
     await upload(page, language, "B1");
     await page.route("**/v1/uploads", route => route.fulfill({ status: 503, json: { detail: { code: "runtime_error", detail: "Temporary upload failure" } } }), { times: 1 });
     await page.getByTestId("speak.submit").click();
-    await expect(page.getByTestId("speak.status_panel")).toContainText("Temporary upload failure");
+    await expect(page.getByTestId("speak.status_panel")).toContainText(localizedServiceError(language, "runtime_error"));
+    await expect(page.getByTestId("speak.status_panel")).not.toContainText("Temporary upload failure");
     await expect(page.getByTestId("speak.submit")).toBeEnabled();
     const failed = await submit(page);
     await expect.poll(async () => (await (await request.get(`${backend}/v1/assessments/${failed.id}`)).json()).status).toBe("failed");
-    await expect(page.getByTestId("speak.status_panel")).toContainText("Journey fixture: assessment failed");
+    const failedStatus = await (await request.get(`${backend}/v1/assessments/${failed.id}`)).json();
+    await expect(page.getByTestId("speak.status_panel")).toContainText(localizedServiceError(language, failedStatus.error.code));
+    await expect(page.getByTestId("speak.status_panel")).not.toContainText("Journey fixture: assessment failed");
     await expect(page.getByTestId("speak.retry_assessment")).toBeEnabled();
     await expect(page.getByTestId("speak.submit")).toHaveCount(0);
     await setup(page, language, "B1", `recovery-${language}`, "journey-fixture-cancel");
