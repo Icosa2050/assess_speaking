@@ -162,10 +162,10 @@ def test_lgpl_notice_includes_full_text_and_source_reference(
 
 def test_notices_use_proprietary_header_and_neutral_ffmpeg_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(notices, 'cpython_notice', lambda: 'CPython notice')
-    monkeypatch.setattr(notices, 'frozen_inventory', lambda _helper: 'Frozen inventory')
-    monkeypatch.setattr(notices, 'python_notices', lambda _lock: [])
-    monkeypatch.setattr(notices, 'npm_notices', lambda _lock, _modules: [])
-    monkeypatch.setattr(notices, 'rust_notices', lambda _manifest: [])
+    monkeypatch.setattr(notices, 'frozen_inventory', lambda _helper, **_kwargs: 'Frozen inventory')
+    monkeypatch.setattr(notices, 'python_notices', lambda _lock, **_kwargs: [])
+    monkeypatch.setattr(notices, 'npm_notices', lambda _lock, _modules, **_kwargs: [])
+    monkeypatch.setattr(notices, 'rust_notices', lambda _manifest, **_kwargs: [])
     helper = tmp_path / 'VostavoBackend.app'
     dylib = helper / 'Contents/Frameworks/av/libavcodec.61.dylib'
     dylib.parent.mkdir(parents=True)
