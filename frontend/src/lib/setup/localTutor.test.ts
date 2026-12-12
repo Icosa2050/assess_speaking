@@ -50,13 +50,13 @@ describe("localTutor", () => {
     })).toMatch(/^The LM Studio server is not running/);
   });
 
-  it("offers the pull command when Ollama lacks the model", () => {
+  it("points to the in-app download when Ollama lacks the model", () => {
     expect(describeConnectionError({
       detail: "HTTP 404: model 'llama3' not found, try pulling it first",
       providerChoice: "ollama_local",
       model: "llama3",
       translate,
-    })).toBe("Ollama does not have the model llama3 yet. Run ollama pull llama3 in Terminal, then try again.");
+    })).toBe("Ollama does not have llama3 yet. Download the recommended model here or choose a model already installed.");
   });
 
   it("keeps a provider's non-model 404 instead of blaming the model", () => {

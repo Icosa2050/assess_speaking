@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import shutil
+import errno
+import socket
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+from urllib import error as url_error
+from urllib.parse import urlsplit
 
 from app_backend.config import (
     BACKEND_LOG_BACKUP_COUNT,
@@ -190,7 +194,7 @@ def _runtime_health_diagnostic(runtime) -> tuple[StartupDiagnostic, list[str]]:
             provider=runtime.provider,
             base_url=runtime.base_url,
             api_key=runtime.api_key,
-            timeout_sec=1.5,
+            timeout_sec=4.0,
             openrouter_http_referer=runtime.extra_headers.get("HTTP-Referer", ""),
             openrouter_app_title=runtime.extra_headers.get("X-Title", ""),
         )
@@ -201,7 +205,7 @@ def _runtime_health_diagnostic(runtime) -> tuple[StartupDiagnostic, list[str]]:
             detail_key="diagnostics.runtime_local_health_ok_detail",
             detail_args={
                 "provider": runtime.provider,
-                "endpoint": str(result.get("endpoint") or runtime.base_url),
+                "endpoint": _safe_local_address(runtime.base_url),
             },
         ), _health_payload_models(result.get("payload"))
     except Exception as exc:  # quality: allow[broad-except] provider health errors should stay learner-facing
@@ -210,8 +214,47 @@ def _runtime_health_diagnostic(runtime) -> tuple[StartupDiagnostic, list[str]]:
             status="error",
             title_key="diagnostics.runtime_local_health_title",
             detail_key="diagnostics.runtime_local_health_error_detail",
-            detail_args={"provider": runtime.provider, "detail": str(exc)},
+            detail_args={"provider": runtime.provider, "detail": _local_probe_failure_reason(exc)},
         ), []
+
+
+def _safe_local_address(base_url: str) -> str:
+    """Only a loopback host and numeric port may appear in learner-facing copy."""
+    try:
+        parsed = urlsplit(base_url)
+        if parsed.username or parsed.password or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+            return ""
+        host = f"[{parsed.hostname}]" if parsed.hostname == "::1" else parsed.hostname
+        return f"{host}:{parsed.port}" if parsed.port else host
+    except ValueError:
+        return ""
+
+
+def _local_probe_failure_reason(exc: Exception) -> str:
+    """Classify transport failures without showing exception text or URLs."""
+    seen: set[int] = set()
+    current: object | None = exc
+    while isinstance(current, BaseException) and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, url_error.HTTPError):
+            return "local_service_http_error"
+        if isinstance(current, (TimeoutError, socket.timeout)):
+            return "local_service_timeout"
+        if isinstance(current, (ConnectionRefusedError, socket.gaierror)):
+            return "local_service_not_running"
+        if isinstance(current, OSError) and current.errno in {errno.ECONNREFUSED, errno.EHOSTUNREACH, errno.ENETUNREACH}:
+            return "local_service_not_running"
+        if isinstance(current, url_error.URLError):
+            if isinstance(current.reason, str):
+                reason = current.reason.lower()
+                if "timed out" in reason:
+                    return "local_service_timeout"
+                if any(token in reason for token in ("connection refused", "name or service not known", "nodename nor servname provided")):
+                    return "local_service_not_running"
+            current = current.reason
+        else:
+            current = current.__cause__
+    return "local_service_unexpected_answer"
 
 
 def _microphone_diagnostic() -> StartupDiagnostic:
@@ -229,12 +272,21 @@ def _ai_tutor_readiness(state) -> ReadinessCheck:
     check = ReadinessCheck(key="ai_tutor", state="available", blocking=True, reason="available")
     # Allowlist display values: never forward health errors, endpoints, or secrets.
     check.detail_args = {key: str(runtime.detail_args[key]) for key in ("provider", "model") if key in runtime.detail_args}
-    if runtime.status != "ok" or not runtime.detail_args.get("model"):
+    connection = active_connection(state.prefs)
+    if connection is not None and connection.is_local and connection.provider_kind in {"ollama", "lmstudio"}:
+        resolved = resolve_connection_runtime(connection)
+        check.detail_args = {"provider": resolved.provider, "address": _safe_local_address(resolved.base_url)}
+        if resolved.model:
+            check.detail_args["model"] = resolved.model
+    if runtime.status != "ok":
+        check.state, check.reason = "needs_setup", "not_configured"
+    elif connection is not None and connection.is_local and connection.provider_kind in {"ollama", "lmstudio"} and not runtime.detail_args.get("model"):
+        check.state, check.reason = "needs_setup", "model_not_selected"
+    elif not runtime.detail_args.get("model"):
         check.state, check.reason = "needs_setup", "not_configured"
     elif "runtime_api_key" in diagnostics and diagnostics["runtime_api_key"].status != "ok":
         check.state, check.reason = "needs_setup", "credential_missing"
     else:
-        connection = active_connection(state.prefs)
         resolved = resolve_connection_runtime(connection)
         choice = provider_choice_for_connection(connection)
         if (choice == "ollama_cloud" or connection.auth_mode == "bearer") and not resolved.api_key:
@@ -245,7 +297,7 @@ def _ai_tutor_readiness(state) -> ReadinessCheck:
             if resolved.provider == "ollama" and ":" not in resolved.model.rsplit("/", 1)[-1]:
                 model_names.add(f"{resolved.model}:latest")
             if health.status != "ok":
-                check.state, check.reason = "unavailable", "local_service_unreachable"
+                check.state, check.reason = "unavailable", health.detail_args["detail"]
             elif model_names.isdisjoint(models):
                 check.state, check.reason = "needs_setup", "model_unavailable"
     return check
@@ -273,7 +325,7 @@ def _speech_recognition_readiness(state, paths: AppDataPaths) -> ReadinessCheck:
 def collect_readiness(state, paths: AppDataPaths) -> ReadinessResponse:
     """Check saved practice prerequisites without maintenance scans or cloud calls.
 
-    Local service probes use the diagnostic helper's existing 1.5-second timeout.
+    Local service probes use a bounded four-second timeout.
     Cloud availability means a saved selection and credential, not a live API test.
     """
     media = _media_diagnostic()

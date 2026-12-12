@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/Button";
 import controls from "@/components/ui/controls.module.css";
-import { LM_STUDIO_DOWNLOAD_URL, OLLAMA_DOWNLOAD_URL, OLLAMA_PULL_COMMAND } from "@/lib/setup/localTutor";
+import { apiClient } from "@/lib/api/client";
+import { queryKeys } from "@/lib/query/queryClient";
+import { readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
+import { LM_STUDIO_DOWNLOAD_URL, OLLAMA_DOWNLOAD_URL, RECOMMENDED_LOCAL_TUTOR_MODEL } from "@/lib/setup/localTutor";
 
 import styles from "./LocalTutorAppHelp.module.css";
 
@@ -10,48 +14,71 @@ type LocalTutorAppHelpProps = {
   translate: (key: string, vars?: Record<string, string | number>) => string;
 };
 
-/** Names the local tutor app, links to it, and offers the one model command to copy. */
 export const LocalTutorAppHelp = ({ translate }: LocalTutorAppHelpProps) => {
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const queryClient = useQueryClient();
+  const [starting, setStarting] = useState(false);
+  const [startFailed, setStartFailed] = useState(false);
+  const pull = useQuery({
+    queryKey: ["ollama-model-pull"],
+    queryFn: () => apiClient.getOllamaModelPullStatus(),
+    retry: false,
+    refetchInterval: (query) => ["queued", "running"].includes(query.state.data?.download?.status || "") ? 2_000 : false,
+  });
+  const download = pull.data?.download;
+  const active = download?.status === "queued" || download?.status === "running";
+  const progress = download?.progress == null ? null : Math.round(download.progress * 100);
 
-  const copyCommand = async () => {
+  useEffect(() => {
+    if (download?.status === "completed") {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
+    }
+  }, [download?.status, queryClient]);
+
+  const start = async () => {
+    setStarting(true);
+    setStartFailed(false);
     try {
-      await navigator.clipboard.writeText(OLLAMA_PULL_COMMAND);
-      setCopyState("copied");
+      const response = await apiClient.postOllamaModelPull();
+      queryClient.setQueryData(["ollama-model-pull"], response);
     } catch {
-      setCopyState("failed");
+      setStartFailed(true);
+    } finally {
+      setStarting(false);
     }
   };
 
+  const openDownload = (provider: "ollama" | "lmstudio", event: MouseEvent<HTMLAnchorElement>) => {
+    const bridge = readDesktopRuntimeBridge();
+    if (bridge.openLocalProviderDownload) {
+      event.preventDefault();
+      void bridge.openLocalProviderDownload(provider).catch(() => setStartFailed(true));
+    }
+  };
   const linkClass = [controls.button, controls.secondary, styles.link].join(" ");
 
   return (
     <div className={styles.help} data-testid="runtime_setup.tutor_app">
       <div className={styles.links}>
-        <a className={linkClass} href={OLLAMA_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+        <a className={linkClass} href={OLLAMA_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" onClick={(event) => openDownload("ollama", event)}>
           {translate("first_run.tutor_app_get_ollama")}
         </a>
-        <a className={linkClass} href={LM_STUDIO_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">
+        <a className={linkClass} href={LM_STUDIO_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" onClick={(event) => openDownload("lmstudio", event)}>
           {translate("first_run.tutor_app_get_lmstudio")}
         </a>
       </div>
-      <p>{translate("first_run.tutor_app_command")}</p>
-      <div className={styles.command}>
-        <code className={styles.code} data-testid="runtime_setup.tutor_app.command">{OLLAMA_PULL_COMMAND}</code>
-        <Button size="small" onClick={() => void copyCommand()}>
-          {translate("first_run.tutor_app_copy")}
-        </Button>
-      </div>
-      <p
-        role="status"
-        className={[styles.copyStatus, copyState === "failed" ? styles.copyFailed : ""].filter(Boolean).join(" ")}
-      >
-        {copyState === "copied"
-          ? translate("first_run.tutor_app_copied")
-          : copyState === "failed"
-            ? translate("first_run.tutor_app_copy_failed")
-            : ""}
-      </p>
+      <p>{translate("first_run.tutor_app_pull_help", { model: RECOMMENDED_LOCAL_TUTOR_MODEL })}</p>
+      <Button size="small" onClick={() => void start()} disabled={starting || active || pull.isPending || pull.isError}>
+        {translate(download?.status === "failed" || startFailed ? "first_run.tutor_app_pull_retry" : "first_run.tutor_app_pull_start")}
+      </Button>
+      {active ? (
+        <p role="status">{progress == null
+          ? translate("first_run.tutor_app_pull_in_progress")
+          : translate("first_run.tutor_app_pull_percent", { percent: progress })}</p>
+      ) : null}
+      {active && progress != null ? <progress value={progress} max={100} aria-label={translate("first_run.tutor_app_pull_progress_label")} /> : null}
+      {download?.status === "completed" ? <p role="status">{translate("first_run.tutor_app_pull_ready")}</p> : null}
+      {download?.status === "failed" || startFailed ? <p role="alert">{translate("first_run.tutor_app_pull_failed")}</p> : null}
+      {pull.isError ? <p role="status">{translate("first_run.tutor_app_pull_unavailable")}</p> : null}
     </div>
   );
 };

@@ -31,6 +31,7 @@ import type {
   SupportBundleCreateResponse,
   UploadResponse,
   WhisperModelStatusResponse,
+  OllamaModelPullResponse,
 } from "./types";
 
 type ClientOptions = {
@@ -271,6 +272,12 @@ export const createApiClient = (baseUrl?: string) => ({
       // progress is polled through getWhisperModelStatus.
       { ...options, baseUrl },
     ),
+
+  getOllamaModelPullStatus: (options?: ClientOptions) =>
+    requestJson<OllamaModelPullResponse>("/v1/runtime/ollama-model", { method: "GET" }, { ...options, baseUrl }),
+
+  postOllamaModelPull: (options?: ClientOptions) =>
+    requestJson<OllamaModelPullResponse>("/v1/runtime/ollama-model/pull", { method: "POST" }, { ...options, baseUrl }),
 
   uploadAudio: (file: File, options?: ClientOptions & { filename?: string; requestId?: string; onProgress?: (percent: number) => void }) => {
     const formData = new FormData();

@@ -101,7 +101,7 @@
     [
       "e2e/readinessContract.spec.ts",
       "",
-      "unreachable local tutor shows rescue and refreshes to Ready before Speak"
+      "stopped Ollama shows recovery actions and automatically rechecks when it starts"
     ],
     [
       "e2e/readinessContract.spec.ts",

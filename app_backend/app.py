@@ -38,6 +38,7 @@ from app_backend.contracts import (
     LOCAL_RUNTIME_MANAGEMENT_ROUTES,
     LOCAL_SUPPORT_API_ROUTES,
     LocalApiContractResponse,
+    OllamaModelPullResponse,
     MaintenanceCleanupRequest,
     MaintenanceCleanupResponse,
     MaintenanceStorageResponse,
@@ -63,6 +64,7 @@ from assessment_runtime.llm_client import LLMClientError
 from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, JobManager
 from app_backend.maintenance import execute_cleanup
 from app_backend.whisper_downloads import WhisperDownloadManager
+from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, pull_ollama_model
 from app_backend.support_bundle import (
     build_storage_summary,
     create_support_bundle as create_support_bundle_archive,
@@ -471,6 +473,16 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         lambda model_size, progress_callback: download_whisper_model(model_size, progress_callback=progress_callback)
     )
     app.state.whisper_downloads = whisper_downloads
+    def pull_recommended_ollama(model: str, progress_callback) -> None:
+        state = _load_persisted_state(runtime_config)
+        connection = active_connection(state.prefs)
+        base_url = (resolve_connection_runtime(connection).base_url
+                    if connection and connection.is_local and connection.provider_kind == "ollama"
+                    else default_setup_base_url("ollama_local"))
+        pull_ollama_model(model, base_url=base_url, progress_callback=progress_callback)
+
+    ollama_downloads = WhisperDownloadManager(pull_recommended_ollama)
+    app.state.ollama_downloads = ollama_downloads
     from app_backend.journal_routes import install_journal_routes
     install_journal_routes(app, runtime_config)
     install_chatgpt_routes(app, runtime_config, _load_persisted_state)
@@ -674,6 +686,14 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         if normalized not in KNOWN_WHISPER_MODELS:
             raise _http_error(400, ErrorCode.VALIDATION, "Choose a supported Whisper model.")
         return _whisper_status_response(normalized, whisper_downloads.start(normalized))
+
+    @app.get("/v1/runtime/ollama-model", response_model=OllamaModelPullResponse, tags=[LOCAL_RUNTIME_TAG])
+    def runtime_ollama_model_status() -> OllamaModelPullResponse:
+        return OllamaModelPullResponse(download=ollama_downloads.status(RECOMMENDED_OLLAMA_MODEL))
+
+    @app.post("/v1/runtime/ollama-model/pull", response_model=OllamaModelPullResponse, status_code=202, tags=[LOCAL_RUNTIME_TAG])
+    def runtime_ollama_model_pull() -> OllamaModelPullResponse:
+        return OllamaModelPullResponse(download=ollama_downloads.start(RECOMMENDED_OLLAMA_MODEL))
 
     @app.get("/v1/maintenance/storage", response_model=MaintenanceStorageResponse, tags=[LOCAL_SUPPORT_TAG])
     def maintenance_storage() -> MaintenanceStorageResponse:

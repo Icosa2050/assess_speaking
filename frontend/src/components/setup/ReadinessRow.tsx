@@ -4,13 +4,15 @@ import type {
   SetupReadinessStatus,
 } from "@/lib/setup/readiness";
 import { resolveSetupReadinessAction } from "@/lib/setup/readiness";
+import { readinessRowDetail } from "@/lib/setup/readiness";
+import { LocalProviderRecovery } from "./LocalProviderRecovery";
 import { Button } from "@/components/ui/Button";
 
 import styles from "./SetupReadinessPanel.module.css";
 
 type ReadinessRowProps = {
   row: SetupReadinessRowModel;
-  translate: (key: string) => string;
+  translate: (key: string, vars?: Record<string, string | number>) => string;
   onAction: (key: SetupReadinessKey) => void;
 };
 
@@ -38,6 +40,7 @@ const statusClass = (status: SetupReadinessStatus): string => {
 export const readinessRowHasAction = (row: SetupReadinessRowModel): boolean => {
   if (row.key === "sample_check") return row.status === "ready" && !row.disabled;
   if (row.status === "ready") return false;
+  if (row.localProvider) return false;
   return resolveSetupReadinessAction(row.key).kind !== "refresh";
 };
 
@@ -61,12 +64,13 @@ export const ReadinessRow = ({
           {translate(statusLabelKey(row.status))}
         </span>
       </div>
-      <p className={styles.rowDetail}>{translate(row.detailKey)}</p>
+      <p className={styles.rowDetail}>{readinessRowDetail(row, translate)}</p>
       {row.rescueKey ? (
         <p className={styles.rowRescue}>
           {translate(row.rescueKey ?? `first_run.rescue_${row.key}`)}
         </p>
       ) : null}
+      {row.localProvider ? <LocalProviderRecovery row={row} translate={translate} /> : null}
     </div>
     {readinessRowHasAction(row) ? (
       <Button

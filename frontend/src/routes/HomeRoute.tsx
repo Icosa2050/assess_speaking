@@ -5,10 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { ProgressRing } from "@/components/ui/ProgressRing";
 import { FirstRunPreview } from "@/components/setup/FirstRunPreview";
+import { LocalProviderRecovery } from "@/components/setup/LocalProviderRecovery";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
-import { buildSetupReadinessRows, canRecord, isBlockingSetupReadinessRow } from "@/lib/setup/readiness";
+import { buildSetupReadinessRows, canRecord, isBlockingSetupReadinessRow, readinessRowDetail } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
 import { useAppStore } from "@/lib/state/appStore";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
@@ -135,7 +136,9 @@ export const HomeRoute = () => {
             {missingChecks.map(row => (
               <li key={row.key} className={styles.missingItem}>
                 <strong>{translate(row.titleKey)}</strong>
-                <span>{translate(row.status === "unavailable" && row.rescueKey ? row.rescueKey : row.detailKey)}</span>
+                <span>{row.status === "unavailable" && row.rescueKey
+                  ? translate(row.rescueKey) : readinessRowDetail(row, translate)}</span>
+                <LocalProviderRecovery row={row} translate={translate} />
               </li>
             ))}
           </ul>

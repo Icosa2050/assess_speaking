@@ -74,7 +74,6 @@ export const describeConnectionError = ({
       return providerChoice === "ollama_local"
         ? translate("runtime_setup.connection_errors.ollama_model_missing", {
             model: modelName,
-            command: `ollama pull ${modelName}`,
           })
         : translate("runtime_setup.connection_errors.model_missing", { app, model: modelName });
     case "unauthorized":

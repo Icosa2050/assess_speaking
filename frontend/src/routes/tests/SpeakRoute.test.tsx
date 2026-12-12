@@ -1416,7 +1416,7 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
     expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible();
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
-    expect(await screen.findByTestId("speak.readiness_changed")).toHaveTextContent("The local tutor service cannot be reached.");
+    expect(await screen.findByTestId("speak.readiness_changed")).toHaveTextContent("Ollama or LM Studio is not reachable at its configured address.");
     expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("your take is preserved");
   });
 
@@ -1438,7 +1438,7 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
     expect(screen.getByRole("button", { name: "Remove recording" })).toBeVisible();
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeDisabled());
-    expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("Start the local tutor app");
+    expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("Start the selected provider app");
     expect(screen.getByTestId("speak.readiness_changed")).not.toHaveTextContent("The selected speech model is not cached.");
 
     mockedGetReadiness.mockResolvedValue(readyReadiness);
