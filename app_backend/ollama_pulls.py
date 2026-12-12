@@ -66,11 +66,10 @@ def pull_ollama_model(
                     raise RuntimeError("Ollama could not download the model")
                 total = update.get("total")
                 current = update.get("completed")
-                progress_callback({
-                    "stage": "downloading",
-                    "total_bytes": total if isinstance(total, int) and total >= 0 else 0,
-                    "downloaded_bytes": current if isinstance(current, int) and current >= 0 else 0,
-                })
+                progress: dict[str, object] = {"stage": "downloading"}
+                if isinstance(total, int) and total > 0 and isinstance(current, int) and current >= 0:
+                    progress.update({"total_bytes": total, "downloaded_bytes": current})
+                progress_callback(progress)
                 if update.get("status") == "success":
                     completed = True
                     break

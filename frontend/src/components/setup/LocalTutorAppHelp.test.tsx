@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +23,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(window, "__VOSTAVO_DESKTOP__");
   vi.restoreAllMocks();
 });
 
@@ -40,8 +41,8 @@ describe("LocalTutorAppHelp", () => {
     renderHelp();
     await waitFor(() => expect(screen.getByRole("button", { name: "Download recommended Ollama model" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Download recommended Ollama model" }));
-    expect(await screen.findByText("Downloading the Ollama model: 40%" )).toBeVisible();
-    expect(screen.getByRole("progressbar", { name: "Ollama model download progress" })).toHaveAttribute("value", "40");
+    expect(await screen.findByText("Downloading a model file: 40%" )).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "Current model file download progress" })).toHaveAttribute("value", "40");
     expect(post).toHaveBeenCalledOnce();
   });
 
@@ -50,5 +51,16 @@ describe("LocalTutorAppHelp", () => {
     renderHelp();
     expect(await screen.findByText("This app cannot download the model here. Use Ollama’s model controls or choose another provider.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Download recommended Ollama model" })).toBeDisabled();
+  });
+
+  it("reports a failed Get link without claiming the model download failed", async () => {
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {
+      openLocalProviderDownload: vi.fn().mockRejectedValue(new Error("private URL")),
+    } });
+    renderHelp();
+    await act(async () => { fireEvent.click(screen.getByRole("link", { name: "Get Ollama" })); });
+    expect(await screen.findByText("The download page could not be opened. Visit the provider's website and try again.")).toBeVisible();
+    expect(screen.queryByText(/Ollama could not download the model/)).not.toBeInTheDocument();
+    expect(screen.queryByText("private URL")).not.toBeInTheDocument();
   });
 });

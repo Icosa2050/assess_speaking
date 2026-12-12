@@ -18,6 +18,7 @@ export const LocalTutorAppHelp = ({ translate }: LocalTutorAppHelpProps) => {
   const queryClient = useQueryClient();
   const [starting, setStarting] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
+  const [downloadPageFailed, setDownloadPageFailed] = useState(false);
   const pull = useQuery({
     queryKey: ["ollama-model-pull"],
     queryFn: () => apiClient.getOllamaModelPullStatus(),
@@ -51,7 +52,7 @@ export const LocalTutorAppHelp = ({ translate }: LocalTutorAppHelpProps) => {
     const bridge = readDesktopRuntimeBridge();
     if (bridge.openLocalProviderDownload) {
       event.preventDefault();
-      void bridge.openLocalProviderDownload(provider).catch(() => setStartFailed(true));
+      void bridge.openLocalProviderDownload(provider).then(() => setDownloadPageFailed(false)).catch(() => setDownloadPageFailed(true));
     }
   };
   const linkClass = [controls.button, controls.secondary, styles.link].join(" ");
@@ -78,6 +79,7 @@ export const LocalTutorAppHelp = ({ translate }: LocalTutorAppHelpProps) => {
       {active && progress != null ? <progress value={progress} max={100} aria-label={translate("first_run.tutor_app_pull_progress_label")} /> : null}
       {download?.status === "completed" ? <p role="status">{translate("first_run.tutor_app_pull_ready")}</p> : null}
       {download?.status === "failed" || startFailed ? <p role="alert">{translate("first_run.tutor_app_pull_failed")}</p> : null}
+      {downloadPageFailed ? <p role="alert">{translate("first_run.provider_download_failed")}</p> : null}
       {pull.isError ? <p role="status">{translate("first_run.tutor_app_pull_unavailable")}</p> : null}
     </div>
   );

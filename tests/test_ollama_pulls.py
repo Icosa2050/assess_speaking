@@ -31,13 +31,14 @@ def test_local_pull_url_rejects_nonlocal_or_credential_bearing_addresses(candida
 
 
 def test_pull_posts_fixed_model_and_reports_stream_progress():
-    stream = io.BytesIO(b'{"status":"pulling","total":100,"completed":40}\n{"status":"success","total":100,"completed":100}\n')
+    stream = io.BytesIO(b'{"status":"pulling","total":100,"completed":40}\n{"status":"verifying"}\n{"status":"success","total":100,"completed":100}\n')
     updates = []
     with patch("app_backend.ollama_pulls._open_local_request", return_value=stream) as open_url:
         pull_ollama_model(RECOMMENDED_OLLAMA_MODEL, base_url="http://localhost:11434/v1", progress_callback=updates.append)
     request = open_url.call_args.args[0]
     assert request.full_url == "http://localhost:11434/api/pull"
     assert json.loads(request.data) == {"name": RECOMMENDED_OLLAMA_MODEL, "stream": True}
+    assert updates[1] == {"stage": "downloading"}
     assert updates[-1] == {"stage": "downloading", "total_bytes": 100, "downloaded_bytes": 100}
 
 
