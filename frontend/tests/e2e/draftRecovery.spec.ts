@@ -321,6 +321,32 @@ for (const [label, viewport] of [["1360x900", { width: 1360, height: 900 }], ["1
   });
 }
 
+test("Italian draft confirmation keeps focus and cancels with Escape", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  const requests = { uploads: 0, assessments: 0 };
+  await injectDraftBridge(page); await backend(page, requests);
+  await page.route("**/v1/runtime/preferences", route => route.fulfill({ json: { ui_locale: "it", whisper_model: "small" } }));
+  await save(page);
+  await page.locator('a[href="/settings"]').click();
+  await page.getByTestId("settings.ui_locale").selectOption("it");
+  await page.getByTestId("settings.save_preferences").click();
+  await expect(page.getByText("Impostazioni salvate.")).toBeVisible();
+  await page.locator('a[href="/"]').first().click();
+  const startNew = page.getByTestId("home.start_new");
+  await startNew.focus();
+  await startNew.click();
+  const dialog = page.getByRole("dialog", { name: "Conferma l'azione" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Annulla" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(startNew).toBeFocused();
+  await startNew.click();
+  await dialog.getByRole("button", { name: "Conferma" }).click();
+  await expect(page).toHaveURL(/\/session-setup$/);
+  expect(requests).toEqual({ uploads: 0, assessments: 0 });
+});
+
 test("restore warns about an imported retry parent and keeps the unsent take", async ({ page }) => {
   const requests = { uploads: 0, assessments: 0 };
   await injectDraftBridge(page); await backend(page, requests);

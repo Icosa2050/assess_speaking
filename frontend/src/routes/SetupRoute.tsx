@@ -156,9 +156,10 @@ const buildDraftFromConnection = (
       }
     : buildDefaultDraft(translate);
 
-/** Everything that decides whether a connection works; the label does not. */
+/** Bind a test to one connection and its working configuration; the label does not matter. */
 const connectionTestKey = (connection: RuntimeConnectionDraft): string =>
   JSON.stringify([
+    connection.connection_id,
     connection.provider_choice,
     connection.model,
     connection.base_url,
@@ -492,8 +493,8 @@ export const SetupRoute = () => {
       connection.provider_choice === editingConnection.provider_choice &&
       connection.model === editingConnection.model &&
       connection.base_url === editingConnection.base_url &&
-      connection.openrouter_http_referer === editingConnection.openrouter_http_referer &&
-      connection.openrouter_app_title === editingConnection.openrouter_app_title &&
+      (connection.openrouter_http_referer ?? "") === (editingConnection.openrouter_http_referer ?? "") &&
+      (connection.openrouter_app_title ?? "") === (editingConnection.openrouter_app_title ?? "") &&
       !connection.api_key &&
       !clearSavedSecret,
     );
@@ -520,6 +521,7 @@ export const SetupRoute = () => {
         ...testMetadata,
         connection,
       });
+      setLastTest(null);
       const savedConnectionId = connection.connection_id || response.active_connection_id;
       const { restored, restoreFailed } = await restorePreviousActiveConnection(response.active_connection_id);
       setActiveConnectionId(restored?.active_connection_id || response.active_connection_id);

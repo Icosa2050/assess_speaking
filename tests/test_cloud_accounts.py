@@ -237,10 +237,14 @@ def test_success_publishes_without_frontend_polling(tmp_path, manager, monkeypat
     for file in (tmp_path / 'app').rglob('*.json'):
         assert 'access-private' not in file.read_text()
         assert 'refresh-private' not in file.read_text()
-    saved = client.put('/v1/runtime/settings', json={'ui_locale':'it', 'whisper_model':'large-v3', 'clear_saved_secret':False, 'connection':{'connection_id':connection['connection_id'], 'provider_choice':'chatgpt', 'model':connection['model'], 'base_url':connection['base_url']}})
+    saved = client.put('/v1/runtime/settings', json={'ui_locale':'it', 'whisper_model':'large-v3', 'clear_saved_secret':False,
+        'last_test_status':'passed', 'last_tested_at':'2026-04-30T12:00:00+00:00',
+        'connection':{'connection_id':connection['connection_id'], 'provider_choice':'chatgpt', 'model':connection['model'], 'base_url':connection['base_url']}})
     assert saved.status_code == 200
     assert saved.json()['ui_locale'] == 'it' and saved.json()['whisper_model'] == 'large-v3'
     assert saved.json()['connections'][0]['has_api_key']
+    assert saved.json()['connections'][0]['last_test_status'] == 'passed'
+    assert client.get('/v1/runtime/settings').json()['connections'][0]['last_tested_at'] == '2026-04-30T12:00:00+00:00'
     cancel = Mock()
     monkeypatch.setattr(app.state.job_manager, 'cancel_provider', cancel)
     monkeypatch.setattr(auth, '_revoke', lambda *_: True)

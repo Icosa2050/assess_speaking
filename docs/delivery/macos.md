@@ -197,8 +197,12 @@ On a second Mac or clean macOS user:
 5. Deny microphone access in a fresh test user and verify recovery guidance;
    do not reset the main user's privacy database.
 6. Quit during processing, reopen, confirm no orphan backend/worker remains and
-   saved history is intact. Launch a second copy and verify single-instance
-   handling. Check the startup log under the selected app-data root if it fails.
+   saved history is intact. While the loading window is visible, run
+   `open -n /Applications/Vostavo.app` and confirm no blank main window appears.
+   After the main window loads, record its position and size, run the command
+   again, and confirm the same window is focused without moving or resizing.
+   Minimize it, run the command again, and confirm it is unminimized.
+   Check the startup log under the selected app-data root if it fails.
 
 State and caches remain outside the application bundle. Per-launch independent
 API and media tokens pass through held stdin; readiness files contain port/PID,

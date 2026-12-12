@@ -45,7 +45,10 @@
   },
   "common": {
     "session_summary": "Bozza {session_id} · Studente {speaker_id} · Interfaccia {ui_locale} · Lingua di studio {learning_language} · CEFR {cefr}",
-    "scoring_guide": "Come funzionano i punteggi"
+    "scoring_guide": "Come funzionano i punteggi",
+    "confirm_title": "Conferma l'azione",
+    "confirm": "Conferma",
+    "cancel": "Annulla"
   },
   "first_run": {
     "connection_retry_title": "Il test di connessione non è riuscito",

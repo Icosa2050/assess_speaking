@@ -45,7 +45,10 @@
   },
   "common": {
     "session_summary": "Borrador {session_id} · Estudiante {speaker_id} · Interfaz {ui_locale} · Idioma de práctica {learning_language} · MCER {cefr}",
-    "scoring_guide": "Cómo funciona la evaluación"
+    "scoring_guide": "Cómo funciona la evaluación",
+    "confirm_title": "Confirmar acción",
+    "confirm": "Confirmar",
+    "cancel": "Cancelar"
   },
   "first_run": {
     "connection_retry_title": "La conexión no pasó la prueba",

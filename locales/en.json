@@ -45,7 +45,10 @@
   },
   "common": {
     "session_summary": "Draft {session_id} · Speaker {speaker_id} · UI {ui_locale} · Learning {learning_language} · CEFR {cefr}",
-    "scoring_guide": "How scoring works"
+    "scoring_guide": "How scoring works",
+    "confirm_title": "Confirm action",
+    "confirm": "Confirm",
+    "cancel": "Cancel"
   },
   "first_run": {
     "connection_retry_title": "Connection check did not pass",

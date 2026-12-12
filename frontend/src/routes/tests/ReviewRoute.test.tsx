@@ -677,18 +677,17 @@ describe("Review route", () => {
   it("confirms replacement before Try Again clears the prior saved take", async () => {
     const saved = savedDraftFixture("bern");
     const adapter = draftAdapterFixture([saved]);
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("confirm", confirm);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", draftAdapter: adapter,
       appState: { ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text",
         scoreOverall: 3.5, band: "4", summary: "Focus on connectors.", payload: reviewPayload } } });
     fireEvent.click(await screen.findByRole("button", { name: "Continue without resuming" }));
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByRole("dialog", { name: "Confirm action" })).toBeVisible();
+    fireEvent.click(screen.getByTestId("local-confirm-cancel"));
     expect(adapter.discard).not.toHaveBeenCalled();
     expect(store.getState().review.reportId).toBe("report-1");
-    confirm.mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     await waitFor(() => expect(adapter.replaceSetup).toHaveBeenCalledWith(expect.objectContaining({ speakerId: "bern" }), saved));
     expect(adapter.discard).not.toHaveBeenCalled();
     expect(await screen.findByTestId("speak.recording_panel")).toBeVisible();
@@ -700,17 +699,16 @@ describe("Review route", () => {
     const saved = savedDraftFixture("bern");
     const adapter = draftAdapterFixture([saved]);
     adapter.replaceSetup.mockRejectedValue(new Error("disk unavailable"));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", draftAdapter: adapter,
       appState: { ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text",
         scoreOverall: 3.5, band: "4", summary: "Focus on connectors.", payload: reviewPayload } } });
     fireEvent.click(await screen.findByRole("button", { name: "Continue without resuming" }));
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not use local draft storage");
     expect(store.getState().review.reportId).toBe("report-1");
     expect(adapter.discard).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
-    confirm.mockRestore();
   });
 
   it("clears task-specific setup when the learner chooses change task", async () => {

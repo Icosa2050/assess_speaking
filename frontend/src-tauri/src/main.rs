@@ -104,7 +104,11 @@ fn main() {
     // flock remains a separate guard against concurrent access to user data.
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-        if let Some(window) = app.get_webview_window("main").or_else(|| app.get_webview_window("loading")) {
+        // The main window exists before its page is ready; keep it hidden until
+        // its on_page_load handler or the existing startup timeout reveals it.
+        let ready_main = app.get_webview_window("main")
+            .filter(|window| window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false));
+        if let Some(window) = ready_main.or_else(|| app.get_webview_window("loading")) {
             let _ = window.unminimize();
             let _ = window.show();
             let _ = window.set_focus();

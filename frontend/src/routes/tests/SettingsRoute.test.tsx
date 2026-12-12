@@ -544,13 +544,15 @@ describe("Settings route", () => {
 
   it("saves preferences before a provider is configured", async () => {
     mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ connections: [], active_connection_id: "" }));
-    mockedPatchRuntimePreferences.mockResolvedValue({ ui_locale: "fr", whisper_model: "large-v3" });
+    mockedPatchRuntimePreferences.mockResolvedValue({ ui_locale: "it", whisper_model: "large-v3" });
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     const save = await screen.findByTestId("settings.save_preferences");
     await waitFor(() => expect(save).toBeEnabled());
-    fireEvent.change(screen.getByTestId("settings.ui_locale"), { target: { value: "fr" } });
+    fireEvent.change(screen.getByTestId("settings.ui_locale"), { target: { value: "it" } });
     fireEvent.click(save);
-    await waitFor(() => expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ ui_locale: "fr", whisper_model: "large-v3" }));
+    await waitFor(() => expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ ui_locale: "it", whisper_model: "large-v3" }));
+    expect(await screen.findByText("Impostazioni salvate.")).toBeVisible();
+    expect(screen.queryByText("Settings saved.")).not.toBeInTheDocument();
     expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
   });
 

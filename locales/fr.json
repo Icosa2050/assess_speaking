@@ -45,7 +45,10 @@
   },
   "common": {
     "session_summary": "Brouillon {session_id} · Apprenant {speaker_id} · Interface {ui_locale} · Langue étudiée {learning_language} · CECR {cefr}",
-    "scoring_guide": "Comprendre la notation"
+    "scoring_guide": "Comprendre la notation",
+    "confirm_title": "Confirmer l’action",
+    "confirm": "Confirmer",
+    "cancel": "Annuler"
   },
   "first_run": {
     "connection_retry_title": "Le test de connexion a échoué",

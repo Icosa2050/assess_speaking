@@ -298,6 +298,9 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
             or not _runtime_settings_draft_matches_existing(state, draft, existing_connection)):
             raise ChatGPTAuthError("Manage this account through Continue with ChatGPT.")
         # The normal Save action may update locale/Whisper, never replace account credentials.
+        if request.last_test_status is not None:
+            existing_connection.last_test_status = request.last_test_status
+            existing_connection.last_tested_at = str(request.last_tested_at or "").strip()
         save_state_preferences(state, persist_draft=False)
         return existing_connection
     provider_choice = str(draft.provider_choice or provider_choice_for_connection(existing_connection, state.prefs.provider)).strip()

@@ -45,7 +45,10 @@
   },
   "common": {
     "session_summary": "Entwurf {session_id} · Name {speaker_id} · App-Sprache {ui_locale} · Lernsprache {learning_language} · GER {cefr}",
-    "scoring_guide": "So funktioniert die Bewertung"
+    "scoring_guide": "So funktioniert die Bewertung",
+    "confirm_title": "Aktion bestätigen",
+    "confirm": "Bestätigen",
+    "cancel": "Abbrechen"
   },
   "first_run": {
     "connection_retry_title": "Verbindungstest nicht bestanden",

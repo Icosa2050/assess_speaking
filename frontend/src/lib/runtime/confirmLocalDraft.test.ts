@@ -1,27 +1,24 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { confirmLocalDraft } from "./confirmLocalDraft";
+import { confirmLocalDraft, registerLocalDraftConfirmation } from "./confirmLocalDraft";
 
-const desktopWindow = window as Window & { __VOSTAVO_DESKTOP__?: unknown };
-afterEach(() => {
-  delete desktopWindow.__VOSTAVO_DESKTOP__;
-  vi.restoreAllMocks();
-});
+afterEach(() => vi.restoreAllMocks());
 
-it("uses browser confirmation when no desktop bridge exists", async () => {
+it("fails closed without an in-app confirmation host", async () => {
   const browserConfirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-  expect(await confirmLocalDraft("Replace? ")).toBe(true);
-  expect(browserConfirm).toHaveBeenCalledWith("Replace? ");
-});
-
-it("uses the native desktop confirmation and fails closed if it is unavailable", async () => {
-  const browserConfirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-  const nativeConfirm = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockRejectedValueOnce(new Error("dialog unavailable"));
-  desktopWindow.__VOSTAVO_DESKTOP__ = { confirmDraft: nativeConfirm };
-  expect(await confirmLocalDraft("Replace saved take? ")).toBe(true);
-  expect(await confirmLocalDraft("Discard saved take? ")).toBe(false);
-  expect(await confirmLocalDraft("Replace saved setup? ")).toBe(false);
-  expect(nativeConfirm).toHaveBeenCalledTimes(3);
-  desktopWindow.__VOSTAVO_DESKTOP__ = {};
-  expect(await confirmLocalDraft("Replace? ")).toBe(false);
+  expect(await confirmLocalDraft("Replace saved take?")).toBe(false);
   expect(browserConfirm).not.toHaveBeenCalled();
+});
+
+it("delivers the request to the in-app host", async () => {
+  const browserConfirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const unregister = registerLocalDraftConfirmation((request) => {
+    expect(request.message).toBe("Replace saved take?");
+    request.resolve(true);
+  });
+  try {
+    expect(await confirmLocalDraft("Replace saved take?")).toBe(true);
+    expect(browserConfirm).not.toHaveBeenCalled();
+  } finally {
+    unregister();
+  }
 });

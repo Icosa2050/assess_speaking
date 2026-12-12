@@ -177,7 +177,7 @@ export const SettingsRoute = () => {
         whisper_model: selectedWhisperModel,
       });
       setUiLocale(response.ui_locale as UiLocale);
-      setPreferencesMessage(translate("settings.saved"));
+      setPreferencesMessage(createTranslator(response.ui_locale)("settings.saved"));
       await handleInvalidateRuntime();
     } catch (caught) {
       const detail = caught instanceof Error ? caught.message : String(caught);
