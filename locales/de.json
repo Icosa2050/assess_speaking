@@ -450,6 +450,7 @@
     }
   },
   "setup": {
+    "leave_brief_confirm": "Deine Übungsauswahl auf dieser Seite ist noch nicht gespeichert. Zur Anbieter-Einrichtung wechseln und die Auswahl verwerfen?",
     "title": "Deine Sprechübung vorbereiten",
     "body": "Starte mit einer empfohlenen Übung oder wähle die Details selbst.",
     "learner_profile_title": "Wer übt?",

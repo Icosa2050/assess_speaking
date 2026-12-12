@@ -450,6 +450,7 @@
     }
   },
   "setup": {
+    "leave_brief_confirm": "Tes choix de pratique sur cette page ne sont pas encore enregistrés. Passer à la configuration du fournisseur et les abandonner ?",
     "title": "Préparer ta séance d’expression orale",
     "body": "Commence avec la séance recommandée ou choisis toi-même les détails.",
     "learner_profile_title": "Profil de l’apprenant",

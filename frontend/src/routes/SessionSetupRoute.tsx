@@ -148,6 +148,7 @@ const SessionSetupContent = () => {
   );
   const [advancedTopicOpen, setAdvancedTopicOpen] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const selectionEditedRef = useRef(false);
   const draftThemeHydratedRef = useRef(false);
 
   const readinessQuery = useReadiness();
@@ -254,6 +255,10 @@ const SessionSetupContent = () => {
   const runtimeCalloutBody = blockedTutor?.localProvider ? readinessRowDetail(blockedTutor, translate) : translate(readyToRecord
     ? "setup.runtime_ready_body"
     : canContinueToSpeak ? "first_run.continue_to_speak_body" : "setup.runtime_setup_needed_body");
+  const navigateToProviderSetup = async (target: string) => {
+    if (selectionEditedRef.current && !await confirmLocalDraft(translate("setup.leave_brief_confirm"))) return;
+    navigate(target);
+  };
 
   const historyRecommendation = useMemo(
     () =>
@@ -312,6 +317,7 @@ const SessionSetupContent = () => {
       return;
     }
 
+    selectionEditedRef.current = true;
     setSelectedLanguage(recommended.languageCode);
     setSelectedCefr(RECOMMENDED_CEFR);
     setSelectedThemeMode("library");
@@ -324,6 +330,7 @@ const SessionSetupContent = () => {
   };
 
   const handleAdvancedTopicOpenChange = (open: boolean) => {
+    selectionEditedRef.current = true;
     setAdvancedTopicOpen(open);
     setSelectedThemeMode(open ? "custom" : "library");
   };
@@ -445,7 +452,10 @@ const SessionSetupContent = () => {
         <StatusBanner
           title={translate(readyToRecord ? "first_run.ready_for_task" : canContinueToSpeak ? "first_run.continue_to_speak_title" : "first_run.task_setup_title")}
           tone={readyToRecord ? "success" : "info"}
-          action={!canContinueToSpeak ? <Link to="/runtime-setup">{translate("first_run.open_local_setup")}</Link> : undefined}
+          action={!canContinueToSpeak ? <Link to="/runtime-setup" onClick={(event) => {
+            event.preventDefault();
+            void navigateToProviderSetup("/runtime-setup");
+          }}>{translate("first_run.open_local_setup")}</Link> : undefined}
         >
           {translate(readyToRecord ? "first_run.ready_for_task_body" : canContinueToSpeak ? "first_run.continue_to_speak_body" : "first_run.task_setup_body")}
         </StatusBanner>
@@ -464,6 +474,7 @@ const SessionSetupContent = () => {
         advancedTopicOpen={advancedTopicOpen}
         onAdvancedTopicOpenChange={handleAdvancedTopicOpenChange}
         onCustomThemeChange={(value) => {
+          selectionEditedRef.current = true;
           setSelectedThemeMode("custom");
           setCustomTheme(value);
           if (errors.length > 0) {
@@ -472,21 +483,31 @@ const SessionSetupContent = () => {
         }}
         onRecommendedStart={handleRecommendedStart}
         recommendationHint={recommendationHint}
-        onSaveCustomThemeForReuseChange={setSaveCustomThemeForReuse}
+        onSaveCustomThemeForReuseChange={(value) => {
+          selectionEditedRef.current = true;
+          setSaveCustomThemeForReuse(value);
+        }}
         onSelectedCefrChange={(value) => {
+          selectionEditedRef.current = true;
           setSelectedCefr(value);
           setErrors([]);
         }}
-        onSelectedDurationChange={setSelectedDuration}
+        onSelectedDurationChange={(value) => {
+          selectionEditedRef.current = true;
+          setSelectedDuration(value);
+        }}
         onSelectedLanguageChange={(value) => {
+          selectionEditedRef.current = true;
           setSelectedLanguage(value);
           setErrors([]);
         }}
         onSelectedThemeModeChange={(value) => {
+          selectionEditedRef.current = true;
           setSelectedThemeMode(value);
           setErrors([]);
         }}
         onSelectedThemeTitleChange={(value) => {
+          selectionEditedRef.current = true;
           setSelectedThemeTitle(value);
           setErrors([]);
         }}
@@ -524,7 +545,8 @@ const SessionSetupContent = () => {
         resolvedThemeLabel={resolvedThemeLabel}
         runtimeCalloutBody={runtimeCalloutBody}
         runtimeCalloutTitle={runtimeCalloutTitle}
-        runtimeRecovery={blockedTutor ? <LocalProviderRecovery row={blockedTutor} translate={translate} /> : undefined}
+        runtimeRecovery={blockedTutor ? <LocalProviderRecovery row={blockedTutor} translate={translate}
+          onNavigateToSetup={(target) => void navigateToProviderSetup(target)} /> : undefined}
         selectionDetails={[
           {
             label: translate("setup.speaker_id"),

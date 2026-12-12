@@ -450,6 +450,7 @@
     }
   },
   "setup": {
+    "leave_brief_confirm": "Tus opciones de práctica en esta página aún no están guardadas. ¿Ir a la configuración del proveedor y descartarlas?",
     "title": "Prepara tu práctica oral de hoy",
     "body": "Empieza con una sesión recomendada o elige los detalles de tu práctica.",
     "learner_profile_title": "Datos del estudiante",

@@ -712,6 +712,31 @@ describe("Session Setup route", () => {
     expect(store.getState().draft.promptText).toContain("Give your opinion about");
   });
 
+  it.each([
+    ["local_service_not_running", "Choose another provider"],
+    ["model_unavailable", "Choose a model"],
+  ] as const)("confirms before %s recovery discards edited practice choices", async (reason, action) => {
+    const unavailable = readinessWith("ai_tutor", reason, "unavailable");
+    unavailable.checks[1] = { ...unavailable.checks[1], detail_args: { provider: "ollama", address: "localhost:11434" } };
+    mockedGetReadiness.mockResolvedValue(unavailable);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en" });
+    choosePracticeLanguage("it");
+    fireEvent.click(screen.getByTestId("setup.customize_details"));
+    const recovery = await screen.findByTestId("local-provider-recovery");
+    const button = within(recovery).getByRole("button", { name: action });
+    fireEvent.click(button);
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(
+      "Your practice choices on this page are not saved yet. Leave for provider setup and discard them?",
+    ));
+    expect(screen.getByTestId("setup.layout")).toBeVisible();
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveValue("it");
+    confirm.mockReturnValue(true);
+    fireEvent.click(button);
+    expect(await screen.findByTestId("runtime_setup.screen")).toBeVisible();
+    confirm.mockRestore();
+  });
+
   it("saves a custom theme for reuse and routes to speak when runtime is ready", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: true,

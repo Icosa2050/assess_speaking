@@ -451,6 +451,7 @@
   },
   "setup": {
     "title": "Set up today's speaking practice",
+    "leave_brief_confirm": "Your practice choices on this page are not saved yet. Leave for provider setup and discard them?",
     "body": "Start with a recommended session or choose the practice details yourself.",
     "learner_profile_title": "Learner basics",
     "learner_profile_body": "Enter the name for your saved results and the language you want to practise.",

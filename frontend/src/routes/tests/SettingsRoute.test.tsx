@@ -213,7 +213,7 @@ describe("Settings route", () => {
     expect(screen.queryByTestId("runtime_connection.provider")).not.toBeInTheDocument();
     await act(async () => pending.resolve(runtimeSettings()));
     expect(await screen.findByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
-    expect(screen.getByRole("heading", { name: "Set up a provider" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Set up a provider" })).toHaveFocus());
   });
 
   it("shows Whisper download progress, the real failure, and a working retry", async () => {

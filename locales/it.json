@@ -450,6 +450,7 @@
     }
   },
   "setup": {
+    "leave_brief_confirm": "Le tue scelte per la pratica in questa pagina non sono ancora salvate. Vuoi passare alla configurazione del provider e scartarle?",
     "title": "Prepara l'esercizio orale di oggi",
     "body": "Inizia con la sessione consigliata oppure scegli tu i dettagli.",
     "learner_profile_title": "Dati dello studente",
