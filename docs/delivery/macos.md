@@ -95,9 +95,9 @@ diagnostic. The DMG name includes `signed-unnotarized`.
 Host the resulting `.build-macos/LGPL-corresponding-source.tar.gz` and verify
 that recipients can retrieve those exact bytes. Capture the local archive's
 SHA-256 with `shasum -a 256`; the build report also records it as
-`ffmpeg_source_sha256`. The archive includes build flags containing the checkout
-path, so run the notarized build from the same checkout path with unchanged
-build inputs. Then run it with the hosted URL:
+`ffmpeg_source_sha256`. The recorded FFmpeg installation prefix is a stable
+`<FFMPEG_INSTALL_PREFIX>` placeholder, so the archive hash does not depend on
+the checkout path. Run the notarized build with unchanged pinned inputs and the hosted URL:
 
 ```sh
 source_sha256=$(shasum -a 256 .build-macos/LGPL-corresponding-source.tar.gz | awk '{print $1}')
@@ -147,7 +147,7 @@ AO release-readiness session and the generated notices. The pinned PyAV 14.2.0
 build uses audio-only FFmpeg 7.1.1 under LGPL 2.1 or later, produced by
 `scripts/build_lgpl_pyav.sh`. Release builds reject GPL/nonfree FFmpeg and
 x264/x265. The owner must review LGPL relinking obligations. The repository's
-own source license remains an owner decision.
+own code is proprietary, all rights reserved: Copyright © 2026 Vostavo.
 
 1. Confirm the Developer ID Application identity, explicit
    `com.vostavo.desktop` App ID and Developer ID provisioning profile. Verify
@@ -160,7 +160,7 @@ own source license remains an owner decision.
 3. Run the `--local-sign-only` build above to produce
    `.build-macos/LGPL-corresponding-source.tar.gz`. Host that exact archive and
    verify the hosted bytes have the same SHA-256 as the local archive before the
-   notarized build. Keep the same checkout path and build inputs for both builds.
+   notarized build. Keep the pinned source and build inputs the same for both builds.
 4. Once owner credentials and the hosted source URL are available, run the
    notarized release build command above with `--ffmpeg-source-version`,
    `--ffmpeg-source-archive` and `--ffmpeg-source-url`.

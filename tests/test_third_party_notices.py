@@ -160,6 +160,29 @@ def test_lgpl_notice_includes_full_text_and_source_reference(
                               require_source_reference=True)
 
 
+def test_notices_use_proprietary_header_and_neutral_ffmpeg_prefix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(notices, 'cpython_notice', lambda: 'CPython notice')
+    monkeypatch.setattr(notices, 'frozen_inventory', lambda _helper: 'Frozen inventory')
+    monkeypatch.setattr(notices, 'python_notices', lambda _lock: [])
+    monkeypatch.setattr(notices, 'npm_notices', lambda _lock, _modules: [])
+    monkeypatch.setattr(notices, 'rust_notices', lambda _manifest: [])
+    helper = tmp_path / 'VostavoBackend.app'
+    dylib = helper / 'Contents/Frameworks/av/libavcodec.61.dylib'
+    dylib.parent.mkdir(parents=True)
+    dylib.write_bytes(b'fixture')
+    builder_path = '/Users/builder/private-checkout/ffmpeg-install'
+    monkeypatch.setattr(notices.subprocess, 'check_output', lambda *args, **kwargs: (
+        f'PyAV v14.2.0\nlibrary configuration: --prefix={builder_path} --disable-gpl\n'
+        'library license: LGPL version 2.1 or later\n'))
+    result = notices.generate(tmp_path, tmp_path, tmp_path, tmp_path, helper,
+                              ffmpeg_source_version='7.1.1',
+                              ffmpeg_source_url='https://example.test/source.tar.gz',
+                              ffmpeg_source_sha256='a' * 64, require_ffmpeg_source_reference=True)
+    assert 'Vostavo\'s own code is proprietary. All rights reserved. Copyright © 2026 Vostavo.' in result
+    assert result.count('--prefix=<FFMPEG_INSTALL_PREFIX>') == 2
+    assert builder_path not in result
+    assert 'complete before distribution' not in result
+    assert not any(token in result for token in ('owner decision', 'TODO', 'REPLACE-BEFORE-DISTRIBUTION', '_REQUIRED'))
 def test_frozen_inventory_requires_native_code_and_metadata(tmp_path: Path) -> None:
     helper = tmp_path / 'VostavoBackend.app'
     resources = helper / 'Contents/Resources'

@@ -19,6 +19,7 @@ import type {
   DiagnosticItem,
   RuntimeConnectionDraft,
   RuntimeSettingsConnection,
+  RuntimeSettingsSaveRequest,
 } from "@/lib/api/types";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
@@ -216,7 +217,7 @@ export const SetupRoute = () => {
   const [isBusy, setIsBusy] = useState(false);
   const [detectedModelTone, setDetectedModelTone] = useState<"info" | "error">("info");
   // The most recent connection test: which draft it covered and whether it passed.
-  const [lastTest, setLastTest] = useState<{ key: string; passed: boolean } | null>(null);
+  const [lastTest, setLastTest] = useState<{ key: string; passed: boolean; testedAt: string } | null>(null);
   const [cloudOptionsOpen, setCloudOptionsOpen] = useState(hash === "#runtime-setup-cloud");
   const [cloudPanelOpened, setCloudPanelOpened] = useState(hash === "#runtime-setup-cloud");
   const focusedNavigationKey = useRef<string | null>(null);
@@ -445,7 +446,7 @@ export const SetupRoute = () => {
       // With an empty model the service tests its first listed model, which is also
       // the one the form fills in; record that model so the following save matches.
       const testedModel = connection.model || response.discovered_models[0] || "";
-      setLastTest({ key: connectionTestKey({ ...connection, model: testedModel }), passed: true });
+      setLastTest({ key: connectionTestKey({ ...connection, model: testedModel }), passed: true, testedAt: response.tested_at || new Date().toISOString() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
       setFormStatus("test-succeeded");
       setFormStatusMessage(
@@ -458,7 +459,7 @@ export const SetupRoute = () => {
       );
     } catch (caught) {
       const detail = errorDetail(caught);
-      setLastTest({ key: connectionTestKey(connection), passed: false });
+      setLastTest({ key: connectionTestKey(connection), passed: false, testedAt: new Date().toISOString() });
       setFormStatus("test-failed");
       await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
       setFormStatusMessage(
@@ -484,30 +485,39 @@ export const SetupRoute = () => {
     setIsBusy(true);
     setFormStatus("saving");
     setFormStatusMessage(translate("runtime_setup.save_connection"));
-    // A save only counts as working setup when this exact draft passed a test,
-    // or it is the unchanged active connection that readiness already confirms.
+    // Keep a saved test result only while the fields used for that test stay unchanged.
+    const unchangedConnection = Boolean(
+      editingConnection &&
+      connection.connection_id === editingConnection.connection_id &&
+      connection.provider_choice === editingConnection.provider_choice &&
+      connection.model === editingConnection.model &&
+      connection.base_url === editingConnection.base_url &&
+      connection.openrouter_http_referer === editingConnection.openrouter_http_referer &&
+      connection.openrouter_app_title === editingConnection.openrouter_app_title &&
+      !connection.api_key &&
+      !clearSavedSecret,
+    );
+    // A save counts as working setup when this draft passed a test, or readiness
+    // already confirms this unchanged active connection.
     const unchangedWorkingConnection = Boolean(
-      aiTutorReady &&
-        editingConnection &&
-        editingConnection.connection_id === activeConnection?.connection_id &&
-        connection.connection_id === editingConnection.connection_id &&
-        connection.provider_choice === editingConnection.provider_choice &&
-        connection.model === editingConnection.model &&
-        connection.base_url === editingConnection.base_url &&
-        !connection.api_key &&
-        !clearSavedSecret,
+      unchangedConnection && aiTutorReady && editingConnection?.connection_id === activeConnection?.connection_id,
     );
     // A test that used the saved key no longer counts once that key is being removed.
     const credentialRemoved = clearSavedSecret && !connection.api_key;
+    const matchingTest = !credentialRemoved && lastTest?.key === connectionTestKey(connection) ? lastTest : null;
     const working = !credentialRemoved &&
       // A test of this exact draft decides; a failed test beats the readiness fallback,
       // which only checks that a cloud key exists, not that it works.
-      (lastTest?.key === connectionTestKey(connection) ? lastTest.passed : unchangedWorkingConnection);
+      (matchingTest ? matchingTest.passed : unchangedWorkingConnection);
+    const testMetadata: Pick<RuntimeSettingsSaveRequest, "last_test_status" | "last_tested_at"> = matchingTest
+      ? { last_test_status: matchingTest.passed ? "passed" : "failed", last_tested_at: matchingTest.testedAt }
+      : unchangedConnection ? {} : { last_test_status: "", last_tested_at: "" };
     try {
       const response = await apiClient.putRuntimeSettings({
         ui_locale: locale,
         whisper_model: selectedWhisperModel,
         clear_saved_secret: clearSavedSecret,
+        ...testMetadata,
         connection,
       });
       const savedConnectionId = connection.connection_id || response.active_connection_id;
@@ -679,7 +689,7 @@ export const SetupRoute = () => {
       </section>}
 
       <div id="runtime-setup-connection">
-        {returningToSettings ? <h2 id="runtime-setup-connection-heading" tabIndex={-1}>{translate("settings.setup_provider")}</h2> : null}
+        {returningToSettings ? <h2 id="runtime-setup-connection-heading" tabIndex={-1}>{translate(editingConnection ? "settings.edit_provider" : "settings.setup_provider")}</h2> : null}
         {missingRequestedConnection ? <p role="alert">{translate("settings.connection_missing")}</p> : null}
         {returningToSettings && runtimeSettingsQuery.isError ? <p role="alert">{translate("settings.load_failed")}</p> : null}
         {formStatus === "test-failed" ? (

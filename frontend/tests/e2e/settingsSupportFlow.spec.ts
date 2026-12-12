@@ -1,6 +1,31 @@
 import { expect, test } from "../fixtures";
 
 test.describe("settings support flow", () => {
+  test("large third-party notices stay bounded, scrollable and keyboard accessible", async ({ page }, testInfo) => {
+    const notices = "VOSTAVO THIRD-PARTY NOTICES\n--prefix=" + "a".repeat(30_000) + "\n" + "Library notice\n".repeat(300_000);
+    await page.route("**/THIRD_PARTY_NOTICES.txt", route => route.fulfill({ contentType: "text/plain", body: notices }));
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await page.goto("/settings");
+    await page.getByRole("link", { name: "Third-party licenses" }).click();
+    const firstPage = page.getByRole("region", { name: /^Third-party licenses: Page 1 of / });
+    await expect(firstPage).toBeVisible();
+    await firstPage.focus();
+    await expect(firstPage).toBeFocused();
+    expect(await firstPage.evaluate(element => element.textContent?.length)).toBeLessThanOrEqual(24_000);
+    expect(await firstPage.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+    expect(await firstPage.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("licenses-after.png") });
+    await firstPage.evaluate(element => { element.scrollTop = 100; });
+    await page.getByRole("button", { name: "Next page" }).click();
+    const secondPage = page.getByRole("region", { name: /^Third-party licenses: Page 2 of / });
+    await expect(secondPage).toBeVisible();
+    expect(await secondPage.evaluate(element => element.scrollTop)).toBe(0);
+    await expect(page.getByRole("button", { name: "Previous page" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Choose a backup ZIP" })).toBeVisible();
+    await expect(page.locator("#journal-restore")).toHaveAttribute("aria-hidden", "true");
+  });
+
   test("preferences save without a provider connection", async ({ page }) => {
     await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
       ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],

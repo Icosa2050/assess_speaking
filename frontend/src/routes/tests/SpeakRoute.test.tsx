@@ -1757,7 +1757,7 @@ describe("Speak route", () => {
 
     expect(
       await within(statusPanel).findByText(
-        "Your assessment is running via OpenRouter with model `google/gemini-3.1-pro-preview`.",
+        "Your assessment is running via OpenRouter with model google/gemini-3.1-pro-preview.",
       ),
     ).toBeVisible();
     expect(within(statusPanel).getByTestId("speak.handoff_hint")).toHaveTextContent(

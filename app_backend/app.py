@@ -338,6 +338,9 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         openrouter_app_title=str(draft.openrouter_app_title or "").strip(),
         existing_connection=existing_connection,
     )
+    if request.last_test_status is not None:
+        connection.last_test_status = request.last_test_status
+        connection.last_tested_at = str(request.last_tested_at or "").strip()
     save_provider_connection(
         state,
         connection,

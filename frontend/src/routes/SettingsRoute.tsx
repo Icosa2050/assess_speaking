@@ -17,12 +17,16 @@ import { useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore } from "@/lib/state/appStore";
 import { SUPPORTED_UI_LOCALES, type UiLocale } from "@/lib/state/sessionDraft";
 import tauriConfig from "../../src-tauri/tauri.conf.json";
+import styles from "./SettingsRoute.module.css";
+
+const LICENSE_PAGE_CHARS = 24_000;
 
 type SettingsOrigin = "home" | "runtime-setup" | "session-setup" | "speak" | "review" | "library" | "guide" | "history";
 type SettingsLocationState = { from?: SettingsOrigin; focusConnectionId?: string; fromSetup?: boolean; saveNotice?: "session-only"; connectionNotice?: string };
 
 const cardStyle = {
   display: "grid",
+  minWidth: 0,
   gap: "0.875rem",
   padding: "1.25rem",
   border: "1px solid var(--color-border-decorative)",
@@ -87,7 +91,9 @@ export const SettingsRoute = () => {
   const [licensesText, setLicensesText] = useState("");
   const [licensesLoading, setLicensesLoading] = useState(false);
   const [licensesError, setLicensesError] = useState(false);
+  const [licensesPage, setLicensesPage] = useState(0);
   const [isBusy, setIsBusy] = useState(false);
+  const licensesTextRef = useRef<HTMLPreElement>(null);
   const focusedNavigationKey = useRef<string | null>(null);
 
   const runtimeQuery = useQuery({ queryKey: queryKeys.runtime, queryFn: () => apiClient.getRuntime() });
@@ -216,6 +222,7 @@ export const SettingsRoute = () => {
           : translate("settings.whisper_not_cached");
   const openLicenses = async () => {
     if (licensesOpen) { setLicensesOpen(false); return; }
+    setLicensesPage(0);
     setLicensesOpen(true);
     if (licensesText) return;
     setLicensesLoading(true);
@@ -230,9 +237,18 @@ export const SettingsRoute = () => {
       setLicensesLoading(false);
     }
   };
+  const licensePageCount = Math.ceil(licensesText.length / LICENSE_PAGE_CHARS);
+  const visibleLicenses = licensesText.slice(
+    licensesPage * LICENSE_PAGE_CHARS,
+    (licensesPage + 1) * LICENSE_PAGE_CHARS,
+  );
+  const changeLicensesPage = (delta: number) => {
+    licensesTextRef.current?.scrollTo(0, 0);
+    setLicensesPage(page => page + delta);
+  };
 
   return (
-    <div style={{ display: "grid", gap: "1rem" }} {...semanticAttributes(SEMANTIC_IDS.settings.screen)}>
+    <div style={{ display: "grid", gap: "1rem", minWidth: 0 }} {...semanticAttributes(SEMANTIC_IDS.settings.screen)}>
       <section style={cardStyle}>
         <h2 style={{ margin: 0, fontSize: "1.75rem", color: "var(--color-text)" }}>{translate("settings.title")}</h2>
         <p style={{ margin: 0, lineHeight: 1.6, color: "var(--color-text-muted)" }}>{translate("settings.body")}</p>
@@ -407,10 +423,17 @@ export const SettingsRoute = () => {
           onClick={(event) => { event.preventDefault(); void openLicenses(); }}>
           {translate("settings.about_licenses")}
         </a>
-        {licensesOpen ? <div id="settings-license-text">
+        {licensesOpen ? <div id="settings-license-text" className={styles.licenseViewer}>
           {licensesLoading ? <p role="status">{translate("settings.about_licenses_loading")}</p> : null}
           {licensesError ? <p role="alert">{translate("settings.about_licenses_failed")}</p> : null}
-          {licensesText ? <pre style={{ maxHeight: "24rem", overflow: "auto", whiteSpace: "pre-wrap", fontSize: "0.8rem" }}>{licensesText}</pre> : null}
+          {licensesText ? <>
+            <div className={styles.licensePager}>
+              <button type="button" disabled={licensesPage === 0} onClick={() => changeLicensesPage(-1)}>{translate("settings.about_licenses_previous")}</button>
+              <span role="status">{translate("settings.about_licenses_page", { page: licensesPage + 1, total: licensePageCount })}</span>
+              <button type="button" disabled={licensesPage + 1 >= licensePageCount} onClick={() => changeLicensesPage(1)}>{translate("settings.about_licenses_next")}</button>
+            </div>
+            <pre ref={licensesTextRef} className={styles.licenseText} role="region" tabIndex={0} aria-label={`${translate("settings.about_licenses")}: ${translate("settings.about_licenses_page", { page: licensesPage + 1, total: licensePageCount })}`}>{visibleLicenses}</pre>
+          </> : null}
         </div> : null}
       </section>
 

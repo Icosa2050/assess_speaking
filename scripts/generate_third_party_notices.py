@@ -70,6 +70,7 @@ def ffmpeg_notice(helper: Path, *, source_version: str = '', source_archive: str
                   require_source_reference: bool = False, allow_gpl_distribution: bool = False) -> str:
     """Record build-interpreter PyAV metadata and frozen-helper libraries."""
     version_output = subprocess.check_output([sys.executable, '-m', 'av', '--version'], text=True).strip()
+    version_output = re.sub(r'--prefix=\S+', '--prefix=<FFMPEG_INSTALL_PREFIX>', version_output)
     pyav = re.search(r'(?m)^PyAV v([^\s]+)$', version_output)
     configuration = re.search(r'(?m)^library configuration: (.+)$', version_output)
     licenses = re.findall(r'(?m)^library license: (.+)$', version_output)
@@ -108,7 +109,7 @@ def ffmpeg_notice(helper: Path, *, source_version: str = '', source_archive: str
         raise RuntimeError('FFmpeg corresponding-source URL must be an absolute hosted HTTP(S) URL')
     if require_source_reference and (not source_version or not source_url or not source_sha256):
         raise RuntimeError('FFmpeg release requires a source version, hosted URL and SHA-256')
-    section += ('\n\nFFmpeg/PyAV corresponding-source reference (complete before distribution):\n'
+    section += ('\n\nFFmpeg/PyAV corresponding-source reference:\n'
                 + f'PyAV version: {pyav.group(1)}\n'
                 + f'FFmpeg source version: {source_version or "SOURCE_VERSION_REQUIRED"}\n'
                 + f'Corresponding-source hosted URL: {source_url or "SOURCE_URL_REQUIRED"}\n'
@@ -212,7 +213,7 @@ def generate(lock: Path, npm_lock: Path, node_modules: Path, cargo_manifest: Pat
         "The Rust graph includes crates for other target platforms as a conservative superset.\n"
         "Whisper model weights are downloaded separately into the user's cache and are not in Vostavo.app.\n"
         "Check the model repository license before redistribution.\n"
-        "The application's own code has no repository LICENSE; its license is an owner decision.\n",
+        "Vostavo's own code is proprietary. All rights reserved. Copyright © 2026 Vostavo.\n",
         cpython_notice(),
         ffmpeg_notice(helper, source_version=ffmpeg_source_version, source_archive=ffmpeg_source_archive,
                       source_url=ffmpeg_source_url, source_sha256=ffmpeg_source_sha256,
