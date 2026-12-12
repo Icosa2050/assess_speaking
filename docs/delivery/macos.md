@@ -140,14 +140,31 @@ x264/x265. `build_macos.py` accepts `--allow-gpl-ffmpeg-distribution` and passes
 it to the notice generator, but the flag does not bypass the build's LGPL-only
 and native-library checks.
 
+Release mode also checks declared GPL/AGPL licences for every production-lock
+Python runtime distribution, every Python distribution with metadata in the
+frozen helper, every locked npm runtime dependency, and every registry crate in the
+locked Cargo graph. LGPL declarations remain permitted. The gate runs before
+signing and fails on a GPL/AGPL declaration unless its exact ecosystem, name,
+version and licence text appear in `packaging/gpl-license-allowlist.json` with
+an owner justification. That file is empty under the current proprietary-code
+decision. PyInstaller and its hooks are build tools in the Python lock and are
+excluded from the runtime lock check; if either enters the frozen helper, its
+metadata is checked and the release fails. CI runs dry checks against the
+installed Python lock, npm runtime graph and fetched Rust crates without
+building a DMG. The notice generator's
+`--check-licenses` option runs the same checks locally after those dependencies
+are installed. A declared licence gate does not replace review of actual native
+libraries or the final signed bundle.
+
 ## Release checklist
 
-Before distribution, the owner must review the license audit attached to the
-AO release-readiness session and the generated notices. The pinned PyAV 14.2.0
+Before distribution, the owner must review the original license audit, its
+December 2026 follow-up note, and the generated notices. The pinned PyAV 14.2.0
 build uses audio-only FFmpeg 7.1.1 under LGPL 2.1 or later, produced by
 `scripts/build_lgpl_pyav.sh`. Release builds reject GPL/nonfree FFmpeg and
-x264/x265. The owner must review LGPL relinking obligations. The repository's
-own source license remains an owner decision.
+x264/x265. The former `praat-parselmouth==0.4.6` GPL dependency is removed;
+pause extraction now uses NumPy and the existing PCM WAV decoder. The owner
+must review LGPL relinking obligations. Vostavo's own code is proprietary.
 
 1. Confirm the Developer ID Application identity, explicit
    `com.vostavo.desktop` App ID and Developer ID provisioning profile. Verify
@@ -156,7 +173,9 @@ own source license remains an owner decision.
 2. Run the local `tests/test_build_macos.py` dry-run. It mocks `notarytool` and
    `stapler` and checks that the app archive is submitted and stapled before
    DMG creation, then the signed DMG is submitted and stapled. It contacts no
-   Apple service.
+   Apple service. Confirm the CI Python, npm and Rust licence dry checks pass,
+   and review any proposed owner allow-list entry with its exact declaration
+   and justification before building.
 3. Run the `--local-sign-only` build above to produce
    `.build-macos/LGPL-corresponding-source.tar.gz`. Host that exact archive and
    verify the hosted bytes have the same SHA-256 as the local archive before the

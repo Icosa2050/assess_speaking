@@ -40,6 +40,21 @@ def output(args):
     return run(args, capture_output=True, text=True).stdout.strip()
 
 
+def notice_command(python: Path, notices: Path, helper: Path, source_version: str,
+                   source_archive: Path, source_url: str, source_sha256: str,
+                   *, release: bool, allow_gpl_ffmpeg_distribution: bool) -> list:
+    command = [python, ROOT / 'scripts/generate_third_party_notices.py', '--output', notices, '--helper', helper,
+               '--ffmpeg-source-version', source_version,
+               '--ffmpeg-source-archive', source_archive,
+               '--ffmpeg-source-url', source_url,
+               '--ffmpeg-source-sha256', source_sha256]
+    if release:
+        command.extend(('--require-ffmpeg-source-reference', '--require-license-clearance'))
+    if allow_gpl_ffmpeg_distribution:
+        command.append('--allow-gpl-ffmpeg-distribution')
+    return command
+
+
 def cargo_environment() -> dict[str, str]:
     env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET=MINIMUM_MACOS)
     for key in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_RUSTFLAGS'):
@@ -430,16 +445,8 @@ def main(argv=None):
         'https://example.invalid/REPLACE-BEFORE-DISTRIBUTION/LGPL-corresponding-source.tar.gz'
         if args.local_sign_only else '')
     notices = BUILD / 'THIRD_PARTY_NOTICES.txt'
-    notice_command = [python, ROOT / 'scripts/generate_third_party_notices.py', '--output', notices, '--helper', helper,
-         '--ffmpeg-source-version', source_version,
-         '--ffmpeg-source-archive', source_archive,
-         '--ffmpeg-source-url', source_url,
-         '--ffmpeg-source-sha256', source_sha256]
-    if release:
-        notice_command.append('--require-ffmpeg-source-reference')
-    if args.allow_gpl_ffmpeg_distribution:
-        notice_command.append('--allow-gpl-ffmpeg-distribution')
-    run(notice_command)
+    run(notice_command(python, notices, helper, source_version, source_archive, source_url, source_sha256,
+                       release=release, allow_gpl_ffmpeg_distribution=args.allow_gpl_ffmpeg_distribution))
     public_dir = BUILD / 'frontend-public'
     if public_dir.exists():
         shutil.rmtree(public_dir)

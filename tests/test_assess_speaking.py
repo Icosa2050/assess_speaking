@@ -10,7 +10,6 @@ from unittest import mock
 import assess_speaking
 from assessment_runtime import assessment_prompts
 from assessment_runtime import asr
-from assessment_runtime import audio_features
 from assess_core.schemas import RubricResult
 from assessment_runtime.llm_client import LLMClientError
 
@@ -410,12 +409,6 @@ class ParsingAndBaselineTests(unittest.TestCase):
         result = assess_speaking.evaluate_baseline("B1", metrics, checks=checks)
         self.assertFalse(result["valid"])
         self.assertEqual(result["invalidated_by"], ["duration_pass"])
-
-    def test_load_audio_features_requires_parselmouth(self):
-        with mock.patch.object(audio_features, "parselmouth", None), mock.patch.object(audio_features, "call", None):
-            with self.assertRaises(RuntimeError) as ctx:
-                audio_features.load_audio_features(Path("dummy.wav"))
-        self.assertIn("praat-parselmouth", str(ctx.exception))
 
 
 class OllamaHelpersTests(unittest.TestCase):

@@ -1,45 +1,90 @@
-"""Audio pause feature extraction."""
+"""Audio pause features from the application's decoded PCM WAV files."""
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
+import wave
 
-try:
-    import parselmouth  # type: ignore
-    from parselmouth.praat import call  # type: ignore
-except ImportError:  # pragma: no cover - handled at runtime for CLI ergonomics
-    parselmouth = None  # type: ignore
-    call = None  # type: ignore
+import numpy as np
+
+
+def _squared_samples(audio: wave.Wave_read) -> np.ndarray:
+    """Return mean channel energy for integer PCM, on a unit-amplitude scale."""
+    width = audio.getsampwidth()
+    channels = audio.getnchannels()
+    raw = audio.readframes(audio.getnframes())
+    if width == 1:
+        samples = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128) / 128
+    elif width == 2:
+        samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
+    elif width == 3:
+        octets = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+        signed = octets[:, 0] | (octets[:, 1] << 8) | (octets[:, 2] << 16)
+        samples = ((signed ^ 0x800000) - 0x800000).astype(np.float32) / 8388608
+    elif width == 4:
+        samples = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648
+    else:
+        raise ValueError(f"Unsupported PCM WAV sample width: {width}")
+    samples = samples.reshape(-1, channels)
+    return np.mean(np.square(samples), axis=1)
+
+
+def _intensity_db(squared: np.ndarray, rate: int, duration: float) -> tuple[np.ndarray, np.ndarray]:
+    """Approximate Praat's 100 Hz minimum-pitch Gaussian intensity contour.
+
+    Praat places frames 8 ms apart with a 32 ms half-window. Its Gaussian
+    weighting is closely matched by exp(-(t / 10 ms)^2), and silent frames
+    have a -300 dB floor. The mean is taken over dB values, not linear energy.
+    """
+    step = 0.008
+    half_window = 0.032
+    count = int(np.floor((duration - 2 * half_window) / step)) + 1
+    if count <= 0:
+        return np.empty(0), np.empty(0)
+    centers = (duration - (count - 1) * step) / 2 + np.arange(count) * step
+    radius = round(half_window * rate)
+    offsets = np.arange(-radius, radius + 1)
+    weights = np.exp(-np.square(offsets / (rate * 0.01)))
+    weights /= weights.sum()
+    windows = np.lib.stride_tricks.sliding_window_view(np.pad(squared, radius), len(weights))
+    starts = np.rint(centers * rate).astype(np.int64)
+    energy = np.empty(count)
+    for first in range(0, count, 512):
+        last = min(first + 512, count)
+        energy[first:last] = np.einsum("ij,j->i", windows[starts[first:last]], weights)
+    with np.errstate(divide="ignore"):
+        values = np.maximum(-300.0, 10 * np.log10(energy / 4e-10))
+    return centers, values
 
 
 def load_audio_features(wav_path: Path, threshold_offset_db: float = -10.0) -> dict:
-    if parselmouth is None or call is None:
-        raise RuntimeError(
-            "praat-parselmouth is not available. Install dependencies via `python -m pip install -r requirements.txt`."
-        )
-    snd = parselmouth.Sound(str(wav_path))
-    intensity = snd.to_intensity()
-    threshold = call(intensity, "Get mean", 0, 0) + threshold_offset_db
-    step = 0.01
+    with wave.open(str(wav_path), "rb") as audio:
+        rate = audio.getframerate()
+        total_duration = audio.getnframes() / rate
+        squared = _squared_samples(audio)
+    centers, values = _intensity_db(squared, rate, total_duration)
+    if not len(values):
+        return {"duration_sec": total_duration, "pauses": []}
+    threshold = float(np.mean(values)) + threshold_offset_db
+    times = []
     t = 0.0
+    while t < total_duration:
+        times.append(t)
+        t += 0.01
+    intensity = np.interp(times, centers, values, left=np.nan, right=np.nan)
     pauses = []
     in_pause = False
     pause_start = 0.0
-    total_duration = snd.get_total_duration()
-    while t < total_duration:
-        value = call(intensity, "Get value at time", t, "Cubic")
-        if math.isnan(value) or value < threshold:
+    for t, value in zip(times, intensity):
+        if np.isnan(value) or value < threshold:
             if not in_pause:
                 in_pause = True
                 pause_start = t
-        else:
-            if in_pause:
-                duration = t - pause_start
-                if duration >= 0.3:
-                    pauses.append((pause_start, t, duration))
-                in_pause = False
-        t += step
+        elif in_pause:
+            duration = t - pause_start
+            if duration >= 0.3:
+                pauses.append((pause_start, t, duration))
+            in_pause = False
     if in_pause:
         duration = total_duration - pause_start
         if duration >= 0.3:

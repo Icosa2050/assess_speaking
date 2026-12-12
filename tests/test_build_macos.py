@@ -13,6 +13,16 @@ import pytest
 from scripts import build_macos
 
 
+def test_release_notices_require_general_licence_clearance(tmp_path: Path) -> None:
+    args = (tmp_path / 'python', tmp_path / 'notices', tmp_path / 'helper', '7.1.1',
+            tmp_path / 'source.tar.gz', 'https://example.test/source.tar.gz', 'a' * 64)
+    release = build_macos.notice_command(*args, release=True, allow_gpl_ffmpeg_distribution=False)
+    assert '--require-license-clearance' in release
+    assert '--require-ffmpeg-source-reference' in release
+    internal = build_macos.notice_command(*args, release=False, allow_gpl_ffmpeg_distribution=False)
+    assert '--require-license-clearance' not in internal
+
+
 def test_lgpl_gate_rejects_gpl_configurations_and_links() -> None:
     libraries = {name: {"configuration": "--disable-everything --enable-shared", "license": "LGPL version 2.1 or later"}
                  for name in ("libavcodec", "libavdevice", "libavfilter", "libavformat",
