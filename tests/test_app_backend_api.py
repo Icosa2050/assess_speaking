@@ -76,6 +76,11 @@ class BackendApiTests(unittest.TestCase):
                 response = client.get("/v1/history/session/audio", headers={"Range": "bytes=0-3"})
                 self.assertEqual(response.status_code, 206)
                 self.assertEqual(response.content, b"RIFF")
+            for suffix in (".opus", ".aif", ".aiff"):
+                supported = recording.with_suffix(suffix)
+                supported.write_bytes(b"audio-data")
+                with mock.patch("app_backend.app._find_history_payload", return_value={"meta": {"audio_path": str(supported)}}):
+                    self.assertEqual(client.get("/v1/history/session/audio").status_code, 200)
             outside = Path(tmpdir) / "private.wav"
             outside.write_bytes(b"private")
             linked = recording.parent / "linked.wav"

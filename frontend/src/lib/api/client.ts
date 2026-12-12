@@ -89,18 +89,19 @@ const mergeSignals = (signal: AbortSignal | undefined, timeoutMs: number): Abort
 
 const parseErrorResponse = async (response: Response): Promise<ErrorResponse> => {
   let fallbackDetail = `${response.status} ${response.statusText}`.trim();
-  let code: ErrorCode = "backend_unavailable";
+  let code: ErrorCode = response.status >= 500 ? "runtime_error" : "validation_error";
 
   try {
-    const payload = (await response.json()) as { detail?: unknown };
-    if (payload && typeof payload.detail === "object" && payload.detail !== null) {
-      const detailPayload = payload.detail as { code?: unknown; detail?: unknown };
-      if (typeof detailPayload.detail === "string" && detailPayload.detail.trim()) {
-        fallbackDetail = detailPayload.detail;
-      }
-      if (typeof detailPayload.code === "string" && isErrorCode(detailPayload.code)) {
-        code = detailPayload.code;
-      }
+    const payload = (await response.json()) as { code?: unknown; detail?: unknown; error?: unknown; message?: unknown };
+    const nested = payload?.detail && typeof payload.detail === "object" ? payload.detail
+      : payload?.error && typeof payload.error === "object" ? payload.error : payload;
+    const error = nested as { code?: unknown; detail?: unknown; message?: unknown } | null;
+    const detail = typeof error?.detail === "string" ? error.detail
+      : typeof error?.message === "string" ? error.message
+      : typeof payload?.error === "string" ? payload.error : "";
+    if (detail.trim()) fallbackDetail = detail;
+    if (typeof error?.code === "string" && isErrorCode(error.code)) {
+      code = error.code;
     }
   } catch {
     // Keep the HTTP status fallback.

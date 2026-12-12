@@ -23,12 +23,13 @@ vi.mock("@/lib/rehearsal/storage", async importOriginal => ({
 }));
 vi.mock("@/components/speak/RecorderPanel", () => ({
   RecorderPanel: ({ onFileSelected, onRecordingStarted, onRecordingActiveChange, previewUrl }: {
-    onFileSelected: (file: File) => void;
+    onFileSelected: (file: File, duration: number) => void;
     onRecordingStarted?: () => void;
     onRecordingActiveChange?: (active: boolean) => void;
     previewUrl: string;
   }) => <div>
-    <button onClick={() => onFileSelected(new File(["audio"], "first.webm", { type: "audio/webm" }))}>Finish first take</button>
+    <button onClick={() => onFileSelected(new File(["audio"], "first.webm", { type: "audio/webm" }), 40)}>Finish first take</button>
+    <button onClick={() => onFileSelected(new File(["audio"], "short.webm", { type: "audio/webm" }), 1)}>Finish short take</button>
     <button onClick={() => { onRecordingStarted?.(); onRecordingActiveChange?.(true); }}>Start replacement</button>
     <button onClick={() => undefined}>Permission denied</button>
     <span data-testid="rehearsal-preview-url">{previewUrl}</span>
@@ -68,6 +69,17 @@ it("clears an old rehearsal part and disables Save part when re-recording begins
   fireEvent.click(screen.getByRole("button", { name: "Start replacement" }));
   expect(screen.getByTestId("rehearsal-save-part")).toBeDisabled();
   await waitFor(() => expect(screen.getByTestId("rehearsal-preview-url")).toBeEmptyDOMElement());
+});
+
+it("keeps a short part selected but never labels it ready or saves it", async () => {
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale: "en",
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Finish short take" }));
+  expect(screen.getByTestId("rehearsal-save-part")).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent("Record at least 30 seconds");
+  fireEvent.click(screen.getByRole("button", { name: "Finish first take" }));
+  await waitFor(() => expect(screen.getByTestId("rehearsal-save-part")).toBeEnabled());
 });
 
 it("shows neutral loading text before a saved compact report arrives", async () => {

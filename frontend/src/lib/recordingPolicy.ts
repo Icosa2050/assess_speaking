@@ -3,3 +3,7 @@ export const MIN_REVIEW_SECONDS = 30;
 
 /** One-second encoder margin; the backend checks at least 30 decoded seconds. */
 export const MIN_CAPTURE_SECONDS = 31;
+
+/** Use decoded duration for review eligibility wherever a take is presented or submitted. */
+export const isReviewableTake = (durationSec: number): boolean =>
+  Number.isFinite(durationSec) && durationSec >= MIN_REVIEW_SECONDS;

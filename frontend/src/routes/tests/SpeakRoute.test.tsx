@@ -9,6 +9,7 @@ import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
 import { queryKeys } from "@/lib/query/queryClient";
 import { draftAdapterFixture, savedDraftFixture } from "@/test/draftAdapterFixture";
 import { desktopBridge } from "@/lib/runtime/desktopBridge";
+import { DraftStoreError } from "@/lib/state/draftStore";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 
@@ -137,6 +138,19 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
     expect(adapter.discard).not.toHaveBeenCalled();
     expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac");
+  });
+
+  it("keeps a recovered short take below the shared review threshold", async () => {
+    const saved = savedDraftFixture();
+    saved.take = { ...saved.take!, durationSec: 1 };
+    const adapter = draftAdapterFixture([saved]);
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await screen.findByTestId("speak.recording_status");
+    await waitFor(() => expect(store.getState().recording.status).toBe("idle"));
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds");
+    expect(screen.getByTestId("speak.submit")).toBeDisabled();
+    expect(screen.queryByTestId("speak.recording_ready_checkpoint")).not.toBeInTheDocument();
   });
 
   it("blocks Submit during a replacement recording while keeping Stop usable", async () => {
@@ -303,7 +317,7 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
     fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
-    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Could not save locally"));
+    await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be kept for recovery"));
     const download = screen.getByTestId("speak.download_recording");
     expect(download).toHaveAttribute("download", "attempt.wav");
     let allowed = false;
@@ -338,14 +352,14 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
     fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
-    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Could not save locally"));
+    await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be kept for recovery"));
     fireEvent.click(screen.getByTestId("speak.remove_recording"));
     await waitFor(() => expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "saved.wav"));
     expect(adapter.discard).not.toHaveBeenCalled();
     expect(adapter.loadTake).toHaveBeenCalledTimes(2);
   });
 
-  it("recreates setup before recording after a discarded take's setup save fails", async () => {
+  it("records after a setup save fails and retries local storage after capture", async () => {
     const saved = savedDraftFixture();
     saved.take!.inputMethod = "record";
     const adapter = draftAdapterFixture([saved]);
@@ -365,15 +379,13 @@ describe("Speak route", () => {
     expect(adapter.saveTake).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("speak.record_start"));
     await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledTimes(2));
-    expect(getUserMedia).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("speak.record_start"));
-    await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
-    expect(adapter.saveSetup.mock.invocationCallOrder[2]).toBeLessThan(getUserMedia.mock.invocationCallOrder[0]);
     fireEvent.click(await screen.findByTestId("speak.record_stop"));
+    await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
     const [createdSetup, recordedFile] = adapter.saveTake.mock.calls[0];
-    expect(recordedFile.lastModified).toBeGreaterThanOrEqual(createdSetup.createdAt);
+    expect(createdSetup).toMatchObject({ speakerId: "alex" });
+    expect(recordedFile.lastModified).toBeGreaterThan(0);
     expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac");
   });
 
@@ -395,12 +407,14 @@ describe("Speak route", () => {
   it("does not persist or label a take shorter than the review minimum", async () => {
     const adapter = draftAdapterFixture();
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 1 }); });
-    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.record_start"));
     fireEvent.click(await screen.findByTestId("speak.record_stop"));
     await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
     expect(adapter.saveTake).not.toHaveBeenCalled();
     expect(screen.getByTestId("speak.recording_status")).not.toHaveTextContent("Saved on this Mac");
+    expect(store.getState().recording.status).toBe("idle");
+    expect(screen.getByTestId("speak.submit")).toBeDisabled();
   });
 
   it("shows an editable, clearable retry goal before recording", async () => {
@@ -568,7 +582,7 @@ describe("Speak route", () => {
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null });
     stopTrack.mockClear();
     FakeMediaRecorder.instances = [];
-    FakeMediaRecorder.isTypeSupported.mockClear();
+    FakeMediaRecorder.isTypeSupported.mockReset().mockImplementation(type => type === "audio/webm;codecs=opus");
     getUserMedia.mockResolvedValue({
       getTracks: () => [{ stop: stopTrack }],
     } as unknown as MediaStream);
@@ -769,6 +783,22 @@ describe("Speak route", () => {
     expect(screen.queryByTestId("speak.submit")).not.toBeInTheDocument();
   });
 
+  it("shows a localized decoder failure from the assessment worker", async () => {
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "it", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await screen.findByTestId("speak.cancel_assessment");
+    act(() => { queryClient.setQueryData(queryKeys.assessment("asmt-1"), {
+      assessment_id: "asmt-1", status: "failed", phase: "failed", last_phase: "analyzing_audio", progress: 1,
+      error: { code: "media_decode_error", detail: "English decoder exception" },
+    }); });
+    await waitFor(() => expect(screen.getByTestId("speak.status_panel")).toHaveTextContent("Impossibile decodificare questo file audio"));
+    expect(screen.getByTestId("speak.status_panel")).not.toHaveTextContent("English decoder exception");
+    expect(screen.getByTestId("speak.status_panel")).not.toHaveTextContent("backend non disponibile");
+  });
+
   it("keeps a cancelled assessment resumable while its provider request finishes", async () => {
     mockedCreateAssessment.mockResolvedValueOnce({ assessment_id: "asmt-1", status: "queued" })
       .mockRejectedValueOnce(new ApiClientError(409, { code: "runtime_error", detail: "A prior provider request is still finishing." }))
@@ -888,7 +918,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledWith(expect.anything(), "assessing", expect.objectContaining({ assessmentId: "asmt-1" })));
   });
 
-  it("never uploads when the local receipt cannot be committed", async () => {
+  it("uploads and assesses once when the local upload receipt cannot be committed", async () => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
     adapter.markSubmission.mockRejectedValueOnce(new Error("disk full"));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
@@ -896,8 +926,9 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledOnce());
-    expect(mockedUploadAudio).not.toHaveBeenCalled();
-    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be kept for recovery");
   });
 
   it("never posts when a receipt write resolves without a saved draft", async () => {
@@ -912,7 +943,7 @@ describe("Speak route", () => {
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
   });
 
-  it("never submits an assessment when its receipt write fails", async () => {
+  it("submits once when the assessment receipt write fails", async () => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
     adapter.markSubmission.mockImplementation(async (draft, status, submission) => {
       if (status === "assessment_uncertain") throw new Error("disk unavailable");
@@ -924,10 +955,10 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledWith(expect.anything(), "assessment_uncertain", expect.anything()));
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
-    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
   });
 
-  it("reconciles an uploaded file after its receipt write fails once", async () => {
+  it("continues after an uploaded receipt write fails without uploading twice", async () => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
     let failUploaded = true;
     adapter.markSubmission.mockImplementation(async (draft, status, submission) => {
@@ -949,16 +980,10 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledWith(expect.anything(), "uploaded", expect.anything()));
-    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
-    expect(mockedUploadAudio).toHaveBeenCalledOnce();
-    expect(mockedCreateAssessment).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
-    expect(apiClient.getUploadByRequest).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ sha256: expect.any(String) }));
     const uploaded = adapter.markSubmission.mock.calls.filter(([, status]) => status === "uploaded");
-    expect(uploaded).toHaveLength(2);
-    expect(uploaded[1][2]).toMatchObject({ uploadRequestId: uploaded[0][2].uploadRequestId, audioId: "audio-1" });
+    expect(uploaded).toHaveLength(1);
   });
 
   it("keeps the take and uses a new ID after a confirmed sharing-route rejection", async () => {
@@ -1071,7 +1096,7 @@ describe("Speak route", () => {
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
   });
 
-  it("leaves saving state after a pre-submit save error and succeeds on explicit retry", async () => {
+  it("continues assessment when pre-submit local save fails", async () => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValueOnce(new Error("disk unavailable"));
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
@@ -1081,11 +1106,81 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+    expect(adapter.saveTake).toHaveBeenCalledOnce();
+  });
+
+  it("keeps unexpected submit exceptions out of the localized UI", async () => {
+    mockedUploadAudio.mockRejectedValueOnce(new Error("RAW INTERNAL EXCEPTION"));
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "it", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
-    expect(mockedUploadAudio).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Si è verificato un errore"));
+    expect(screen.queryByText("RAW INTERNAL EXCEPTION")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["audio.mp4", "video/mp4"], ["audio.m4a", "audio/x-m4a"],
+    ["audio.m4a", 'audio/mp4; codecs="mp4a.40.2"'], ["audio.wav", "audio/x-wav"],
+    ["audio.aiff", "audio/x-aiff"], ["audio.m4a", ""], ["audio.caf", ""],
+  ])("submits a selected %s reported as %s even without a recovery receipt", async (name, type) => {
+    const adapter = draftAdapterFixture();
+    adapter.saveTake.mockRejectedValue(new DraftStoreError(name.endsWith(".caf") ? "format_caf" : "storage", "raw draft error"));
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "it", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], name, { type })] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
-    expect(adapter.saveTake).toHaveBeenCalledTimes(2);
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+    expect(screen.queryByText("raw draft error")).not.toBeInTheDocument();
+    expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent(name.endsWith(".caf")
+      ? "Convertilo in WAV" : "La valutazione può continuare");
+  });
+
+  it("submits a WebKit MP4 recording when local recovery fails", async () => {
+    const adapter = draftAdapterFixture();
+    adapter.saveTake.mockRejectedValue(new DraftStoreError("format", "raw recording MIME error"));
+    FakeMediaRecorder.isTypeSupported.mockImplementation(type => type === "audio/mp4");
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "it", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByTestId("speak.record_start"));
+    fireEvent.click(await screen.findByTestId("speak.record_stop"));
+    await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toBeVisible());
+    expect(FakeMediaRecorder.instances[0].mimeType).toBe("audio/mp4");
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+    expect(screen.queryByText("raw recording MIME error")).not.toBeInTheDocument();
+  });
+
+  it("clears a stale CAF recovery warning as soon as a new file is selected", async () => {
+    const adapter = draftAdapterFixture();
+    adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("format_caf", "raw CAF error"));
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "it", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "take.caf")] } });
+    expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("Convertilo in WAV");
+    fireEvent.click(screen.getByRole("button", { name: "Conserva questo file come registrazione locale" }));
+    await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("Convertilo in WAV"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "take.wav", { type: "audio/x-wav" })] } });
+    await waitFor(() => expect(screen.queryByTestId("speak.local_recovery_notice")).not.toBeInTheDocument());
+    expect(screen.queryByText(/Convertilo in WAV/)).not.toBeInTheDocument();
+  });
+
+  it("warns before leaving with a selected upload that has no recovery copy", async () => {
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "it", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
   });
 
   it("replays frozen label, notes, model and retry origin with the same ID after restart", async () => {
@@ -1197,8 +1292,8 @@ describe("Speak route", () => {
   });
 
   it.each([
-    ["network failure", new TypeError("Failed to fetch"), "Failed to fetch"],
-    ["request timeout", new DOMException("The request timed out", "AbortError"), "The request timed out"],
+    ["network failure", new TypeError("Failed to fetch"), "Could not reach the assessment service"],
+    ["request timeout", new DOMException("The request timed out", "AbortError"), "The assessment request timed out"],
   ])("reports a %s while retaining the active job and Cancel", async (_scenario, error, detail) => {
     const { queryClient, store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
@@ -1551,6 +1646,7 @@ describe("Speak route", () => {
   });
 
   it("requires reattaching a local file after Speak unmounts", async () => {
+    vi.stubGlobal("confirm", vi.fn(() => true));
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
@@ -1565,7 +1661,8 @@ describe("Speak route", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "How scores work" }));
     expect(await screen.findByRole("heading", { name: "Understand your feedback" })).toBeVisible();
-    fireEvent.click(screen.getByRole("link", { name: "Speak" }));
+    fireEvent.click(screen.getByRole("link", { name: "Practice" }));
+    fireEvent.click(await screen.findByTestId("home.resume"));
 
     const statusPanel = await screen.findByTestId("speak.status_panel");
     expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(
@@ -1586,7 +1683,7 @@ describe("Speak route", () => {
       await screen.findByRole("button", { name: "Stop recording" });
       clock.mockReturnValue(100_000 + duration * 1000);
       fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-      await waitFor(() => expect(store.getState().recording.status).toBe("ready"));
+      await waitFor(() => expect(store.getState().recording.status).toBe(duration < 31 ? "idle" : "ready"));
       const submit = screen.getByTestId("speak.submit");
       if (duration < 31) expect(submit).toBeDisabled();
       else await waitFor(() => expect(submit).toBeEnabled());

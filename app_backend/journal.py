@@ -409,7 +409,7 @@ class Journal:
                 assets = {}
                 for value in self._strings(report):
                     path = Path(value)
-                    if not path.is_absolute() and path.suffix.lower() in {'.wav', '.mp3', '.webm', '.ogg', '.m4a', '.mp4', '.flac'}:
+                    if not path.is_absolute() and path.suffix.lower() in {'.wav', '.mp3', '.webm', '.ogg', '.opus', '.m4a', '.mp4', '.aac', '.flac', '.aiff', '.aif'}:
                         path = self.config.app_data.reports_dir / path
                     roots = (self.config.app_data.recordings_dir, self.config.app_data.uploads_dir)
                     if path.is_absolute() and any(path.resolve().is_relative_to(root.resolve()) for root in roots):

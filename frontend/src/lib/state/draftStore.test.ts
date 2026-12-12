@@ -2,7 +2,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopDraftStoreBridge, SavedDraft } from "@/lib/runtime/desktopBridge";
 import { buildSessionDraft } from "./sessionDraft";
-import { createDraftStoreAdapter, DraftStoreError } from "./draftStore";
+import { createDraftStoreAdapter, DraftStoreError, normalizeTakeMime } from "./draftStore";
 
 const ID = "a".repeat(32);
 const MEDIA = "b".repeat(32);
@@ -26,6 +26,28 @@ const bridge = (): DesktopDraftStoreBridge => ({
   markSubmission: vi.fn().mockResolvedValue(base()),
   discard: vi.fn().mockResolvedValue(undefined),
   expire: vi.fn().mockResolvedValue(0),
+});
+
+describe("take MIME normalization", () => {
+  it.each([
+    ["take.m4a", "audio/x-m4a", "audio/mp4"], ["take.mp4", "video/mp4", "audio/mp4"],
+    ["take.aac", "audio/aac", "audio/aac"], ["take.wav", "audio/x-wav", "audio/wav"],
+    ["take.aif", "audio/x-aiff", "audio/aiff"], ["take.aiff", "audio/x-aiff", "audio/aiff"],
+    ["take.mp3", "audio/mpeg", "audio/mpeg"], ["take.ogg", "audio/ogg", "audio/ogg"],
+    ["take.opus", "audio/ogg", "audio/ogg"], ["take.webm", "video/webm", "audio/webm"],
+    ["take.flac", "audio/flac", "audio/flac"],
+    ["recording.m4a", ' AUDIO/MP4 ; codecs="mp4a.40.2" ', "audio/mp4"],
+    ["recording.webm", ' Audio/WebM ; codecs="opus" ', "audio/webm"],
+    ["take.m4a", "audio/m4a", "audio/mp4"], ["take.wav", "audio/vnd.wave", "audio/wav"],
+    ["take.wav", "audio/wave", "audio/wav"], ["take.flac", "audio/x-flac", "audio/flac"],
+    ["take.aac", "audio/x-aac", "audio/aac"], ["take.mp3", "audio/mp3", "audio/mpeg"],
+    ["take.ogg", "application/ogg", "audio/ogg"],
+    ["take.m4a", "", "audio/mp4"], ["take.wav", "application/octet-stream", "audio/wav"],
+    ["take.caf", "", "audio/x-caf"], ["take.caf", "audio/x-caf", "audio/x-caf"],
+    ["take.xyz", "audio/unknown", ""],
+  ])("%s reported as %s becomes %s", (name, type, canonical) => {
+    expect(normalizeTakeMime(type, name)).toBe(canonical);
+  });
 });
 
 describe("desktop draft adapter", () => {
@@ -135,6 +157,13 @@ describe("desktop draft adapter", () => {
     vi.mocked(fake.beginTake).mockRejectedValue(new Error("Invalid take metadata"));
     await expect(createDraftStoreAdapter(fake).saveTake(base(), new File(["a"], "take.mp3", { type: "audio/mp3" }), 8, "upload"))
       .rejects.toMatchObject({ kind: "format" });
+  });
+
+  it("reports unsupported CAF separately before starting native storage", async () => {
+    const fake = bridge();
+    await expect(createDraftStoreAdapter(fake).saveTake(base(), new File(["audio"], "take.caf"), 8, "upload"))
+      .rejects.toMatchObject({ kind: "format_caf" });
+    expect(fake.beginTake).not.toHaveBeenCalled();
   });
 
   it("rejects filenames over the native UTF-8 byte limit before starting a transfer", async () => {

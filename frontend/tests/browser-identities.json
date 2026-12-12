@@ -236,6 +236,10 @@
       "",
       "semantic light and dark surfaces keep primary routes readable at both desktop sizes (it)"
     ],
+    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "saves synthetic .m4a without the format warning"],
+    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "saves synthetic .wav without the format warning"],
+    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "saves synthetic .mp4 without the format warning"],
+    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "records a WebKit take and submits it for assessment"],
     ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "save, reload, resume, then explicit submit"],
     ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "discard deletes only the local draft without uploading"],
     ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "lost assessment response reconciles after restart and clears only on a completed report"],
