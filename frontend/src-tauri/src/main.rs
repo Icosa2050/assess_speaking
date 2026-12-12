@@ -2,6 +2,7 @@
 mod desktop;
 mod draft_store;
 mod support;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 use tauri::{webview::PageLoadEvent, Manager};
@@ -48,6 +49,14 @@ fn log_startup_issue(message: &str) {
 
 fn page_loaded(receiver: &mpsc::Receiver<()>, timeout: Duration) -> bool {
     receiver.recv_timeout(timeout).is_ok()
+}
+
+#[derive(Default)]
+struct MainWindowRevealable(AtomicBool);
+
+impl MainWindowRevealable {
+    fn mark(&self) { self.0.store(true, Ordering::Release); }
+    fn is_ready(&self) -> bool { self.0.load(Ordering::Acquire) }
 }
 
 const DRAFT_BRIDGE_JS: &str = r#"({
@@ -99,12 +108,28 @@ fn main() {
     // as twice as many RGBA pixels. Do not install that Windows-style icon.
     #[cfg(target_os = "macos")]
     context.set_default_window_icon(None);
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Reject a second process before it creates a loading window. The backend
+    // flock remains a separate guard against concurrent access to user data.
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        // A loaded main window may be hidden by Cmd-H. The startup path marks it
+        // revealable only after page load or the existing bounded timeout.
+        let ready_main = app.state::<MainWindowRevealable>().is_ready()
+            .then(|| app.get_webview_window("main")).flatten();
+        if let Some(window) = ready_main.or_else(|| app.get_webview_window("loading")) {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }));
+    let app = builder
         .invoke_handler(tauri::generate_handler![confirm_draft_action, support::save_support_bundle, support::save_learner_backup, support::draft_support_email,
             draft_store::draft_list, draft_store::draft_recovery_ids, draft_store::draft_save_setup, draft_store::draft_replace_setup, draft_store::draft_detach_retry, draft_store::draft_import_legacy_brief, draft_store::draft_begin_take,
             draft_store::draft_write_take_chunk, draft_store::draft_abort_take, draft_store::draft_abort_take_for_draft, draft_store::draft_finish_take, draft_store::draft_load_take_chunk,
             draft_store::draft_mark_submission, draft_store::draft_discard, draft_store::draft_expire])
         .manage(Mutex::new(None::<desktop::BackendOwner>))
+        .manage(MainWindowRevealable::default())
         .manage(draft_store::unopened_store())
         .setup(|app| {
             let (loading_loaded, loading_signal) = mpsc::channel();
@@ -138,9 +163,12 @@ fn main() {
                                 matches!((url.scheme(), url.host_str()), ("tauri", Some("localhost")) | ("http", Some("tauri.localhost")) | ("https", Some("tauri.localhost")))
                                     || cfg!(debug_assertions) && url.host_str() == Some("127.0.0.1") && url.port() == Some(4173)
                             }).visible(false).on_page_load(move |window, payload| {
-                                if payload.event() == PageLoadEvent::Finished && window.show().is_ok() {
-                                    let _ = main_loaded.send(());
-                                    if let Some(loading) = window.app_handle().get_webview_window("loading") { let _ = loading.close(); }
+                                if payload.event() == PageLoadEvent::Finished {
+                                    window.app_handle().state::<MainWindowRevealable>().mark();
+                                    if window.show().is_ok() {
+                                        let _ = main_loaded.send(());
+                                        if let Some(loading) = window.app_handle().get_webview_window("loading") { let _ = loading.close(); }
+                                    }
                                 }
                             }).initialization_script(&bridge(&runtime)).build());
                         match result {
@@ -150,6 +178,7 @@ fn main() {
                                     if !page_loaded(&main_signal, Duration::from_secs(8)) {
                                         log_startup_issue("Main page did not finish in 8 seconds; revealing the main window");
                                         if let Some(main) = fallback_handle.get_webview_window("main") {
+                                            fallback_handle.state::<MainWindowRevealable>().mark();
                                             if main.show().is_ok() {
                                                 if let Some(loading) = fallback_handle.get_webview_window("loading") { let _ = loading.close(); }
                                             } else {
@@ -209,5 +238,13 @@ mod tests {
         assert!(!page_loaded(&receiver, Duration::ZERO));
         drop(sender);
         assert!(!page_loaded(&receiver, Duration::ZERO));
+    }
+
+    #[test]
+    fn hidden_main_is_revealable_only_after_page_load_or_timeout() {
+        let state = MainWindowRevealable::default();
+        assert!(!state.is_ready());
+        state.mark();
+        assert!(state.is_ready());
     }
 }

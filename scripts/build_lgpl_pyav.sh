@@ -45,7 +45,9 @@ FLAGS=(
   '--enable-encoder=flac' '--enable-muxer=flac'
   '--enable-filter=abuffer,abuffersink,aformat,aresample'
 )
-printf '%s\n' "${FLAGS[@]}" > "$WORK/configure-flags.txt"
+# Keep the recorded recipe independent of the checkout path. The actual build
+# still configures FFmpeg with the writable installation directory above.
+printf '%s\n' "--prefix=<FFMPEG_INSTALL_PREFIX>" "${FLAGS[@]:1}" > "$WORK/configure-flags.txt"
 cd "$WORK/ffmpeg-$FFMPEG_VERSION"
 ./configure "${FLAGS[@]}"
 make -j "$(sysctl -n hw.ncpu)"
