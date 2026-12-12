@@ -211,6 +211,11 @@ export const HistoryDetailPanel = ({
         })}
       </p>
       <HistoryDetailDigest locale={locale} summary={summary} translate={translate} />
+      {summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null && (
+        <p role="status" data-testid="history-coaching-unavailable" style={{ margin: 0, color: "var(--color-warning)", fontWeight: 700 }}>
+          {translate("review.coaching_unavailable_completed")}
+        </p>
+      )}
       <WarningsPanel
         failedGates={summary.failedGates}
         requiresHumanReview={summary.requiresHumanReview}
