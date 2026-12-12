@@ -175,7 +175,7 @@ describe("journal recovery visibility", () => {
     expect(screen.getByText(/Saved history and media remain/)).toBeVisible();
     expect(startFreshJournal).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", {name: "Start a fresh journal?"})).toBeVisible();
-    expect(document.activeElement).toBe(screen.getByRole("button", {name: "Cancel and keep current state"}));
+    await waitFor(() => expect(screen.getByRole("button", {name: "Cancel and keep current state"})).toHaveFocus());
     expect(screen.getByText(/Kept: saved reports, history, recordings, uploads, archived attempts, and existing backup ZIPs/)).toBeVisible();
     expect(screen.getByText(/A new recovery journal replaces the active damaged journal/)).toBeVisible();
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-describedby", "fresh-dialog-consequences");
@@ -187,7 +187,7 @@ describe("journal recovery visibility", () => {
     fireEvent.click(screen.getByRole("button", {name: "Confirm: start fresh"}));
     await waitFor(() => expect(startFreshJournal).toHaveBeenCalledOnce());
     expect(await screen.findByText(t("journal.fresh_done"))).toBeVisible();
-    expect(document.activeElement).toBe(screen.getByText(t("journal.fresh_done")));
+    await waitFor(() => expect(screen.getByText(t("journal.fresh_done"))).toHaveFocus());
     expect(store.getState().draft.coachingGoal).toBe("Add a closing sentence");
     expect(store.getState().draft.retryOfSessionId).toBe("first");
   });
@@ -224,7 +224,7 @@ describe("journal recovery visibility", () => {
     fireEvent.click(check);
     await waitFor(() => expect(status).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(check).toBeEnabled());
-    expect(check).toHaveFocus();
+    await waitFor(() => expect(check).toHaveFocus());
     expect(fresh).toBeDisabled();
   });
 
@@ -269,7 +269,7 @@ describe("journal recovery visibility", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("A fresh journal was started");
     expect(screen.getByRole("alert")).toHaveTextContent("Status offline");
     expect(screen.getByTestId("journal-state")).not.toHaveTextContent("Journal damaged");
-    expect(document.activeElement).toHaveAttribute("id", "journal-error");
+    await waitFor(() => expect(document.getElementById("journal-error")).toHaveFocus());
   });
 
   it("reconciles a lost fresh-start reply when the backend confirms this request", async () => {
