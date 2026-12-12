@@ -1,20 +1,61 @@
 import { expect, test as base, type Page, type TestInfo } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { capture, downloadRecording, playAndSeek, retainJson, sha256 } from "./workflowEvidence";
 import type { AssessmentStatusResponse, JsonRecord } from "../../src/lib/api/types";
 
+type LiveLanguage = "en" | "it";
+type LiveGoal = "B1" | "B2" | "C1";
+
+const englishClosing = "This experience taught me that small details matter when people try to understand each other. I listened carefully, asked questions when I was confused, and wrote down useful words at the end of the day. I still make mistakes when I speak quickly, but I want to improve. Next time I will explain my ideas more clearly and give examples so other people can follow my story.";
+const italianClosing = "Questa esperienza mi ha insegnato che i piccoli dettagli contano quando le persone cercano di capirsi. Ho ascoltato con attenzione, ho fatto domande quando non capivo e ho scritto alcune parole utili alla fine della giornata. Faccio ancora errori quando parlo troppo in fretta, ma voglio migliorare. La prossima volta spiegherò le mie idee con più chiarezza e darò esempi semplici.";
+
+// Text is stored in the repository; macOS voice output exists only during an opt-in live test.
+const liveSpeech: Record<LiveLanguage, Record<LiveGoal, string>> = {
+  en: {
+    B1: `Last summer I go to Rome with my cousin. We stay in a small hotel near the station. On the first morning there was many people in the street. I buyed two tickets for the museum. We walked through the old city and I took many photos. In the afternoon it started to rain, so we went into a cafe and ordered soup. The next day we visited a park, talked with a local guide, and watched the sunset. I liked the food and the buildings very much. ${englishClosing}`,
+    B2: `Working from home have changed how my team plans our week. Last month we decides to meet online every morning. There was many messages, and sometimes I did not understood the task. I prepared a quiet desk and wrote notes after each call. One colleague preferred the office because discussions were easier there. Another colleague liked working from home because she could spend less time on trains. We compared the two options and agreed to meet in person twice a week. ${englishClosing}`,
+    C1: `During a public meeting about digital platforms, the moderator ask everyone to explain their view. There was many opinions about privacy and free speech. Some participants says that public rules should be stricter, while others wanted people to decide for themselves. I tried to explain why clear information matters before anyone agrees to share personal data. The discussion became lively, but most speakers listened respectfully. At the end we wrote down the points we agreed on and the questions we still needed to answer. ${englishClosing}`,
+  },
+  it: {
+    B1: `L'estate scorsa ho andato a Roma con mia cugina. Abbiamo dormito in un piccolo albergo vicino alla stazione. La prima mattina c'era tante persone per strada e abbiamo camminato nel centro. Ho comprato due gelato e poi ho prenduto molte fotografie davanti al museo. Nel pomeriggio ha iniziato a piovere, quindi siamo entrati in un bar e abbiamo ordinato una zuppa. Il giorno dopo abbiamo visitato un parco, parlato con una guida e guardato il tramonto. Mi sono piaciuti il cibo e gli edifici. ${italianClosing}`,
+    B2: `Da un anno lavoro da casa insieme al mio gruppo. La settimana scorsa io ha partecipato a molte riunioni online. C'era tante persone nelle chiamate e qualche volta non capivo le istruzioni. I miei colleghi scrive messaggi durante il giorno e io rispondo quando finisco un compito. Una collega preferisce l'ufficio perché può parlare con tutti più facilmente. Un altro collega preferisce casa perché perde meno tempo sui treni. Abbiamo deciso di incontrarci di persona due volte alla settimana. ${italianClosing}`,
+    C1: `Durante un dibattito pubblico sulle piattaforme digitali, il moderatore hanno chiesto a tutti di spiegare la propria opinione. C'era tante persone con idee diverse sulla privacy e sulla libertà di parola. Alcuni partecipanti dice che servono regole più chiare, mentre altri volevano lasciare più scelta agli utenti. Ho spiegato perché le informazioni devono essere comprensibili prima che una persona condivida i suoi dati. La discussione è diventata vivace, ma quasi tutti hanno ascoltato con rispetto. Alla fine abbiamo scritto le questioni ancora aperte. ${italianClosing}`,
+  },
+};
+
 // Per-test Chromium capture sources allow English/Italian WAVs to exercise real MediaRecorder.
-const test = base.extend<{ speechFile: string; speechPage: Page }>({
+const test = base.extend<{ speechFile: string; speechSample: string; speechPage: Page }>({
   speechFile: ["", { option: true }],
-  speechPage: async ({ playwright, baseURL, locale, speechFile }, use, testInfo) => {
+  speechSample: async ({ speechFile, locale }, use) => {
+    if (!speechFile || process.platform !== "darwin") { await use(speechFile); return; }
+    // Checked-in CEFR WAVs are shorter than the backend's 30-second minimum.
+    // Generate speech only for this run, and remove both voice-output files afterward.
+    const goal = path.basename(path.dirname(speechFile)) as LiveGoal;
+    const language = locale as LiveLanguage;
+    const script = liveSpeech[language]?.[goal];
+    if (!script) throw new Error(`Missing synthetic live speech for ${language} ${goal}`);
+    const directory = mkdtempSync(path.join(tmpdir(), "vostavo-live-speech-"));
+    const aiff = path.join(directory, "speech.aiff");
+    const wav = path.join(directory, "speech.wav");
+    try {
+      execFileSync("/usr/bin/say", ["-v", language === "it" ? "Alice" : "Samantha", "-r", "120", "-o", aiff, script], { timeout: 30_000 });
+      execFileSync("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16@16000", aiff, wav], { timeout: 30_000 });
+      const durationSec = (statSync(wav).size - 44) / 32_000;
+      if (durationSec < 35) throw new Error(`Synthetic live speech is only ${durationSec.toFixed(1)} seconds; 35 seconds required`);
+      await use(wav);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  },
+  speechPage: async ({ playwright, baseURL, locale, speechSample }, use, testInfo) => {
     const browser = await playwright.chromium.launch({ headless: true, args: [
       // Decode/play against Chromium's null output sink on headless Macs.
       // Playback time and seeking remain asserted; microphone capture is real.
       "--disable-audio-output",
       "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
-      ...(speechFile ? [`--use-file-for-fake-audio-capture=${speechFile}%noloop`] : []),
+      ...(speechSample ? [`--use-file-for-fake-audio-capture=${speechSample}%noloop`] : []),
     ] });
     const context = await browser.newContext({ baseURL, locale, permissions: ["microphone"], acceptDownloads: true });
     try { await use(await context.newPage()); }
@@ -135,12 +176,13 @@ test(`${providerName} setup discovers the installed model and saves its connecti
 
 for (const language of ["en", "it"] as const) {
   test.describe(language, () => {
+    test.skip(process.platform !== "darwin", "Opt-in speech generation requires macOS say and afconvert");
     test.use({ locale: language });
     for (const item of cases) {
       test.describe(item.goal, () => {
-      const sample = path.join(root, "samples/cefr", language, item.goal, item.file);
-      test.use({ speechFile: sample });
-      test(`${language} ${item.goal}: real Whisper + ${providerName} feedback${allowGuardedFallback ? " or guarded validation fallback" : ""}, saved history${item.goal === "B1" ? " and retry" : ""}`, async ({ speechPage: page, request }, testInfo) => {
+      const fixtureSample = path.join(root, "samples/cefr", language, item.goal, item.file);
+      test.use({ speechFile: fixtureSample });
+      test(`${language} ${item.goal}: real Whisper + ${providerName} feedback${allowGuardedFallback ? " or guarded validation fallback" : ""}, saved history${item.goal === "B1" ? " and retry" : ""}`, async ({ speechPage: page, speechSample: sample, request }, testInfo) => {
         expect(path.basename(testInfo.config.configFile || "")).toBe("playwright.ollama.config.ts");
         const modelsResponse = await request.get(`${endpoint}/models`);
         expect(modelsResponse.ok(), `${providerName} must be running`).toBeTruthy();
@@ -171,11 +213,12 @@ for (const language of ["en", "it"] as const) {
             // Change runtime through the UI while preserving the retry draft in memory.
             await saveSettings(page, language, selectedModel, selectedWhisper);
             await capture(page, testInfo, "changed-analysis-settings");
-            await page.locator('a[href="/speak"]').click();
+            await page.getByTestId("settings.return").click();
+            await expect(page).toHaveURL(/\/speak$/);
             await page.getByTestId("speak.input_mode_record").click();
             await page.getByTestId("speak.record_start").click();
             await expect(page.getByTestId("speak.record_stop")).toBeVisible();
-            // This is real elapsed MediaRecorder input, supplied by the tracked WAV, not a beep.
+            // This is real elapsed MediaRecorder input, supplied by the generated WAV, not a beep.
             const sampleDuration = (readFileSync(sample).length - 44) / 32000;
             await page.waitForTimeout((sampleDuration + 1) * 1000);
             await page.getByTestId("speak.record_stop").click();
