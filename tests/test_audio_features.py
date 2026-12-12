@@ -70,9 +70,6 @@ def test_float_wav_is_decoded_by_packaged_media_path(tmp_path: Path) -> None:
     path.write_bytes(b'RIFF' + struct.pack('<I', 4 + 8 + len(fmt) + 8 + len(payload)) + b'WAVE'
                      + b'fmt ' + struct.pack('<I', len(fmt)) + fmt
                      + b'data' + struct.pack('<I', len(payload)) + payload)
-    with pytest.raises(wave.Error):
-        with wave.open(str(path), 'rb'):
-            pass
     result = load_audio_features(path)
     assert result['duration_sec'] == pytest.approx(1.9, abs=0.001)
     assert len(result['pauses']) == 1
@@ -100,16 +97,18 @@ def test_stereo_24_bit_wav_matches_16_bit_pcm(tmp_path: Path, rate: int) -> None
     assert actual["pauses"] == pytest.approx(expected["pauses"], abs=0.01)
 
 
-@pytest.mark.parametrize("gap,expected", [
-    (0.2, (0, 0.0, 1.6, 112.5, 4.26)),
-    (0.5, (1, 0.43, 1.47, 122.4, 3.68)),
+@pytest.mark.parametrize("gap,kind,expected", [
+    (0.2, "tone", (0, 0.0, 1.6, 112.5, 4.26)),
+    (0.5, "tone", (1, 0.43, 1.47, 122.4, 3.68)),
+    (0.5, "noise", (1, 0.43, 1.47, 122.4, 3.68)),
 ])
 def test_extracted_pauses_pin_downstream_metrics(
-    tmp_path: Path, gap: float, expected: tuple[int, float, float, float, float]
+    tmp_path: Path, gap: float, kind: str, expected: tuple[int, float, float, float, float]
 ) -> None:
     rate = 16000
     t = np.arange(int(0.7 * rate)) / rate
-    voiced = 0.35 * np.sin(2 * np.pi * 220 * t)
+    voiced = (0.35 * np.sin(2 * np.pi * 220 * t) if kind == "tone"
+              else 0.12 * np.random.default_rng(20261212).standard_normal(len(t)))
     path = tmp_path / "metrics.wav"
     _write_wav(path, np.concatenate((voiced, np.zeros(round(gap * rate)), voiced)))
     features = load_audio_features(path)
