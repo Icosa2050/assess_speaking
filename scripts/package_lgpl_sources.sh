@@ -23,7 +23,7 @@ cp "$WORK/av-14.2.0/LICENSE.txt" "$STAGE/PyAV-BSD-LICENSE.txt"
 printf '%s\n' 'FFmpeg 7.1.1 and PyAV 14.2.0 are unmodified upstream source releases.' \
   'Extract this archive and run scripts/build_lgpl_pyav.sh .build-macos/lgpl-pyav /path/to/python3.12.11 on macOS arm64 with uv installed.' \
   'The pinned source tarballs are included under .build-macos/lgpl-pyav/sources, so the script does not download FFmpeg or PyAV source again.' \
-  'configure-flags.txt records the flags used for the distributed FFmpeg libraries.' \
+  'configure-flags.txt records the flags used for the distributed FFmpeg libraries; replace <FFMPEG_INSTALL_PREFIX> with a local installation directory when rebuilding.' \
   > "$STAGE/README.txt"
 # Stable bytes matter: the notice embeds this archive's SHA-256, including on retries.
 chmod -R u=rwX,go=rX "$STAGE"

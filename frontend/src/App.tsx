@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { SavedLocale } from "@/components/shell/SavedLocale";
 import { AppShell } from "@/components/shell/AppShell";
+import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator, resolveUiLocale } from "@/lib/i18n";
 import { isPracticePath } from "@/lib/navigation";
@@ -144,6 +145,8 @@ export const AppFrame = () => {
   }, [currentRoute.title, locale]);
 
   return (
+    <>
+    <LocalDraftConfirmation locale={locale} />
     <Routes>
       <Route
         element={
@@ -173,6 +176,7 @@ export const AppFrame = () => {
         element={<Navigate replace to="/" />}
       />
     </Routes>
+    </>
   );
 };
 

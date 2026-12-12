@@ -124,17 +124,25 @@ const expectDecorativeIcon = (element: HTMLElement) => {
   expect(element.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
 };
 
+const acceptDraftConfirmation = async () => {
+  fireEvent.click(await screen.findByTestId("local-confirm-accept"));
+};
+
+const cancelDraftConfirmation = async () => {
+  fireEvent.click(await screen.findByTestId("local-confirm-cancel"));
+};
+
 describe("Speak route", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("retains a saved take when changing mode and cancelling replacement", async () => {
     const saved = savedDraftFixture();
     const adapter = draftAdapterFixture([saved]);
-    vi.stubGlobal("confirm", vi.fn(() => true));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac"));
     fireEvent.click(screen.getByRole("button", { name: "Record" }));
+    await cancelDraftConfirmation();
     expect(adapter.discard).not.toHaveBeenCalled();
     expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "saved.wav");
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
@@ -157,12 +165,13 @@ describe("Speak route", () => {
 
   it("blocks Submit during a replacement recording while keeping Stop usable", async () => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
-    vi.stubGlobal("confirm", vi.fn(() => true));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Record" }));
-    fireEvent.click(screen.getByTestId("speak.record_start"));
+    await acceptDraftConfirmation();
+    fireEvent.click(await screen.findByTestId("speak.record_start"));
+    await acceptDraftConfirmation();
     expect(await screen.findByTestId("speak.record_stop")).toBeEnabled();
     expect(screen.getByTestId("speak.submit")).toBeDisabled();
     fireEvent.click(screen.getByTestId("speak.submit"));
@@ -213,14 +222,15 @@ describe("Speak route", () => {
 
   it("blocks assessment Retry while a replacement recording is active", async () => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
-    vi.stubGlobal("confirm", vi.fn(() => true));
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     act(() => store.getState().setRecordingJob({ assessmentId: "asmt-1", status: "failed", error: "retry" }));
     expect(await screen.findByTestId("speak.retry_assessment")).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Record" }));
-    fireEvent.click(screen.getByTestId("speak.record_start"));
+    await acceptDraftConfirmation();
+    fireEvent.click(await screen.findByTestId("speak.record_start"));
+    await acceptDraftConfirmation();
     await screen.findByTestId("speak.record_stop");
     expect(screen.getByTestId("speak.retry_assessment")).toBeDisabled();
     fireEvent.click(screen.getByTestId("speak.retry_assessment"));
@@ -314,7 +324,6 @@ describe("Speak route", () => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValue(new Error("Disk unavailable"));
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 32 }); });
-    vi.stubGlobal("confirm", vi.fn(() => false));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
@@ -327,12 +336,11 @@ describe("Speak route", () => {
     const click = new MouseEvent("click", { bubbles: true, cancelable: true });
     download.dispatchEvent(click);
     expect(allowed).toBe(true);
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Confirm action" })).not.toBeInTheDocument();
   });
 
   it("keeps a saved take after an invalid replacement upload", async () => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
-    vi.stubGlobal("confirm", vi.fn(() => true));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "saved.wav"));
@@ -347,12 +355,12 @@ describe("Speak route", () => {
     const adapter = draftAdapterFixture([saved]);
     adapter.saveTake.mockRejectedValue(new Error("disk unavailable"));
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 32 }); });
-    vi.stubGlobal("confirm", vi.fn(() => true));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "saved.wav"));
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await acceptDraftConfirmation();
     fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
     await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be kept for recovery"));
     fireEvent.click(screen.getByTestId("speak.remove_recording"));
@@ -368,11 +376,11 @@ describe("Speak route", () => {
     adapter.saveSetup.mockRejectedValueOnce(new Error("Mac storage is unavailable"))
       .mockRejectedValueOnce(new Error("Mac storage is still unavailable"));
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 32 }); });
-    vi.stubGlobal("confirm", vi.fn(() => true));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac"));
     fireEvent.click(screen.getByTestId("speak.remove_recording"));
+    await acceptDraftConfirmation();
     await waitFor(() => expect(adapter.discard).toHaveBeenCalledWith(saved.draftId));
     await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.queryByTestId("speak.download_recording")).not.toBeInTheDocument());
@@ -1120,7 +1128,6 @@ describe("Speak route", () => {
     const adapter = draftAdapterFixture([saved]);
     let releaseLimits: (value: { max_bytes: number; available_bytes: number }) => void = () => undefined;
     vi.mocked(apiClient.getUploadLimits).mockImplementation(() => new Promise(resolve => { releaseLimits = resolve; }));
-    vi.stubGlobal("confirm", vi.fn(() => true));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
@@ -1128,6 +1135,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(apiClient.getUploadLimits).toHaveBeenCalledOnce());
     fireEvent.click(screen.getByRole("link", { name: "Practice" }));
     fireEvent.click(await screen.findByTestId("home.start_new"));
+    await acceptDraftConfirmation();
     await act(async () => releaseLimits({ max_bytes: 104857600, available_bytes: 104857600 }));
     expect(adapter.markSubmission).not.toHaveBeenCalled();
     expect(mockedUploadAudio).not.toHaveBeenCalled();
@@ -1416,7 +1424,6 @@ describe("Speak route", () => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("format_caf", "raw CAF error"));
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
-    vi.stubGlobal("confirm", vi.fn(() => true));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "it", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "take.caf")] } });
@@ -1424,6 +1431,7 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Conserva questo file come registrazione locale" }));
     await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("Convertilo in WAV"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "take.wav", { type: "audio/x-wav" })] } });
+    await acceptDraftConfirmation();
     await waitFor(() => expect(screen.queryByTestId("speak.local_recovery_notice")).not.toBeInTheDocument());
     expect(screen.queryByText(/Convertilo in WAV/)).not.toBeInTheDocument();
   });
@@ -1927,7 +1935,6 @@ describe("Speak route", () => {
   });
 
   it("requires reattaching a local file after Speak unmounts", async () => {
-    vi.stubGlobal("confirm", vi.fn(() => true));
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
@@ -1941,6 +1948,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
 
     fireEvent.click(screen.getByRole("link", { name: "How scores work" }));
+    await acceptDraftConfirmation();
     expect(await screen.findByRole("heading", { name: "Understand your feedback" })).toBeVisible();
     fireEvent.click(screen.getByRole("link", { name: "Practice" }));
     fireEvent.click(await screen.findByTestId("home.resume"));
@@ -2135,7 +2143,7 @@ describe("Speak route", () => {
 
     expect(
       await within(statusPanel).findByText(
-        "Your assessment is running via OpenRouter with model `google/gemini-3.1-pro-preview`.",
+        "Your assessment is running via OpenRouter with model google/gemini-3.1-pro-preview.",
       ),
     ).toBeVisible();
     expect(within(statusPanel).getByTestId("speak.handoff_hint")).toHaveTextContent(

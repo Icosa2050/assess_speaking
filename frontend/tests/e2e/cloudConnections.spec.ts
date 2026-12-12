@@ -207,7 +207,7 @@ test("Edit returns from Settings through Setup on save and cancel", async ({page
   await page.goto("/settings");
   await page.getByTestId("settings.connection_row_edit").click();
   await expect(page.getByTestId("runtime_connection.model")).toHaveValue("fixture-model");
-  await expect(page.getByRole("heading", {name: "Set up a provider"})).toBeFocused();
+  await expect(page.getByRole("heading", {name: "Edit provider"})).toBeFocused();
   await page.getByTestId("runtime_setup.back_home").click();
   await expect(page).toHaveURL(/\/settings$/);
   expect(saves).toBe(0);
