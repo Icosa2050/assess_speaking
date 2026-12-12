@@ -18,6 +18,8 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
+from packaging.requirements import Requirement
+
 if __package__:
     from .license_gate import assert_permitted, load_allowlist
 else:  # Called directly by the frozen-build interpreter.
@@ -48,10 +50,27 @@ def _python_licenses(info) -> list[str]:
               if value.startswith("License :: "))]
 
 
-def python_notices(lock: Path, *, allowed=None, include_text: bool = True) -> list[str]:
-    pins = re.findall(r"(?m)^([A-Za-z0-9_.-]+)==([A-Za-z0-9_.!+~-]+)\s*\\", lock.read_text())
+def _locked_python_pins(lock: Path) -> list[tuple[str, str]]:
+    pins = []
+    for line in lock.read_text().splitlines():
+        if not line or line[0].isspace() or line.startswith('#'):
+            continue
+        requirement = Requirement(line.removesuffix('\\').strip())
+        if requirement.marker is not None and not requirement.marker.evaluate():
+            continue
+        specifiers = list(requirement.specifier)
+        if len(specifiers) != 1 or specifiers[0].operator != '==':
+            raise RuntimeError(f'Python lock contains an unpinned requirement: {line}')
+        pins.append((requirement.name, specifiers[0].version))
+    return sorted(pins, key=lambda pair: pair[0].lower())
+
+
+def python_notices(lock: Path, *, allowed=None, include_text: bool = True,
+                   include_names: set[str] | None = None) -> list[str]:
     result = []
-    for name, version in sorted(pins, key=lambda pair: pair[0].lower()):
+    for name, version in _locked_python_pins(lock):
+        if include_names is not None and name.lower() not in include_names:
+            continue
         dist = metadata.distribution(name)
         if dist.version != version:
             raise RuntimeError(f"Python lock mismatch: {name} {version} != {dist.version}")
@@ -273,6 +292,7 @@ def main() -> None:
     parser.add_argument("--check-licenses", action="store_true", help="Check installed packages against locked inputs without generating notices.")
     parser.add_argument("--component", choices=("python", "npm", "rust"), action="append",
                         help="Component to check; repeat as needed (default: all).")
+    parser.add_argument("--python-lock", type=Path, default=ROOT / "packaging/requirements-macos-arm64.txt")
     parser.add_argument("--require-license-clearance", action="store_true")
     parser.add_argument("--ffmpeg-source-version", default='')
     parser.add_argument("--ffmpeg-source-archive", default='')
@@ -285,7 +305,11 @@ def main() -> None:
         allowed = load_allowlist()
         components = set(args.component or ("python", "npm", "rust"))
         if "python" in components:
-            python_notices(ROOT / "packaging/requirements-macos-arm64.txt", allowed=allowed, include_text=False)
+            production_lock = ROOT / "packaging/requirements-macos-arm64.txt"
+            runtime_names = ({name.lower() for name, _ in _locked_python_pins(production_lock)}
+                             if args.python_lock.resolve() != production_lock.resolve() else None)
+            python_notices(args.python_lock, allowed=allowed, include_text=False,
+                           include_names=runtime_names)
         if "npm" in components:
             npm_notices(ROOT / "frontend/package-lock.json", ROOT / "frontend/node_modules",
                         allowed=allowed, include_text=False)

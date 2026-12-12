@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import tempfile
 import wave
 
 import numpy as np
@@ -24,7 +25,7 @@ def _squared_samples(audio: wave.Wave_read) -> np.ndarray:
     elif width == 4:
         samples = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648
     else:
-        raise ValueError(f"Unsupported PCM WAV sample width: {width}")
+        raise wave.Error(f"Unsupported PCM WAV sample width: {width}")
     samples = samples.reshape(-1, channels)
     return np.mean(np.square(samples), axis=1)
 
@@ -58,10 +59,19 @@ def _intensity_db(squared: np.ndarray, rate: int, duration: float) -> tuple[np.n
 
 
 def load_audio_features(wav_path: Path, threshold_offset_db: float = -10.0) -> dict:
-    with wave.open(str(wav_path), "rb") as audio:
-        rate = audio.getframerate()
-        total_duration = audio.getnframes() / rate
-        squared = _squared_samples(audio)
+    try:
+        with wave.open(str(wav_path), "rb") as audio:
+            rate = audio.getframerate()
+            total_duration = audio.getnframes() / rate
+            squared = _squared_samples(audio)
+    except (wave.Error, EOFError):
+        # A .wav upload can be IEEE-float or WAVE_FORMAT_EXTENSIBLE. The app's
+        # packaged PyAV decoder already normalizes these to mono 16-bit PCM.
+        from assessment_runtime.media import write_wav
+        with tempfile.TemporaryDirectory(prefix="vostavo-intensity-") as directory:
+            decoded = Path(directory) / "decoded.wav"
+            write_wav(wav_path, decoded)
+            return load_audio_features(decoded, threshold_offset_db=threshold_offset_db)
     centers, values = _intensity_db(squared, rate, total_duration)
     if not len(values):
         return {"duration_sec": total_duration, "pauses": []}

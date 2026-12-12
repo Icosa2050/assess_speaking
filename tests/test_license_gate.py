@@ -57,6 +57,31 @@ def test_python_gate_checks_all_metadata_declarations(tmp_path: Path, monkeypatc
         notices.python_notices(lock, allowed=set(), include_text=False)
 
 
+def test_python_lock_parser_skips_uninstalled_platform_markers(tmp_path: Path) -> None:
+    lock = tmp_path / "requirements.txt"
+    lock.write_text('windows-only==1.0 ; sys_platform == "win32" \\\n    --hash=sha256:' + 'a' * 64 + '\n'
+                    'example==1.0 \\\n    --hash=sha256:' + 'b' * 64 + '\n')
+    assert notices._locked_python_pins(lock) == [('example', '1.0')]
+
+
+def test_python_ci_gate_excludes_test_only_packages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = tmp_path / 'requirements.txt'
+    lock.write_text('runtime==1.0 \\\n    --hash=sha256:' + 'a' * 64 + '\n'
+                    'test-only==1.0 \\\n    --hash=sha256:' + 'b' * 64 + '\n')
+    runtime = Parser().parsestr('Name: runtime\nVersion: 1.0\nLicense-Expression: MIT\n')
+
+    class FakeDistribution:
+        version = '1.0'
+        metadata = runtime
+
+    def installed(name):
+        assert name == 'runtime'
+        return FakeDistribution()
+
+    monkeypatch.setattr(notices.metadata, 'distribution', installed)
+    assert notices.python_notices(lock, allowed=set(), include_text=False, include_names={'runtime'}) == []
+
+
 def test_python_build_tools_are_excluded_only_from_lock_check(tmp_path: Path,
                                                                monkeypatch: pytest.MonkeyPatch) -> None:
     lock = tmp_path / "requirements.txt"

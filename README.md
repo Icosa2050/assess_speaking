@@ -53,7 +53,7 @@ source .venv/bin/activate
 You can pass a custom target directory or interpreter, e.g.
 `PYTHON_BIN=/path/to/python3.12 ./scripts/setup_env.sh`. The script installs all
 requirements inside `.venv`, leaving the global Python untouched. PyPI provides
-macOS wheels for `av`, `ctranslate2`, `onnxruntime`, `praat-parselmouth`, and
+macOS wheels for `av`, `ctranslate2`, `onnxruntime`, and
 `rapidfuzz` on Python 3.13 (verified on macOS 15/Sequoia, Oct 2025).
 
 If you do not want to activate the venv manually, use the repo-local launcher:

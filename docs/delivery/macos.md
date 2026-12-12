@@ -147,11 +147,13 @@ locked Cargo graph. LGPL declarations remain permitted. The gate runs before
 signing and fails on a GPL/AGPL declaration unless its exact ecosystem, name,
 version and licence text appear in `packaging/gpl-license-allowlist.json` with
 an owner justification. That file is empty under the current proprietary-code
-decision. PyInstaller and its hooks are build tools in the Python lock and are
+decision. A dual-licence declaration containing GPL or AGPL is restricted too.
+PyInstaller and its hooks are build tools in the Python lock and are
 excluded from the runtime lock check; if either enters the frozen helper, its
 metadata is checked and the release fails. CI runs dry checks against the
-installed Python lock, npm runtime graph and fetched Rust crates without
-building a DMG. The notice generator's
+installed, platform-selected Python packages shared with the production lock,
+the npm runtime graph, and fetched Rust crates without building a DMG. The
+notice generator's
 `--check-licenses` option runs the same checks locally after those dependencies
 are installed. A declared licence gate does not replace review of actual native
 libraries or the final signed bundle.

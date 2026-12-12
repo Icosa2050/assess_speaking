@@ -251,7 +251,7 @@ jobs:
 
       - name: Check locked Python distribution licences
         timeout-minutes: 2
-        run: python scripts/run_bounded_check.py 90 python scripts/generate_third_party_notices.py --check-licenses --component python
+        run: python scripts/run_bounded_check.py 90 python scripts/generate_third_party_notices.py --check-licenses --component python --python-lock packaging/requirements-ci-test.txt
 
       - name: Run unit tests
         timeout-minutes: 5

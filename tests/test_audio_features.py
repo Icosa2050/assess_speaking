@@ -1,6 +1,7 @@
 """Deterministic pause extraction checks, independent of Praat."""
 
 from pathlib import Path
+import struct
 import wave
 
 import numpy as np
@@ -53,3 +54,23 @@ def test_synthetic_tts_fixture_pause_boundaries() -> None:
     assert len(result["pauses"]) == 2
     for pause, expected in zip(result["pauses"], ((7.19, 7.61), (15.48, 15.81))):
         assert pause[:2] == pytest.approx(expected, abs=0.02)
+
+
+def test_float_wav_is_decoded_by_packaged_media_path(tmp_path: Path) -> None:
+    rate = 16000
+    t = np.arange(int(0.7 * rate)) / rate
+    voiced = 0.35 * np.sin(2 * np.pi * 220 * t)
+    samples = np.concatenate((voiced, np.zeros(rate // 2), voiced))
+    payload = samples.astype('<f4').tobytes()
+    fmt = struct.pack('<HHIIHH', 3, 1, rate, rate * 4, 4, 32)
+    path = tmp_path / 'float.wav'
+    path.write_bytes(b'RIFF' + struct.pack('<I', 4 + 8 + len(fmt) + 8 + len(payload)) + b'WAVE'
+                     + b'fmt ' + struct.pack('<I', len(fmt)) + fmt
+                     + b'data' + struct.pack('<I', len(payload)) + payload)
+    with pytest.raises(wave.Error):
+        with wave.open(str(path), 'rb'):
+            pass
+    result = load_audio_features(path)
+    assert result['duration_sec'] == pytest.approx(1.9, abs=0.001)
+    assert len(result['pauses']) == 1
+    assert result['pauses'][0][:2] == pytest.approx((0.74, 1.17), abs=0.02)
