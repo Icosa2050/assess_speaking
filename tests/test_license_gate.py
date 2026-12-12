@@ -234,6 +234,14 @@ def test_frozen_analysis_rejects_metadata_less_third_party_module() -> None:
     assert license_gate.bundled_distribution_names(
         [("surprise.module", source, "PYMODULE")], package_map={"surprise": ["Surprise_Package"]}
     ) == {"surprise-package"}
+    assert license_gate.bundled_distribution_names(
+        [("jaraco.classes", "/opt/python/lib/site-packages/jaraco/classes.py", "PYMODULE")],
+        package_map={"jaraco": ["jaraco.classes"]}
+    ) == {"jaraco-classes"}
+    assert license_gate.bundled_distribution_names(
+        [("_pyi_rth_utils.tempfile", "/opt/python/lib/site-packages/PyInstaller/fake-modules/_pyi_rth_utils/tempfile.py",
+          "PYMODULE")], package_map={"PyInstaller": ["pyinstaller"]}
+    ) == set()
 
 
 def test_frozen_egg_info_metadata_is_checked(tmp_path: Path) -> None:

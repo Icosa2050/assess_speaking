@@ -51,6 +51,17 @@ def test_silence_and_short_audio(tmp_path: Path) -> None:
         assert load_audio_features(path) == {"duration_sec": length, "pauses": []}
 
 
+def test_dc_offset_does_not_hide_silent_gap(tmp_path: Path) -> None:
+    rate = 16000
+    t = np.arange(int(0.7 * rate)) / rate
+    voiced = 0.35 * np.sin(2 * np.pi * 220 * t)
+    path = tmp_path / "dc-offset.wav"
+    _write_wav(path, np.concatenate((voiced, np.zeros(rate // 2), voiced)) + 0.1)
+    result = load_audio_features(path)
+    assert len(result["pauses"]) == 1
+    assert result["pauses"][0][:2] == pytest.approx((0.74, 1.17), abs=0.03)
+
+
 def test_synthetic_tts_fixture_pause_boundaries() -> None:
     root = Path(__file__).resolve().parents[1]
     result = load_audio_features(root / "samples/cefr/en/B2/remote_work.wav")

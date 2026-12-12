@@ -45,6 +45,11 @@ def is_gpl_or_agpl(declaration: str) -> bool:
     return bool(RESTRICTED.search(declaration))
 
 
+def canonical_distribution_name(name: str) -> str:
+    """Normalize Python distribution names as pip does for lock matching."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 def _permitted_expression(declaration: str) -> bool:
     """Evaluate the small SPDX expression grammar: WITH, AND, then OR."""
     value = ALIASES.get(declaration.strip(), declaration.strip())
@@ -181,9 +186,15 @@ def bundled_distribution_names(entries: list[tuple], *, package_map: dict[str, l
         root = parts[parts.index("site-packages") + 1]
         if root.endswith((".dist-info", ".egg-info")):
             continue
+        # PyInstaller supplies these loader shims itself; they are not a
+        # separately licensed Python distribution in the frozen application.
+        if root.lower() == "pyinstaller" and len(parts) > parts.index("site-packages") + 2:
+            subdirectory = parts[parts.index("site-packages") + 2]
+            if subdirectory in {"loader", "fake-modules"}:
+                continue
         choices = (str(name).split(".")[0], root.removesuffix(".libs"), root)
         distributions = next((package_map[choice] for choice in choices if choice in package_map), None)
         if not distributions:
             raise RuntimeError(f"Bundled Python module has no distribution metadata: {name} ({source})")
-        result.update(distribution.lower().replace("_", "-") for distribution in distributions)
+        result.update(canonical_distribution_name(distribution) for distribution in distributions)
     return result

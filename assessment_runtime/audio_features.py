@@ -34,8 +34,8 @@ def _wav_format_tag(path: Path) -> int | None:
     raise wave.Error("WAV format chunk missing")
 
 
-def _squared_samples(audio: wave.Wave_read) -> np.ndarray:
-    """Return mean channel energy for integer PCM, on a unit-amplitude scale."""
+def _pcm_samples(audio: wave.Wave_read) -> np.ndarray:
+    """Return channels of integer PCM on a unit-amplitude scale."""
     width = audio.getsampwidth()
     channels = audio.getnchannels()
     raw = audio.readframes(audio.getnframes())
@@ -51,11 +51,10 @@ def _squared_samples(audio: wave.Wave_read) -> np.ndarray:
         samples = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648
     else:
         raise wave.Error(f"Unsupported PCM WAV sample width: {width}")
-    samples = samples.reshape(-1, channels)
-    return np.mean(np.square(samples), axis=1)
+    return samples.reshape(-1, channels)
 
 
-def _intensity_db(squared: np.ndarray, rate: int, duration: float) -> tuple[np.ndarray, np.ndarray]:
+def _intensity_db(samples: np.ndarray, rate: int, duration: float) -> tuple[np.ndarray, np.ndarray]:
     """Approximate Praat's 100 Hz minimum-pitch Gaussian intensity contour.
 
     Praat places frames 8 ms apart with a 32 ms half-window. Its Gaussian
@@ -72,12 +71,18 @@ def _intensity_db(squared: np.ndarray, rate: int, duration: float) -> tuple[np.n
     offsets = np.arange(-radius, radius + 1)
     weights = np.exp(-np.square(offsets / (rate * 0.01)))
     weights /= weights.sum()
-    windows = np.lib.stride_tricks.sliding_window_view(np.pad(squared, radius), len(weights))
+    padded = np.pad(samples, ((radius, radius), (0, 0)))
+    windows = np.lib.stride_tricks.sliding_window_view(padded, len(weights), axis=0)
     starts = np.rint(centers * rate).astype(np.int64)
     energy = np.empty(count)
     for first in range(0, count, 512):
         last = min(first + 512, count)
-        energy[first:last] = np.einsum("ij,j->i", windows[starts[first:last]], weights)
+        frames = windows[starts[first:last]]
+        mean = np.einsum("icj,j->ic", frames, weights)
+        mean_square = np.einsum("icj,j->ic", np.square(frames), weights)
+        # Praat's default subtract_mean removes the weighted local mean per
+        # channel before forming frame energy, so DC bias cannot mask a pause.
+        energy[first:last] = np.mean(np.maximum(0, mean_square - np.square(mean)), axis=1)
     with np.errstate(divide="ignore"):
         values = np.maximum(-300.0, 10 * np.log10(energy / 4e-10))
     return centers, values
@@ -90,7 +95,7 @@ def load_audio_features(wav_path: Path, threshold_offset_db: float = -10.0) -> d
         with wave.open(str(wav_path), "rb") as audio:
             rate = audio.getframerate()
             total_duration = audio.getnframes() / rate
-            squared = _squared_samples(audio)
+            samples = _pcm_samples(audio)
     except (wave.Error, EOFError):
         # A .wav upload can be IEEE-float or WAVE_FORMAT_EXTENSIBLE. The app's
         # packaged PyAV decoder already normalizes these to mono 16-bit PCM.
@@ -99,7 +104,7 @@ def load_audio_features(wav_path: Path, threshold_offset_db: float = -10.0) -> d
             decoded = Path(directory) / "decoded.wav"
             write_wav(wav_path, decoded)
             return load_audio_features(decoded, threshold_offset_db=threshold_offset_db)
-    centers, values = _intensity_db(squared, rate, total_duration)
+    centers, values = _intensity_db(samples, rate, total_duration)
     if not len(values):
         return {"duration_sec": total_duration, "pauses": []}
     threshold = float(np.mean(values)) + threshold_offset_db

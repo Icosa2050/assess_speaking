@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
 from scripts.generate_third_party_notices import _locked_python_pins
-from scripts.license_gate import bundled_distribution_names
+from scripts.license_gate import bundled_distribution_names, canonical_distribution_name
 
 root = Path(SPECPATH).parent
 version = json.loads((root / 'frontend/src-tauri/tauri.conf.json').read_text())['version']
@@ -23,7 +23,7 @@ for package in ('faster_whisper', 'onnxruntime', 'ctranslate2', 'certifi', 'keyr
     binaries += collect_dynamic_libs(package)
 # Copy metadata for every production distribution so the release inventory
 # can inspect every declared licence, including modules added by hidden imports.
-locked = {name.lower().replace('_', '-') for name, _ in
+locked = {canonical_distribution_name(name) for name, _ in
           _locked_python_pins(root / 'packaging/requirements-macos-arm64.txt')}
 for distribution in sorted(locked - {'pyinstaller', 'pyinstaller-hooks-contrib'}):
     datas += copy_metadata(distribution)
