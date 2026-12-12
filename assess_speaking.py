@@ -954,7 +954,7 @@ def run_assessment(
 
         _emit_status("transcribing")
         stage_start = time.perf_counter()
-        asr_result = cached("transcript", {"asr_provider": chosen_asr_provider, "model": whisper_model, "normalization_policy": "groq_v3" if cloud_asr else "local_v1", "compute": chosen_asr_compute_type, "fallback": chosen_asr_fallback, "language": chosen_language},
+        asr_result = cached("transcript", {"asr_provider": chosen_asr_provider, "model": whisper_model, "normalization_policy": "groq_v3" if cloud_asr else "local_v2", "compute": chosen_asr_compute_type, "fallback": chosen_asr_fallback, "language": chosen_language},
             lambda: cloud_asr() if cloud_asr else transcribe(
                 tmp_wav, whisper_model, language=chosen_language, compute_type=chosen_asr_compute_type,
                 fallback_compute_type=chosen_asr_fallback, asr_provider=chosen_asr_provider))

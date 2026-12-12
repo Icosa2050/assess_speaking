@@ -1,3 +1,4 @@
+import hashlib
 import json
 import threading
 from datetime import UTC, datetime, timedelta
@@ -15,6 +16,7 @@ from app_backend.maintenance import execute_cleanup
 from app_core.cloud_policy import locked_file
 from assess_core.schemas import CoachingSummary, RubricResult
 from assessment_runtime.runner import AssessmentRunRequest, execute_assessment_run
+from assessment_runtime.checkpoints import StageCache
 from test_assess_speaking import _sample_report
 
 
@@ -34,7 +36,17 @@ def test_feedback_cache_tracks_connection_and_endpoint(tmp_path, monkeypatch, ch
     monkeypatch.setattr(assess_speaking, "generate_rubric", rubric)
     monkeypatch.setattr(assess_speaking, "generate_coaching_summary", coaching)
     args = dict(provider="openai_compatible", llm_model="chosen", expected_language="it", min_word_count=1,
+                asr_provider="faster_whisper", whisper_model="large-v3-turbo",
+                asr_compute_type="default", asr_fallback_compute_type="int8",
                 stage_cache_dir=tmp_path / "stages", llm_base_url="https://first.invalid/v1", llm_connection_id="first")
+    legacy_cache = StageCache(args["stage_cache_dir"])
+    legacy_cache.root.mkdir()
+    legacy_cache.run("transcript", {
+        "audio_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+        "asr_provider": "faster_whisper", "model": "large-v3-turbo",
+        "normalization_policy": "local_v1", "compute": "default",
+        "fallback": "int8", "language": "it",
+    }, lambda: {**speech.return_value, "text": "old auto-detected transcript"})
     request = AssessmentRunRequest(audio=source, no_log=True, **args)
     first = execute_assessment_run(request)
     if changed == "endpoint":
