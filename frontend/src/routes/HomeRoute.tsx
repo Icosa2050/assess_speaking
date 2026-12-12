@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
@@ -164,8 +164,8 @@ export const HomeRoute = () => {
   // Example cards are for newcomers only; wait for history so returning learners never see them flash.
   const showExamples = !hasPracticeAttempt && !historyQuery.isPending;
 
-  const handleStartNew = async () => {
-    if (draftRecovery.active?.take && !await confirmLocalDraft(translate("draft.start_new_confirm"))) return;
+  const handleStartNew = async (event: MouseEvent<HTMLButtonElement>) => {
+    if (draftRecovery.active?.take && !await confirmLocalDraft(translate("draft.start_new_confirm"), event.currentTarget)) return;
     draftRecovery.leaveActive();
     beginNewSession();
     navigate("/session-setup");

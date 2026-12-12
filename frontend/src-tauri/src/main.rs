@@ -99,7 +99,22 @@ fn main() {
     // as twice as many RGBA pixels. Do not install that Windows-style icon.
     #[cfg(target_os = "macos")]
     context.set_default_window_icon(None);
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Reject a second process before it creates a loading window. The backend
+    // flock remains a separate guard against concurrent access to user data.
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        // The main window exists before its page is ready; keep it hidden until
+        // its on_page_load handler or the existing startup timeout reveals it.
+        let ready_main = app.get_webview_window("main")
+            .filter(|window| window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false));
+        if let Some(window) = ready_main.or_else(|| app.get_webview_window("loading")) {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }));
+    let app = builder
         .invoke_handler(tauri::generate_handler![confirm_draft_action, support::save_support_bundle, support::save_learner_backup, support::draft_support_email,
             draft_store::draft_list, draft_store::draft_recovery_ids, draft_store::draft_save_setup, draft_store::draft_replace_setup, draft_store::draft_detach_retry, draft_store::draft_import_legacy_brief, draft_store::draft_begin_take,
             draft_store::draft_write_take_chunk, draft_store::draft_abort_take, draft_store::draft_abort_take_for_draft, draft_store::draft_finish_take, draft_store::draft_load_take_chunk,

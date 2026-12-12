@@ -152,6 +152,12 @@
       "e2e/settingsSupportFlow.spec.ts",
       "",
       "settings support flow",
+      "large third-party notices stay bounded, scrollable and keyboard accessible"
+    ],
+    [
+      "e2e/settingsSupportFlow.spec.ts",
+      "",
+      "settings support flow",
       "preferences save without a provider connection"
     ],
     [
@@ -250,7 +256,8 @@
     ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "unknown assessment stays local and reuses the request ID only after Submit"],
     ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost terminal retry replays its frozen resume request after restart"],
     ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost upload response is resolved by request ID without a second upload"],
-    ["e2e/draftRecovery.spec.ts", "", "restore warns about an imported retry parent and keeps the unsent take"]
+    ["e2e/draftRecovery.spec.ts", "", "restore warns about an imported retry parent and keeps the unsent take"],
+    ["e2e/draftRecovery.spec.ts", "", "Italian draft confirmation keeps focus and cancels with Escape"]
   ],
   "connections": [
     [

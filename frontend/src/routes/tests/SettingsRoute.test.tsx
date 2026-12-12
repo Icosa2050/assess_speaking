@@ -381,7 +381,7 @@ describe("Settings route", () => {
     const edit = await screen.findAllByTestId("settings.connection_row_edit");
     fireEvent.click(edit[1]);
     expect(await screen.findByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
-    expect(screen.getByRole("heading", {name: "Set up a provider"})).toHaveFocus();
+    expect(screen.getByRole("heading", {name: "Edit provider"})).toHaveFocus();
     fireEvent.change(screen.getByTestId("runtime_connection.model"), {target: {value: "new-local-model"}});
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
@@ -392,6 +392,68 @@ describe("Settings route", () => {
     await waitFor(() => expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-alpha"));
     await waitFor(() => expect(screen.getByRole("heading", {name: "Saved connections"})).toHaveFocus());
     expect(screen.queryByTestId("runtime_connection.provider")).not.toBeInTheDocument();
+  });
+
+  it("persists the successful test for the exact saved draft and shows it in Settings", async () => {
+    const initial = runtimeSettings({ active_connection_id: "conn-alpha", connections: [
+      { ...alphaConnection, is_default: true }, { ...bravoConnection, is_default: false },
+    ] });
+    const testedAt = "2026-04-30T12:00:00+00:00";
+    const updated = runtimeSettings({ active_connection_id: "conn-alpha", connections: [
+      { ...alphaConnection, is_default: true, last_test_status: "passed", last_tested_at: testedAt },
+      { ...bravoConnection, is_default: false },
+    ] });
+    let saved = false;
+    mockedGetRuntimeSettings.mockImplementation(async () => saved ? updated : initial);
+    mockedPostRuntimeSettingsTestConnection.mockResolvedValue({
+      provider: "ollama", base_url: "http://localhost:11434/v1",
+      service_base_url: "http://localhost:11434", health_endpoint: "http://localhost:11434/api/tags",
+      discovered_models: ["llama3.2:3b"], tested_at: testedAt, content_preview: "ok",
+    });
+    mockedPutRuntimeSettings.mockImplementation(async () => { saved = true; return updated; });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
+    fireEvent.click((await screen.findAllByTestId("settings.connection_row_edit"))[0]);
+    fireEvent.click(await screen.findByTestId("runtime_connection.test_connection"));
+    await screen.findByText(/Model llama3.2:3b responded/);
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+      last_test_status: "passed", last_tested_at: testedAt,
+      connection: expect.objectContaining({ connection_id: "conn-alpha", model: "llama3.2:3b" }),
+    })));
+    expect(await screen.findByText(/Ollama local.*Last test passed/)).toBeVisible();
+    expect(screen.queryByText(/Not tested yet/)).not.toBeInTheDocument();
+  });
+
+  it("preserves the prior test result when an inactive connection is saved unchanged", async () => {
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+    const saved = runtimeSettings({ active_connection_id: "conn-alpha", connections: [
+      { ...alphaConnection, is_default: true }, { ...bravoConnection, is_default: false },
+    ] });
+    mockedGetRuntimeSettings.mockResolvedValue(saved);
+    mockedPutRuntimeSettings.mockResolvedValue(saved);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
+    fireEvent.click((await screen.findAllByTestId("settings.connection_row_edit"))[1]);
+    expect(await screen.findByTestId("runtime_connection.model")).toHaveValue("gpt-4.1-mini");
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalled());
+    const request = mockedPutRuntimeSettings.mock.calls[0][0];
+    expect(request).not.toHaveProperty("last_test_status");
+    expect(request).not.toHaveProperty("last_tested_at");
+  });
+
+  it("clears stale test metadata when an edited connection changes its model", async () => {
+    const saved = runtimeSettings({ active_connection_id: "conn-alpha", connections: [
+      { ...alphaConnection, is_default: true }, { ...bravoConnection, is_default: false },
+    ] });
+    mockedGetRuntimeSettings.mockResolvedValue(saved);
+    mockedPutRuntimeSettings.mockResolvedValue(saved);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
+    fireEvent.click((await screen.findAllByTestId("settings.connection_row_edit"))[1]);
+    fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "different-model" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+      last_test_status: "", last_tested_at: "",
+    })));
   });
 
   it("reports a saved edit when the previous active connection cannot be restored", async () => {
@@ -482,13 +544,15 @@ describe("Settings route", () => {
 
   it("saves preferences before a provider is configured", async () => {
     mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ connections: [], active_connection_id: "" }));
-    mockedPatchRuntimePreferences.mockResolvedValue({ ui_locale: "fr", whisper_model: "large-v3" });
+    mockedPatchRuntimePreferences.mockResolvedValue({ ui_locale: "it", whisper_model: "large-v3" });
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     const save = await screen.findByTestId("settings.save_preferences");
     await waitFor(() => expect(save).toBeEnabled());
-    fireEvent.change(screen.getByTestId("settings.ui_locale"), { target: { value: "fr" } });
+    fireEvent.change(screen.getByTestId("settings.ui_locale"), { target: { value: "it" } });
     fireEvent.click(save);
-    await waitFor(() => expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ ui_locale: "fr", whisper_model: "large-v3" }));
+    await waitFor(() => expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ ui_locale: "it", whisper_model: "large-v3" }));
+    expect(await screen.findByText("Impostazioni salvate.")).toBeVisible();
+    expect(screen.queryByText("Settings saved.")).not.toBeInTheDocument();
     expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
   });
 

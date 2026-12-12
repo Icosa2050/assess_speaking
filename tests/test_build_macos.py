@@ -59,24 +59,40 @@ def test_frozen_audio_gate_checks_every_fixture_and_rejects_failed_decode(tmp_pa
 
 @pytest.mark.skipif(sys.platform != 'darwin', reason='bsdtar-based macOS packaging')
 def test_corresponding_source_archive_is_byte_reproducible(tmp_path: Path) -> None:
-    work = tmp_path / 'work'
-    for relative, content in {
+    contents = {
         'sources/ffmpeg-7.1.1.tar.xz': b'ffmpeg source fixture',
         'sources/av-14.2.0.tar.gz': b'pyav source fixture',
-        'configure-flags.txt': b'--disable-everything\n',
+        'configure-flags.txt': b'--prefix=<FFMPEG_INSTALL_PREFIX>\n--disable-everything\n',
         'ffmpeg-7.1.1/COPYING.LGPLv2.1': b'LGPL fixture',
         'av-14.2.0/LICENSE.txt': b'PyAV fixture',
-    }.items():
-        path = work / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    archive = tmp_path / 'source.tar.gz'
+    }
+    def populate(work: Path) -> None:
+        for relative, content in contents.items():
+            path = work / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+
+    work = tmp_path / 'first-checkout/work'
+    populate(work)
+    archive = tmp_path / 'first-source.tar.gz'
     command = [build_macos.ROOT / 'scripts/package_lgpl_sources.sh', work, archive]
     subprocess.run(['sh', '-c', 'umask 077; exec "$@"', 'sh', *command], check=True, capture_output=True)
     first = hashlib.sha256(archive.read_bytes()).hexdigest()
     time.sleep(1.1)  # Cross the tar timestamp boundary; the old archive changed here.
     subprocess.run(['sh', '-c', 'umask 022; exec "$@"', 'sh', *command], check=True, capture_output=True)
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == first
+    other_work = tmp_path / 'different-checkout/work'
+    populate(other_work)
+    other_archive = tmp_path / 'different-source.tar.gz'
+    subprocess.run([build_macos.ROOT / 'scripts/package_lgpl_sources.sh', other_work, other_archive],
+                   check=True, capture_output=True)
+    assert other_archive.read_bytes() == archive.read_bytes()
+
+
+def test_ffmpeg_recipe_records_stable_prefix() -> None:
+    script = (build_macos.ROOT / 'scripts/build_lgpl_pyav.sh').read_text()
+    assert '"--prefix=<FFMPEG_INSTALL_PREFIX>" "${FLAGS[@]:1}"' in script
+    assert './configure "${FLAGS[@]}"' in script
 
 
 def test_packaging_lock_never_installs_upstream_av() -> None:

@@ -71,18 +71,17 @@ describe("Session Setup route", () => {
     const saved = savedDraftFixture("Alex");
     const adapter = draftAdapterFixture([saved]);
     adapter.replaceSetup.mockRejectedValue(new Error("disk unavailable"));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en", draftAdapter: adapter,
       appState: { draft: saved.setup, preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
     fireEvent.click(await screen.findByRole("button", { name: "Continue without resuming" }));
     fireEvent.click(await screen.findByTestId("setup.recommended_start"));
     fireEvent.click(await screen.findByRole("button", { name: "Start speaking" }));
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     await waitFor(() => expect(adapter.replaceSetup).toHaveBeenCalledWith(expect.any(Object), saved));
     expect(adapter.discard).not.toHaveBeenCalled();
     expect(adapter.saveSetup).not.toHaveBeenCalled();
     expect(store.getState().draft.themeId).toBe(saved.setup.themeId);
     expect(screen.queryByTestId("speak.recording_panel")).not.toBeInTheDocument();
-    confirm.mockRestore();
   });
 
   it("keeps a resumed retry take and goal when Continue leaves its task unchanged", async () => {
@@ -108,17 +107,15 @@ describe("Session Setup route", () => {
         preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     fireEvent.click(await screen.findByRole("link", { name: "Session Setup" }));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "alex" } });
     fireEvent.click(await screen.findByRole("button", { name: "Start speaking" }));
     await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledOnce());
     expect(adapter.replaceSetup).not.toHaveBeenCalled();
     expect(adapter.discard).not.toHaveBeenCalled();
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Confirm action" })).not.toBeInTheDocument();
     expect(adapter.saveSetup.mock.calls[0][0]).toMatchObject({
       retryOfSessionId: "parent-attempt", coachingGoal: "Add a clear ending", retryGoalEligible: true,
     });
-    confirm.mockRestore();
   });
 
   it("clears retry goal and parent when a resumed retry changes task", async () => {
@@ -126,20 +123,19 @@ describe("Session Setup route", () => {
       retryOfSessionId: "parent-attempt", coachingGoal: "Add a clear ending", retryGoalEligible: true });
     const saved: SavedDraft = { ...savedDraftFixture("Alex", setup.sessionId), setup };
     const adapter = draftAdapterFixture([saved]);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en", draftAdapter: adapter,
       appState: { draft: setup, preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     fireEvent.click(await screen.findByRole("link", { name: "Session Setup" }));
     fireEvent.click(await screen.findByTestId("setup.recommended_start"));
     fireEvent.click(await screen.findByRole("button", { name: "Start speaking" }));
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     await waitFor(() => expect(adapter.replaceSetup).toHaveBeenCalledOnce());
     expect(adapter.replaceSetup.mock.calls[0][0]).toMatchObject({
       retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false,
     });
     expect(store.getState().draft.retryOfSessionId).toBe("");
     expect(adapter.discard).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
   beforeEach(() => {
     vi.clearAllMocks();
@@ -194,18 +190,14 @@ describe("Session Setup route", () => {
     const field = await screen.findByLabelText("Learner name or nickname");
     fireEvent.click(screen.getByRole("button", { name: "Seed saved take" }));
     await waitFor(() => expect(screen.getByTestId("active-draft")).toHaveTextContent(saved.draftId));
-    const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__ = { confirmDraft: confirm };
-    const browserConfirm = vi.spyOn(window, "confirm");
     fireEvent.change(field, { target: { value: "Bea" } });
+    expect(await screen.findByRole("dialog", { name: "Confirm action" })).toHaveTextContent("saved take stays with Alex");
+    fireEvent.click(screen.getByTestId("local-confirm-cancel"));
     expect(store.getState().draft.speakerId).toBe("Alex");
     fireEvent.change(field, { target: { value: "Bea" } });
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     await waitFor(() => expect(store.getState().draft.speakerId).toBe("Bea"));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("saved take stays with Alex"));
-    expect(browserConfirm).not.toHaveBeenCalled();
     expect(bridge.discard).not.toHaveBeenCalled();
-    browserConfirm.mockRestore();
-    delete (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__;
   });
 
   it("routes a restored retry through confirmation before showing setup fields", async () => {

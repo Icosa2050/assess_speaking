@@ -144,6 +144,8 @@ export interface RuntimeSettingsSaveRequest {
   ui_locale: string;
   whisper_model: string;
   clear_saved_secret?: boolean;
+  last_test_status?: "" | "passed" | "failed";
+  last_tested_at?: string;
   connection: RuntimeConnectionDraft;
 }
 
