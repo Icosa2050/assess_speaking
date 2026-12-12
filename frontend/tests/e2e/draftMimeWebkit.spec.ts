@@ -93,7 +93,7 @@ test.describe("WebKit picker MIME and local recovery", () => {
       typeof navigator.mediaDevices?.getUserMedia === "function");
     if (!captureSupported) {
       await page.getByTestId("speak.record_start").click();
-      await expect(page.getByTestId("speak.recording_status")).toContainText("Browser recording is not available here");
+      await expect(page.getByTestId("speak.recording_status")).toContainText("Recording is unavailable in Vostavo. Use Upload instead.");
       return;
     }
     await page.getByTestId("speak.record_start").click();
