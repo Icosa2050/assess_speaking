@@ -654,7 +654,8 @@ export const ReviewSummary = ({
       </h2>
       {summary.generalPracticeTips && (
         <p role="status" data-testid="review-general-practice-tips" style={{ margin: 0, color: "var(--color-warning)", fontWeight: 700 }}>
-          {translate("review.general_practice_tips")}
+          {translate(summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null
+            ? "review.coaching_unavailable_completed" : "review.general_practice_tips")}
         </p>
       )}
       {summary.transcriptUncertain && (
