@@ -200,12 +200,85 @@ describe("Review route", () => {
         band: "4", summary: "", payload },
     } });
     const translate = createTranslator(locale);
-    expect(await screen.findByTestId("review-coach-takeaway")).toHaveTextContent(translate("review.compact_unavailable_summary"));
+    expect(await screen.findByTestId("review-coach-takeaway")).toHaveTextContent(translate("review.coaching_unavailable_completed"));
     expect(screen.getByTestId("review-coach-takeaway")).not.toHaveAttribute("lang");
     expect(screen.getByTestId("review-compact-next-step")).toHaveTextContent(translate("review.compact_unavailable_step", { duration: 120 }));
     expect(screen.getByTestId("review-compact-next-step").querySelector("p")).not.toHaveAttribute("lang");
     expect(within(screen.getByTestId("review-next-step-card")).queryByText(/Long legacy text/)).not.toBeInTheDocument();
     expect(screen.queryByTestId("review-strengths")).not.toBeInTheDocument();
+    expect(screen.getByTestId("review-general-practice-tips")).toHaveTextContent(
+      translate("review.coaching_unavailable_completed"));
+  });
+
+  it("keeps a graded result visible when a coaching-only resume fails", async () => {
+    mockedResumeHistory.mockResolvedValue({ assessment_id: "asmt-coaching", status: "queued" });
+    mockedGetAssessmentStatus.mockResolvedValueOnce({
+      assessment_id: "asmt-coaching", status: "running", phase: "coaching", progress: 0.6,
+      error: null, payload: null, report_path: null, summary: null,
+    }).mockResolvedValue({
+      assessment_id: "asmt-coaching", status: "failed", phase: "failed", progress: 1,
+      error: { code: "runtime_error", detail: "Coaching retry failed" },
+      payload: reviewPayload, report_path: "/tmp/saved-report.json", summary: null,
+    });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Resume unfinished analysis" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Resume unfinished analysis" }));
+    await waitFor(() => expect(store.getState().recording.job.assessmentId).toBe("asmt-coaching"));
+    expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
+    await waitFor(() => expect(store.getState().recording.job.status).toBe("running"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Coaching retry failed"), { timeout: 10000 });
+    expect(mockedGetAssessmentStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
+    expect(screen.queryByText("No estimate")).not.toBeInTheDocument();
+  }, 15000);
+
+  it("keeps polling a graded result until resumed coaching completes", async () => {
+    const completedPayload = { ...reviewPayload, report: { ...reviewPayload.report,
+      warnings: [], coaching: { ...reviewPayload.report.coaching, coach_summary: "Use a clear closing example." },
+    } };
+    mockedResumeHistory.mockResolvedValue({ assessment_id: "asmt-coaching", status: "queued" });
+    mockedGetAssessmentStatus.mockResolvedValueOnce({
+      assessment_id: "asmt-coaching", status: "running", phase: "coaching", progress: 0.6,
+      error: null, payload: null, report_path: null, summary: null,
+    }).mockResolvedValue({
+      assessment_id: "asmt-coaching", status: "completed", phase: "completed", progress: 1,
+      error: null, payload: completedPayload, report_path: "/tmp/new-report.json", summary: null,
+    });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Resume unfinished analysis" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Resume unfinished analysis" }));
+    await waitFor(() => expect(store.getState().recording.job.status).toBe("running"));
+    expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
+    await waitFor(() => expect(store.getState().recording.job.status).toBe("completed"), { timeout: 10000 });
+    expect(mockedGetAssessmentStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("review-coach-takeaway")).toHaveTextContent("Use a clear closing example.");
+    expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
+  }, 15000);
+
+  it("describes completed unavailable coaching without promising a future recommendation", async () => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      scores: { ...reviewPayload.report.scores, final: 3.1 },
+      coaching: { coach_summary: "", strengths: [], top_3_priorities: [], next_focus: "", next_exercise: "" },
+    } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.1,
+        band: "4", summary: "", payload },
+    } });
+    expect(await screen.findByTestId("review-result-estimate")).toHaveTextContent("3.1/5");
+    expect(screen.getByTestId("review-coach-takeaway")).toHaveTextContent(
+      createTranslator("en")("review.coaching_unavailable_completed"));
+    expect(screen.getByTestId("review-next-step-focus")).toHaveTextContent(
+      createTranslator("en")("review.coaching_unavailable_completed"));
+    expect(screen.queryByText("The next-step recommendation will appear after assessment.")).not.toBeInTheDocument();
   });
 
   it("does not turn a three-word attempt into a scored result", async () => {
@@ -402,6 +475,19 @@ describe("Review route", () => {
     }});
     await screen.findByTestId("review-next-step-card");
     expect(screen.queryByRole("button",{name:"Resume unfinished analysis"})).not.toBeInTheDocument();
+  });
+
+  it("does not offer full re-analysis when an assessable grade has no rubric", async () => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      rubric: undefined, warnings: ["llm_unavailable"],
+    } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "Saved estimate", payload },
+    } });
+    expect(await screen.findByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
+    expect(screen.queryByRole("button", { name: "Resume unfinished analysis" })).not.toBeInTheDocument();
   });
 
   it("renders an existing review summary with warnings and evidence", async () => {

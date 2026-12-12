@@ -5,6 +5,9 @@ from pathlib import Path
 from unittest import mock
 
 from assessment_runtime.runner import AssessmentRunRequest, _build_meta, execute_assessment_run
+from assess_core.schemas import CompactFeedback
+from assessment_runtime.llm_client import LLMClientError
+from test_schemas import _report_data
 
 
 def _assessment_payload() -> dict:
@@ -60,6 +63,70 @@ def _assessment_payload() -> dict:
 
 
 class AssessmentRunnerTests(unittest.TestCase):
+    @mock.patch("assess_speaking.build_progress_delta", return_value=None)
+    @mock.patch("assess_speaking.run_assessment")
+    def test_coaching_resume_keeps_grade_when_retry_fails_and_only_replaces_feedback_on_success(
+        self, mock_run_assessment, _mock_progress,
+    ):
+        report = _report_data()
+        report["metrics"]["duration_sec"] = 90.0
+        report["checks"]["content_validity_pass"] = True
+        report["scores"]["final"] = 3.1
+        report["input"].update(expected_language="en", feedback_language="en", theme="travel",
+                               target_duration_sec=90, speaker_id="bern", task_family="free_monologue")
+        report["warnings"] = ["coaching_unavailable"]
+        report["errors"] = ["audio_quality_warning"]
+        mock_run_assessment.return_value = {
+            "metrics": report["metrics"], "transcript_full": "I took a train to Rome.",
+            "transcript_preview": "I took a train to Rome.", "llm_rubric": "{}", "report": report,
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            audio = root / "take.wav"
+            audio.write_bytes(b"recording")
+            cache = root / "stages"
+            first = execute_assessment_run(AssessmentRunRequest(
+                audio=audio, log_dir=root, stage_cache_dir=cache, provider="openrouter",
+                llm_model="old-model", expected_language="en", feedback_language="en",
+                theme="travel", target_duration_sec=90,
+            ))
+            request = AssessmentRunRequest(
+                audio=audio, log_dir=root, stage_cache_dir=cache, provider="ollama",
+                llm_model="new-model", expected_language="en", feedback_language="en",
+                theme="travel", target_duration_sec=90,
+                coaching_resume_payload=first.saved_payload,
+            )
+            original_bytes = first.report_path.read_bytes()
+            history_before = (root / "history.csv").read_bytes()
+            with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
+                            side_effect=LLMClientError("coaching retry failed")):
+                with self.assertRaisesRegex(LLMClientError, "coaching retry failed"):
+                    execute_assessment_run(request)
+            self.assertEqual(first.report_path.read_bytes(), original_bytes)
+            self.assertEqual((root / "history.csv").read_bytes(), history_before)
+            from app_core.services import history_rows
+            self.assertEqual(history_rows(root)[0]["final_score"], 3.1)
+
+            coaching = CompactFeedback.from_dict({
+                "summary": "Clear answer.", "fixes": [],
+                "next_step": "Record a 90 second retry with one example.",
+                "feedback_language": "en", "practice_language": "en",
+            })
+            with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
+                            return_value=(coaching, "{}")) as generate:
+                resumed = execute_assessment_run(request)
+            self.assertEqual(generate.call_args.kwargs["model"], "new-model")
+            self.assertEqual(mock_run_assessment.call_count, 1)
+            self.assertEqual(resumed.report["scores"], first.report["scores"])
+            self.assertEqual(resumed.report["rubric"], first.report["rubric"])
+            self.assertEqual(resumed.report["errors"], first.report["errors"])
+            self.assertEqual(resumed.report["session_id"], first.report["session_id"])
+            self.assertNotIn("coaching_unavailable", resumed.report["warnings"])
+            self.assertEqual(history_rows(root)[0]["final_score"], 3.1)
+            self.assertEqual(len(history_rows(root)), 1)
+            self.assertEqual(first.report_path.read_bytes(), original_bytes)
+            self.assertNotEqual(resumed.report_path, first.report_path)
+
     def test_comparison_context_uses_actual_scorer_mode_and_measurement_settings(self):
         report = _assessment_payload()["report"]
         report["input"].update(scoring_model_version="scorer-v4", rubric_prompt_version="rubric-v2", pause_threshold_offset_db=14)
