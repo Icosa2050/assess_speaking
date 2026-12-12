@@ -738,7 +738,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             form, file = await parse_upload(request, runtime_config.app_data.uploads_dir, replay=replay)
             return await run_in_threadpool(app.state.job_manager.register_upload_stream,
                                           source=file.file, filename=file.filename or "audio.wav",
-                                          request_id=request_id)
+                                          request_id=request_id, content_type=file.content_type or "")
         except UploadRejected as exc:
             raise _http_error(exc.status, ErrorCode(exc.code), exc.message) from exc
         except MultiPartException as exc:

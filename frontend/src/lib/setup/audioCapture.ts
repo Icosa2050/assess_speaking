@@ -31,7 +31,10 @@ const mediaMetadataSeconds = async (file: File): Promise<number | undefined> => 
 
 /** Inspect locally captured audio without playing it or opening another mic. */
 export async function capturedAudioSeconds(file: Blob, metadataFallback = false): Promise<number | undefined> {
-  if (file.size > 16 * 1024 * 1024) return undefined;
+  if (file.size > 16 * 1024 * 1024) {
+    return metadataFallback && typeof File !== "undefined" && file instanceof File
+      ? mediaMetadataSeconds(file) : undefined;
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     if (typeof OfflineAudioContext === "undefined") throw new Error("Audio decoder unavailable");

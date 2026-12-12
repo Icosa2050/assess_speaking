@@ -483,7 +483,7 @@ class JobManager:
             return {"assessment_id": assessment_id, "status": status, "report_id": report_id}
         return None
 
-    def register_upload_stream(self, *, source: BinaryIO, filename: str, request_id: str = "") -> UploadResponse:
+    def register_upload_stream(self, *, source: BinaryIO, filename: str, request_id: str = "", content_type: str = "") -> UploadResponse:
         if request_id and not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", request_id):
             raise UploadRejected("Choose a valid upload request ID.", 400)
         if request_id:
@@ -510,14 +510,22 @@ class JobManager:
                         raise UploadRejected("This upload request ID belongs to a different recording.", 409)
                     return UploadResponse(audio_id=saved["audio_id"], stored_path=str(stored_path),
                                           sha1=saved["sha1"], original_name=str(saved.get("original_name") or ""))
-                return self._store_upload_stream(source=source, filename=filename, request_id=request_id)
-        return self._store_upload_stream(source=source, filename=filename, request_id="")
+                return self._store_upload_stream(source=source, filename=filename, request_id=request_id, content_type=content_type)
+        return self._store_upload_stream(source=source, filename=filename, request_id="", content_type=content_type)
 
-    def _store_upload_stream(self, *, source: BinaryIO, filename: str, request_id: str) -> UploadResponse:
+    def _store_upload_stream(self, *, source: BinaryIO, filename: str, request_id: str, content_type: str) -> UploadResponse:
         audio_id = f"aud_{uuid4().hex}"
         suffix = Path(filename or "audio.wav").suffix.lower()
+        suffix = {".oga": ".ogg", ".weba": ".webm", ".m4b": ".m4a"}.get(suffix, suffix)
         if suffix not in {".wav", ".mp3", ".webm", ".ogg", ".opus", ".m4a", ".mp4", ".aac", ".flac", ".aiff", ".aif"}:
-            suffix = ".audio"
+            suffix = {
+                "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/vnd.wave": ".wav",
+                "audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/webm": ".webm", "video/webm": ".webm",
+                "audio/ogg": ".ogg", "application/ogg": ".ogg", "audio/opus": ".opus",
+                "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/m4a": ".m4a", "video/mp4": ".mp4",
+                "audio/aac": ".aac", "audio/x-aac": ".aac", "audio/flac": ".flac", "audio/x-flac": ".flac",
+                "audio/aiff": ".aiff", "audio/x-aiff": ".aiff",
+            }.get(content_type.split(";", 1)[0].strip().lower(), ".audio")
         stored_path = self.uploads_dir / f"{audio_id}{suffix}"
         stored_path.parent.mkdir(parents=True, exist_ok=True)
         metadata_path = _upload_meta_file(self.uploads_dir, audio_id)

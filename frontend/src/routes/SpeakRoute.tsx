@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
 import { apiClient, ApiClientError } from "@/lib/api/client";
-import type { DraftSubmission } from "@/lib/runtime/desktopBridge";
+import { readDesktopRuntimeBridge, type DraftSubmission } from "@/lib/runtime/desktopBridge";
 import type {
   AssessmentCreateRequest,
   AssessmentStatusResponse,
@@ -25,6 +25,8 @@ import { capturedAudioSeconds } from "@/lib/setup/audioCapture";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { DraftStoreError, draftStoreErrorKey, normalizeTakeMime, sameDraftAttempt } from "@/lib/state/draftStore";
+import { sha256File } from "@/lib/state/sha256Stream";
+import { clearPendingSubmission, digestText, pendingSubmissionKey, readPendingSubmission, writePendingSubmission, type PendingSubmission } from "@/lib/state/pendingSubmission";
 import { hasFirstTakeMilestone, recordFirstTakeMilestone } from "@/lib/history/firstTakeMilestone";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
@@ -169,10 +171,14 @@ const toReviewState = (
   };
 };
 
-const assessmentErrorDetail = (error: ErrorResponse | null | undefined, translate: ReturnType<typeof createTranslator>): string =>
-  error?.code === "recording_too_short" ? translate("speak.recording_too_short")
-    : error?.code === "media_decode_error" ? translate("speak.media_decode_error")
-      : error?.detail ?? "";
+const assessmentErrorDetail = (error: Pick<ErrorResponse, "code"> | null | undefined, translate: ReturnType<typeof createTranslator>): string => {
+  if (!error) return "";
+  if (error.code === "recording_too_short") return translate("speak.recording_too_short");
+  if (error.code === "media_decode_error") return translate("speak.media_decode_error");
+  if (error.code === "sharing_changed") return translate("sharing.changed");
+  const code = /^[a-z_]{1,48}$/.test(error.code) ? error.code : "unknown_error";
+  return translate("speak.service_error", { code });
+};
 
 class LocalizedFlowError extends Error {
   constructor(readonly key: string) { super(key); }
@@ -259,6 +265,7 @@ export const SpeakRoute = () => {
   const [previewUrl, setPreviewUrl] = useState("");
   const [recordingActive, setRecordingActive] = useState(false);
   const [localSaveState, setLocalSaveState] = useState<"none" | "saving" | "saved" | "failed">(draftRecovery.recoveredFile ? "saved" : "none");
+  const [receiptSaveFailed, setReceiptSaveFailed] = useState(false);
   const [localSaveProgress, setLocalSaveProgress] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -275,6 +282,7 @@ export const SpeakRoute = () => {
   const submission = useRef<{ signature: string; requestId: string } | null>(null);
   const savedUpload = useRef<{ file: File; audioId: string } | null>(null);
   const uploadIdentity = useRef<{ file: File; requestId: string } | null>(null);
+  const pendingKeyRef = useRef<string | null>(null);
   const previewUrlRef = useRef("");
   const saveInFlight = useRef(false);
   const activeMatches = sameDraftAttempt(draftRecovery.active, draft);
@@ -287,8 +295,10 @@ export const SpeakRoute = () => {
     row.key !== "microphone" && row.key !== "sample_check" && isBlockingSetupReadinessRow(row) && row.status !== "ready");
 
   const clearAttachment = () => {
+    draftRecovery.clearError();
     savedUpload.current = null;
     uploadIdentity.current = null;
+    pendingKeyRef.current = null;
     setUploadUnconfirmed(false);
     if (previewUrlRef.current) {
       URL.revokeObjectURL(previewUrlRef.current);
@@ -299,6 +309,7 @@ export const SpeakRoute = () => {
     setRecordedDurationSec(null);
     setFirstTakeJustRecorded(false);
     setLocalSaveState("none");
+    setReceiptSaveFailed(false);
     clearRecording({ preserveInputs: true });
   };
 
@@ -385,7 +396,11 @@ export const SpeakRoute = () => {
   );
 
   useEffect(() => {
-    if (!attachedFile || localSaveState === "saved" || savedUpload.current?.file === attachedFile || recording.job.assessmentId) return;
+    const unsavedTake = Boolean(attachedFile && localSaveState !== "saved" &&
+      savedUpload.current?.file !== attachedFile && !recording.job.assessmentId);
+    void readDesktopRuntimeBridge().setUnsavedTake?.(unsavedTake ? translate("draft.close_unsaved_confirm") : null)
+      .catch(() => undefined);
+    if (!unsavedTake) return;
     const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     const blockLink = (event: MouseEvent) => {
       const target = event.target;
@@ -402,7 +417,11 @@ export const SpeakRoute = () => {
     };
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", blockLink, true);
-    return () => { window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", blockLink, true); };
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      document.removeEventListener("click", blockLink, true);
+      void readDesktopRuntimeBridge().setUnsavedTake?.(null).catch(() => undefined);
+    };
   }, [attachedFile, localSaveState, recording.job.assessmentId, navigate, translate]);
 
   const handleInputModeChange = (nextMode: RecordingInputMethod) => {
@@ -436,12 +455,13 @@ export const SpeakRoute = () => {
     setPreviewUrl(nextPreviewUrl);
     setAttachedFile(file);
     setRecordedDurationSec(durationSec ?? null);
-    if (inputMode === "record" && durationSec !== undefined && !hasFirstTakeMilestone()) {
+    if (inputMode === "record" && durationSec !== undefined && isReviewableTake(durationSec) && !hasFirstTakeMilestone()) {
       recordFirstTakeMilestone();
       setFirstTakeJustRecorded(hasFirstTakeMilestone());
     }
     updateRecording({
-      status: durationSec === undefined || isReviewableTake(durationSec) ? "ready" : "idle",
+      status: normalizeTakeMime(file.type, file.name) !== "audio/x-caf" &&
+        (durationSec === undefined || isReviewableTake(durationSec)) ? "ready" : "idle",
       assessmentState: "idle",
       audioPath: nextPreviewUrl,
       durationSec: durationSec ?? 0,
@@ -526,9 +546,10 @@ export const SpeakRoute = () => {
 
   useEffect(() => {
     if (lifecycleState === "completed" && review.reportId) {
+      if (pendingKeyRef.current && !draftRecovery.active?.take) clearPendingSubmission(pendingKeyRef.current);
       navigate("/review");
     }
-  }, [lifecycleState, navigate, review.reportId]);
+  }, [lifecycleState, navigate, review.reportId, draftRecovery.active?.take]);
 
   useEffect(() => {
     const focusKey = `${draft.sessionId}:${draft.retryOfSessionId}`;
@@ -582,12 +603,13 @@ export const SpeakRoute = () => {
   const shortRecording = recordedDurationSec !== null && !isReviewableTake(recordedDurationSec);
   const selectedCaf = attachedFile !== null && normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf";
   const canSubmitLiveAttachment = !readinessBlocked && !recordingActive && !draftRecovery.retryParentCheckPending &&
-    canSubmitAssessment && Boolean(attachedFile) &&
+    canSubmitAssessment && Boolean(attachedFile) && !selectedCaf &&
     localSaveState !== "saving" && !shortRecording && Boolean(sharingQuery.data?.available);
   const statusMessage = cancelError ? translate("speak.wait_cancel_failed", { detail: cancelError })
     : retryError ? translate(retryResponseUnknown && !recording.job.assessmentId ? "draft.submit_uncertain"
       : retryResponseUnknown ? "speak.wait_retry_unconfirmed" : "speak.wait_retry_not_ready", { detail: retryError })
     : pollError ? translate("speak.wait_status_failed", { detail: pollError })
+    : selectedCaf ? translate("draft.format_caf_error")
     : attachedFile && draftRecovery.supported && lifecycleState === "idle" && !isSubmitting && localSaveState === "saving" ? translate("draft.save_progress", { percent: localSaveProgress })
     : shortRecording ? translate("speak.recording_too_short")
     : attachedFile && draftRecovery.supported && lifecycleState === "idle" && !isSubmitting && localSaveState === "saved" ? translate("draft.saved_on_mac")
@@ -652,28 +674,46 @@ export const SpeakRoute = () => {
         : "";
 
   const handleSubmit = async (resumeAssessmentId?: string) => {
-    if (draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || shortRecording || !sharingQuery.data?.available) {
+    if (draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || shortRecording || !sharingQuery.data?.available) {
       return;
     }
 
     let uploadAttempted = false;
+    let uploadPhaseStarted = false;
     let assessmentRequestAttempted = false;
     let receipt = activeMatches ? draftRecovery.active?.submission ?? null : null;
+    const hadReceipt = Boolean(receipt?.uploadRequestId);
     let receiptDraft = activeMatches ? draftRecovery.active : null;
+    let pendingKey: string | null = null;
+    let pending: PendingSubmission | null = null;
+    let hadPending = false;
+    let pendingDigest = "";
+    const persistPending = () => {
+      if (!pendingKey || !pending) return;
+      try { writePendingSubmission(pendingKey, pending); }
+      catch { throw new LocalizedFlowError("speak.submission_identity_error"); }
+    };
     const commitReceipt = async (status: NonNullable<typeof receiptDraft>["status"], next: DraftSubmission) => {
       if (!draftRecovery.supported) return;
-      if (!receiptDraft || !sameDraftAttempt(receiptDraft, draft)) throw new Error("The submitting draft changed; resume it before retrying.");
       try {
+        if (!receiptDraft || !sameDraftAttempt(receiptDraft, draft)) throw new DraftStoreError("conflict", "The submitting draft changed; resume it before retrying.");
+        // A saved take can be resumed. Never POST without its durable request ID.
+        // Retrying this submission will retry the same receipt and request ID.
         const saved = await draftRecovery.markSubmission(receiptDraft, status, next);
         if (saved.draftId !== receiptDraft.draftId || !sameDraftAttempt(saved, draft)) {
           throw new DraftStoreError("conflict", "The submitting draft changed; resume it before retrying.");
         }
         receiptDraft = saved;
+        setReceiptSaveFailed(false);
+        if (pendingKey) {
+          clearPendingSubmission(pendingKey);
+          pendingKey = null;
+          pending = null;
+          pendingKeyRef.current = null;
+        }
       } catch (error) {
-        if (error instanceof DraftStoreError && error.kind === "conflict") throw error;
-        setLocalSaveState("failed");
-        receiptDraft = null;
-        receipt = null;
+        setReceiptSaveFailed(true);
+        throw error;
       }
     };
     const priorTerminalJob = recording.job.assessmentId && (recording.job.status === "failed" || recording.job.status === "cancelled")
@@ -708,11 +748,60 @@ export const SpeakRoute = () => {
           receipt = saved.submission;
           receiptDraft = saved;
           setLocalSaveState("saved");
-        } catch {
+        } catch (error) {
           setLocalSaveState("failed");
           receipt = null;
           receiptDraft = null;
+          // An uncertain write may have published a resumable take. Stop before
+          // a receipt-less POST until the store can reconcile it.
+          if (error instanceof DraftStoreError && error.kind === "uncertain") throw error;
         } finally { saveInFlight.current = false; }
+      }
+      if (!receipt) {
+        pendingDigest = receiptDraft?.take?.sha256 || await sha256File(attachedFile);
+        pendingKey = pendingSubmissionKey(pendingDigest, attachedFile.name, draft.speakerId, sharingQuery.data.fingerprint,
+          JSON.stringify([draft.learningLanguage, draft.cefrLevel, draft.durationSec, draft.taskFamily, draft.themeLabel, draft.promptText]));
+        const existingPending = readPendingSubmission(pendingKey);
+        hadPending = Boolean(existingPending);
+        if (existingPending || !receiptDraft?.take) {
+          pending = existingPending ?? { uploadRequestId: crypto.randomUUID(), audioId: "",
+            assessmentRequestId: "", signatureDigest: "", storedAt: Date.now() };
+          persistPending();
+          pendingKeyRef.current = pendingKey;
+          uploadIdentity.current = { file: attachedFile, requestId: pending.uploadRequestId };
+        } else { pendingKey = null; }
+        if (pending) {
+          if (pending.assessmentRequestId && pending.audioId) {
+            try {
+              const found = await apiClient.getAssessmentByRequest(pending.assessmentRequestId, {
+                audioId: pending.audioId, speakerId: draft.speakerId, sharingFingerprint: sharingQuery.data.fingerprint,
+              });
+              setRecordingAssessing({ assessmentId: found.assessment_id, status: found.status, phase: found.status,
+                progress: ["completed", "failed", "cancelled"].includes(found.status) ? 1 : 0, error: "", reportPath: "" });
+              if (found.status === "completed") {
+                const full = await apiClient.getAssessmentStatus(found.assessment_id);
+                const reviewState = full.payload ? toReviewState(full) : null;
+                if (reviewState) updateReview(reviewState);
+                if (receiptDraft?.take && reviewState && found.report_id === reviewState.reportId) {
+                  await draftRecovery.discardActive();
+                }
+                if (pendingKey && (!receiptDraft?.take || (reviewState && found.report_id === reviewState.reportId))) {
+                  clearPendingSubmission(pendingKey);
+                }
+              }
+              return;
+            } catch (error) { if (!isAbsentRequest(error)) throw error; }
+          }
+          if (pending.audioId) {
+            savedUpload.current = { file: attachedFile, audioId: pending.audioId };
+            if (receiptDraft?.take) {
+              receipt = { ...emptyReceipt(pending.uploadRequestId), audioId: pending.audioId, lastConfirmedPhase: "upload" };
+              await commitReceipt("uploaded", receipt);
+            }
+          } else if (receiptDraft?.take) {
+            receipt = emptyReceipt(pending.uploadRequestId);
+          }
+        }
       }
       if (receipt?.assessmentRequestId) {
         try {
@@ -736,7 +825,7 @@ export const SpeakRoute = () => {
         } catch (error) { if (!isAbsentRequest(error)) throw error; }
       }
       if (savedUpload.current?.file !== attachedFile) {
-        const replayingUpload = Boolean(receipt?.uploadRequestId || (uploadUnconfirmed && uploadIdentity.current?.file === attachedFile));
+        const replayingUpload = hadReceipt || hadPending || Boolean(uploadUnconfirmed && uploadIdentity.current?.file === attachedFile);
         if (receipt?.audioId) savedUpload.current = { file: attachedFile, audioId: receipt.audioId };
         else if (receipt?.uploadRequestId) {
           try {
@@ -748,6 +837,15 @@ export const SpeakRoute = () => {
             await commitReceipt("uploaded", receipt);
             savedUpload.current = { file: attachedFile, audioId: found.audio_id };
           } catch (error) { if (!isAbsentRequest(error)) throw error; }
+        } else if (pending?.uploadRequestId) {
+          try {
+            const found = await apiClient.getUploadByRequest(pending.uploadRequestId, {
+              sha256: pendingDigest, originalName: attachedFile.name,
+            });
+            pending = { ...pending, audioId: found.audio_id };
+            persistPending();
+            savedUpload.current = { file: attachedFile, audioId: found.audio_id };
+          } catch (error) { if (!isAbsentRequest(error)) throw error; }
         }
         if (savedUpload.current?.file !== attachedFile) {
         if (uploadIdentity.current?.file !== attachedFile) uploadIdentity.current = { file: attachedFile, requestId: receipt?.uploadRequestId || crypto.randomUUID() };
@@ -757,6 +855,7 @@ export const SpeakRoute = () => {
         setUploadStartedAt(startedAt);
         setUploadUpdatedAt(startedAt);
         setUploadProgress(0);
+        uploadPhaseStarted = true;
         const limits = await apiClient.getUploadLimits({ signal: controller.signal });
         if (attachedFile.size > limits.max_bytes) {
           throw new LocalizedFlowError("speak.upload_size_error");
@@ -772,12 +871,17 @@ export const SpeakRoute = () => {
         const upload = await apiClient.uploadAudio(attachedFile, { signal: controller.signal,
           requestId: uploadIdentity.current.requestId,
           onProgress: (percent) => { setUploadProgress(percent); setUploadUpdatedAt(Date.now()); } });
+        if (pending) {
+          pending = { ...pending, audioId: upload.audio_id };
+          persistPending();
+        }
         if (draftRecovery.supported && receipt) {
           receipt = { ...receipt, audioId: upload.audio_id, lastConfirmedPhase: "upload" };
           await commitReceipt("uploaded", receipt);
         }
         savedUpload.current = { file: attachedFile, audioId: upload.audio_id };
         uploadAttempted = false;
+        uploadPhaseStarted = false;
         setUploadUnconfirmed(false);
         uploadController.current = null;
         setUploadProgress(null);
@@ -835,6 +939,8 @@ export const SpeakRoute = () => {
       const signature = JSON.stringify(safeWithoutId);
       if (replayingFrozen && receipt) {
         submission.current = { signature, requestId: receipt.assessmentRequestId };
+      } else if (pending?.assessmentRequestId && pending.signatureDigest === digestText(signature) && !terminalRetry) {
+        submission.current = { signature, requestId: pending.assessmentRequestId };
       } else if (submission.current?.signature !== signature || terminalRetry) {
         submission.current = { signature, requestId: crypto.randomUUID() };
       }
@@ -847,6 +953,11 @@ export const SpeakRoute = () => {
             : JSON.stringify({ ...safeRequest, request_id: submission.current.requestId }),
           lastConfirmedPhase: terminalRetry ? "upload" : receipt.lastConfirmedPhase };
         await commitReceipt("assessment_uncertain", receipt);
+      }
+      if (pending) {
+        pending = { ...pending, audioId: savedUpload.current.audioId,
+          assessmentRequestId: submission.current.requestId, signatureDigest: digestText(signature) };
+        persistPending();
       }
       assessmentRequestAttempted = true;
       const created = await apiClient.createAssessment(body);
@@ -900,7 +1011,7 @@ export const SpeakRoute = () => {
       if (error instanceof ApiClientError && error.responseStatus === 409 && recording.job.assessmentId &&
           (recording.job.status === "failed" || recording.job.status === "cancelled")) {
         if (priorTerminalJob) setRecordingJob(priorTerminalJob);
-        setRetryError(error.detail);
+        setRetryError(assessmentErrorDetail(error, translate));
         return;
       }
       if (error instanceof ApiClientError && error.responseStatus === 404) savedUpload.current = null;
@@ -911,7 +1022,7 @@ export const SpeakRoute = () => {
         setRetryError(flowErrorText(error, translate));
         return;
       }
-      setRecordingError(flowErrorText(error, translate, uploadAttempted ? "upload" : "assessment"));
+      setRecordingError(flowErrorText(error, translate, uploadPhaseStarted ? "upload" : "assessment"));
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
@@ -963,7 +1074,12 @@ export const SpeakRoute = () => {
 
   return (
     <div style={{ display: "grid", gap: "1rem" }}>
-      {draftRecovery.supported && draftRecovery.error && !(attachedFile && localSaveState === "failed") ? (
+      {receiptSaveFailed && attachedFile && localSaveState === "saved" ? (
+        <StatusBanner title={translate("draft.receipt_failed")} tone="warning">
+          <Button onClick={draftRecovery.manageDrafts}>{translate("draft.manage_saved")}</Button>
+        </StatusBanner>
+      ) : null}
+      {draftRecovery.supported && draftRecovery.error && !receiptSaveFailed && !(attachedFile && localSaveState === "failed") ? (
         <StatusBanner title={translate(draftStoreErrorKey(draftRecovery.error.kind))} tone="warning">
           <p>{translate(draftRecovery.error.kind === "uncertain" ? "draft.save_uncertain" : "draft.save_failed")}</p>
           <Button onClick={draftRecovery.manageDrafts}>{translate("draft.manage_saved")}</Button>

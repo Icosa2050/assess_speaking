@@ -429,6 +429,20 @@ class BackendApiTests(unittest.TestCase):
             self.assertTrue(Path(payload["stored_path"]).exists())
             self.assertTrue(payload["audio_id"].startswith("aud_"))
 
+    def test_uploads_with_alias_or_missing_extensions_remain_playable_in_history(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = build_backend_runtime_config(log_dir=tmpdir, port=8766)
+            client = TestClient(create_app(config))
+            for name, mime, suffix in (("voice.oga", "audio/ogg", ".ogg"),
+                                       ("voice.weba", "video/webm", ".webm"),
+                                       ("voice", 'audio/mp4; codecs="mp4a.40.2"', ".m4a")):
+                response = client.post("/v1/uploads", files={"file": (name, b"audio-data", mime)})
+                self.assertEqual(response.status_code, 200)
+                stored = Path(response.json()["stored_path"])
+                self.assertEqual(stored.suffix, suffix)
+                with mock.patch("app_backend.app._find_history_payload", return_value={"meta": {"audio_path": str(stored)}}):
+                    self.assertEqual(client.get("/v1/history/session/audio").status_code, 200)
+
     def test_runtime_settings_endpoints_manage_saved_connections(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             app_data_dir = Path(tmpdir) / "app-data"

@@ -34,7 +34,7 @@ export type DraftStoreFailure = "unsupported" | "keychain" | "device_only_unavai
 export const draftStoreErrorKey = (kind: DraftStoreFailure): string => ({
   unsupported: "draft.browser_unsupported", keychain: "draft.keychain_error",
   device_only_unavailable: "draft.device_only_unavailable", lost_key: "draft.unreadable",
-  storage: "draft.storage_error", conflict: "draft.storage_error", unreadable: "draft.unreadable",
+  storage: "draft.storage_error", conflict: "draft.changed_elsewhere", unreadable: "draft.unreadable",
   uncertain: "draft.save_uncertain", limit: "draft.limit_error", format: "draft.format_error",
   format_caf: "draft.format_caf_error", history: "draft.history_error",
 })[kind] ?? "draft.storage_error";
@@ -166,7 +166,8 @@ export const createDraftStoreAdapter = (bridge: DesktopDraftStoreBridge | undefi
         digest = await sha256File(file);
         transfer = await bridge.beginTake(draft.draftId, draft.revision, {
           originalFilename: file.name, mime, size: file.size, sha256: digest,
-          durationSec, captureEndedAt: inputMethod === "record" ? file.lastModified : Date.now(), inputMethod,
+          durationSec, captureEndedAt: inputMethod === "record"
+            ? Math.min(Date.now(), Math.max(file.lastModified, draft.createdAt)) : Date.now(), inputMethod,
         });
         let written = 0;
         for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {

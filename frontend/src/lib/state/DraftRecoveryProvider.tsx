@@ -285,6 +285,7 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
       throw new DraftStoreError("conflict", "The submitting draft changed; resume it before retrying.");
     }
     setCurrent(saved);
+    setError(null);
     return saved;
   });
   useEffect(() => {

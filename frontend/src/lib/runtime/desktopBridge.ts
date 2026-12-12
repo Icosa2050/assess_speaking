@@ -68,6 +68,7 @@ export interface DesktopRuntimeBridge {
   packagingSafe: boolean;
   authMode: DesktopAuthMode;
   confirmDraft?: (message: string) => Promise<boolean>;
+  setUnsavedTake?: (message: string | null) => Promise<void>;
   saveLearnerBackup?: (backupId: string) => Promise<{ status: "saved" | "cancelled" }>;
   draftSupportEmail?: (bundleId: string, recipient: string) => Promise<{ status: "drafted" }>;
   saveSupportBundle?: (bundleId: string) => Promise<{ status: "saved" | "cancelled" }>;
@@ -128,6 +129,7 @@ export const readDesktopRuntimeBridge = (): DesktopRuntimeBridge => {
     sessionToken: typeof candidate?.sessionToken === "string" ? candidate.sessionToken : undefined,
     mediaToken: typeof candidate?.mediaToken === "string" ? candidate.mediaToken : undefined,
     confirmDraft: typeof candidate?.confirmDraft === "function" ? candidate.confirmDraft : undefined,
+    setUnsavedTake: typeof candidate?.setUnsavedTake === "function" ? candidate.setUnsavedTake : undefined,
     saveLearnerBackup: typeof candidate?.saveLearnerBackup === "function" ? candidate.saveLearnerBackup : undefined,
     draftSupportEmail: typeof candidate?.draftSupportEmail === "function" ? candidate.draftSupportEmail : undefined,
     saveSupportBundle: typeof candidate?.saveSupportBundle === "function" ? candidate.saveSupportBundle : undefined,
