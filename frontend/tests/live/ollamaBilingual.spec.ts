@@ -310,7 +310,8 @@ for (const language of ["en", "it"] as const) {
           await page.reload();
           await page.getByTestId("history-language-filter").selectOption(language);
           await expect(page.getByTestId("history-detail-caption")).toContainText(session);
-          await expect(page.getByTestId("practice-progress").locator("svg circle")).toHaveCount(attempt + 1);
+          const comparableCount = attempt && selectedModel !== model ? 1 : attempt + 1;
+          await expect(page.getByTestId("practice-progress").locator("svg circle")).toHaveCount(comparableCount);
           const playbackDuration = await playAndSeek(page, `audio[src$="/${session}/audio"]`);
           expect(playbackDuration).toBeCloseTo(Number((report.metrics as JsonRecord).duration_sec), 0);
           const range = await request.get(`${backend}/v1/history/${session}/audio`, { headers: { Range: "bytes=0-63" } });
