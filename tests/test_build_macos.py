@@ -7,10 +7,13 @@ import plistlib
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
+import zlib
 import pytest
 
 from scripts import build_macos
+from scripts import create_dmg
 
 
 def test_lgpl_gate_rejects_gpl_configurations_and_links() -> None:
@@ -306,7 +309,7 @@ def test_notarization_pipeline_dry_run_orders_app_before_dmg(tmp_path: Path) -> 
     commands: list[list[str]] = []
 
     def fake_run(args, **_kwargs):
-        if args[0] == 'hdiutil':
+        if Path(args[0]).name == 'python':
             assert bundled_notices.read_text() == 'notice from the signed app'
         commands.append([str(value) for value in args])
         return None
@@ -328,7 +331,9 @@ def test_notarization_pipeline_dry_run_orders_app_before_dmg(tmp_path: Path) -> 
         ['xcrun', 'stapler', 'staple', str(bundle)],
         ['xcrun', 'stapler', 'validate', str(bundle)],
         ['spctl', '-a', '-t', 'exec', '-vvv', str(bundle)],
-        ['hdiutil', 'create', '-ov', '-volname', 'Vostavo', '-srcfolder', str(stage), '-format', 'UDZO', str(dmg)],
+        ['uv', 'pip', 'install', '--python', str(tmp_path / 'venv/bin/python'), '--require-hashes',
+         '-r', str(build_macos.ROOT / 'packaging/requirements-dmg-build.txt')],
+        [str(tmp_path / 'venv/bin/python'), str(build_macos.ROOT / 'scripts/create_dmg.py'), str(stage), str(dmg)],
         ['codesign', '--force', '--sign', 'mock-identity', '--timestamp', str(dmg)],
         ['xcrun', 'notarytool', 'submit', str(dmg), '--keychain-profile', 'mock-profile', '--wait', '--output-format', 'json'],
         ['xcrun', 'stapler', 'staple', str(dmg)],
@@ -345,4 +350,53 @@ def test_local_signed_dmg_skips_notarization(tmp_path: Path) -> None:
                                          release=True, local_sign_only=True, profile='', signing_identity='mock-identity')
     assert result == {}
     assert not output_mock.called
-    assert [call.args[0][0] for call in run_mock.call_args_list] == ['hdiutil', 'codesign']
+    assert [Path(call.args[0][0]).name for call in run_mock.call_args_list] == ['uv', 'python', 'codesign']
+    assert run_mock.call_args_list[1].args[0][1] == build_macos.ROOT / 'scripts/create_dmg.py'
+    assert '--timestamp=none' in run_mock.call_args_list[2].args[0]
+
+
+def test_dmg_layout_creates_only_two_visible_items_and_deterministic_arrow(tmp_path: Path) -> None:
+    stage = tmp_path / 'stage'
+    (stage / 'Vostavo.app').mkdir(parents=True)
+    artifact = tmp_path / 'Vostavo.dmg'
+    calls = []
+
+    def fake_build_dmg(filename, volume_name, *, settings):
+        calls.append((filename, volume_name, settings))
+        assert Path(settings['background']).is_file()
+        assert Path(settings['background']).with_name('dmg-background@2x.png').is_file()
+
+    with patch.dict(sys.modules, {'dmgbuild': SimpleNamespace(build_dmg=fake_build_dmg)}):
+        create_dmg.main(stage, artifact)
+    assert len(calls) == 1
+    filename, volume_name, settings = calls[0]
+    assert (filename, volume_name) == (str(artifact), 'Vostavo')
+    assert settings['files'] == [str(stage / 'Vostavo.app')]
+    assert settings['symlinks'] == {'Applications': '/Applications'}
+    assert settings['hide'] == ['.background.tiff']
+    assert settings['window_rect'] == ((100, 100), (640, 300))
+    assert settings['icon_locations'] == {'Vostavo.app': (150, 120), 'Applications': (490, 120)}
+    assert settings['default_view'] == 'icon-view'
+    assert all(settings[key] is False for key in ('show_toolbar', 'show_sidebar', 'show_status_bar',
+                                                 'show_pathbar', 'show_tab_view'))
+    background = Path(settings['background'])
+    image = background.read_bytes()
+    assert image.startswith(b'\x89PNG\r\n\x1a\n')
+    assert image[16:24] == (640).to_bytes(4, 'big') + (300).to_bytes(4, 'big')
+    idat_length = int.from_bytes(image[33:37], 'big')
+    raw = zlib.decompress(image[41:41 + idat_length])
+    brand = bytes(create_dmg.light_theme_color('--color-brand'))
+    canvas = bytes(create_dmg.light_theme_color('--color-canvas'))
+    pixels = (raw[row + column:row + column + 3]
+              for row in range(0, len(raw), 1 + 640 * 3)
+              for column in range(1, 1 + 640 * 3, 3))
+    colors = set(pixels)
+    assert brand in colors
+    assert any(color not in (brand, canvas) for color in colors)  # anti-aliased edge
+    create_dmg.write_background(background)
+    assert background.read_bytes() == image
+    retina = background.with_name('dmg-background@2x.png')
+    retina_image = retina.read_bytes()
+    assert retina_image[16:24] == (1280).to_bytes(4, 'big') + (600).to_bytes(4, 'big')
+    create_dmg.write_background(retina, scale=2)
+    assert retina.read_bytes() == retina_image
