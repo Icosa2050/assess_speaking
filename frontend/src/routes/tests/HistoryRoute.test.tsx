@@ -255,6 +255,25 @@ describe("History route", () => {
     expect(await screen.findByRole("heading", { name: "Set up today's speaking practice" })).toBeVisible();
   });
 
+  it("keeps the saved grade and explains missing coaching in history", async () => {
+    const saved = detailPayload("s4");
+    saved.report.scores.final = 3.1;
+    saved.report.warnings = ["coaching_unavailable"];
+    saved.report.coaching = { coach_summary: "", strengths: [], top_3_priorities: [],
+      next_focus: "", next_exercise: "" };
+    mockedGetHistory.mockResolvedValue({ items: [{ ...historyRows[3], final_score: 3.1 }] });
+    mockedGetHistoryDetail.mockResolvedValue({ payload: saved });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/history"], locale: "en", appState: validDraftState });
+    expect(await screen.findByTestId("history-detail-digest-score")).toHaveTextContent("3.1");
+    expect(screen.getByTestId("history-attempt-card-s4")).toHaveTextContent("3.1");
+    expect(screen.getByTestId("history-coaching-unavailable")).toHaveTextContent(
+      createTranslator("en")("review.coaching_unavailable_completed"));
+    fireEvent.click(screen.getByTestId("history-detail-full-report-summary"));
+    expect(screen.getByTestId("review-general-practice-tips")).toHaveTextContent(
+      createTranslator("en")("review.coaching_unavailable_completed"));
+    expect(screen.queryByText("The next-step recommendation will appear after assessment.")).not.toBeInTheDocument();
+  });
+
   it("shows a first-take milestone without a scored history row", async () => {
     mockedGetHistory.mockResolvedValueOnce({ items: [] });
     const { rerender } = renderWithProviders(<></>, { initialEntries: ["/history"], locale: "en" });
