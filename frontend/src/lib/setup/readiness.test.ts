@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { ReadinessCheck, ReadinessResponse } from "@/lib/api/types";
-import { buildSetupReadinessRows, canEnterSpeak, canRecord, resolveSetupReadinessAction } from "./readiness";
+import { buildSetupReadinessRows, canEnterSpeak, canRecord, readinessRowDetail, resolveSetupReadinessAction } from "./readiness";
+import { createTranslator } from "@/lib/i18n";
 
 const available = (key: ReadinessCheck["key"]): ReadinessCheck => ({
   key, state: "available", blocking: true, reason: "available", detail_args: {},
@@ -27,12 +28,37 @@ const mapped = [
 ] as const;
 
 describe("backend readiness mapping", () => {
+  it.each(["en", "de", "es", "fr", "it"] as const)("names local failures and models in %s", (locale) => {
+    const translate = createTranslator(locale);
+    for (const provider of ["ollama", "lmstudio"] as const) {
+      for (const reason of ["local_service_not_running", "local_service_timeout", "local_service_http_error", "local_service_unexpected_answer", "model_not_selected", "model_unavailable"] as const) {
+        const response = withReason("ai_tutor", reason, reason.startsWith("local_service_") ? "unavailable" : "needs_setup");
+        response.checks[1].detail_args = { provider, address: "localhost:11434", model: "fixture-model", connection_scope: "local" };
+        const row = buildSetupReadinessRows({ readiness: response })[1];
+        const detail = readinessRowDetail(row, translate);
+        expect(detail).toContain(provider === "ollama" ? "Ollama" : "LM Studio");
+        expect(detail).not.toContain("{address}");
+        expect(detail).not.toContain("{model}");
+        expect(detail).not.toBe(row.detailKey);
+      }
+    }
+  });
   it.each(mapped)("maps %s/%s/%s to Needs setup with specific rescue", (key, state, reason, detailKey, rescueKey) => {
     const rows = buildSetupReadinessRows({ readiness: withReason(key, reason, state) });
     const row = rows.find((item) => item.key === key);
     expect(row).toMatchObject({ status: "setup", detailKey, rescueKey });
     expect(canEnterSpeak(rows)).toBe(false);
     expect(rows.find((item) => item.key === "sample_check")?.disabled).toBe(true);
+  });
+
+  it("keeps Ollama Cloud credential recovery in connection setup", () => {
+    const response = withReason("ai_tutor", "credential_missing");
+    response.checks[1].detail_args = { provider: "ollama", model: "cloud-model", connection_scope: "cloud" };
+    expect(buildSetupReadinessRows({ readiness: response })[1]).toMatchObject({
+      localProvider: undefined,
+      detailKey: "first_run.readiness_credential_missing",
+      rescueKey: "first_run.readiness_add_credential",
+    });
   });
 
   it("marks a cached speech model and reachable local tutor ready from backend checks", () => {

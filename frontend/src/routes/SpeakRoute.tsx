@@ -26,8 +26,9 @@ import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { sameDraftAttempt } from "@/lib/state/draftStore";
 import { hasFirstTakeMilestone, recordFirstTakeMilestone } from "@/lib/history/firstTakeMilestone";
 import { StatusBanner } from "@/components/ui/StatusBanner";
+import { LocalProviderRecovery } from "@/components/setup/LocalProviderRecovery";
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
-import { buildSetupReadinessRows, canEnterSpeak, isBlockingSetupReadinessRow } from "@/lib/setup/readiness";
+import { buildSetupReadinessRows, canEnterSpeak, isBlockingSetupReadinessRow, readinessRowDetail } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
 import {
   selectAssessmentLifecycleState,
@@ -261,6 +262,18 @@ export const SpeakRoute = () => {
     : readinessBlocked && !ownsTake ? "/runtime-setup" : null;
   const blockedReadinessCheck = speakingChecks.find((row) =>
     row.key !== "microphone" && row.key !== "sample_check" && isBlockingSetupReadinessRow(row) && row.status !== "ready");
+  const recoveryNavigationDisabled = recordingActive || saveInFlight.current || localSaveState === "saving" ||
+    isSubmitting || uploadProgress !== null || (ownsTake && localSaveState === "none");
+  const navigateFromRecovery = (target: string) => {
+    if (recoveryNavigationDisabled) return;
+    if (draftRecovery.supported && attachedFile && localSaveState === "failed") {
+      void Promise.resolve(confirmLocalDraft(translate("draft.save_failed"))).then((confirmed) => {
+        if (confirmed && !saveInFlight.current) navigate(target);
+      });
+      return;
+    }
+    navigate(target);
+  };
 
   const clearAttachment = () => {
     savedUpload.current = null;
@@ -945,10 +958,12 @@ export const SpeakRoute = () => {
       {readinessBlocked && ownsTake ? (
         <div data-testid="speak.readiness_changed">
           <StatusBanner title={translate("first_run.readiness_changed_title")} tone="warning">
-            <p>{translate(blockedReadinessCheck?.detailKey ?? "first_run.readiness_backend_unavailable")}</p>
-            <p>{translate(blockedReadinessCheck?.rescueKey ?? "first_run.readiness_retry_backend")}</p>
+            <p>{blockedReadinessCheck ? readinessRowDetail(blockedReadinessCheck, translate) : translate("first_run.readiness_backend_unavailable")}</p>
+            {!blockedReadinessCheck?.localProvider ? <p>{translate(blockedReadinessCheck?.rescueKey ?? "first_run.readiness_retry_backend")}</p> : null}
             <p>{translate("first_run.readiness_changed_body")}</p>
             <Button onClick={() => void readinessQuery.refetch()}>{translate("first_run.check_readiness")}</Button>
+            {blockedReadinessCheck ? <LocalProviderRecovery row={blockedReadinessCheck} translate={translate}
+              onNavigateToSetup={navigateFromRecovery} navigationDisabled={recoveryNavigationDisabled} /> : null}
           </StatusBanner>
         </div>
       ) : null}

@@ -194,10 +194,15 @@ export const SetupRoute = () => {
   const returningToSettings = navigation?.returnTo === "/settings";
   const requestedConnectionId = returningToSettings ? navigation?.connectionId || "__new__" : null;
   useEffect(() => {
-    if (hash === "#runtime-setup-microphone" || hash === "#runtime-setup-cloud") {
+    if (hash === "#runtime-setup-microphone" || hash === "#runtime-setup-cloud" || hash === "#runtime-setup-connection") {
       document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
     }
-  }, [hash]);
+    if (hash === "#runtime-setup-model") {
+      const model = document.querySelector<HTMLElement>('[data-testid="runtime_connection.model"]');
+      model?.scrollIntoView?.({ block: "center" });
+      model?.focus();
+    }
+  }, [hash, location.key]);
   const queryClient = useQueryClient();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const draft = useAppStore((state) => state.draft);
@@ -273,6 +278,7 @@ export const SetupRoute = () => {
       null
     );
   }, [runtimeSettings]);
+  const [connectionDraft, setConnectionDraft] = useState<RuntimeConnectionDraft | null>(null);
   const editingConnection = requestedConnectionId && requestedConnectionId !== "__new__"
     ? runtimeSettings?.connections.find((connection) => connection.connection_id === requestedConnectionId) ?? null
     : requestedConnectionId === "__new__" ? null : activeConnection;
@@ -341,6 +347,13 @@ export const SetupRoute = () => {
   }, [cloudDisclosureOpen]);
   const recommendedLocalPath = !cloudAsr && (!runtime?.configured ||
     ["ollama", "ollama_local"].includes(activeConnection?.provider_choice ?? runtime.provider));
+  const canPullRecommendedModel = Boolean(activeConnection && connectionDraft &&
+    editingConnection?.connection_id === activeConnection.connection_id &&
+    connectionDraft.connection_id === activeConnection.connection_id &&
+    ["ollama", "ollama_local"].includes(activeConnection.provider_choice) &&
+    connectionDraft.provider_choice === activeConnection.provider_choice &&
+    connectionDraft.base_url.trim().replace(/\/+$/, "") === activeConnection.base_url.trim().replace(/\/+$/, "") &&
+    connectionDraft.model === activeConnection.model);
   const requiredRows = readinessRows.filter((row) => row.key !== "sample_check");
   const setupReady = canRecord(requiredRows);
   const setupCanContinue = canEnterSpeak(requiredRows);
@@ -374,6 +387,7 @@ export const SetupRoute = () => {
     setDetectedModelMessage(translate("runtime_setup.detecting_local_models"));
     try {
       const response = await apiClient.postRuntimeSettingsTestConnection({
+        discover_only: true,
         connection: {
           ...connection,
           model: "",
@@ -400,7 +414,7 @@ export const SetupRoute = () => {
       setDetectedModelTone("error");
       setDetectedModelMessage(
         describeConnectionError({ detail, providerChoice: connection.provider_choice, translate }) ??
-          translate("runtime_setup.detected_local_models_failed", { detail }),
+          translate("runtime_setup.detected_local_models_failed"),
       );
     } finally {
       setIsBusy(false);
@@ -470,7 +484,9 @@ export const SetupRoute = () => {
           providerChoice: connection.provider_choice,
           model: connection.model,
           translate,
-        }) ?? translate("runtime_setup.test_error", { detail }),
+        }) ?? (caught instanceof ApiClientError
+          ? translate("runtime_setup.test_error", { detail })
+          : translate("runtime_setup.test_error_generic")),
       );
     } finally {
       setIsBusy(false);
@@ -574,10 +590,13 @@ export const SetupRoute = () => {
           <li>{translate("first_run.prerequisite_mac")}</li>
           <li>
             {translate("first_run.prerequisite_download")}
-            <LocalTutorAppHelp translate={translate} />
+            <LocalTutorAppHelp translate={translate} canPull={canPullRecommendedModel} pullAddress={activeConnection?.base_url ?? ""} />
           </li>
           <li>{translate("first_run.prerequisite_microphone")}</li>
         </ol> : null}
+        {!recommendedLocalPath && canPullRecommendedModel ? (
+          <LocalTutorAppHelp translate={translate} canPull pullAddress={activeConnection?.base_url ?? ""} />
+        ) : null}
         <div className={styles.pathActions}>
           <Button variant="primary" onClick={() => void handleInvalidateRuntime()}>
             {translate("first_run.check_again")}
@@ -747,6 +766,7 @@ export const SetupRoute = () => {
             void handleDetectLocalModels(connection);
           }}
           onProviderChange={handleProviderChange}
+          onDraftChange={setConnectionDraft}
           onSave={(payload) => {
             void handleSave(payload);
           }}
