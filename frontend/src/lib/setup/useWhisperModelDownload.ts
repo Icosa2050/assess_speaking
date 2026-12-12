@@ -8,6 +8,7 @@ import type { WhisperModelDownloadState, WhisperModelStatusResponse } from "@/li
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
 
 export type WhisperDownloadPhase = "idle" | "starting" | "downloading" | "ready" | "failed";
+export const LOCAL_WHISPER_MODEL = "large-v3-turbo";
 
 export interface WhisperDownloadView {
   phase: WhisperDownloadPhase;
@@ -16,6 +17,7 @@ export interface WhisperDownloadView {
   downloadedBytes: number;
   totalBytes: number;
   errorDetail: string;
+  errorCode: string;
 }
 
 export const whisperModelQueryKey = (modelSize: string) => ["runtime", "whisper", modelSize] as const;
@@ -33,6 +35,7 @@ export const deriveWhisperDownloadView = (
     downloadedBytes: download?.downloaded_bytes ?? 0,
     totalBytes: download?.total_bytes ?? 0,
     errorDetail: "",
+    errorCode: "",
   };
   if (starting) {
     return { ...base, phase: "starting" };
@@ -46,7 +49,7 @@ export const deriveWhisperDownloadView = (
     return { ...base, phase: "downloading", percent };
   }
   if (download?.status === "failed") {
-    return { ...base, phase: "failed", errorDetail: download.error?.detail || download.stage || "unknown error" };
+    return { ...base, phase: "failed", errorDetail: download.error?.detail || download.stage || "unknown error", errorCode: download.error?.code || "" };
   }
   if (download?.status === "completed" && status?.cached) {
     return { ...base, phase: "ready", percent: 100 };

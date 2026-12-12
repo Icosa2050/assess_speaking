@@ -4,8 +4,8 @@ import { createRehearsal } from "../../src/lib/rehearsal/session";
 test("Rehearsal preserves completed work when sharing changes and reload resumes only remaining parts", async ({ page, request }) => {
   const backend = process.env.VOSTAVO_FIXTURE_BACKEND_URL!;
   const connection = (model: string) => ({ provider_choice: "ollama_local", label: model, model, base_url: "http://127.0.0.1:11434/v1" });
-  expect((await request.put(`${backend}/v1/runtime/settings`, { data: { ui_locale: "en", whisper_model: "small", connection: connection("journey-fixture") } })).ok()).toBe(true);
-  const session = createRehearsal("en", "B2", "sharing-fixture", { provider: "ollama", model: "journey-fixture", baseUrl: "", whisper: "small", feedbackLanguage: "en" });
+  expect((await request.put(`${backend}/v1/runtime/settings`, { data: { ui_locale: "en", whisper_model: "large-v3-turbo", connection: connection("journey-fixture") } })).ok()).toBe(true);
+  const session = createRehearsal("en", "B2", "sharing-fixture", { provider: "ollama", model: "journey-fixture", baseUrl: "", whisper: "large-v3-turbo", feedbackLanguage: "en" });
   session.phase = "review"; session.parts.forEach(part => { part.recorded = true; });
   await page.goto("/rehearsal");
   // Seed an already-recorded rehearsal, not calibration or microphone state.

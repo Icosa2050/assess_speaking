@@ -66,8 +66,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--providers", default="ollama,lmstudio,openrouter")
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--whisper", default="large-v3")
-    parser.add_argument("--alternate-whisper", default="tiny")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--probe-only", action="store_true")
     parser.add_argument(
@@ -88,7 +86,7 @@ def main() -> int:
     availability = [discover(provider) for provider in providers]
     manifest = {
         "created_at_utc": datetime.now(UTC).isoformat(), "providers": availability,
-        "whisper": args.whisper, "alternate_whisper": args.alternate_whisper,
+        "whisper": "large-v3-turbo",
         "repeat": args.repeat, "grep": args.grep, "python": sys.version,
         "allow_guarded_fallback": args.allow_guarded_fallback,
         "acceptance_scope": (
@@ -136,10 +134,11 @@ def main() -> int:
         return 1
     sys.path.insert(0, str(ROOT))
     from assessment_runtime.asr import describe_model_availability
-    for size in {args.whisper, args.alternate_whisper}:
-        if not describe_model_availability(size)["cached"]:
-            print(f"Whisper {size} must be downloaded before the offline-ASR journey", file=sys.stderr)
-            return 1
+    whisper_availability = describe_model_availability("large-v3-turbo")
+    if not whisper_availability["cached"]:
+        print("Whisper large-v3-turbo must be downloaded before the offline-ASR journey", file=sys.stderr)
+        return 1
+    cached_repo = Path(whisper_availability["cached_path"]).parents[1]
     node = shutil.which("node")
     if not node:
         print("Node is required for the existing Playwright runner", file=sys.stderr)
@@ -148,14 +147,16 @@ def main() -> int:
         for state in availability:
             run_root = output / f'{repetition:02d}-{state["provider"]}'
             run_root.mkdir()
+            isolated_cache = run_root / "cache/whisper"
+            isolated_cache.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(cached_repo, isolated_cache / cached_repo.name, symlinks=True)
             environment = os.environ.copy()
             environment.pop("OPENAI_API_KEY", None)
             if state["provider"] != "openrouter":
                 environment.pop("OPENROUTER_API_KEY", None)
             environment.update(NODE_ENV="development", LOCAL_E2E_PROVIDER=state["provider"],
                 LOCAL_E2E_BASE_URL=state["endpoint"], LOCAL_E2E_MODEL=state["model"],
-                LOCAL_E2E_ALTERNATE_MODEL=state["alternate_model"], OLLAMA_E2E_WHISPER=args.whisper,
-                LIVE_E2E_ALTERNATE_WHISPER=args.alternate_whisper,
+                LOCAL_E2E_ALTERNATE_MODEL=state["alternate_model"],
                 LIVE_E2E_ALLOW_GUARDED_FALLBACK="1" if args.allow_guarded_fallback else "0",
                 VOSTAVO_OLLAMA_TEST_ROOT=str(run_root), VOSTAVO_TEST_PYTHON=sys.executable, HF_HUB_OFFLINE="1")
             command = [node, str(ROOT / "frontend/node_modules/playwright/cli.js"), "test", "--config", "frontend/playwright.ollama.config.ts"]

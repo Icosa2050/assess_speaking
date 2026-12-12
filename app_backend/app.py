@@ -284,7 +284,7 @@ def _runtime_settings_test_connection_secret(state, draft) -> str:
 
 def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
     state.prefs.ui_locale = str(request.ui_locale or state.prefs.ui_locale or "").strip() or state.prefs.ui_locale
-    state.prefs.whisper_model = str(request.whisper_model or state.prefs.whisper_model or "").strip() or state.prefs.whisper_model
+    state.prefs.whisper_model = DEFAULT_WHISPER_MODEL
 
     existing_connection = _find_runtime_settings_connection(
         state,
@@ -563,10 +563,9 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise _http_error(400, ErrorCode.VALIDATION, "Choose a preference to save.")
         if "ui_locale" in changes and changes["ui_locale"] not in SUPPORTED_UI_LOCALES:
             raise _http_error(400, ErrorCode.VALIDATION, "Choose a supported UI language.")
-        if "whisper_model" in changes and changes["whisper_model"] not in KNOWN_WHISPER_MODELS:
-            raise _http_error(400, ErrorCode.VALIDATION, "Choose a supported Whisper model.")
         prefs = load_workspace_prefs(runtime_config.app_data.reports_dir)
         prefs.update(changes)
+        prefs["whisper_model"] = DEFAULT_WHISPER_MODEL
         save_workspace_prefs(runtime_config.app_data.reports_dir, prefs)
         return RuntimePreferencesResponse(
             ui_locale=str(prefs.get("ui_locale") or DEFAULT_UI_LOCALE),
@@ -660,6 +659,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     @app.get("/v1/runtime/whisper-models/{model_size}", response_model=WhisperModelStatusResponse, tags=[LOCAL_RUNTIME_TAG])
     def runtime_whisper_model_status(model_size: str) -> WhisperModelStatusResponse:
         normalized = str(model_size or "").strip()
+        if normalized not in KNOWN_WHISPER_MODELS:
+            raise _http_error(400, ErrorCode.VALIDATION, "Only large-v3-turbo is available for local speech recognition.")
         return _whisper_status_response(normalized, whisper_downloads.status(normalized))
 
     @app.post(
@@ -672,7 +673,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         """Start (or join) a background download; poll the model status route for progress."""
         normalized = str(model_size or "").strip()
         if normalized not in KNOWN_WHISPER_MODELS:
-            raise _http_error(400, ErrorCode.VALIDATION, "Choose a supported Whisper model.")
+            raise _http_error(400, ErrorCode.VALIDATION, "Only large-v3-turbo is available for local speech recognition.")
         return _whisper_status_response(normalized, whisper_downloads.start(normalized))
 
     @app.get("/v1/maintenance/storage", response_model=MaintenanceStorageResponse, tags=[LOCAL_SUPPORT_TAG])
@@ -806,6 +807,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
                 state = _load_persisted_state(runtime_config)
                 cloud = read_settings(runtime_config.app_data.root)
+                if cloud.asr_provider == "local":
+                    request = request.model_copy(update={"whisper": DEFAULT_WHISPER_MODEL})
                 from app_backend.sharing import assessment_route
                 route = assessment_route(state, cloud, request.model_dump())
                 if not route['available'] or not request.sharing_fingerprint or request.sharing_fingerprint != route['fingerprint']:

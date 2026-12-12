@@ -84,8 +84,8 @@ is the backend/bootstrap tool and does not open the practice UI.
 2. **Ollama local** starts with the recommended model **qwen3.5:4b**. Test the
    connection, then save. A save without a passing test is shown as "Saved, but
    not working yet" and the setup checklist stays open.
-3. Choose a cached Whisper model for transcription. This Mac has `large-v3`;
-   use the download control only when the chosen model is missing.
+3. Use **Download speech model (1.6 GB)** in Setup once. Vostavo uses local
+   `large-v3-turbo` for transcription and works offline after the download.
 4. Open **Session Setup**, enter a learner name, select English or Italian and
    a B1/B2/C1 goal, then continue to **Speak**.
 5. Record 60–180 seconds, listen to it, then submit. Allow the browser's microphone
@@ -263,7 +263,7 @@ maintenance:
 - `Saved Connections`, `Runtime Defaults`, and `Runtime Setup` now read and
   persist through the localhost runtime-management API rather than browser
   `localStorage`, so saved connection state, secret presence, UI locale, and
-  Whisper model choice stay consistent across the shared frontend.
+  local speech model readiness stay consistent across the shared frontend.
 - `Refresh storage usage` reads the backend storage summary without scanning from
   the UI process.
 - `Preview cleanup` and `Run safe cleanup` target temporary files, expired
@@ -315,8 +315,8 @@ saved secret exists, never by copying keys or secret references into the bundle.
   `RUN_OPENROUTER_INTEGRATION=1 OPENROUTER_MODEL=your-model-id ./scripts/python.sh -m pytest tests/test_integration_openrouter.py -v`
   Requires `OPENROUTER_API_KEY` in the environment. Checks both English and Italian.
 - **Optional sample-audio integration test (no microphone required)**:
-  `RUN_AUDIO_INTEGRATION=1 WHISPER_MODEL=tiny ./scripts/python.sh -m pytest tests/test_sample_integration.py -v`
-  Download the selected Whisper model first; checks include source-text references, word timing,
+  `RUN_AUDIO_INTEGRATION=1 WHISPER_MODEL=large-v3-turbo ./scripts/python.sh -m pytest tests/test_sample_integration.py -v`
+  Download the local speech model first; checks include source-text references, word timing,
   longer M4A files, controlled noise and silence. Explicitly enabled missing prerequisites fail.
 
 The shared-frontend lanes boot a clean localhost backend on port `8800` and the
@@ -328,9 +328,9 @@ the live runtime-health opt-in.
 - **Self-hosted real-ASR lane**:
   `.github/workflows/real-asr-selfhosted.yml` runs the sample-audio integration on a
   self-hosted Apple Silicon runner with labels `self-hosted`, `macOS`, `ARM64`,
-  `icosa-apple-ci`, `assess-speaking`. It warms the `faster-whisper` model cache first so the runner
+  `icosa-apple-ci`, `assess-speaking`. It warms Vostavo's `faster-whisper` cache first so the runner
   keeps a persistent local model between jobs. The runner still needs either
-  Hugging Face access on first use or a preloaded Whisper model in its local cache.
+  Hugging Face access on first use or a preloaded turbo snapshot in its local cache.
   The workflow is manual (`workflow_dispatch`) by design so the real-ASR lane stays
   opt-in and does not slow down or destabilize the default hosted PR checks.
   Each run uploads an artifact bundle with the sample integration log, CLI output,
@@ -393,9 +393,8 @@ the live runtime-health opt-in.
 - If Whisper model download fails behind a SOCKS proxy with an error mentioning
   `socksio`, reinstall dependencies from `requirements.txt` or run
   `python -m pip install socksio`.
-- If Whisper cannot download models because the proxy or network blocks
-  Hugging Face access, rerun once network access is available or pre-download
-  the requested faster-whisper model locally.
+- If Whisper cannot download the speech model because the proxy or network blocks
+  Hugging Face access, retry in Setup once network access is available.
 - The sample-audio integration test is intentionally opt-in. Once enabled,
   missing ASR prerequisites or failed transcription fail the test rather than silently skipping.
 
@@ -467,12 +466,12 @@ Run from the repository root with Node 24, the locked frontend install, and the 
 NODE_ENV=development node frontend/node_modules/playwright/cli.js test --config frontend/playwright.journeys.config.ts
 
 # Real local transcription and Ollama feedback across English/Italian B1/B2/C1.
-# Start Ollama first. The default model is qwen3.5:4b; Whisper large-v3 must be cached.
+# Start Ollama first. The default model is qwen3.5:4b; Whisper large-v3-turbo must be cached.
 ollama pull qwen3.5:4b
 NODE_ENV=development node frontend/node_modules/playwright/cli.js test --config frontend/playwright.ollama.config.ts
 ```
 
-The live suite also checks model discovery, provider connection, B1 retries, feedback language, report persistence and saved-audio playback. Override `OLLAMA_E2E_MODEL` or `OLLAMA_E2E_WHISPER` to use another installed model. It fails when real feedback falls back or prerequisites are missing. These suites use separate ports and fresh temporary app-data directories; they leave the normal app's configuration/history alone. Workers share their run's isolated directory. Keep `workers: 1` and `retries: 0`; simultaneous invocations of the same suite need different ports. Temporary test reports remain available for diagnosis, and screenshots are saved under `frontend/output/playwright/`.
+The live suite also checks model discovery, provider connection, B1 retries, feedback language, report persistence and saved-audio playback. Override `OLLAMA_E2E_MODEL` to use another installed tutor model. It fails when real feedback falls back or prerequisites are missing. These suites use separate ports and fresh temporary app-data directories; they leave the normal app's configuration/history alone. Workers share their run's isolated directory. Keep `workers: 1` and `retries: 0`; simultaneous invocations of the same suite need different ports. Temporary test reports remain available for diagnosis, and screenshots are saved under `frontend/output/playwright/`.
 
 Ollama feedback uses JSON output, requests no thinking output, and caps output at 4096 tokens. Each request uses the configured LLM timeout; an invalid schema gets one validation retry. Schema failures and connection/timeouts retain distinct warnings. Coaching excludes assessor confidence and requests a spoken follow-up exercise.
 

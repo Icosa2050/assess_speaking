@@ -49,6 +49,19 @@ describe("translation catalog integrity", () => {
     ]);
   });
 
+  it("explains the one-time speech download in every locale", () => {
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      expect(t("runtime_setup.section_whisper", { locale })).toMatch(/1[,.]6/);
+      expect(t("runtime_setup.download_model", { locale })).toMatch(/1[,.]6/);
+      expect(t("first_run.readiness_download_model", { locale })).toMatch(/1[,.]6/);
+      expect(t("runtime_setup.whisper_disk_space_error", { locale })).toBeTruthy();
+      expect(t("runtime_setup.whisper_download_failed", { locale })).not.toContain("{detail}");
+      for (const key of ["runtime_setup.whisper_download_failed", "settings.whisper_download_failed"]) {
+        expect(t(key, { locale, vars: { detail: "Fetch is aborted" } })).not.toContain("Fetch is aborted");
+      }
+    }
+  });
+
   it("translates the timed rehearsal workflow instead of falling back to English", () => {
     const rehearsalKeys = [...englishKeys].filter((key) => key.startsWith("rehearsal."));
     expect(rehearsalKeys.length).toBeGreaterThan(40);

@@ -35,7 +35,7 @@ for (const language of ["en", "it"]) {
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
     const saved = await request.put(`${process.env.VOSTAVO_FIXTURE_BACKEND_URL}/v1/runtime/settings`, { data: {
-      ui_locale: language, whisper_model: "small",
+      ui_locale: language, whisper_model: "large-v3-turbo",
       connection: { provider_choice: "ollama_local", model: "journey-fixture", base_url: "http://127.0.0.1:11434/v1" },
     } });
     expect(saved.ok()).toBeTruthy();

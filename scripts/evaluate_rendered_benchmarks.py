@@ -24,7 +24,7 @@ def parse_args() -> argparse.Namespace:
         "--output",
         help="Destination path for the evaluation manifest JSON file. Defaults next to the render manifest.",
     )
-    parser.add_argument("--whisper-model", default="small")
+    parser.add_argument("--whisper-model", default="large-v3-turbo")
     parser.add_argument("--provider", default=None)
     parser.add_argument("--llm-model", default=None)
     parser.add_argument("--feedback-language", default=None)

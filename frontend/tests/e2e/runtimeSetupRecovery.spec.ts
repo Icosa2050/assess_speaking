@@ -5,7 +5,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
-    ui_locale: "en", whisper_model: "tiny", active_connection_id: "", connections: [],
+    ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
   } }));
 });
 

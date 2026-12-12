@@ -50,8 +50,8 @@ const download = (overrides: Partial<WhisperModelDownloadState>): WhisperModelDo
 });
 
 const modelStatus = (overrides: Partial<WhisperModelStatusResponse> = {}): WhisperModelStatusResponse => ({
-  model: "small",
-  repo_id: "Systran/faster-whisper-small",
+  model: "large-v3-turbo",
+  repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
   cached: false,
   cached_path: "",
   recommended: true,
@@ -72,7 +72,7 @@ const renderWithCompletionOwner = () => {
   return { queryClient, invalidateSpy, wrapper };
 };
 
-const renderDownloadHook = (modelSize = "small") => {
+const renderDownloadHook = (modelSize = "large-v3-turbo") => {
   const { queryClient, invalidateSpy, wrapper } = renderWithCompletionOwner();
   const rendered = renderHook(() => useWhisperModelDownload(modelSize), { wrapper });
   return { ...rendered, queryClient, invalidateSpy };
@@ -144,7 +144,7 @@ describe("useWhisperModelDownload", () => {
       modelStatus({ download: download({ downloaded_bytes: 200, total_bytes: 400, progress: 0.5 }) }),
       modelStatus({
         cached: true,
-        cached_path: "/cache/small",
+        cached_path: "/cache/large-v3-turbo",
         download: download({ status: "completed", stage: "ready", progress: 1 }),
       }),
     ];
@@ -157,12 +157,12 @@ describe("useWhisperModelDownload", () => {
     expect(result.current.view.phase).toBe("idle");
 
     await act(() => result.current.start());
-    expect(mockedPostDownload).toHaveBeenCalledWith("small");
+    expect(mockedPostDownload).toHaveBeenCalledWith("large-v3-turbo");
     expect(result.current.isBusy).toBe(true);
 
     await waitFor(() => expect(result.current.view.phase).toBe("ready"));
     expect(result.current.isBusy).toBe(false);
-    expect(result.current.statusQuery.data?.cached_path).toBe("/cache/small");
+    expect(result.current.statusQuery.data?.cached_path).toBe("/cache/large-v3-turbo");
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.diagnostics });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness });
 
@@ -171,52 +171,42 @@ describe("useWhisperModelDownload", () => {
     expect(mockedGetStatus.mock.calls.length).toBe(pollsAfterCompletion);
   });
 
-  it("keeps tracking a download after the selection moves to another model", async () => {
-    let smallFinished = false;
-    mockedGetStatus.mockImplementation(async (model) => {
-      if (model !== "small") {
-        return modelStatus({ model, repo_id: `Systran/faster-whisper-${model}` });
-      }
-      return smallFinished
-        ? modelStatus({ cached: true, cached_path: "/cache/small", download: download({ status: "completed", progress: 1 }) })
-        : modelStatus({ download: download({ status: "running", progress: 0.4, total_bytes: 10 }) });
-    });
+  it("keeps polling a download that finishes after the old fetch timeout", async () => {
+    let finished = false;
+    mockedGetStatus.mockImplementation(async () =>
+      finished
+        ? modelStatus({ cached: true, cached_path: "/cache/large-v3-turbo", download: download({ status: "completed", progress: 1 }) })
+        : modelStatus({ download: download({ status: "running", progress: 0.4, total_bytes: 10 }) }),
+    );
     mockedPostDownload.mockResolvedValue(modelStatus({ download: download({ status: "queued", stage: "queued" }) }));
 
-    const { invalidateSpy, wrapper } = renderWithCompletionOwner();
-    const { result, rerender } = renderHook(({ model }) => useWhisperModelDownload(model), {
-      wrapper,
-      initialProps: { model: "small" },
-    });
+    const { result, invalidateSpy } = renderDownloadHook();
     await waitFor(() => expect(result.current.statusQuery.isSuccess).toBe(true));
     await act(() => result.current.start());
-
-    rerender({ model: "medium" });
-    await waitFor(() => expect(result.current.statusQuery.data?.model).toBe("medium"));
-    expect(result.current.view.phase).toBe("idle");
+    const originalNow = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(originalNow + 8 * 60_000);
+    await waitFor(() => expect(mockedGetStatus.mock.calls.length).toBeGreaterThan(2));
+    expect(result.current.view.phase).toBe("downloading");
+    expect(mockedPostDownload).toHaveBeenCalledTimes(1);
     expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: queryKeys.readiness });
 
-    smallFinished = true;
+    finished = true;
     await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness }));
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.diagnostics });
-
-    const smallPolls = () => mockedGetStatus.mock.calls.filter(([model]) => model === "small").length;
-    const pollsAfterCompletion = smallPolls();
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(smallPolls()).toBe(pollsAfterCompletion);
+    expect(result.current.view.phase).toBe("ready");
   });
 
   it("refreshes setup status when a download finishes after its route unmounted", async () => {
     let finished = false;
     mockedGetStatus.mockImplementation(async () =>
       finished
-        ? modelStatus({ cached: true, cached_path: "/cache/small", download: download({ status: "completed", progress: 1 }) })
+        ? modelStatus({ cached: true, cached_path: "/cache/large-v3-turbo", download: download({ status: "completed", progress: 1 }) })
         : modelStatus({ download: download({ status: "running", progress: 0.4, total_bytes: 10 }) }),
     );
     mockedPostDownload.mockResolvedValue(modelStatus({ download: download({ status: "queued", stage: "queued" }) }));
 
     const { invalidateSpy, wrapper } = renderWithCompletionOwner();
-    const route = renderHook(() => useWhisperModelDownload("small"), { wrapper });
+    const route = renderHook(() => useWhisperModelDownload("large-v3-turbo"), { wrapper });
     await waitFor(() => expect(route.result.current.statusQuery.isSuccess).toBe(true));
     await act(() => route.result.current.start());
     route.unmount();
@@ -235,7 +225,7 @@ describe("useWhisperModelDownload", () => {
           ? modelStatus({
               download: download({ status: "failed", error: { code: "runtime_error", detail: "connection reset" } }),
             })
-          : modelStatus({ cached: true, cached_path: "/cache/small", download: download({ status: "completed" }) }),
+          : modelStatus({ cached: true, cached_path: "/cache/large-v3-turbo", download: download({ status: "completed" }) }),
     );
     mockedPostDownload.mockImplementation(async () => {
       attempt += 1;
@@ -281,7 +271,7 @@ describe("useWhisperModelDownload", () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
 
-    expect(queryClient.getQueryData(whisperModelQueryKey("small"))).toMatchObject({
+    expect(queryClient.getQueryData(whisperModelQueryKey("large-v3-turbo"))).toMatchObject({
       download: { status: "running" },
     });
     expect(result.current.view.phase).toBe("downloading");

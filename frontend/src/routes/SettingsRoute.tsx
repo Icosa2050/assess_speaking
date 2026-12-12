@@ -13,7 +13,7 @@ import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
-import { useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
+import { LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore } from "@/lib/state/appStore";
 import { SUPPORTED_UI_LOCALES, type UiLocale } from "@/lib/state/sessionDraft";
 import tauriConfig from "../../src-tauri/tauri.conf.json";
@@ -80,7 +80,7 @@ export const SettingsRoute = () => {
   const translate = useMemo(() => createTranslator(locale), [locale]);
   const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
   const [selectedUiLocale, setSelectedUiLocale] = useState<UiLocale>(locale);
-  const [selectedWhisperModel, setSelectedWhisperModel] = useState("small");
+  const selectedWhisperModel = LOCAL_WHISPER_MODEL;
   const [connectionMessage, setConnectionMessage] = useState("");
   const [preferencesMessage, setPreferencesMessage] = useState("");
   const [licensesOpen, setLicensesOpen] = useState(false);
@@ -110,7 +110,6 @@ export const SettingsRoute = () => {
     if (!data) return;
     const nextLocale = data.ui_locale as UiLocale;
     setSelectedUiLocale(nextLocale);
-    setSelectedWhisperModel(data.whisper_model || "small");
     if (nextLocale && nextLocale !== locale) setUiLocale(nextLocale);
     setSelectedConnectionId((current) => {
       if (current && data.connections.some((connection) => connection.connection_id === current)) return current;
@@ -168,7 +167,6 @@ export const SettingsRoute = () => {
     try {
       const response = await apiClient.patchRuntimePreferences({
         ui_locale: selectedUiLocale,
-        whisper_model: selectedWhisperModel,
       });
       setUiLocale(response.ui_locale as UiLocale);
       setPreferencesMessage(translate("settings.saved"));
@@ -208,7 +206,7 @@ export const SettingsRoute = () => {
   };
   const whisperStatusMessage =
     whisperDownloadView.phase === "failed"
-      ? translate("settings.whisper_download_failed", { detail: whisperDownloadView.errorDetail })
+      ? translate(whisperDownloadView.errorCode === "storage_error" ? "runtime_setup.whisper_disk_space_error" : "settings.whisper_download_failed")
       : whisperDownloadView.phase === "ready"
         ? translate("settings.whisper_downloaded", { path: whisperStatusQuery.data?.cached_path || selectedWhisperModel })
         : whisperStatusQuery.data?.cached
@@ -307,26 +305,9 @@ export const SettingsRoute = () => {
           </select>
         </label>
 
-        <label style={{ display: "grid", gap: "0.35rem" }}>
-          <span style={{ fontWeight: 600, color: "var(--color-text-muted)" }}>
-            {translate("settings.whisper_model")}
-          </span>
-          <select
-            value={selectedWhisperModel}
-            onChange={(event) => setSelectedWhisperModel(event.target.value)}
-            style={inputStyle}
-            {...semanticAttributes(SEMANTIC_IDS.settings.whisperModel)}
-          >
-            {["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"].map((option) => (
-              <option
-                key={option}
-                value={option}
-              >
-                {option}
-              </option>
-            ))}
-          </select>
-        </label>
+        <p style={{ margin: 0 }} {...semanticAttributes(SEMANTIC_IDS.settings.whisperModel)}>
+          {translate("settings.whisper_model")}: {LOCAL_WHISPER_MODEL}
+        </p>
 
         <Button disabled={isBusy || !runtimeSettingsQuery.data} onClick={() => void handleSavePreferences()} style={{ width: "fit-content" }} {...semanticAttributes(SEMANTIC_IDS.settings.savePreferences)}>
           {translate("settings.save_preferences")}

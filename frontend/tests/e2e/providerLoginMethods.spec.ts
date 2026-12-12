@@ -18,7 +18,7 @@ for (const locale of ["en", "it"]) {
       let saved: RuntimeSettingsConnection | null = null;
       const probes: unknown[] = [];
       let deletes = 0;
-      const state = () => ({ui_locale:locale,whisper_model:"tiny",connections:saved ? [saved] : [],active_connection_id:saved?.connection_id || ""});
+      const state = () => ({ui_locale:locale,whisper_model:"large-v3-turbo",connections:saved ? [saved] : [],active_connection_id:saved?.connection_id || ""});
       await page.route("**/v1/runtime", r => r.fulfill({json:{configured:Boolean(saved),provider:method.provider,model:method.model,base_url:method.url,requires_api_key:method.key,has_api_key:Boolean(saved)}}));
       await page.route("**/v1/runtime/settings", async r => {
         if (r.request().method() === "PUT") {
@@ -73,7 +73,7 @@ for (const locale of ["en", "it"]) {
 
   test(`ChatGPT cancel and denied consent can be retried (${locale})`, async ({page}) => {
     let attempt = 0;
-    await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:locale,whisper_model:"tiny",connections:[],active_connection_id:""}}));
+    await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:locale,whisper_model:"large-v3-turbo",connections:[],active_connection_id:""}}));
     await page.route("**/v1/runtime/chatgpt/pending", r => r.fulfill({json:{}}));
     await page.route("**/v1/runtime/chatgpt/sign-in", async r => {
       attempt++;

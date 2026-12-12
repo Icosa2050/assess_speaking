@@ -187,10 +187,10 @@ class BackendApiTests(unittest.TestCase):
             self.assertEqual(missing_audio.json()["detail"]["code"], "validation_error")
 
             with mock.patch("app_backend.app.download_whisper_model", side_effect=OSError("disk denied")):
-                failed_download = client.post("/v1/runtime/whisper-models/small/download")
+                failed_download = client.post("/v1/runtime/whisper-models/large-v3-turbo/download")
                 self.assertEqual(failed_download.status_code, 202)
                 self.assertTrue(app.state.whisper_downloads.wait("small", timeout=5))
-            failed_status = client.get("/v1/runtime/whisper-models/small").json()["download"]
+            failed_status = client.get("/v1/runtime/whisper-models/large-v3-turbo").json()["download"]
             self.assertEqual(failed_status["status"], "failed")
             self.assertEqual(failed_status["error"], {"code": "runtime_error", "detail": "disk denied"})
 
@@ -481,7 +481,7 @@ class BackendApiTests(unittest.TestCase):
                     self.assertEqual(fetched.status_code, 200)
                     payload = fetched.json()
                     self.assertEqual(payload["ui_locale"], "it")
-                    self.assertEqual(payload["whisper_model"], "medium")
+                    self.assertEqual(payload["whisper_model"], "large-v3-turbo")
                     self.assertEqual(payload["active_connection_id"], primary.connection_id)
                     self.assertEqual(len(payload["connections"]), 2)
                     primary_payload = next(item for item in payload["connections"] if item["connection_id"] == primary.connection_id)
@@ -512,7 +512,7 @@ class BackendApiTests(unittest.TestCase):
                     self.assertEqual(updated.status_code, 200)
                     updated_payload = updated.json()
                     self.assertEqual(updated_payload["ui_locale"], "de")
-                    self.assertEqual(updated_payload["whisper_model"], "large-v3")
+                    self.assertEqual(updated_payload["whisper_model"], "large-v3-turbo")
                     self.assertEqual(updated_payload["active_connection_id"], secondary.connection_id)
                     updated_secondary = next(
                         item for item in updated_payload["connections"] if item["connection_id"] == secondary.connection_id
@@ -824,8 +824,8 @@ class BackendApiTests(unittest.TestCase):
             ) as mock_test, mock.patch(
                 "app_backend.app.whisper_model_status",
                 return_value={
-                    "model": "medium",
-                    "repo_id": "systran/faster-whisper-medium",
+                    "model": "large-v3-turbo",
+                    "repo_id": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
                     "cached": False,
                     "cached_path": "",
                     "recommended": True,
@@ -834,10 +834,10 @@ class BackendApiTests(unittest.TestCase):
             ) as mock_status, mock.patch(
                 "app_backend.app.download_whisper_model",
                 return_value={
-                    "model": "medium",
-                    "repo_id": "systran/faster-whisper-medium",
+                    "model": "large-v3-turbo",
+                    "repo_id": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
                     "cached": True,
-                    "cached_path": "/tmp/medium",
+                    "cached_path": "/tmp/large-v3-turbo",
                     "recommended": True,
                     "recommendation_reason": "Good practice tier",
                 },
@@ -863,20 +863,20 @@ class BackendApiTests(unittest.TestCase):
                 self.assertEqual(tested_payload["tested_at"], "2026-04-30T12:00:00+00:00")
                 mock_test.assert_called_once()
 
-                status = client.get("/v1/runtime/whisper-models/medium")
+                status = client.get("/v1/runtime/whisper-models/large-v3-turbo")
                 self.assertEqual(status.status_code, 200)
                 self.assertFalse(status.json()["cached"])
-                mock_status.assert_called_once_with("medium")
+                mock_status.assert_called_once_with("large-v3-turbo")
 
-                downloaded = client.post("/v1/runtime/whisper-models/medium/download")
+                downloaded = client.post("/v1/runtime/whisper-models/large-v3-turbo/download")
                 self.assertEqual(downloaded.status_code, 202)
                 self.assertIn(downloaded.json()["download"]["status"], {"queued", "running", "completed"})
-                self.assertTrue(client.app.state.whisper_downloads.wait("medium", timeout=5))
+                self.assertTrue(client.app.state.whisper_downloads.wait("large-v3-turbo", timeout=5))
                 mock_download.assert_called_once()
-                self.assertEqual(mock_download.call_args.args, ("medium",))
+                self.assertEqual(mock_download.call_args.args, ("large-v3-turbo",))
                 self.assertTrue(callable(mock_download.call_args.kwargs["progress_callback"]))
 
-                finished = client.get("/v1/runtime/whisper-models/medium")
+                finished = client.get("/v1/runtime/whisper-models/large-v3-turbo")
                 self.assertEqual(finished.status_code, 200)
                 self.assertEqual(finished.json()["download"]["status"], "completed")
                 self.assertEqual(finished.json()["download"]["progress"], 1.0)

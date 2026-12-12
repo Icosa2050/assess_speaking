@@ -25,9 +25,9 @@ No credential is entered into the browser. OpenRouter assessments send the bundl
 to that provider and may incur its normal inference charges. This is assessment
 inference, not an external evaluator of the test results.
 
-Cache both Whisper models before the offline-ASR tests. Defaults are `large-v3` and
-`tiny`; the latter intentionally changes the analysis conditions for the recorded
-B1 retry. This does not imply that tiny is recommended for learner assessment.
+Download `large-v3-turbo` into Vostavo's Whisper cache before the offline-ASR tests.
+Both the first attempt and recorded B1 retry use this local speech model.
+The runner copies the cached model into each isolated test backend's Whisper cache.
 
 ## Run the existing suite
 
@@ -63,7 +63,7 @@ The runner rejects an existing directory to preserve earlier runs. Model overrid
 are `OLLAMA_E2E_MODEL`, `LMSTUDIO_E2E_MODEL`, `OPENROUTER_E2E_MODEL`, and the matching
 `*_E2E_ALTERNATE_MODEL` variables. LM Studio defaults to the available 3B Qwen model
 and changes to its 7B counterpart for the B1 retry when both are available. Otherwise
-it retains the same LLM while changing Whisper. The output includes exact model names,
+it retains the same LLM and Whisper model. The output includes exact model names,
 source hashes, dependency versions, sample hashes and selected settings.
 
 OpenRouter defaults to `mistralai/mistral-small-3.2-24b-instruct`, verified on this account without
@@ -76,10 +76,10 @@ and retain connection-test failures rather than loosening account privacy settin
 
 Each provider runs UI connection discovery/testing/saving and six language/goal
 cases: English and Italian at B1, B2 and C1. B1 includes a second attempt recorded
-from its WAV through the real browser microphone pipeline. The retry changes Whisper
-and, when available, the LLM model. Tests verify request parameters, persisted report
+from its WAV through the real browser microphone pipeline. The retry changes the LLM
+model when an alternate is available. Tests verify request parameters, persisted report
 and history provenance, exact retry parent/prompt, unchanged earlier reports, distinct
-comparison cohorts, transcript preservation, real inference, playback, seeking, range
+comparison history, transcript preservation, real inference, playback, seeking, range
 requests and byte-identical recording downloads. The default strict mode rejects fixture
 inference, dry runs and generic validation/coaching fallback. Observed ASR uncertainty is
 an expected safety outcome: tests require discarded criticism, retained diagnostics and a

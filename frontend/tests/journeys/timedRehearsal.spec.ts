@@ -7,7 +7,7 @@ for (const language of ["en", "it"] as const) {
   test.describe(`timed rehearsal ${language}`, () => {
     test.use({ locale: language });
     test("preparation → three saved parts → reload → recovered analysis → targeted retry", async ({ page, request, context }, testInfo) => {
-      await request.put(`${backend}/v1/runtime/settings`, { data: { ui_locale: language, whisper_model: "small",
+      await request.put(`${backend}/v1/runtime/settings`, { data: { ui_locale: language, whisper_model: "large-v3-turbo",
         connection: { provider_choice: "ollama_local", label: "Rehearsal fixture inference", model: "journey-fixture", base_url: "http://127.0.0.1:11434/v1" } } });
       await calibrateMicrophone(page, "/rehearsal", true);
       await page.clock.install();

@@ -82,7 +82,7 @@ function findTextOverlaps() {
 
 const runtimeSettings = {
   ui_locale: "en",
-  whisper_model: "small",
+  whisper_model: "large-v3-turbo",
   active_connection_id: "conn-visual-smoke",
   connections: [
     {

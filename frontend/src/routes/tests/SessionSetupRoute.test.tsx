@@ -164,7 +164,7 @@ describe("Session Setup route", () => {
     });
     mockedGetHistory.mockResolvedValue({ items: [] });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [], asr_provider: "local",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [], asr_provider: "local",
     });
   });
 
@@ -415,7 +415,7 @@ describe("Session Setup route", () => {
       requires_api_key: true, has_api_key: true,
     });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "cloud-connection",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "cloud-connection",
       connections: [], asr_provider: "groq",
     });
 
@@ -702,7 +702,7 @@ describe("Session Setup route", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save practice and set up device" }));
 
-    expect(await screen.findByRole("heading", { name: "Section A · Whisper" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Section A · Download speech model (1.6 GB)" })).toBeVisible();
     expect(store.getState().draft.speakerId).toBe("bern");
     expect(store.getState().draft.learningLanguage).toBe("en");
     expect(store.getState().draft.cefrLevel).toBe("B2");

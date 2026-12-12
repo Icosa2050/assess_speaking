@@ -58,7 +58,6 @@ from app_core.state import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_LOG_DIR = build_app_data_paths().reports_dir
-DEFAULT_WHISPER_OPTIONS = ("tiny", "base", "small", "medium", "large-v3-turbo", "large-v3")
 NEW_LANGUAGE_OPTION = "__new_language__"
 BOOTSTRAP_KEY = "_vostavo_core_bootstrapped"
 SKIP_BOOTSTRAP_ENV_VAR = "VOSTAVO_SKIP_BOOTSTRAP"
@@ -110,7 +109,10 @@ def load_theme_library(log_dir: str | Path | None = None) -> dict:
 
 
 def load_workspace_prefs(log_dir: str | Path | None = None) -> dict:
-    return theme_library_store.load_workspace_prefs(resolve_log_dir(log_dir))
+    prefs = theme_library_store.load_workspace_prefs(resolve_log_dir(log_dir))
+    if "whisper_model" in prefs:
+        prefs["whisper_model"] = DEFAULT_WHISPER_MODEL
+    return prefs
 
 
 def save_workspace_prefs(log_dir: str | Path | None, prefs: dict) -> None:
@@ -629,7 +631,7 @@ def hydrate_state_from_storage(state) -> Any:
         state.prefs.provider,
         prefs.get("llm_base_url") or getattr(state.prefs, "llm_base_url", ""),
     )
-    state.prefs.whisper_model = str(prefs.get("whisper_model") or state.prefs.whisper_model or DEFAULT_WHISPER_MODEL)
+    state.prefs.whisper_model = DEFAULT_WHISPER_MODEL
     state.prefs.whisper_cache_dir = str(
         prefs.get("whisper_cache_dir")
         or state.prefs.whisper_cache_dir
