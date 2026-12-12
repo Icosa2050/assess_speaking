@@ -35,13 +35,13 @@ test("uncached local speech opens the one-time turbo download step", async ({ pa
   await expect(speech).toHaveAttribute("data-status", "ready");
 });
 
-test("unreachable local tutor shows rescue and refreshes to Ready before Speak", async ({ page }) => {
+test("stopped Ollama shows recovery actions and automatically rechecks when it starts", async ({ page }) => {
   let reachable = false;
   let calls = 0;
   await page.route("**/v1/readiness", (route) => {
     calls += 1;
     const checks = readyReadiness.checks.map((check) => check.key === "ai_tutor" && !reachable
-      ? { ...check, state: "unavailable", reason: "local_service_unreachable" } : check);
+      ? { ...check, state: "unavailable", reason: "local_service_not_running", detail_args: { provider: "ollama", address: "localhost:11434", model: "fixture-model", connection_scope: "local" } } : check);
     return route.fulfill({ json: { ready: reachable, checks } });
   });
   await page.route("**/v1/runtime", (route) => route.fulfill({ json: {
@@ -54,15 +54,19 @@ test("unreachable local tutor shows rescue and refreshes to Ready before Speak",
   await page.getByTestId("home.setup_guide_button").or(page.getByTestId("home.runtime_setup_button")).click();
   const tutor = page.getByTestId("runtime_setup.setup_guide.ai_tutor");
   await expect(tutor).toHaveAttribute("data-status", "setup");
-  await expect(tutor).toContainText("The local tutor service cannot be reached.");
-  await expect(tutor).toContainText("Start the local tutor app and confirm its address");
+  await expect(tutor).toContainText("Ollama isn't running at localhost:11434.");
+  await expect(tutor.getByRole("button", { name: "Check again" })).toBeVisible();
+  await expect(tutor.getByRole("button", { name: "Choose another provider" })).toBeVisible();
+  await expect(tutor.getByRole("button", { name: "Start Ollama" })).toHaveCount(0);
+  await expect(tutor.getByRole("link", { name: "Get Ollama" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Choose a practice task" })).toHaveCount(0);
 
+  await tutor.getByRole("button", { name: "Check again" }).click();
+  await expect.poll(() => calls).toBeGreaterThanOrEqual(2);
   reachable = true;
-  await page.getByRole("button", { name: "Check again" }).click();
-  await expect(tutor).toHaveAttribute("data-status", "ready");
+  await expect(tutor).toHaveAttribute("data-status", "ready", { timeout: 12_000 });
   await expect(page.getByRole("button", { name: "Choose a practice task" })).toBeEnabled();
-  expect(calls).toBeGreaterThanOrEqual(2);
+  expect(calls).toBeGreaterThanOrEqual(3);
 
   await page.getByRole("button", { name: "Choose a practice task" }).click();
   await page.getByTestId("setup.speaker_id").fill("readiness-journey");
@@ -72,6 +76,22 @@ test("unreachable local tutor shows rescue and refreshes to Ready before Speak",
   await page.getByRole("button", { name: "Start speaking" }).click();
   await expect(page.getByTestId("speak.recording_panel")).toBeVisible();
   await expect(page.getByTestId("speak.record_start")).toBeDisabled();
+});
+
+test("Ollama Cloud missing its key asks for connection setup, not the local app", async ({ page }) => {
+  const checks = readyReadiness.checks.map((check) => check.key === "ai_tutor"
+    ? { ...check, state: "needs_setup", reason: "credential_missing", detail_args: {
+      provider: "ollama", model: "cloud-model", connection_scope: "cloud",
+    } } : check);
+  await page.route("**/v1/readiness", (route) => route.fulfill({ json: { ready: false, checks } }));
+
+  await page.goto("/runtime-setup");
+  const tutor = page.getByTestId("runtime_setup.setup_guide.ai_tutor");
+  await expect(tutor).toContainText("The selected service needs a saved account key.");
+  await expect(tutor).toContainText("Add the key to the selected connection");
+  await expect(tutor.getByTestId("local-provider-recovery")).toHaveCount(0);
+  await expect(tutor.getByRole("button", { name: "Get Ollama" })).toHaveCount(0);
+  await expect(page.getByTestId("runtime_setup.setup_guide.ai_tutor.action")).toBeVisible();
 });
 
 test("ready Groq speech shows cloud processing copy and no action on the Ready row", async ({ page }) => {

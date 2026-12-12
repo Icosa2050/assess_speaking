@@ -363,6 +363,21 @@ class LlmClientTests(unittest.TestCase):
         self.assertEqual(mock_get.call_args.args[0], "http://localhost:11434/api/tags")
 
     @mock.patch("assessment_runtime.llm_client._get_json")
+    def test_local_health_check_accepts_base_url_variants(self, mock_get):
+        mock_get.return_value = {"models": []}
+        cases = (
+            ("ollama", "http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/api/tags"),
+            ("ollama", "http://[::1]:11434/api", "http://[::1]:11434/api/tags"),
+            ("lmstudio", "http://localhost:1234", "http://localhost:1234/v1/models"),
+            ("lmstudio", "http://[::1]:1234/v1", "http://[::1]:1234/v1/models"),
+        )
+        for provider, base_url, endpoint in cases:
+            with self.subTest(provider=provider, base_url=base_url):
+                payload = llm_client.health_check(provider=provider, base_url=base_url)
+                self.assertEqual(payload["endpoint"], endpoint)
+                self.assertEqual(mock_get.call_args.args[0], endpoint)
+
+    @mock.patch("assessment_runtime.llm_client._get_json")
     def test_health_check_openrouter_uses_models_endpoint_and_env_headers(self, mock_get):
         mock_get.return_value = {"data": [{"id": "google/gemini-3.1-pro-preview"}]}
         with mock.patch.dict(

@@ -29,6 +29,8 @@ vi.mock("@/lib/api/client", () => ({
     getRuntimeSettings: vi.fn(),
     getWhisperModelStatus: vi.fn(),
     postWhisperModelDownload: vi.fn(),
+    getOllamaModelPullStatus: vi.fn().mockResolvedValue({ model: "qwen3.5:4b", download: null }),
+    postOllamaModelPull: vi.fn(),
     postRuntimeSettingsTestConnection: vi.fn(),
     putRuntimeSettings: vi.fn(),
   },
@@ -361,7 +363,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByRole("heading", { name: "2 things left before you can record" })).toBeVisible();
     const items = within(screen.getByTestId("home.missing_checks")).getAllByRole("listitem");
     expect(items.map(item => item.querySelector("strong")?.textContent)).toEqual(["AI tutor", "Microphone"]);
-    expect(items[0]).toHaveTextContent("The local tutor service cannot be reached.");
+    expect(items[0]).toHaveTextContent("Ollama or LM Studio is not reachable at its configured address.");
     const meter = screen.getByRole("progressbar", { name: "Practice readiness" });
     expect(meter).toHaveAttribute("aria-valuetext", "Still needed: AI tutor and Microphone");
     expect(screen.queryByText(/checks ready/)).not.toBeInTheDocument();
@@ -839,7 +841,8 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Get Ollama" })).toHaveAttribute("href", "https://ollama.com/download");
     expect(screen.getByRole("link", { name: "Get LM Studio" })).toHaveAttribute("href", "https://lmstudio.ai/download");
-    expect(screen.getByTestId("runtime_setup.tutor_app.command")).toHaveTextContent("ollama pull qwen3.5:4b");
+    expect(await screen.findByRole("button", { name: "Download recommended Ollama model" })).toBeVisible();
+    expect(screen.getByTestId("runtime_setup.tutor_app")).not.toHaveTextContent("Terminal");
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
   });
@@ -1769,6 +1772,79 @@ describe("Home and Runtime Setup routes", () => {
     })));
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
     expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
+  });
+
+  it("keeps model discovery abort details out of the setup screen", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
+    });
+    mockedPostRuntimeSettingsTestConnection
+      .mockRejectedValueOnce(new DOMException("signal is aborted without reason", "AbortError"))
+      .mockResolvedValue({
+        provider: "ollama", base_url: "http://localhost:11434/v1", service_base_url: "http://localhost:11434",
+        health_endpoint: "http://localhost:11434/api/tags", discovered_models: ["qwen3.5:4b"],
+        tested_at: "", content_preview: "",
+      });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    fireEvent.click(await screen.findByTestId("runtime_setup.detect_local_models"));
+    const detection = await screen.findByTestId("runtime_connection.detected_models_status");
+    await waitFor(() => expect(detection).toHaveAttribute("role", "alert"));
+    expect(detection).not.toHaveTextContent("signal is aborted without reason");
+    expect(mockedPostRuntimeSettingsTestConnection).toHaveBeenCalledWith(expect.objectContaining({ discover_only: true }));
+    fireEvent.click(screen.getByTestId("runtime_setup.detect_local_models"));
+    expect(await screen.findByRole("combobox", { name: "Detected local models" })).toBeVisible();
+  });
+
+  it("does not pull an Ollama model while the saved address has unsaved edits", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-ollama",
+      connections: [{
+        connection_id: "conn-ollama", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
+        label: "Ollama local", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1", is_default: true,
+        is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    const pull = await screen.findByRole("button", { name: "Download recommended Ollama model" });
+    await waitFor(() => expect(pull).toBeEnabled());
+    fireEvent.change(screen.getByTestId("runtime_connection.base_url"), { target: { value: "http://127.0.0.1:11556/v1" } });
+    expect(pull).toBeDisabled();
+    fireEvent.click(pull);
+    expect(apiClient.postOllamaModelPull).not.toHaveBeenCalled();
+    expect(screen.getByText("Save the Ollama connection below before downloading its model.")).toBeVisible();
+  });
+
+  it("offers the Ollama model download with Groq transcription", async () => {
+    mockedGetReadiness.mockResolvedValue({ ...readyReadiness, checks: readyReadiness.checks.map((check) =>
+      check.key === "speech_recognition" ? { ...check, detail_args: { ...check.detail_args, provider: "groq" } } : check),
+    });
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-ollama", asr_provider: "groq",
+      connections: [{
+        connection_id: "conn-ollama", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
+        label: "Ollama local", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1", is_default: true,
+        is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await screen.findByRole("button", { name: "Download recommended Ollama model" });
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.base_url")).toHaveValue("http://127.0.0.1:11555/v1"));
+    await waitFor(() => expect(apiClient.getOllamaModelPullStatus).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download recommended Ollama model" })).toBeEnabled());
   });
 
   it("keeps Home in setup mode while the saved AI tutor is not reachable", async () => {

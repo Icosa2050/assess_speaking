@@ -77,6 +77,8 @@ LOCAL_SUPPORT_API_ROUTES: tuple[str, ...] = (
 )
 
 LOCAL_RUNTIME_MANAGEMENT_ROUTES: tuple[str, ...] = (
+    "/v1/runtime/ollama-model",
+    "/v1/runtime/ollama-model/pull",
     "/v1/runtime/cloud",
     "/v1/runtime/cloud/spending/{request_id}/reconcile",
     "/v1/runtime/cloud/openrouter/sign-in",
@@ -127,7 +129,9 @@ class ReadinessCheck(BaseModel):
     blocking: bool
     reason: Literal[
         "available", "not_configured", "credential_missing", "local_service_unreachable",
-        "model_not_cached", "model_unavailable", "media_decoder_missing", "storage_not_writable",
+        "local_service_not_running", "local_service_timeout", "local_service_http_error",
+        "local_service_unexpected_answer", "model_not_selected", "model_not_cached",
+        "model_unavailable", "media_decoder_missing", "storage_not_writable",
     ]
     detail_args: dict[str, str] = Field(default_factory=dict)
 
@@ -210,6 +214,7 @@ class RuntimePreferencesResponse(BaseModel):
 
 class RuntimeConnectionTestRequest(BaseModel):
     connection: RuntimeConnectionDraft
+    discover_only: bool = False
 
 
 class RuntimeConnectionTestResponse(BaseModel):
@@ -235,6 +240,12 @@ class WhisperModelDownloadState(BaseModel):
     error: ErrorResponse | None = None
     started_at: str | None = None
     updated_at: str | None = None
+
+
+class OllamaModelPullResponse(BaseModel):
+    model: Literal["qwen3.5:4b"] = "qwen3.5:4b"
+    destination: str = ""
+    download: WhisperModelDownloadState | None = None
 
 
 class WhisperModelStatusResponse(BaseModel):
