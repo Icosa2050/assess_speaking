@@ -82,7 +82,7 @@ def test_sample_transcription_content_metrics_and_timestamps(case, live_asr):
 @pytest.mark.parametrize("filename", ["test1.m4a", "test2.m4a"])
 def test_longer_m4a_decoding_and_word_timing(filename, live_asr):
     path = ROOT / "tests/audio" / filename
-    # Match the production pipeline: Praat consumes decoded WAV, not the M4A container.
+    # Match the production pipeline: pause extraction consumes decoded WAV.
     decoded = assess_speaking._convert_to_wav(path)
     try:
         features = assess_speaking.load_audio_features(decoded)

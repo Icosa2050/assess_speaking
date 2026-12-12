@@ -45,6 +45,10 @@ jobs:
           npm --prefix frontend ci --ignore-scripts
           npm --prefix frontend run check:duplication
 
+      - name: Check locked npm runtime licences
+        timeout-minutes: 2
+        run: python scripts/generate_third_party_notices.py --check-licenses --component npm
+
   rust-shell:
     name: Rust shell (cargo test)
     runs-on: macos-15
@@ -94,6 +98,10 @@ jobs:
       - name: Run Rust shell tests
         timeout-minutes: 15
         run: python3 ../../scripts/run_bounded_check.py 840 cargo test --locked
+
+      - name: Check locked Rust crate licences
+        timeout-minutes: 2
+        run: python3 ../../scripts/run_bounded_check.py 90 python3 ../../scripts/generate_third_party_notices.py --check-licenses --component rust
 
   frontend-smoke:
     needs: quality
@@ -240,6 +248,10 @@ jobs:
         run: |
           python scripts/run_bounded_check.py 420 python -m pip install --require-hashes --only-binary=:all: -r packaging/requirements-ci-test.txt
           python -m pip check
+
+      - name: Check locked Python distribution licences
+        timeout-minutes: 2
+        run: python scripts/run_bounded_check.py 90 python scripts/generate_third_party_notices.py --check-licenses --component python --python-lock packaging/requirements-ci-test.txt
 
       - name: Run unit tests
         timeout-minutes: 5

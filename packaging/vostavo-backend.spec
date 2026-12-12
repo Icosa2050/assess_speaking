@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
+from scripts.generate_third_party_notices import _locked_python_pins
+from scripts.license_gate import bundled_distribution_names
 
 root = Path(SPECPATH).parent
 version = json.loads((root / 'frontend/src-tauri/tauri.conf.json').read_text())['version']
@@ -18,8 +20,13 @@ for package in ('app_backend', 'app_core', 'assess_core', 'assessment_runtime'):
     hidden += collect_submodules(package)
 for package in ('faster_whisper', 'onnxruntime', 'ctranslate2', 'certifi', 'keyring'):
     datas += collect_data_files(package)
-    datas += copy_metadata(package.replace('_', '-'))
     binaries += collect_dynamic_libs(package)
+# Copy metadata for every production distribution so the release inventory
+# can inspect every declared licence, including modules added by hidden imports.
+locked = {name.lower().replace('_', '-') for name, _ in
+          _locked_python_pins(root / 'packaging/requirements-macos-arm64.txt')}
+for distribution in sorted(locked - {'pyinstaller', 'pyinstaller-hooks-contrib'}):
+    datas += copy_metadata(distribution)
 hidden += ['keyring.backends.macOS', 'keyring.backends.fail', 'uvicorn.logging', 'uvicorn.loops.auto',
            'uvicorn.loops.asyncio', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.http.h11_impl',
            'uvicorn.protocols.websockets.auto', 'uvicorn.lifespan.on', 'uvicorn.lifespan.off',
@@ -28,6 +35,13 @@ a = Analysis([str(root / 'scripts/run_backend.py')], pathex=[str(root)], binarie
              datas=datas, hiddenimports=hidden,
              excludes=['pytest', 'playwright', 'coverage', 'tkinter', 'IPython', 'streamlit', 'pandas'],
              noarchive=False)
+bundled = bundled_distribution_names([*a.pure, *a.binaries])
+build_tools = bundled & {'pyinstaller', 'pyinstaller-hooks-contrib'}
+if build_tools:
+    raise RuntimeError(f'Build-only Python distributions bundled in helper: {sorted(build_tools)}')
+unlocked = bundled - locked
+if unlocked:
+    raise RuntimeError(f'Bundled Python distributions absent from production lock: {sorted(unlocked)}')
 for module, *_ in a.pure:
     if module.split('.')[0] in {'pytest', 'playwright', 'coverage', 'IPython', 'streamlit', 'pandas'}:
         raise RuntimeError(f'Development-only module in packaged runtime: {module}')
