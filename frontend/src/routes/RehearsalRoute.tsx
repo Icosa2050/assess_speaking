@@ -9,6 +9,7 @@ import { reviewEligibilityState } from "@/components/review/ReviewSummary";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentStatusResponse, JsonRecord } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
+import { isReviewableTake } from "@/lib/recordingPolicy";
 import { useAppStore } from "@/lib/state/appStore";
 import type { CefrLevel } from "@/lib/state/sessionDraft";
 import { clockText, createRehearsal, retryPart, secondsRemaining, type Rehearsal, type RehearsalLanguage } from "@/lib/rehearsal/session";
@@ -50,6 +51,7 @@ export const RehearsalRoute = () => {
   const [session, setSession] = useState<Rehearsal | null>(null);
   const [, setRemaining] = useState(0);
   const [file, setFile] = useState<File | null>(null);
+  const [fileDurationSec, setFileDurationSec] = useState<number | null>(null);
   const [preview, setPreview] = useState("");
   const [recordingActive, setRecordingActive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -138,12 +140,12 @@ export const RehearsalRoute = () => {
   const index = session?.parts.findIndex(part => !part.recorded) ?? -1;
   const currentPart = session && index >= 0 ? session.parts[index] : undefined;
   const saveRecording = () => operate(async () => {
-    if (!session || !file || index < 0) return;
+    if (!session || !file || !isReviewableTake(fileDurationSec ?? 0) || index < 0) return;
     const next = { ...session, parts: session.parts.map((part, i) => i === index ? { ...part, recorded: true } : part) };
     if (next.parts.every(part => part.recorded)) next.phase = "review";
     const stored = await savePartRecording(next, index, file);
     next.revision = stored.revision;
-    setFile(null); setSession(next); setSaved(items => [next, ...items.filter(item => item.id !== next.id)]);
+    setFile(null); setFileDurationSec(null); setSession(next); setSaved(items => [next, ...items.filter(item => item.id !== next.id)]);
   });
   const analyse = () => operate(async () => {
     if (!session) return;
@@ -261,12 +263,14 @@ export const RehearsalRoute = () => {
     {session.phase === "speaking" && currentPart && <div className={styles.card}>
       <h2>{t("part", { number: index + 1, total: session.parts.length })} · {clockText(currentPart.durationSec)}</h2><p className={styles.prompt}>{currentPart.prompt}</p><p>{t("record_help")}</p>
       <fieldset disabled={busy}><RecorderPanel onMicrophoneStatusChange={setMicrophoneStatus} key={`${session.id}-${index}`} canRemove={false} inputMode="record" onRecordingActiveChange={setRecordingActive} allowUpload={false} maxSeconds={currentPart.durationSec}
-        onRecordingStarted={() => setFile(null)}
+        onRecordingStarted={() => { setFile(null); setFileDurationSec(null); }}
         microphoneSetupPassed={microphoneSetupPassed} microphoneDeviceId={microphoneDeviceId} microphoneVoiceProcessing={microphoneVoiceProcessing}
         onSetupMicrophone={() => navigate("/runtime-setup#runtime-setup-microphone")}
-        onInputModeChange={() => undefined} onFileSelected={setFile} onRemove={() => setFile(null)} previewUrl={preview}
-        showReadyCheckpoint={Boolean(file)} statusMessage={t("record_help")} statusTone="info" translate={translate} /></fieldset>
-      <button data-testid="rehearsal-save-part" disabled={busy || recordingActive || !file} onClick={saveRecording}>{t("save_part")}</button>
+        onInputModeChange={() => undefined} onFileSelected={(next, duration) => { setFile(next); setFileDurationSec(duration ?? null); }}
+        onRemove={() => { setFile(null); setFileDurationSec(null); }} previewUrl={preview}
+        showReadyCheckpoint={Boolean(file && isReviewableTake(fileDurationSec ?? 0))} statusMessage={t("record_help")} statusTone="info" translate={translate} /></fieldset>
+      {file && !isReviewableTake(fileDurationSec ?? 0) ? <p role="status">{translate("speak.recording_too_short")}</p> : null}
+      <button data-testid="rehearsal-save-part" disabled={busy || recordingActive || !file || !isReviewableTake(fileDurationSec ?? 0)} onClick={saveRecording}>{t("save_part")}</button>
     </div>}
     {session.phase === "review" && <>
       <SharingSummary route={sharingQuery.data} locale={locale} />

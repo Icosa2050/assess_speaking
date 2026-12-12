@@ -8,7 +8,7 @@ import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentRequestLookupResponse, JobStatus } from "@/lib/api/types";
 import type { DraftSubmission, SavedDraft } from "@/lib/runtime/desktopBridge";
 import { useAppStore, useAppStoreApi } from "./appStore";
-import { createDraftStoreAdapter, DraftStoreError, normalizedLearner, sameDraftAttempt, type DraftStoreAdapter } from "./draftStore";
+import { createDraftStoreAdapter, draftStoreErrorKey, DraftStoreError, normalizedLearner, sameDraftAttempt, type DraftStoreAdapter } from "./draftStore";
 import { clearRetryDraft, readLegacyRetryBrief, readRetryDraft } from "./retryBriefStorage";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { forgetRetryMarkers, hasFreshRetryParent, hasRestoredRetryParent } from "@/lib/rehearsal/draftConflicts";
@@ -57,6 +57,7 @@ type RecoveryContext = {
   discardActive: () => Promise<void>;
   discardDraft: (id: string) => Promise<boolean>;
   leaveActive: () => void;
+  clearError: () => void;
   clearRecoveredFile: () => void;
   reloadActiveTake: () => Promise<void>;
   findLearner: (speakerId: string) => SavedDraft | undefined;
@@ -74,6 +75,7 @@ const defaultContext: RecoveryContext = {
   discardActive: async () => undefined,
   discardDraft: async () => true,
   leaveActive: () => undefined,
+  clearError: () => undefined,
   clearRecoveredFile: () => undefined,
   reloadActiveTake: async () => undefined,
   findLearner: () => undefined,
@@ -506,6 +508,7 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
     retryParentCheckPending: Boolean(active && historyPendingId === active.draftId),
     saveSetup, replaceSetup, saveTake, markSubmission, prepareNewAttempt, discardActive, discardDraft: discard,
     leaveActive: () => { setCurrent(null); setRecoveredFile(null); setError(null); setHistoryPendingId(null); },
+    clearError: () => setError(null),
     clearRecoveredFile: () => setRecoveredFile(null),
     reloadActiveTake: () => enqueue(async () => {
       if (!activeRef.current?.take) return;
@@ -569,12 +572,8 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
           <p>{translate("draft.legacy_conflict", { learner: legacy.draft.speakerId, date: new Date(legacy.createdAt + 7 * 24 * 60 * 60 * 1000).toLocaleString(locale) })}</p>
           <Button onClick={() => { clearRetryDraft(); setLegacy(null); if (!drafts.length && !unreadableIds.length && !error) { setChoosing(false); setManaging(false); } }}>{translate("draft.discard_legacy")}</Button>
         </div>}
-        {error && !deviceOnlyUnavailable && <p role="alert">{translate(error.kind === "lost_key" || error.kind === "unreadable" ? "draft.unreadable"
-          : error.kind === "device_only_unavailable" ? "draft.device_only_unavailable"
-          : error.kind === "keychain" ? "draft.keychain_error" : error.kind === "limit" ? "draft.limit_error"
-          : error.kind === "format" ? "draft.format_error" : error.kind === "uncertain" ? "draft.save_uncertain"
-          : error.kind === "history" ? "draft.history_error" : "draft.storage_error")}</p>}
-        {error && !["limit", "format", "device_only_unavailable"].includes(error.kind) && <Button disabled={busy} onClick={retryBoot}>{translate("draft.retry_listing")}</Button>}
+        {error && !deviceOnlyUnavailable && <p role="alert">{translate(draftStoreErrorKey(error.kind))}</p>}
+        {error && !["limit", "format", "format_caf", "device_only_unavailable"].includes(error.kind) && <Button disabled={busy} onClick={retryBoot}>{translate("draft.retry_listing")}</Button>}
         <Button variant="quiet" onClick={() => { setChoosing(false); setManaging(false); }}>{translate("draft.continue_without_resume")}</Button>
       </Card>
   );

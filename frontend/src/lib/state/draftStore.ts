@@ -5,20 +5,39 @@ import { Sha256Stream, sha256File } from "./sha256Stream";
 const CHUNK_BYTES = 256 * 1024;
 const MAX_TAKE_BYTES = 100 * 1024 * 1024;
 const ID = /^[0-9a-f]{32}$/;
-const TAKE_MIMES = new Set(["audio/webm", "audio/webm;codecs=opus", "audio/mp4", "audio/mp4;codecs=mp4a.40.2",
-  "audio/wav", "audio/mpeg", "audio/ogg", "audio/ogg;codecs=opus", "audio/x-wav", "audio/flac", "audio/x-flac",
-  "audio/aac", "audio/x-aac", "audio/aiff", "audio/x-aiff", "audio/x-m4a", "audio/opus"]);
+const TAKE_MIMES = new Set(["audio/webm", "audio/mp4", "audio/wav", "audio/mpeg", "audio/ogg",
+  "audio/flac", "audio/aac", "audio/aiff", "audio/opus"]);
 const MIME_BY_EXTENSION: Record<string, string> = {
   wav: "audio/wav", mp3: "audio/mpeg", webm: "audio/webm", ogg: "audio/ogg", opus: "audio/opus",
   m4a: "audio/mp4", mp4: "audio/mp4", aac: "audio/aac", flac: "audio/flac", aiff: "audio/aiff", aif: "audio/aiff",
 };
 const MIME_ALIASES: Record<string, string> = {
-  "audio/mp3": "audio/mpeg", "audio/wave": "audio/wav", "application/ogg": "audio/ogg", "video/webm": "audio/webm",
+  "audio/x-m4a": "audio/mp4", "audio/m4a": "audio/mp4", "video/mp4": "audio/mp4",
+  "audio/vnd.wave": "audio/wav", "audio/wave": "audio/wav", "audio/x-wav": "audio/wav",
+  "audio/x-aiff": "audio/aiff", "audio/x-flac": "audio/flac", "audio/x-aac": "audio/aac",
+  "audio/mp3": "audio/mpeg", "video/webm": "audio/webm", "application/ogg": "audio/ogg",
 };
 const safeTakeName = (name: string) => Boolean(name && new TextEncoder().encode(name).length <= 256 && !/[\\/\\\\\x00-\x1f\x7f]/.test(name));
-const takeMime = (file: File): string => MIME_ALIASES[file.type] || file.type || MIME_BY_EXTENSION[file.name.split(".").pop()?.toLowerCase() || ""] || "";
 
-export type DraftStoreFailure = "unsupported" | "keychain" | "device_only_unavailable" | "lost_key" | "storage" | "conflict" | "unreadable" | "uncertain" | "limit" | "format" | "history";
+/** Use one canonical MIME for picker files, recorder output, and saved metadata. */
+export const normalizeTakeMime = (type: string, filename = ""): string => {
+  const base = type.split(";", 1)[0].replace(/\s+/g, "").toLowerCase();
+  const extension = filename.split(".").pop()?.toLowerCase() || "";
+  // The packaged FFmpeg has no CAF demuxer. Do not hide CAF behind a guessed extension.
+  if (extension === "caf" || base === "audio/x-caf" || base === "audio/caf") return "audio/x-caf";
+  const normalized = MIME_ALIASES[base] || base;
+  return TAKE_MIMES.has(normalized) ? normalized : MIME_BY_EXTENSION[extension] || "";
+};
+
+export type DraftStoreFailure = "unsupported" | "keychain" | "device_only_unavailable" | "lost_key" | "storage" | "conflict" | "unreadable" | "uncertain" | "limit" | "format" | "format_caf" | "history";
+
+export const draftStoreErrorKey = (kind: DraftStoreFailure): string => ({
+  unsupported: "draft.browser_unsupported", keychain: "draft.keychain_error",
+  device_only_unavailable: "draft.device_only_unavailable", lost_key: "draft.unreadable",
+  storage: "draft.storage_error", conflict: "draft.storage_error", unreadable: "draft.unreadable",
+  uncertain: "draft.save_uncertain", limit: "draft.limit_error", format: "draft.format_error",
+  format_caf: "draft.format_caf_error", history: "draft.history_error",
+})[kind] ?? "draft.storage_error";
 
 export class DraftStoreError extends Error {
   constructor(readonly kind: DraftStoreFailure, message: string) {
@@ -56,7 +75,7 @@ export const validSavedDraft = (value: SavedDraft): boolean =>
   Number.isFinite(value.expiresAt) && value.expiresAt > value.createdAt &&
   ["setup", "take_ready", "upload_uncertain", "uploaded", "assessment_uncertain", "assessing"].includes(value.status) &&
   (!value.take || (ID.test(value.take.mediaId) && value.take.size > 0 && value.take.size <= MAX_TAKE_BYTES &&
-    safeTakeName(value.take.originalFilename) && TAKE_MIMES.has(value.take.mime) &&
+    safeTakeName(value.take.originalFilename) && TAKE_MIMES.has(normalizeTakeMime(value.take.mime, value.take.originalFilename)) &&
     Number.isFinite(value.take.durationSec) && value.take.durationSec > 0 && value.take.durationSec <= 1200 &&
     Number.isFinite(value.take.captureEndedAt) && ["record", "upload"].includes(value.take.inputMethod) &&
     /^[0-9a-f]{64}$/.test(value.take.sha256)));
@@ -134,7 +153,10 @@ export const createDraftStoreAdapter = (bridge: DesktopDraftStoreBridge | undefi
       if (file.size <= 0 || file.size > MAX_TAKE_BYTES || !Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 1200) {
         throw new DraftStoreError("storage", "Take size or duration is outside local storage limits");
       }
-      const mime = takeMime(file);
+      const mime = normalizeTakeMime(file.type, file.name);
+      if (mime === "audio/x-caf") {
+        throw new DraftStoreError("format_caf", "CAF audio needs conversion before local recovery");
+      }
       if (!safeTakeName(file.name) || !TAKE_MIMES.has(mime)) {
         throw new DraftStoreError("format", "This audio format cannot be saved for local recovery");
       }
@@ -184,7 +206,7 @@ export const createDraftStoreAdapter = (bridge: DesktopDraftStoreBridge | undefi
           hasher.update(bytes);
           size += bytes.length;
         }
-        const file = new File(chunks, draft.take.originalFilename, { type: draft.take.mime, lastModified: draft.take.captureEndedAt });
+        const file = new File(chunks, draft.take.originalFilename, { type: normalizeTakeMime(draft.take.mime, draft.take.originalFilename), lastModified: draft.take.captureEndedAt });
         if (hasher.hex() !== draft.take.sha256) throw new Error("Saved take digest differs from metadata");
         return file;
       } catch (error) { throw failure(error); }

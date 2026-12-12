@@ -16,6 +16,7 @@ import { desktopBridge } from "@/lib/runtime/desktopBridge";
 import { clearRetryDraft, persistRetryDraft, readRetryDraft } from "./retryBriefStorage";
 
 import { detectPreferredUiLocale, resolveUiLocale } from "@/lib/i18n";
+import { isReviewableTake } from "@/lib/recordingPolicy";
 
 import {
   buildAppPreferences,
@@ -117,6 +118,10 @@ const retryContextChanged = (draft: SessionDraft, updates: Partial<SessionDraft>
     .some(key => key in updates && (key === "speakerId"
       ? updates.speakerId?.trim().toLowerCase() !== draft.speakerId.trim().toLowerCase()
       : updates[key] !== draft[key]));
+
+const hasReviewableAttachment = (recording: RecordingState): boolean =>
+  hasRecordingAttachment(recording) &&
+  (recording.durationSec <= 0 || isReviewableTake(recording.durationSec));
 
 export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
   const initialState = buildAppStoreState(seed);
@@ -233,7 +238,7 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
       set((state) => ({
         recording: buildRecordingState({
           ...state.recording,
-          status: hasRecordingAttachment(state.recording) ? "ready" : "idle",
+          status: hasReviewableAttachment(state.recording) ? "ready" : "idle",
           assessmentState: state.recording.job.status === "cancelled" ? "cancelled" : "failed",
           error: message,
           job: buildRecordingState().job,
@@ -276,7 +281,7 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
           nextError = "";
           nextAssessmentState = "completed";
         } else if (nextJob.status === "failed" || nextJob.status === "cancelled") {
-          nextStatus = hasRecordingAttachment(state.recording) ? "ready" : "idle";
+          nextStatus = hasReviewableAttachment(state.recording) ? "ready" : "idle";
           nextError = nextJob.error ?? state.recording.error ?? "";
           nextAssessmentState = nextJob.status;
         }
@@ -469,7 +474,7 @@ export const selectCanSubmitAssessment = (
 
   return (
     hasSetupDraft(state.draft) &&
-    hasRecordingAttachment(state.recording) &&
+    hasReviewableAttachment(state.recording) &&
     state.recording.assessmentState !== "queued" &&
     state.recording.assessmentState !== "running" &&
     !hasBlockingError

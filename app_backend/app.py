@@ -900,7 +900,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         roots = (runtime_config.app_data.uploads_dir.resolve(), runtime_config.app_data.recordings_dir.resolve())
         if path is None or not any(path.is_relative_to(root) for root in roots) or not path.is_file():
             raise _http_error(404, ErrorCode.VALIDATION, "The saved recording is no longer available.")
-        if path.suffix.lower() not in {".wav", ".mp3", ".m4a", ".mp4", ".ogg", ".webm", ".flac", ".aac"}:
+        if path.suffix.lower() not in {".wav", ".mp3", ".m4a", ".mp4", ".ogg", ".opus", ".webm", ".flac", ".aac", ".aiff", ".aif"}:
             raise _http_error(404, ErrorCode.VALIDATION, "The saved recording is no longer available.")
         return FileResponse(path)
 

@@ -107,7 +107,7 @@ jobs:
         include:
           - lane: default
             config: playwright.config.ts
-            browser: chromium
+            browser: chromium webkit
             filter: ''
           - lane: connections
             config: playwright.connections.config.ts
