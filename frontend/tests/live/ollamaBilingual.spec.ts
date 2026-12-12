@@ -225,7 +225,7 @@ for (const language of ["en", "it"] as const) {
           const uncertain = reportWarnings.includes("transcript_uncertain");
           const rubricFallback = uncertain || (allowGuardedFallback && reportWarnings.includes("llm_invalid_schema"));
           const coachingFallback = reportWarnings.includes("coaching_unavailable");
-          if (report.rubric && provider !== "openrouter") expect(input.llm_inference_profile).toBe(provider === "lmstudio" ? "lmstudio_bounded_v1" : "ollama_schema_no_thinking_v2");
+          if (report.rubric && provider !== "openrouter") expect(input.llm_inference_profile).toBe(provider === "lmstudio" ? "lmstudio_bounded_v1" : "ollama_native_schema_no_thinking_v3");
           expect(input.dry_run).not.toBe(true);
           expect(input.fixture_inference).not.toBe(true);
           expect(input.scoring_model_version).not.toBe("journey-fixture-v1");
