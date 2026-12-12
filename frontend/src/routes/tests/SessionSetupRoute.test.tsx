@@ -717,7 +717,7 @@ describe("Session Setup route", () => {
     ["model_unavailable", "Choose a model"],
   ] as const)("confirms before %s recovery discards edited practice choices", async (reason, action) => {
     const unavailable = readinessWith("ai_tutor", reason, "unavailable");
-    unavailable.checks[1] = { ...unavailable.checks[1], detail_args: { provider: "ollama", address: "localhost:11434" } };
+    unavailable.checks[1] = { ...unavailable.checks[1], detail_args: { provider: "ollama", address: "localhost:11434", connection_scope: "local" } };
     mockedGetReadiness.mockResolvedValue(unavailable);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en" });

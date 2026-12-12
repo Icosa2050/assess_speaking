@@ -273,9 +273,11 @@ def _ai_tutor_readiness(state) -> ReadinessCheck:
     # Allowlist display values: never forward health errors, endpoints, or secrets.
     check.detail_args = {key: str(runtime.detail_args[key]) for key in ("provider", "model") if key in runtime.detail_args}
     connection = active_connection(state.prefs)
+    if connection is not None and connection.provider_kind in {"ollama", "lmstudio"}:
+        check.detail_args["connection_scope"] = "local" if connection.is_local else "cloud"
     if connection is not None and connection.is_local and connection.provider_kind in {"ollama", "lmstudio"}:
         resolved = resolve_connection_runtime(connection)
-        check.detail_args = {"provider": resolved.provider, "address": _safe_local_address(resolved.base_url)}
+        check.detail_args = {"provider": resolved.provider, "address": _safe_local_address(resolved.base_url), "connection_scope": "local"}
         if resolved.model:
             check.detail_args["model"] = resolved.model
     if runtime.status != "ok":

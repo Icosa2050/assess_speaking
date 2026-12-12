@@ -1410,7 +1410,7 @@ describe("Speak route", () => {
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
 
     const failedReadiness = readinessWith("ai_tutor", "local_service_unreachable", "unavailable");
-    failedReadiness.checks[1] = { ...failedReadiness.checks[1], detail_args: { provider: "ollama", address: "localhost:11434" } };
+    failedReadiness.checks[1] = { ...failedReadiness.checks[1], detail_args: { provider: "ollama", address: "localhost:11434", connection_scope: "local" } };
     mockedGetReadiness.mockResolvedValue(failedReadiness);
     await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
 
@@ -1443,7 +1443,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Could not save locally"));
 
     const failedReadiness = readinessWith("ai_tutor", "local_service_unreachable", "unavailable");
-    failedReadiness.checks[1] = { ...failedReadiness.checks[1], detail_args: { provider: "ollama", address: "localhost:11434" } };
+    failedReadiness.checks[1] = { ...failedReadiness.checks[1], detail_args: { provider: "ollama", address: "localhost:11434", connection_scope: "local" } };
     mockedGetReadiness.mockResolvedValue(failedReadiness);
     await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
 

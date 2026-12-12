@@ -7,7 +7,7 @@ test("stopped Ollama shows recovery actions and automatically rechecks when it s
   await page.route("**/v1/readiness", (route) => {
     calls += 1;
     const checks = readyReadiness.checks.map((check) => check.key === "ai_tutor" && !reachable
-      ? { ...check, state: "unavailable", reason: "local_service_not_running", detail_args: { provider: "ollama", address: "localhost:11434", model: "fixture-model" } } : check);
+      ? { ...check, state: "unavailable", reason: "local_service_not_running", detail_args: { provider: "ollama", address: "localhost:11434", model: "fixture-model", connection_scope: "local" } } : check);
     return route.fulfill({ json: { ready: reachable, checks } });
   });
   await page.route("**/v1/runtime", (route) => route.fulfill({ json: {
@@ -42,6 +42,22 @@ test("stopped Ollama shows recovery actions and automatically rechecks when it s
   await page.getByRole("button", { name: "Start speaking" }).click();
   await expect(page.getByTestId("speak.recording_panel")).toBeVisible();
   await expect(page.getByTestId("speak.record_start")).toBeDisabled();
+});
+
+test("Ollama Cloud missing its key asks for connection setup, not the local app", async ({ page }) => {
+  const checks = readyReadiness.checks.map((check) => check.key === "ai_tutor"
+    ? { ...check, state: "needs_setup", reason: "credential_missing", detail_args: {
+      provider: "ollama", model: "cloud-model", connection_scope: "cloud",
+    } } : check);
+  await page.route("**/v1/readiness", (route) => route.fulfill({ json: { ready: false, checks } }));
+
+  await page.goto("/runtime-setup");
+  const tutor = page.getByTestId("runtime_setup.setup_guide.ai_tutor");
+  await expect(tutor).toContainText("The selected service needs a saved account key.");
+  await expect(tutor).toContainText("Add the key to the selected connection");
+  await expect(tutor.getByTestId("local-provider-recovery")).toHaveCount(0);
+  await expect(tutor.getByRole("button", { name: "Get Ollama" })).toHaveCount(0);
+  await expect(page.getByTestId("runtime_setup.setup_guide.ai_tutor.action")).toBeVisible();
 });
 
 test("ready Groq speech shows cloud processing copy and no action on the Ready row", async ({ page }) => {

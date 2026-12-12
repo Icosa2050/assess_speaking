@@ -188,6 +188,7 @@ def test_reachable_local_service_requires_saved_model(readiness_env, provider, m
     assert response.status_code == 200
     check = response.json()["checks"][0]
     assert (check["state"], check["reason"], check["blocking"]) == ("needs_setup", "model_unavailable", True)
+    assert check["detail_args"]["connection_scope"] == "local"
     assert response.json()["ready"] is False
     health.assert_called_once()
 
@@ -212,6 +213,7 @@ def test_ollama_cloud_checks_credential_without_network(readiness_env, has_key):
     expected = ("available", "available") if has_key else ("needs_setup", "credential_missing")
     assert (check["state"], check["reason"]) == expected
     assert check["blocking"] is True
+    assert check["detail_args"]["connection_scope"] == "cloud"
     assert response.json()["ready"] is has_key
     health.assert_not_called()
 

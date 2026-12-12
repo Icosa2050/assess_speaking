@@ -123,7 +123,7 @@ export const buildSetupReadinessRows = ({
       : !readiness && readinessError ? "unavailable"
         : check?.state === "available" ? "ready" : "setup";
     const copy = check ? reasonCopy[check.reason] : undefined;
-    const localProvider = key === "ai_tutor" && ["ollama", "lmstudio"].includes(check?.detail_args.provider || "")
+    const localProvider = key === "ai_tutor" && check?.detail_args.connection_scope === "local" && ["ollama", "lmstudio"].includes(check?.detail_args.provider || "")
       ? check?.detail_args.provider as "ollama" | "lmstudio" : undefined;
     const localFailure = localProvider && check?.reason.startsWith("local_service_");
     const localModelIssue = localProvider && (check?.reason === "model_not_selected" || check?.reason === "model_unavailable");
