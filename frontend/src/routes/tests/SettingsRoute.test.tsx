@@ -213,7 +213,7 @@ describe("Settings route", () => {
     expect(screen.queryByTestId("runtime_connection.provider")).not.toBeInTheDocument();
     await act(async () => pending.resolve(runtimeSettings()));
     expect(await screen.findByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
-    expect(screen.getByRole("heading", { name: "Set up a provider" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Set up a provider" })).toHaveFocus());
   });
 
   it("shows Whisper download progress, the real failure, and a working retry", async () => {
@@ -381,7 +381,7 @@ describe("Settings route", () => {
     const edit = await screen.findAllByTestId("settings.connection_row_edit");
     fireEvent.click(edit[1]);
     expect(await screen.findByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
-    expect(screen.getByRole("heading", {name: "Edit provider"})).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", {name: "Edit provider"})).toHaveFocus());
     fireEvent.change(screen.getByTestId("runtime_connection.model"), {target: {value: "new-local-model"}});
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
@@ -512,7 +512,7 @@ describe("Settings route", () => {
     expect(within(dialog).getByText(/Delete Bravo runtime/)).toBeVisible();
     expect(screen.getByTestId("settings.connection_row_delete_confirm")).toHaveAccessibleName("Delete Bravo runtime (confirm)");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(remove[0]).toHaveFocus();
+    await waitFor(() => expect(remove[0]).toHaveFocus());
     fireEvent.click(remove[0]);
     fireEvent.click(screen.getByTestId("settings.connection_row_delete_confirm"));
     await waitFor(() => expect(mockedDeleteRuntimeSettingsConnection).toHaveBeenCalledWith("conn-bravo"));
@@ -529,7 +529,7 @@ describe("Settings route", () => {
     exists = false;
     await act(async () => { await queryClient.invalidateQueries({ queryKey: ["runtime", "settings"] }); });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("heading", { name: "Saved connections" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Saved connections" })).toHaveFocus());
   });
 
   it("reports deletion failures and keeps the connection selected", async () => {
