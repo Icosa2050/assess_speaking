@@ -1896,7 +1896,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
     expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).toBe("failed");
     expect(first.store.getState().preferences.setupComplete).toBe(false);
-    expect(screen.getByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
 
     first.unmount();
     const reopened = renderWithProviders(<AppFrame />, {
@@ -1906,8 +1906,8 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(screen.getByTestId("runtime_connection.model")).toHaveValue(savedCloud.model));
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
     expect(reopened.store.getState().preferences.setupComplete).toBe(false);
-    expect(screen.getByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
   });
 });
 
