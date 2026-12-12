@@ -853,6 +853,8 @@ export const SpeakRoute = () => {
             }
           } else if (receiptDraft?.take) {
             receipt = emptyReceipt(pending.uploadRequestId);
+            await commitReceipt("upload_uncertain", receipt);
+            receipt = receiptDraft.submission;
           }
         }
       }

@@ -1196,6 +1196,49 @@ describe("Speak route", () => {
     expect(mockedCreateAssessment).toHaveBeenCalledOnce();
   });
 
+  it("persists upload uncertainty before reconciling a lost upload response after storage recovers", async () => {
+    const adapter = draftAdapterFixture();
+    adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
+      .mockImplementationOnce(async (draft, file) => ({ ...draft, revision: draft.revision + 1,
+        status: "take_ready" as const, take: { ...savedDraftFixture().take!, originalFilename: file.name,
+          size: file.size, sha256: await sha256File(file) } }));
+    adapter.markSubmission.mockImplementation(async (draft, status, submission) => {
+      const previous = { upload_uncertain: "take_ready", uploaded: "upload_uncertain",
+        assessment_uncertain: "uploaded", assessing: "assessment_uncertain" } as const;
+      if (status in previous && draft.status !== previous[status as keyof typeof previous]) {
+        throw new Error(`Invalid native transition: ${draft.status} -> ${status}`);
+      }
+      return { ...draft, status, submission, revision: draft.revision + 1 };
+    });
+    mockedUploadAudio.mockRejectedValueOnce(new TypeError("upload response lost"));
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
+    const first = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(mockedUploadAudio).toHaveBeenCalledOnce());
+    const uploadId = mockedUploadAudio.mock.calls[0][1]?.requestId;
+    const pending = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
+      .filter(key => key.startsWith("vostavo.pending-submission.v1."))
+      .map(key => [key, window.localStorage.getItem(key)!] as const);
+    expect(pending).toHaveLength(1);
+    first.unmount();
+
+    vi.mocked(apiClient.getUploadByRequest).mockResolvedValueOnce({ audio_id: "audio-1" });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    for (const [key, value] of pending) window.localStorage.setItem(key, value);
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(vi.mocked(adapter.markSubmission).mock.calls.map(call => call[1])).toEqual([
+      "upload_uncertain", "uploaded", "assessment_uncertain", "assessing",
+    ]);
+    expect(apiClient.getUploadByRequest).toHaveBeenCalledWith(uploadId,
+      expect.objectContaining({ sha256: expect.any(String), originalName: uploadFile.name }));
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+  });
+
   it.each(["queued", "failed"] as const)("attaches a lost-response %s assessment to a take saved after storage recovers", async (status) => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
