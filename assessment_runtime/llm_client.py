@@ -5,23 +5,28 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import socket
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Callable
 from urllib import error, request
+from urllib.parse import urlsplit
 
-from assess_core.schemas import CompactFeedback, PRACTICE_LANGUAGES, UI_LANGUAGES, RubricResult, SchemaValidationError
+from assess_core.schemas import CompactFeedback, CompactFix, PRACTICE_LANGUAGES, UI_LANGUAGES, RubricResult, SchemaValidationError
 from app_core.runtime_providers import normalize_provider, runtime_base_url, service_base_url
 from assessment_runtime.output_validation import (
     UncertainTranscriptEvidenceError,
     generation_json_schema,
+    normalize_evidence,
     validate_compact_generation,
     validate_rubric_generation,
 )
+from assessment_runtime.feedback_claims import contains_example
 
 DEFAULT_OPENROUTER_HTTP_REFERER = "http://localhost:8503"
 DEFAULT_OPENROUTER_APP_TITLE = "Vostavo"
-OLLAMA_INFERENCE_PROFILE = "ollama_schema_no_thinking_v2"
+OLLAMA_INFERENCE_PROFILE = "ollama_native_schema_no_thinking_v3"
 LMSTUDIO_INFERENCE_PROFILE = "lmstudio_bounded_v1"
 OPENROUTER_INFERENCE_PROFILE = "openrouter_json_schema_v1"
 
@@ -103,7 +108,9 @@ def extract_json_object(content: str | dict[str, Any]) -> dict[str, Any]:
         return content
     if not isinstance(content, str):
         raise SchemaValidationError("LLM content is neither string nor JSON object")
-    content = content.strip()
+    # Some thinking models place their analysis in the content channel even
+    # when the request asks for a final JSON answer only.
+    content = re.sub(r"<think\b[^>]*>.*?</think\s*>", "", content, flags=re.DOTALL | re.IGNORECASE).strip()
     if content.startswith("```"):
         lines = content.splitlines()
         if lines and lines[0].startswith("```"):
@@ -195,6 +202,43 @@ def _extract_assistant_message_text(result: dict[str, Any]) -> str:
     raise LLMClientError("Chat completion returned no assistant text")
 
 
+def _local_ollama_url(base_url: str | None) -> str | None:
+    url = service_base_url("ollama", base_url)
+    parsed = urlsplit(url)
+    if parsed.scheme != "http" or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        return None
+    return f"{url}/api/chat"
+
+
+def _ollama_native_payload(model: str, prompt: str, extra_payload: dict[str, Any] | None,
+                           require_json_object: bool) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "think": False,
+        "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 2048},
+    }
+    response_format = (extra_payload or {}).get("response_format") or {}
+    if response_format.get("type") == "json_schema":
+        payload["format"] = response_format["json_schema"]["schema"]
+    elif require_json_object:
+        payload["format"] = "json"
+    return payload
+
+
+def _extract_ollama_native_text(result: dict[str, Any]) -> str:
+    if result.get("done_reason") == "length" or result.get("done") is False:
+        raise LLMClientError("Ollama response was truncated before a final answer")
+    message = result.get("message")
+    if not isinstance(message, dict):
+        raise LLMClientError("Unexpected Ollama response: missing assistant message")
+    content = message.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise LLMClientError("Ollama returned no assistant text")
+    return content
+
+
 def _chat_completion(
     provider: str,
     model: str,
@@ -246,6 +290,10 @@ def _chat_completion(
             headers["Authorization"] = f"Bearer {resolved_api_key}"
     else:
         raise LLMClientError(f"Unsupported provider '{provider}'.")
+
+    if normalized_provider == "ollama" and (native_url := _local_ollama_url(base_url)):
+        native_payload = _ollama_native_payload(model, prompt, extra_payload, require_json_object)
+        return _extract_ollama_native_text(_post_json(native_url, native_payload, headers, timeout_sec))
 
     url = f"{resolved_url}/chat/completions"
     payload = {
@@ -311,6 +359,108 @@ def _reject_cloud_reply() -> None:
         transport({"operation": "reject_reply"})
 
 
+def _validated_local_ollama_rubric(rubric: RubricResult, transcript: str | None,
+                                   asr_words: list[dict[str, Any]] | None) -> RubricResult:
+    # Optional style advice must not invalidate grounded scores or error
+    # findings. Required findings still fail closed on bad or uncertain ASR.
+    if rubric.style_suggestions is None:
+        validate_rubric_generation(rubric, transcript, asr_words)
+        return rubric
+    core = replace(rubric, style_suggestions=[])
+    validate_rubric_generation(core, transcript, asr_words)
+    accepted = []
+    for style in rubric.style_suggestions:
+        candidate = replace(core, style_suggestions=[*accepted, style])
+        try:
+            validate_rubric_generation(candidate, transcript, asr_words)
+        except SchemaValidationError:
+            continue
+        accepted.append(style)
+    return replace(core, style_suggestions=accepted)
+
+
+def _clean_local_ollama_quotes(payload: dict[str, Any], transcript: str | None) -> dict[str, Any]:
+    # A small model may copy surrounding quotation marks as part of a JSON
+    # string. Remove only one outer pair when the inner text is real evidence.
+    if not transcript:
+        return payload
+
+    def clean(value: Any) -> Any:
+        if not isinstance(value, str) or len(value) < 3:
+            return value
+        candidate = value.strip()
+        if (candidate[0], candidate[-1]) not in {('"', '"'), ("'", "'"), ('“', '”'), ('«', '»')}:
+            return value
+        inner = candidate[1:-1].strip()
+        return inner if inner and contains_example(transcript, inner) else value
+
+    output = dict(payload)
+    if isinstance(output.get("evidence_quotes"), list):
+        output["evidence_quotes"] = [clean(quote) for quote in output["evidence_quotes"]]
+    for field in ("recurring_grammar_errors", "coherence_issues", "lexical_gaps"):
+        if isinstance(output.get(field), list):
+            output[field] = [dict(issue, examples=[clean(quote) for quote in issue.get("examples", [])])
+                             if isinstance(issue, dict) and isinstance(issue.get("examples"), list) else issue
+                             for issue in output[field]]
+    if isinstance(output.get("style_suggestions"), list):
+        output["style_suggestions"] = [dict(style, original=clean(style.get("original")))
+                                       if isinstance(style, dict) else style for style in output["style_suggestions"]]
+    return output
+
+
+def _complete_local_ollama_fix(fix: CompactFix, transcript: str | None) -> CompactFix:
+    if not transcript or fix.better.endswith((".", "!", "?")) or len(fix.better) >= 100:
+        return fix
+    source = normalize_evidence(transcript)
+    quote = normalize_evidence(fix.you_said)
+    start = source.find(quote)
+    if start < 0 or source.find(quote, start + 1) >= 0:
+        return fix
+    before = source[:start].rstrip()
+    after = source[start + len(quote):].lstrip()
+    if (before and before[-1] not in ".!?;,:" or
+            after and after[0] not in ".!?;,:" and quote[-1] not in ".!?"):
+        return fix
+    return replace(fix, better=fix.better + ".")
+
+
+def _safe_spoken_next_step(language: str, duration_sec: float) -> str:
+    duration = f"{duration_sec:g}"
+    return {
+        "en": f"Record another {duration} seconds and add one concrete detail to your answer.",
+        "it": f"Registra una nuova risposta di {duration} secondi e aggiungi un dettaglio concreto.",
+        "de": f"Sprich erneut {duration} Sekunden und ergänze ein konkretes Detail.",
+        "fr": f"Enregistre une nouvelle réponse de {duration} secondes et ajoute un détail concret.",
+        "es": f"Graba otra respuesta de {duration} segundos y añade un detalle concreto.",
+    }[language]
+
+
+def _validated_local_ollama_compact(report: CompactFeedback, *, transcript: str | None,
+                                    feedback_language: str, practice_language: str,
+                                    target_duration_sec: float | None,
+                                    rubric: dict[str, Any]) -> CompactFeedback:
+    kwargs = dict(transcript=transcript, feedback_language=feedback_language,
+                  practice_language=practice_language, target_duration_sec=target_duration_sec,
+                  rubric=rubric)
+    core = replace(report, fixes=[])
+    try:
+        validate_compact_generation(core, **kwargs)
+    except SchemaValidationError as exc:
+        if target_duration_sec is None or not str(exc).startswith("next_step:"):
+            raise
+        core = replace(core, next_step=_safe_spoken_next_step(feedback_language, target_duration_sec))
+        validate_compact_generation(core, **kwargs)
+    accepted: list[CompactFix] = []
+    for fix in report.fixes:
+        candidate = replace(core, fixes=[*accepted, _complete_local_ollama_fix(fix, transcript)])
+        try:
+            validate_compact_generation(candidate, **kwargs)
+        except SchemaValidationError:
+            continue
+        accepted = candidate.fixes
+    return replace(core, fixes=accepted)
+
+
 def generate_rubric(
     provider: str,
     model: str,
@@ -344,8 +494,13 @@ def generate_rubric(
         )
         try:
             payload = extract_json_object(raw)
+            if normalize_provider(provider) == "ollama" and _local_ollama_url(base_url):
+                payload = _clean_local_ollama_quotes(payload, transcript)
             rubric = RubricResult.from_dict(payload)
-            validate_rubric_generation(rubric, transcript, asr_words)
+            if normalize_provider(provider) == "ollama" and _local_ollama_url(base_url):
+                rubric = _validated_local_ollama_rubric(rubric, transcript, asr_words)
+            else:
+                validate_rubric_generation(rubric, transcript, asr_words)
             return rubric, raw
         except (SchemaValidationError, LLMClientError) as exc:
             _reject_cloud_reply()
@@ -408,10 +563,16 @@ def generate_coaching_summary(
         try:
             payload = extract_json_object(raw)
             coaching = CompactFeedback.from_dict(payload)
-            validate_compact_generation(coaching, transcript=transcript,
-                                        feedback_language=feedback_language,
-                                        practice_language=practice_language,
-                                        target_duration_sec=target_duration_sec, rubric=rubric)
+            if normalize_provider(provider) == "ollama" and _local_ollama_url(base_url):
+                coaching = _validated_local_ollama_compact(
+                    coaching, transcript=transcript, feedback_language=feedback_language,
+                    practice_language=practice_language, target_duration_sec=target_duration_sec,
+                    rubric=rubric)
+            else:
+                validate_compact_generation(coaching, transcript=transcript,
+                                            feedback_language=feedback_language,
+                                            practice_language=practice_language,
+                                            target_duration_sec=target_duration_sec, rubric=rubric)
             return coaching, raw
         except (SchemaValidationError, LLMClientError) as exc:
             _reject_cloud_reply()

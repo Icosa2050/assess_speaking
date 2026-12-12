@@ -79,6 +79,7 @@ from app_core.runtime_providers import (
     requires_api_key,
 )
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
+from app_core.runtime_connections import connection_needs_no_secret
 from app_core.services import (
     build_provider_connection,
     delete_provider_connection,
@@ -167,6 +168,8 @@ def _serialize_diagnostics(state, *, include_runtime_health: bool = False) -> Di
 
 
 def _saved_connection_api_key(connection) -> str:
+    if connection_needs_no_secret(connection):
+        return ""
     secret_ref = str(getattr(connection, "secret_ref", "") or "").strip()
     if not secret_ref:
         return ""
@@ -321,6 +324,7 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
     should_drop_existing_secret = (
         bool(existing_secret_ref)
         and existing_connection is not None
+        and not connection_needs_no_secret(existing_connection)
         and (request.clear_saved_secret or (not api_key and not preserve_existing_secret))
     )
     if should_drop_existing_secret:

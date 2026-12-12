@@ -15,6 +15,7 @@ from app_core.state import (
     normalize_openrouter_http_referer,
 )
 from app_core.runtime_providers import normalize_provider, runtime_base_url, SUPPORTED_PROVIDERS
+from app_core.runtime_connections import connection_needs_no_secret
 from app_core.secret_store import get_secret, SessionSecretStore, SERVICE_NAME
 
 logger = logging.getLogger(__name__)
@@ -51,13 +52,15 @@ def _connection_api_key(connection: ProviderConnection, provider: str) -> str:
     if provider == "chatgpt":
         from app_core.chatgpt_auth import cached_access_token
         return cached_access_token(connection.secret_ref)
+    if connection_needs_no_secret(connection):
+        return ""
     if provider in {"xai", "groq", "openrouter"}:
         return (SessionSecretStore().get_secret(SERVICE_NAME, connection.secret_ref) or get_secret(connection.secret_ref)) if connection.secret_ref else ""
     if connection.secret_ref:
         secret = get_secret(connection.secret_ref)
         if secret:
             return secret
-        logger.warning("Saved secret %s is unavailable; checking provider environment variables.", connection.secret_ref)
+        logger.debug("Saved secret %s is unavailable; checking provider environment variables.", connection.secret_ref)
     return _provider_env_api_key(provider)
 
 
