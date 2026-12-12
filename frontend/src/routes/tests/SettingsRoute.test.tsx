@@ -230,6 +230,7 @@ describe("Settings route", () => {
     const currentStatus = () => {
       if (server === "running" && finishRunningJob) server = attempt === 1 ? "failed" : "done";
       if (server === "done") return { ...base, cached: true, cached_path: "/tmp/whisper/large-v3-turbo", download: job("completed") };
+      if (server === "running") return { ...base, cached: true, cached_path: "/tmp/whisper/partial", download: job("running") };
       return { ...base, cached: false, cached_path: "", download: server === "idle" ? null : job(server) };
     };
     mockedGetWhisperModelStatus.mockImplementation(async () => currentStatus());
@@ -247,6 +248,8 @@ describe("Settings route", () => {
 
     expect(await screen.findByRole("progressbar", { name: "Whisper model download progress" })).toHaveAttribute("value", "50");
     expect(screen.getByText("Downloading: 50% (400 MB of 800 MB).")).toBeVisible();
+    expect(screen.getByText("Downloading the speech model…")).toBeVisible();
+    expect(screen.queryByText(/ready at \/tmp\/whisper\/partial/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download speech model (1.6 GB)" })).toBeDisabled();
 
     finishRunningJob = true;

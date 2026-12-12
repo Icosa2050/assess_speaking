@@ -208,7 +208,7 @@ describe("journal recovery visibility", () => {
     renderWithProviders(<JournalPanel locale="en" />, {initialEntries: ["/settings#journal-fresh"]});
     const fresh = await screen.findByRole("button", {name: t("journal.fresh")});
     expect(fresh).toBeDisabled();
-    expect(screen.getByRole("heading", {name: t("your_data.title")})).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", {name: t("your_data.title")})).toHaveFocus());
     fireEvent.click(screen.getByRole("button", {name: t("journal.check_recovery")}));
     await waitFor(() => expect(fresh).toBeEnabled());
     await waitFor(() => expect(fresh).toHaveFocus());
@@ -219,7 +219,7 @@ describe("journal recovery visibility", () => {
     renderWithProviders(<JournalPanel locale="en" />, {initialEntries: ["/settings#journal-fresh"]});
     const fresh = await screen.findByRole("button", {name: t("journal.fresh")});
     expect(fresh).toBeDisabled();
-    expect(screen.getByRole("heading", {name: t("your_data.title")})).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", {name: t("your_data.title")})).toHaveFocus());
     const check = screen.getByRole("button", {name: t("journal.check_recovery")});
     fireEvent.click(check);
     await waitFor(() => expect(status).toHaveBeenCalledTimes(2));

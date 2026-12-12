@@ -4,7 +4,7 @@ Vostavo uses **faster-whisper `large-v3-turbo`** for all local speech recognitio
 
 ## First run
 
-Setup shows **Download speech model (1.6 GB)** when the model is not cached. The download runs in the background with byte progress, checks free space on the cache volume before transferring model files, and can be retried after failure. Vostavo downloads and loads the model from its own `whisper_cache_dir` (`~/Library/Caches/Vostavo/whisper` by default on macOS), without using the user's global Hugging Face cache. Files already in Vostavo's cache can be resumed. After the one-time download, local transcription runs offline. Keep at least about 2.2 GB free for the download and a working margin.
+Setup shows **Download speech model (1.6 GB)** when the model is not cached. The download runs in the background with byte progress, checks free space on the cache volume before transferring model files, and can be retried after failure. Vostavo downloads and loads the model from its own `whisper_cache_dir` (`~/Library/Caches/Vostavo/whisper` by default on macOS), without using the user's global Hugging Face cache. Retry reuses completed model files; an interrupted file restarts from the beginning in 0.1.0. Byte-level resume is a follow-up. After the one-time download, local transcription runs offline. Keep at least about 2.2 GB free for the download and a working margin.
 
 Each assessment runs in a separate worker process. It loads turbo once for that recording (about 7 seconds observed), then releases the roughly 4 GiB model when the worker exits. The app does not keep those weights resident while idle. This preserves assessment cancellation and crash isolation on the 8 GB M1 target.
 

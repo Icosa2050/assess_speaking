@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app_backend.app import create_app
 from app_backend.config import build_backend_runtime_config
+from app_backend.contracts import JobStatus, WhisperModelDownloadState
 from app_core.cloud_policy import CloudSettings, write_settings
 from app_core.runtime_connections import serialize_connections
 from app_core.state import ProviderConnection
@@ -159,6 +160,39 @@ def test_diagnostics_contract_is_unchanged(readiness_env):
     for item in by_key.values():
         assert set(item) == {"key", "status", "title_key", "detail_key", "detail_args"}
     health.assert_not_called()
+
+
+def test_active_local_download_is_not_ready_even_if_snapshot_exists(readiness_env, monkeypatch):
+    config, client, _, _, _ = readiness_env
+    save_selection(config)
+    job = WhisperModelDownloadState(status=JobStatus.RUNNING, stage="downloading", progress=0)
+    monkeypatch.setattr(client.app.state.whisper_downloads, "status", lambda _model: job)
+    monkeypatch.setattr("app_backend.app.whisper_model_status", lambda _model: {
+        "model": "large-v3-turbo", "repo_id": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+        "cached": True, "cached_path": "/private/cache/complete",
+    })
+
+    status = client.get("/v1/runtime/whisper-models/large-v3-turbo").json()
+    assert status["download"]["status"] == "running"
+    assert (status["cached"], status["cached_path"]) == (False, "")
+    speech = next(check for check in client.get("/v1/readiness").json()["checks"] if check["key"] == "speech_recognition")
+    assert (speech["state"], speech["reason"]) == ("needs_setup", "model_not_cached")
+    assert client.get("/v1/readiness").json()["ready"] is False
+    diagnostic = next(item for item in client.get("/v1/diagnostics").json()["items"] if item["key"] == "whisper")
+    assert diagnostic["status"] == "warning"
+
+    job.status = JobStatus.COMPLETED
+    assert client.get("/v1/runtime/whisper-models/large-v3-turbo").json()["cached"] is True
+    assert client.get("/v1/readiness").json()["checks"][1]["state"] == "available"
+
+
+def test_active_local_download_does_not_block_cloud_asr(readiness_env, monkeypatch):
+    config, client, _, _, _ = readiness_env
+    save_selection(config, asr="groq")
+    job = WhisperModelDownloadState(status=JobStatus.RUNNING, stage="downloading", progress=0)
+    monkeypatch.setattr(client.app.state.whisper_downloads, "status", lambda _model: job)
+    speech = next(check for check in client.get("/v1/readiness").json()["checks"] if check["key"] == "speech_recognition")
+    assert (speech["state"], speech["detail_args"]["provider"]) == ("available", "groq")
 
 
 @pytest.mark.parametrize("provider,models", [

@@ -18,8 +18,8 @@ vi.mock("@/lib/api/client", () => ({
     }
   },
   apiClient: {
-    getSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
-    getResumeSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
+    getSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
+    getResumeSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
     getDiagnostics: vi.fn(),
     getHistory: vi.fn().mockResolvedValue({ items: [] }),
     getReadiness: vi.fn().mockResolvedValue({ ready: true, checks: [
@@ -106,7 +106,7 @@ describe("Home and Runtime Setup routes", () => {
           title_key: "diagnostics.whisper_title",
           detail_key: "diagnostics.whisper_warning_detail",
           detail_args: {
-            model: "small",
+            model: "large-v3-turbo",
             path: "/tmp/whisper",
           },
         },
@@ -120,18 +120,18 @@ describe("Home and Runtime Setup routes", () => {
       ],
     });
     mockedGetWhisperModelStatus.mockResolvedValue({
-      model: "medium",
-      repo_id: "systran/faster-whisper-medium",
+      model: "large-v3-turbo",
+      repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
       cached: false,
       cached_path: "",
       recommended: true,
       recommendation_reason: "Practice tier",
     });
     mockedPostWhisperModelDownload.mockResolvedValue({
-      model: "medium",
-      repo_id: "systran/faster-whisper-medium",
+      model: "large-v3-turbo",
+      repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
       cached: true,
-      cached_path: "/tmp/medium",
+      cached_path: "/tmp/large-v3-turbo",
       recommended: true,
       recommendation_reason: "Practice tier",
     });
@@ -592,7 +592,7 @@ describe("Home and Runtime Setup routes", () => {
           status: "ok",
           title_key: "diagnostics.whisper_title",
           detail_key: "diagnostics.whisper_ok_detail",
-          detail_args: { model: "small", path: "/tmp/whisper" },
+          detail_args: { model: "large-v3-turbo", path: "/tmp/whisper" },
         },
         {
           key: "runtime",
@@ -987,7 +987,7 @@ describe("Home and Runtime Setup routes", () => {
       }],
     });
     mockedGetWhisperModelStatus.mockResolvedValue({
-      model: "small", repo_id: "systran/faster-whisper-small", cached: true, cached_path: "/tmp/small",
+      model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: true, cached_path: "/tmp/large-v3-turbo",
       recommended: true, recommendation_reason: "Practice tier",
     });
     mockedPostRuntimeSettingsTestConnection.mockResolvedValue({
@@ -1030,7 +1030,7 @@ describe("Home and Runtime Setup routes", () => {
       { key: "runtime", status: "ok", title_key: "", detail_key: "", detail_args: {} },
     ] });
     mockedGetWhisperModelStatus.mockResolvedValue({
-      model: "small", repo_id: "systran/faster-whisper-small", cached: true, cached_path: "/tmp/small",
+      model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: true, cached_path: "/tmp/large-v3-turbo",
       recommended: true, recommendation_reason: "Practice tier",
     });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
@@ -1060,7 +1060,7 @@ describe("Home and Runtime Setup routes", () => {
       ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [], asr_provider: "local",
     });
     mockedGetWhisperModelStatus.mockResolvedValue({
-      model: "small", repo_id: "systran/faster-whisper-small", cached: true, cached_path: "/tmp/small",
+      model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: true, cached_path: "/tmp/large-v3-turbo",
       recommended: true, recommendation_reason: "Practice tier",
     });
     mockedPostRuntimeSettingsTestConnection.mockResolvedValue({
@@ -1111,16 +1111,16 @@ describe("Home and Runtime Setup routes", () => {
       ] });
     mockedGetWhisperModelStatus
       .mockResolvedValueOnce({
-        model: "small", repo_id: "systran/faster-whisper-small", cached: false, cached_path: "",
+        model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: false, cached_path: "",
         recommended: true, recommendation_reason: "Practice tier",
       })
       .mockResolvedValue({
-        model: "small", repo_id: "systran/faster-whisper-small", cached: true, cached_path: "/tmp/small",
+        model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: true, cached_path: "/tmp/large-v3-turbo",
         recommended: true, recommendation_reason: "Practice tier", download: whisperDownload("completed"),
       });
     mockedPostWhisperModelDownload.mockImplementation(async () => {
       mockedGetReadiness.mockResolvedValue(readyReadiness);
-      return { model: "small", repo_id: "systran/faster-whisper-small", cached: false, cached_path: "",
+      return { model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: false, cached_path: "",
         recommended: true, recommendation_reason: "Practice tier", download: whisperDownload("running") };
     });
 
@@ -1133,7 +1133,7 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.click(screen.getByTestId("runtime_setup.download_model"));
     expect(await screen.findByRole("progressbar", { name: "Whisper model download progress" })).toBeInTheDocument();
     await waitFor(() => expect(speech).toHaveAttribute("data-status", "ready"), DOWNLOAD_POLL_WAIT);
-    expect(mockedGetDiagnostics).toHaveBeenCalledTimes(2);
+    expect(mockedGetDiagnostics).toHaveBeenCalledTimes(3);
     fireEvent.click(screen.getByRole("button", { name: "Choose a practice task" }));
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
     fireEvent.change(screen.getByLabelText("Which language do you want to practise?"), { target: { value: "it" } });
@@ -1166,6 +1166,21 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("large-v3-turbo"));
     await waitFor(() => expect(screen.getByTestId("runtime_setup.whisper_status")).toHaveTextContent("/tmp/large-v3-turbo"), DOWNLOAD_POLL_WAIT);
     expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
+  });
+
+  it("keeps Setup in download state at 0% even with stale cached readiness", async () => {
+    mockedGetReadiness.mockResolvedValue(readyReadiness);
+    mockedGetWhisperModelStatus.mockResolvedValue({
+      model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      cached: true, cached_path: "/tmp/large-v3-turbo", recommended: true, recommendation_reason: "",
+      download: { ...whisperDownload("running"), progress: 0, downloaded_bytes: 0 },
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    const status = await screen.findByTestId("runtime_setup.whisper_status");
+    await waitFor(() => expect(status).toHaveTextContent("Speech model download in progress"));
+    expect(status).not.toHaveTextContent("ready");
+    expect(screen.getByRole("progressbar", { name: "Whisper model download progress" })).toHaveAttribute("value", "0");
+    await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition")).toHaveAttribute("data-status", "setup"));
   });
 
   it("shows the runtime setup branch on Home and renders interactive runtime controls", async () => {

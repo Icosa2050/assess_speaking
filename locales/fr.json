@@ -283,6 +283,7 @@
     "whisper_disk_space_error": "Espace disque insuffisant pour le modèle vocal. Libère de l’espace, puis réessaie.",
     "whisper_download_progress": "Téléchargement : {percent} % ({downloaded} sur {total}).",
     "whisper_download_preparing": "Préparation du téléchargement…",
+    "whisper_downloading": "Téléchargement du modèle vocal en cours…",
     "whisper_download_progress_label": "Progression du téléchargement du modèle Whisper",
     "whisper_download_retry": "Réessayer le téléchargement",
     "section_provider": "Section B · Choisir un service d’IA",

@@ -188,10 +188,11 @@ describe("useWhisperModelDownload", () => {
     await waitFor(() => expect(mockedGetStatus.mock.calls.length).toBeGreaterThan(2));
     expect(result.current.view.phase).toBe("downloading");
     expect(mockedPostDownload).toHaveBeenCalledTimes(1);
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: queryKeys.readiness });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness });
+    const invalidationsBeforeCompletion = invalidateSpy.mock.calls.length;
 
     finished = true;
-    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness }));
+    await waitFor(() => expect(invalidateSpy.mock.calls.length).toBeGreaterThan(invalidationsBeforeCompletion));
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.diagnostics });
     expect(result.current.view.phase).toBe("ready");
   });

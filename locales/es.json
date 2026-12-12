@@ -283,6 +283,7 @@
     "whisper_disk_space_error": "No hay suficiente espacio libre para el modelo de voz. Libera espacio y vuelve a intentarlo.",
     "whisper_download_progress": "Descargando: {percent} % ({downloaded} de {total}).",
     "whisper_download_preparing": "Preparando la descarga…",
+    "whisper_downloading": "Descarga del modelo de voz en curso…",
     "whisper_download_progress_label": "Progreso de la descarga del modelo Whisper",
     "whisper_download_retry": "Reintentar la descarga",
     "section_provider": "Sección B · Elegir proveedor de IA",

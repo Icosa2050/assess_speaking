@@ -189,7 +189,7 @@ class BackendApiTests(unittest.TestCase):
             with mock.patch("app_backend.app.download_whisper_model", side_effect=OSError("disk denied")):
                 failed_download = client.post("/v1/runtime/whisper-models/large-v3-turbo/download")
                 self.assertEqual(failed_download.status_code, 202)
-                self.assertTrue(app.state.whisper_downloads.wait("small", timeout=5))
+                self.assertTrue(app.state.whisper_downloads.wait("large-v3-turbo", timeout=5))
             failed_status = client.get("/v1/runtime/whisper-models/large-v3-turbo").json()["download"]
             self.assertEqual(failed_status["status"], "failed")
             self.assertEqual(failed_status["error"], {"code": "runtime_error", "detail": "disk denied"})

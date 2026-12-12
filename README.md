@@ -467,8 +467,9 @@ NODE_ENV=development node frontend/node_modules/playwright/cli.js test --config 
 
 # Real local transcription and Ollama feedback across English/Italian B1/B2/C1.
 # Start Ollama first. The default model is qwen3.5:4b; Whisper large-v3-turbo must be cached.
+# The runner copies the cached model into the journey's isolated cache.
 ollama pull qwen3.5:4b
-NODE_ENV=development node frontend/node_modules/playwright/cli.js test --config frontend/playwright.ollama.config.ts
+./scripts/python.sh scripts/run_live_journeys.py --providers ollama
 ```
 
 The live suite also checks model discovery, provider connection, B1 retries, feedback language, report persistence and saved-audio playback. Override `OLLAMA_E2E_MODEL` to use another installed tutor model. It fails when real feedback falls back or prerequisites are missing. These suites use separate ports and fresh temporary app-data directories; they leave the normal app's configuration/history alone. Workers share their run's isolated directory. Keep `workers: 1` and `retries: 0`; simultaneous invocations of the same suite need different ports. Temporary test reports remain available for diagnosis, and screenshots are saved under `frontend/output/playwright/`.

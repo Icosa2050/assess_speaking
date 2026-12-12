@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { readFileSync, writeFileSync } from "node:fs";
 import { capture, downloadRecording, playAndSeek, retainJson, sha256 } from "./workflowEvidence";
-import type { AssessmentStatusResponse, JsonRecord } from "../../src/lib/api/types";
+import { comparableAttempts, comparisonKey } from "../../src/lib/history/practiceProgress";
+import type { AssessmentStatusResponse, HistoryRow, JsonRecord } from "../../src/lib/api/types";
 
 // Per-test Chromium capture sources allow English/Italian WAVs to exercise real MediaRecorder.
 const test = base.extend<{ speechFile: string; speechPage: Page }>({
@@ -284,7 +285,6 @@ for (const language of ["en", "it"] as const) {
               for (const field of ["you_said", "better", "why"]) expect(String(fix[field] || "").trim()).not.toBe("");
             }
           }
-          if (attempt) expect(report.progress_delta).toBeNull();
           await expect(page).toHaveURL(/\/review$/, { timeout: 30_000 });
           await expect(page.getByTestId("review-transcript")).toHaveValue(transcript);
           if (rubricFallback || coachingFallback) await expect(page.getByTestId("review-general-practice-tips")).toBeVisible();
@@ -296,11 +296,20 @@ for (const language of ["en", "it"] as const) {
           expect(detail.payload.report.coaching).toEqual(coaching);
           expect(detail.payload.meta.practice).toMatchObject({ goal: item.goal, retry_of_session_id: parent, prompt_text: firstPrompt });
           expect(detail.payload.meta.practice).toMatchObject({ provider, model: selectedModel, whisper_model: selectedWhisper });
-          const history = (await (await request.get(`${backend}/v1/history`)).json()).items;
-          const row = history.find((entry: { session_id: string }) => entry.session_id === session);
-          expect(row.practice).toMatchObject({ model: selectedModel, whisper_model: selectedWhisper });
-          expect(row.elapsed_wpm).toBeCloseTo(Number(row.word_count) * 60 / Number((report.metrics as JsonRecord).duration_sec), 1);
+          const history = (await (await request.get(`${backend}/v1/history`)).json()).items as HistoryRow[];
+          const row = history.find(entry => entry.session_id === session);
+          expect(row).toBeDefined();
+          expect(row!.practice).toMatchObject({ model: selectedModel, whisper_model: selectedWhisper });
+          expect(row!.elapsed_wpm).toBeCloseTo(Number(row!.word_count) * 60 / Number((report.metrics as JsonRecord).duration_sec), 1);
           if (attempt) {
+            const firstRow = history.find(entry => entry.session_id === firstSession);
+            expect(firstRow).toBeDefined();
+            const currentKey = comparisonKey(row!);
+            if (currentKey && currentKey === comparisonKey(firstRow!)) {
+              expect(report.progress_delta).toMatchObject({ comparison_verified: true, previous_session_id: firstSession });
+            } else {
+              expect(report.progress_delta).toBeNull();
+            }
             expect(detail.payload.meta.practice.whisper_model).toBe(((firstPayload!.meta as JsonRecord).practice as JsonRecord).whisper_model);
             const oldDetail = await (await request.get(`${backend}/v1/history/${firstSession}`)).json();
             expect(oldDetail.payload.report).toEqual(firstPayload!.report);
@@ -310,8 +319,7 @@ for (const language of ["en", "it"] as const) {
           await page.reload();
           await page.getByTestId("history-language-filter").selectOption(language);
           await expect(page.getByTestId("history-detail-caption")).toContainText(session);
-          const comparableCount = attempt && selectedModel !== model ? 1 : attempt + 1;
-          await expect(page.getByTestId("practice-progress").locator("svg circle")).toHaveCount(comparableCount);
+          await expect(page.getByTestId("practice-progress").locator("svg circle")).toHaveCount(comparableAttempts(history, row!).length);
           const playbackDuration = await playAndSeek(page, `audio[src$="/${session}/audio"]`);
           expect(playbackDuration).toBeCloseTo(Number((report.metrics as JsonRecord).duration_sec), 0);
           const range = await request.get(`${backend}/v1/history/${session}/audio`, { headers: { Range: "bytes=0-63" } });

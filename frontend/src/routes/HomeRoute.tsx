@@ -9,6 +9,7 @@ import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canRecord, isBlockingSetupReadinessRow } from "@/lib/setup/readiness";
+import { LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useReadiness } from "@/lib/setup/useReadiness";
 import { useAppStore } from "@/lib/state/appStore";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
@@ -74,6 +75,7 @@ export const HomeRoute = () => {
   });
 
   const readinessQuery = useReadiness();
+  const whisperDownload = useWhisperModelDownload(LOCAL_WHISPER_MODEL);
 
   useEffect(() => {
     setCurrentPage("home");
@@ -92,6 +94,7 @@ export const HomeRoute = () => {
     readiness: readinessQuery.data,
     readinessError: readinessQuery.isError && !readinessQuery.data,
     readinessPending: readinessQuery.isPending,
+    speechDownloadActive: whisperDownload.isBusy,
     microphoneStatus, microphoneSetupPassed,
   }).filter(row => row.key !== "sample_check");
   const requiredPracticeChecks = practiceChecks.filter(isBlockingSetupReadinessRow);

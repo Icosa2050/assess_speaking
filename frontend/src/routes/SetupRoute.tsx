@@ -256,6 +256,8 @@ export const SetupRoute = () => {
         ? translate("runtime_setup.whisper_ready", {
             path: whisperStatusQuery.data?.cached_path || selectedWhisperModel,
           })
+        : whisperDownload.isBusy
+          ? translate("runtime_setup.whisper_downloading")
         : whisperStatusQuery.data?.cached
           ? translate("runtime_setup.cache_ready", { path: whisperStatusQuery.data.cached_path })
           : whisperMessageFromDiagnostics;
@@ -263,6 +265,7 @@ export const SetupRoute = () => {
     readiness: readinessQuery.data,
     readinessError: readinessQuery.isError && !readinessQuery.data,
     readinessPending: readinessQuery.isPending,
+    speechDownloadActive: whisperDownload.isBusy,
     microphoneStatus: microphoneTest.status,
     microphoneSetupPassed: microphoneTest.passed,
   });
@@ -560,12 +563,12 @@ export const SetupRoute = () => {
             color:
               whisperDownloadView.phase === "failed"
                 ? "var(--color-error)"
-                : whisperStatusQuery.data?.cached
+                : whisperStatusQuery.data?.cached && !whisperDownload.isBusy
                   ? "var(--color-success)"
                   : "var(--color-warning)",
           }}
           {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.whisperStatus, {
-            cached: Boolean(whisperStatusQuery.data?.cached),
+            cached: Boolean(whisperStatusQuery.data?.cached) && !whisperDownload.isBusy,
             model: selectedWhisperModel,
           })}
         >

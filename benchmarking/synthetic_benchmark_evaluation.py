@@ -390,6 +390,7 @@ def evaluate_rendered_audio_contract_suite(
                 checkpoint_path,
                 manifest_id=suite.manifest_id,
                 suite_id=suite_id,
+                whisper_model=config.whisper_model,
                 successful_only=True,
             )
 
@@ -610,6 +611,7 @@ def load_evaluation_checkpoint_cases(
     *,
     manifest_id: str,
     suite_id: str,
+    whisper_model: str,
     successful_only: bool = False,
 ) -> dict[str, EvaluatedRenderedCase]:
     path = Path(checkpoint_path)
@@ -640,6 +642,8 @@ def load_evaluation_checkpoint_cases(
             if not isinstance(case_payload, dict):
                 raise ValueError(f"Checkpoint line {line_number} is missing a valid case payload")
             case = _case_from_dict(case_payload)
+            if case.llm_contract.whisper_model != whisper_model:
+                raise ValueError("Checkpoint Whisper model does not match the requested run")
             cases[case.case_id] = case
     if successful_only:
         return {case_id: case for case_id, case in cases.items() if case.status == "ok"}

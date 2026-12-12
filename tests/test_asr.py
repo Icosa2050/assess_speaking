@@ -115,6 +115,8 @@ class AsrTests(unittest.TestCase):
             (snapshot / "tokenizer.json").write_text("{}")
             self.assertFalse(asr._snapshot_ready(snapshot))
             (snapshot / "model.bin").write_bytes(b"model")
+            self.assertFalse(asr._snapshot_ready(snapshot))
+            (snapshot / "vocabulary.json").write_text("{}")
             self.assertTrue(asr._snapshot_ready(snapshot))
 
     def test_recommend_model_choice_is_always_turbo(self):

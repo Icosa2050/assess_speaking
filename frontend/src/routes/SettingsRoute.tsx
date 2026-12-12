@@ -209,6 +209,8 @@ export const SettingsRoute = () => {
       ? translate(whisperDownloadView.errorCode === "storage_error" ? "runtime_setup.whisper_disk_space_error" : "settings.whisper_download_failed")
       : whisperDownloadView.phase === "ready"
         ? translate("settings.whisper_downloaded", { path: whisperStatusQuery.data?.cached_path || selectedWhisperModel })
+        : whisperDownload.isBusy
+          ? translate("settings.whisper_downloading")
         : whisperStatusQuery.data?.cached
           ? translate("settings.whisper_cached", { path: whisperStatusQuery.data.cached_path })
           : translate("settings.whisper_not_cached");
@@ -322,7 +324,7 @@ export const SettingsRoute = () => {
             color:
               whisperDownloadView.phase === "failed"
                 ? "var(--color-error)"
-                : whisperStatusQuery.data?.cached
+                : whisperStatusQuery.data?.cached && !whisperDownload.isBusy
                   ? "var(--color-success)"
                   : "var(--color-warning)",
           }}

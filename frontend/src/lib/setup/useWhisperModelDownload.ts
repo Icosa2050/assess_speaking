@@ -150,8 +150,9 @@ export function useWhisperModelDownload(modelSize: string, { enabled = true }: {
   useEffect(() => {
     if (selectedDownloadActive && modelSize) {
       trackWhisperDownload(modelSize);
+      void refreshSetupStatus();
     }
-  }, [selectedDownloadActive, modelSize]);
+  }, [selectedDownloadActive, modelSize, refreshSetupStatus]);
 
   const start = useCallback(async () => {
     if (!modelSize) {

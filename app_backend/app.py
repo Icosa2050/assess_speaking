@@ -35,6 +35,7 @@ from app_backend.contracts import (
     HealthResponse,
     HistoryDetailResponse,
     HistoryResponse,
+    JobStatus,
     LOCAL_RUNTIME_MANAGEMENT_ROUTES,
     LOCAL_SUPPORT_API_ROUTES,
     LocalApiContractResponse,
@@ -471,6 +472,11 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         lambda model_size, progress_callback: download_whisper_model(model_size, progress_callback=progress_callback)
     )
     app.state.whisper_downloads = whisper_downloads
+
+    def _whisper_download_active(download: WhisperModelDownloadState | None = None) -> bool:
+        current = download if download is not None else whisper_downloads.status(DEFAULT_WHISPER_MODEL)
+        return current is not None and current.status in {JobStatus.QUEUED, JobStatus.RUNNING}
+
     from app_backend.journal_routes import install_journal_routes
     install_journal_routes(app, runtime_config)
     install_chatgpt_routes(app, runtime_config, _load_persisted_state)
@@ -511,12 +517,26 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     @app.get("/v1/diagnostics", response_model=DiagnosticsResponse, tags=[PRODUCT_API_TAG])
     def diagnostics() -> DiagnosticsResponse:
         state = _load_persisted_state(runtime_config)
-        return _serialize_diagnostics(state)
+        response = _serialize_diagnostics(state)
+        if _whisper_download_active():
+            for item in response.items:
+                if item.key == "whisper":
+                    item.status = "warning"
+                    item.detail_key = "diagnostics.whisper_warning_detail"
+                    item.detail_args = {"model": DEFAULT_WHISPER_MODEL}
+        return response
 
     @app.get("/v1/readiness", response_model=ReadinessResponse, tags=[PRODUCT_API_TAG])
     def readiness() -> ReadinessResponse:
         state = _load_persisted_state(runtime_config)
-        return collect_readiness(state, runtime_config.app_data)
+        response = collect_readiness(state, runtime_config.app_data)
+        if _whisper_download_active():
+            for check in response.checks:
+                if check.key == "speech_recognition" and check.detail_args.get("provider") == "local":
+                    check.state = "needs_setup"
+                    check.reason = "model_not_cached"
+                    response.ready = False
+        return response
 
     @app.get("/v1/runtime", response_model=RuntimeResponse, tags=[PRODUCT_API_TAG])
     def runtime() -> RuntimeResponse:
@@ -646,11 +666,12 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         model_size: str, download: WhisperModelDownloadState | None
     ) -> WhisperModelStatusResponse:
         status = whisper_model_status(model_size)
+        cached = bool(status.get("cached")) and not _whisper_download_active(download)
         return WhisperModelStatusResponse(
             model=str(status.get("model") or model_size),
             repo_id=str(status.get("repo_id") or ""),
-            cached=bool(status.get("cached")),
-            cached_path=str(status.get("cached_path") or ""),
+            cached=cached,
+            cached_path=str(status.get("cached_path") or "") if cached else "",
             recommended=bool(status.get("recommended")),
             recommendation_reason=str(status.get("recommendation_reason") or ""),
             download=download,

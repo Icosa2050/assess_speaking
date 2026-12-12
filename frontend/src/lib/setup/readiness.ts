@@ -20,6 +20,7 @@ export type SetupReadinessInput = {
   readiness?: ReadinessResponse;
   readinessError?: boolean;
   readinessPending?: boolean;
+  speechDownloadActive?: boolean;
   microphoneStatus?: MicrophoneStatus;
   microphoneSetupPassed?: boolean;
 };
@@ -92,6 +93,7 @@ export const buildSetupReadinessRows = ({
   readiness,
   readinessError = false,
   readinessPending = false,
+  speechDownloadActive = false,
   microphoneStatus = "unknown",
   microphoneSetupPassed = false,
 }: SetupReadinessInput): SetupReadinessRow[] => {
@@ -102,19 +104,20 @@ export const buildSetupReadinessRows = ({
     const check = checks.get(key);
     const meta = rowMeta[key];
     const cloudSpeech = key === "speech_recognition" && check?.detail_args.provider === "groq";
-    const status: SetupReadinessStatus = !readiness && readinessPending ? "loading"
+    const downloadingSpeech = key === "speech_recognition" && !cloudSpeech && speechDownloadActive;
+    const status: SetupReadinessStatus = downloadingSpeech ? "setup" : !readiness && readinessPending ? "loading"
       : !readiness && readinessError ? "unavailable"
         : check?.state === "available" ? "ready" : "setup";
     const copy = check ? reasonCopy[check.reason] : undefined;
     return {
       key, status,
-      backendReady, blocking: check?.blocking ?? true,
+      backendReady: downloadingSpeech ? false : backendReady, blocking: check?.blocking ?? true,
       titleKey: meta.title,
-      detailKey: status === "ready" ? cloudSpeech ? "first_run.cloud_speech_ready" : meta.ready : status === "loading"
+      detailKey: downloadingSpeech ? "runtime_setup.whisper_downloading" : status === "ready" ? cloudSpeech ? "first_run.cloud_speech_ready" : meta.ready : status === "loading"
         ? "runtime_setup.setup_guide_loading" : status === "unavailable"
           ? "first_run.readiness_backend_unavailable" : cloudSpeech
             ? "first_run.cloud_speech_missing" : copy?.detail || "first_run.readiness_not_configured",
-      rescueKey: status === "setup" ? cloudSpeech
+      rescueKey: downloadingSpeech ? undefined : status === "setup" ? cloudSpeech
         ? "first_run.rescue_cloud_speech" : copy?.rescue || "first_run.readiness_configure"
         : status === "unavailable" ? "first_run.readiness_retry_backend" : undefined,
       actionKey: cloudSpeech ? status === "ready"

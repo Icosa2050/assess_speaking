@@ -387,8 +387,12 @@ def _resolve_cached_model_path(model_size: str) -> str | None:
 
 
 def _snapshot_ready(path: Path) -> bool:
-    return path.is_dir() and (path / "config.json").is_file() and (path / "model.bin").is_file() and (
-        (path / "tokenizer.json").is_file() or bool(list(path.glob("vocabulary.*")))
+    return (
+        path.is_dir()
+        and (path / "config.json").is_file()
+        and (path / "model.bin").is_file()
+        and (path / "tokenizer.json").is_file()
+        and ((path / "vocabulary.json").is_file() or (path / "vocabulary.txt").is_file())
     )
 
 
