@@ -50,8 +50,17 @@ class BackendJobsTests(unittest.TestCase):
                 "status": "completed", "request": {"audio_id": upload.audio_id},
                 "payload": retained,
             })
-            with self.assertRaisesRegex(ValueError, "no unfinished coaching"):
+            with self.assertRaisesRegex(ValueError, "no resumable coaching"):
                 manager.submit(request)
+            report["rubric"] = None
+            report["warnings"] = ["llm_unavailable"]
+            _write_json(config.jobs_dir / "asmt_prior.json", {
+                "status": "completed", "request": {"audio_id": upload.audio_id},
+                "payload": retained,
+            })
+            with self.assertRaisesRegex(ValueError, "estimate is preserved"):
+                manager.submit(request)
+            self.assertEqual(_read_json(config.jobs_dir / "asmt_prior.json")["payload"]["report"]["scores"]["final"], 3.7)
 
     @mock.patch("app_backend.jobs.validate_audio_duration")
     @mock.patch("app_backend.jobs.execute_assessment_run", side_effect=RuntimeError("coaching retry failed"))

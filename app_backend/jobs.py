@@ -660,11 +660,12 @@ class JobManager:
             retained = prior.get("payload") or {}
             retained_report = retained.get("report") if isinstance(retained, dict) else None
             from assessment_runtime.eligibility import eligibility
-            if isinstance(retained_report, dict) and isinstance(retained_report.get("rubric"), dict) and \
+            if isinstance(retained_report, dict) and \
                     eligibility(retained_report, retained.get("metrics"))["state"] == "assessable" and \
                     retained_report.get("scores", {}).get("final") is not None:
-                if "coaching_unavailable" not in retained_report.get("warnings", []):
-                    raise ValueError("This graded assessment has no unfinished coaching to resume.")
+                if not isinstance(retained_report.get("rubric"), dict) or \
+                        "coaching_unavailable" not in retained_report.get("warnings", []):
+                    raise ValueError("This graded assessment has no resumable coaching; its estimate is preserved.")
                 worker_request["coaching_resume_payload"] = retained
             retained_id = (retained.get("report") or {}).get("session_id")
             if retained_id:

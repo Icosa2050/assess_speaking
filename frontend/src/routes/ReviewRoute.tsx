@@ -162,7 +162,11 @@ export const ReviewRoute = () => {
   const intentionallySkipped = warnings.some(warning => String(warning).startsWith("llm_skipped_")) ||
     ["insufficient_speech", "invalid_content"].includes(eligibilityState) ||
     (eligibilityState === "content_unverified" && !interruptedAnalysis);
-  const unfinishedAnalysis = !intentionallySkipped && (!retainedReport.rubric || interruptedAnalysis);
+  const savedScore = (retainedReport.scores as Record<string, unknown> | undefined)?.final;
+  const hasProtectedEstimate = eligibilityState === "assessable" && typeof savedScore === "number";
+  const canResumeGradedCoaching = Boolean(retainedReport.rubric) && warnings.includes("coaching_unavailable");
+  const unfinishedAnalysis = !intentionallySkipped && (!retainedReport.rubric || interruptedAnalysis) &&
+    (!hasProtectedEstimate || canResumeGradedCoaching);
   const resumeSessionId = String(retainedReport.session_id || review.reportId);
   const sharingQuery = useQuery({ queryKey: ["runtime", "resume-sharing", resumeSessionId], queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && unfinishedAnalysis, retry: false });
   const clearAttempt = useAppStore((state) => state.clearAttempt);

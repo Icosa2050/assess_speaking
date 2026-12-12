@@ -477,6 +477,19 @@ describe("Review route", () => {
     expect(screen.queryByRole("button",{name:"Resume unfinished analysis"})).not.toBeInTheDocument();
   });
 
+  it("does not offer full re-analysis when an assessable grade has no rubric", async () => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      rubric: undefined, warnings: ["llm_unavailable"],
+    } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "Saved estimate", payload },
+    } });
+    expect(await screen.findByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
+    expect(screen.queryByRole("button", { name: "Resume unfinished analysis" })).not.toBeInTheDocument();
+  });
+
   it("renders an existing review summary with warnings and evidence", async () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/review"],
