@@ -39,7 +39,7 @@ learners to disable Gatekeeper or remove quarantine to install it.
 
 ## Automated artifact acceptance
 
-With the tiny Whisper model already cached:
+With `large-v3-turbo` already downloaded into Vostavo's Whisper cache:
 
 ```sh
 .venv/bin/python scripts/test_macos_delivery.py \
@@ -50,7 +50,7 @@ VOSTAVO_TEST_LISTENERS=1 .venv/bin/python -m pytest tests/test_desktop_shutdown.
 
 The artifact test mounts read-only, copies the app, ejects, and runs the frozen
 helper from `/` with repository, Homebrew and global-cache reads denied. It copies
-tiny weights into an isolated cache, runs real English/Italian sample ASR and
+turbo weights into an isolated cache, runs real English/Italian sample ASR and
 spawned assessment workers, checks upload duration decoding, reports, ranged
 recording playback, persistence across restart and ownership cleanup. No paid
 provider calls are made: local deterministic feedback is tested with an

@@ -1,6 +1,7 @@
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import mock
 
@@ -31,7 +32,7 @@ class AsrTests(unittest.TestCase):
         class DummyModel:
             calls = []
 
-            def __init__(self, model_size, compute_type="default"):
+            def __init__(self, model_size, compute_type="default", download_root=None):
                 self.calls.append(compute_type)
                 if compute_type == "default":
                     raise RuntimeError("unsupported")
@@ -48,7 +49,7 @@ class AsrTests(unittest.TestCase):
         class DummyModel:
             calls = []
 
-            def __init__(self, model_size, compute_type="default"):
+            def __init__(self, model_size, compute_type="default", download_root=None):
                 self.calls.append((model_size, compute_type))
 
             def transcribe(self, path, **kwargs):
@@ -67,7 +68,7 @@ class AsrTests(unittest.TestCase):
     def test_resolve_cached_model_path_prefers_main_ref(self):
         with mock.patch.dict(
             asr.os.environ,
-            {"HF_HUB_CACHE": "/cache"},
+            {"WHISPER_CACHE_DIR": "/cache", "HF_HUB_CACHE": "/global/cache"},
             clear=False,
         ), mock.patch.object(asr.Path, "home", return_value=Path("/home/test")):
             cache_root = Path("/cache")
@@ -101,34 +102,73 @@ class AsrTests(unittest.TestCase):
                 mock.patch.object(Path, "is_dir", fake_is_dir),
                 mock.patch.object(Path, "iterdir", fake_iterdir),
                 mock.patch.object(Path, "read_text", fake_read_text),
+                mock.patch.object(asr, "_snapshot_ready", side_effect=lambda path: path in {preferred_snapshot, alternate_snapshot}),
             ):
                 resolved = asr._resolve_cached_model_path("tiny")
 
         self.assertEqual(str(preferred_snapshot), resolved)
 
-    def test_recommend_model_choice_prefers_cached_highest_quality(self):
-        with mock.patch.object(asr, "describe_model_availability") as mock_describe:
-            mock_describe.side_effect = lambda model: {
-                "large-v3": {"cached": False},
-                "large-v3-turbo": {"cached": False},
-                "medium": {"cached": True},
-                "small": {"cached": True},
-                "tiny": {"cached": True},
-            }[model]
-            recommendation = asr.recommend_model_choice()
-        self.assertEqual(recommendation["model"], "medium")
+    def test_partial_snapshot_is_not_reported_ready(self):
+        with TemporaryDirectory() as temporary:
+            snapshot = Path(temporary)
+            (snapshot / "config.json").write_text("{}")
+            (snapshot / "tokenizer.json").write_text("{}")
+            self.assertFalse(asr._snapshot_ready(snapshot))
+            (snapshot / "model.bin").write_bytes(b"model")
+            self.assertTrue(asr._snapshot_ready(snapshot))
 
-    def test_recommend_model_choice_prefers_cached_turbo_over_medium(self):
-        with mock.patch.object(asr, "describe_model_availability") as mock_describe:
-            mock_describe.side_effect = lambda model: {
-                "large-v3": {"cached": False},
-                "large-v3-turbo": {"cached": True},
-                "medium": {"cached": True},
-                "small": {"cached": True},
-                "tiny": {"cached": True},
-            }[model]
-            recommendation = asr.recommend_model_choice()
-        self.assertEqual(recommendation["model"], "large-v3-turbo")
+    def test_recommend_model_choice_is_always_turbo(self):
+        self.assertEqual(asr.recommend_model_choice()["model"], "large-v3-turbo")
+
+    def test_configured_whisper_cache_excludes_global_hub_cache(self):
+        with mock.patch.dict(asr.os.environ, {"WHISPER_CACHE_DIR": "/vostavo/whisper", "HF_HUB_CACHE": "/global/hub"}):
+            self.assertEqual(asr._default_hf_cache_roots(), [Path("/vostavo/whisper")])
+
+    def test_hub_plan_and_model_load_use_configured_cache(self):
+        class DummyModel:
+            calls = []
+
+            def __init__(self, _model_ref, **kwargs):
+                type(self).calls.append(kwargs)
+
+        with mock.patch.dict(asr.os.environ, {"WHISPER_CACHE_DIR": "/vostavo/whisper", "HF_HUB_CACHE": "/global/hub"}), mock.patch.object(
+            asr, "snapshot_download", return_value=[]
+        ) as planned, mock.patch.object(asr, "WhisperModel", DummyModel), mock.patch.object(asr, "_resolve_cached_model_path", return_value=None):
+            asr._plan_snapshot_download(asr._model_repo_id("large-v3-turbo"))
+            asr.FasterWhisperASRProvider().load_model(model_size="large-v3-turbo", compute_type="default", fallback_compute_type="int8")
+        self.assertEqual(planned.call_args.kwargs["cache_dir"], "/vostavo/whisper")
+        self.assertEqual(DummyModel.calls[0]["download_root"], "/vostavo/whisper")
+
+    def test_each_recording_loads_one_model_and_passes_expected_language(self):
+        class DummyModel:
+            loads = 0
+            languages = []
+
+            def __init__(self, *_args, **_kwargs):
+                type(self).loads += 1
+
+            def detect_language(self, **_kwargs):
+                return "it", 0.94, [("it", 0.94)]
+
+            def transcribe(self, _path, **kwargs):
+                type(self).languages.append(kwargs["language"])
+                return AsrTests._dummy_transcription_result()
+
+        with mock.patch.object(asr, "WhisperModel", DummyModel), mock.patch.object(asr, "decode_audio", return_value=object()):
+            first = asr.transcribe(Path("sample.wav"), language="it")
+            second = asr.transcribe(Path("sample.wav"), language="en")
+        self.assertEqual(DummyModel.loads, 2)
+        self.assertEqual(DummyModel.languages, ["it", "en"])
+        self.assertEqual(first["detected_language"], "it")
+        self.assertEqual(second["detected_language"], "it")
+        self.assertEqual(second["language_probability"], 0.94)
+
+    def test_download_preflight_rejects_insufficient_space(self):
+        with mock.patch.object(asr, "_whisper_cache_root", return_value=Path("/tmp")), mock.patch.object(
+            asr.shutil, "disk_usage", return_value=SimpleNamespace(free=100_000_000)
+        ):
+            with self.assertRaises(asr.InsufficientDiskSpaceError):
+                asr._check_download_disk_space(asr.MODEL_DOWNLOAD_BYTES)
 
     def test_large_v3_turbo_uses_faster_whisper_repo_alias(self):
         self.assertEqual(
@@ -193,8 +233,9 @@ class AsrTests(unittest.TestCase):
         ]
         events: list[dict] = []
 
-        def fake_hf_hub_download(_repo_id, filename, revision, tqdm_class=None):
+        def fake_hf_hub_download(_repo_id, filename, revision, tqdm_class=None, cache_dir=None):
             self.assertEqual(revision, "abc123")
+            self.assertEqual(cache_dir, "/vostavo/whisper")
             if tqdm_class is not None:
                 progress = tqdm_class(total=800, initial=0)
                 progress.update(800)
@@ -204,6 +245,8 @@ class AsrTests(unittest.TestCase):
             mock.patch.object(asr, "WhisperModel", object()),
             mock.patch.object(asr, "describe_model_availability", side_effect=availability_side_effect),
             mock.patch.object(asr, "_plan_snapshot_download", return_value=planned_files),
+            mock.patch.object(asr, "_whisper_cache_root", return_value=Path("/vostavo/whisper")),
+            mock.patch.object(asr, "_check_download_disk_space"),
             mock.patch.object(asr, "hf_hub_download", side_effect=fake_hf_hub_download),
             mock.patch.object(asr, "_initialize_whisper_model", return_value=(object(), "default", False)),
         ):

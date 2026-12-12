@@ -1,6 +1,40 @@
 import { expect, test } from "../fixtures";
 import { readyReadiness } from "../readinessStub";
 
+test("uncached local speech opens the one-time turbo download step", async ({ page }) => {
+  let downloaded = false;
+  const model = "large-v3-turbo";
+  await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+    ui_locale: "en", whisper_model: "small", active_connection_id: "", asr_provider: "local", connections: [],
+  } }));
+  await page.route("**/v1/readiness", route => route.fulfill({ json: {
+    ready: downloaded,
+    checks: readyReadiness.checks.map(check => check.key === "speech_recognition" && !downloaded
+      ? { ...check, state: "needs_setup", reason: "model_not_cached", detail_args: { provider: "local", model } }
+      : check),
+  } }));
+  const job = (status: "queued" | "completed") => ({ status, stage: status, downloaded_bytes: status === "completed" ? 1_622_000_000 : 0,
+    total_bytes: 1_622_000_000, completed_files: status === "completed" ? 1 : 0, total_files: 1,
+    progress: status === "completed" ? 1 : 0, error: null, started_at: null, updated_at: null });
+  const response = (status: "queued" | "completed" | null) => ({ model, repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+    cached: status === "completed", cached_path: status === "completed" ? "/tmp/turbo" : "",
+    recommended: true, recommendation_reason: "", download: status ? job(status) : null });
+  await page.route("**/v1/runtime/whisper-models/large-v3-turbo", route => route.fulfill({ json: response(downloaded ? "completed" : null) }));
+  await page.route("**/v1/runtime/whisper-models/large-v3-turbo/download", route => {
+    downloaded = true;
+    return route.fulfill({ status: 202, json: response("queued") });
+  });
+
+  await page.goto("/runtime-setup");
+  const speech = page.getByTestId("runtime_setup.setup_guide.speech_recognition");
+  await expect(speech).toContainText("Go to Download speech model (1.6 GB)");
+  await expect(page.getByRole("heading", { name: "Section A · Download speech model (1.6 GB)" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Whisper model" })).toHaveCount(0);
+  await page.getByTestId("runtime_setup.download_model").click();
+  await expect(page.getByTestId("runtime_setup.whisper_status")).toContainText("/tmp/turbo");
+  await expect(speech).toHaveAttribute("data-status", "ready");
+});
+
 test("unreachable local tutor shows rescue and refreshes to Ready before Speak", async ({ page }) => {
   let reachable = false;
   let calls = 0;

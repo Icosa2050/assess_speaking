@@ -17,8 +17,10 @@ from tqdm.auto import tqdm as base_tqdm
 
 try:
     from faster_whisper import WhisperModel  # type: ignore
+    from faster_whisper.audio import decode_audio  # type: ignore
 except ImportError:  # pragma: no cover - handled at runtime for CLI ergonomics
     WhisperModel = None  # type: ignore
+    decode_audio = None  # type: ignore
 
 try:
     from huggingface_hub import hf_hub_download, snapshot_download
@@ -26,14 +28,20 @@ except ImportError:  # pragma: no cover - handled by fallback initialization pat
     hf_hub_download = None  # type: ignore
     snapshot_download = None  # type: ignore
 
-KNOWN_WHISPER_MODELS = ("tiny", "base", "small", "medium", "large-v3-turbo", "large-v3")
+KNOWN_WHISPER_MODELS = ("large-v3-turbo",)
 DEFAULT_ASR_PROVIDER = "faster_whisper"
 KNOWN_FILE_STRATEGIES = ("auto", "native", "chunked")
 DownloadProgressCallback = Callable[[dict[str, Any]], None]
 _FASTER_WHISPER_MODEL_REPOS = {
     "large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
-    "turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
 }
+MODEL_DOWNLOAD_BYTES = 1_622_000_000
+MODEL_DOWNLOAD_RESERVE_BYTES = 512_000_000
+MODEL_SNAPSHOT_FILES = ("config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*")
+
+
+class InsufficientDiskSpaceError(OSError):
+    """The model download would leave too little free cache volume space."""
 
 
 @dataclass(frozen=True)
@@ -95,17 +103,11 @@ class FasterWhisperASRProvider(ASRProvider):
             raise RuntimeError(
                 "faster-whisper is not available. Install dependencies via `python -m pip install -r requirements.txt`."
             )
-        model_ref = _resolve_cached_model_path(model_size) or model_size
+        model_ref = _resolve_cached_model_path(model_size) or _model_repo_id(model_size)
         model, compute_type_used, compute_fallback_used = _initialize_whisper_model(
-            model_ref,
-            compute_type,
-            fallback_compute_type,
+            model_ref, compute_type, fallback_compute_type,
         )
-        return LoadedASRModel(
-            model=model,
-            compute_type_used=compute_type_used,
-            compute_fallback_used=compute_fallback_used,
-        )
+        return LoadedASRModel(model, compute_type_used, compute_fallback_used)
 
     def transcribe_file_native(
         self,
@@ -115,19 +117,28 @@ class FasterWhisperASRProvider(ASRProvider):
         language: str | None,
         time_offset_sec: float = 0.0,
     ) -> dict[str, Any]:
+        detected = None
+        # A short independent detection preserves the mismatch guard while
+        # decoding the full recording with the learner's practice language.
+        if language and decode_audio is not None and hasattr(loaded_model.model, "detect_language"):
+            try:
+                detected = loaded_model.model.detect_language(audio=decode_audio(str(path)), vad_filter=True)
+            except Exception:
+                detected = None
         segments, info = loaded_model.model.transcribe(
-            str(path),
-            vad_filter=True,
-            word_timestamps=True,
-            language=language,
+            str(path), vad_filter=True, word_timestamps=True, language=language,
         )
-        return _build_transcription_result(
-            segments,
-            info,
+        result = _build_transcription_result(
+            segments, info,
             compute_type_used=loaded_model.compute_type_used,
             compute_fallback_used=loaded_model.compute_fallback_used,
             time_offset_sec=time_offset_sec,
         )
+        if detected is not None:
+            result["detected_language"], result["language_probability"] = detected[:2]
+        elif language:
+            result["detected_language"], result["language_probability"] = None, None
+        return result
 
 
 class FasterWhisperChunkedASRProvider(FasterWhisperASRProvider):
@@ -303,6 +314,8 @@ def _plan_snapshot_download(model_ref: str) -> list[Any] | None:
     try:
         planned = snapshot_download(
             model_ref,
+            cache_dir=str(_whisper_cache_root()),
+            allow_patterns=MODEL_SNAPSHOT_FILES,
             dry_run=True,
             max_workers=1,
             tqdm_class=_SilentTqdm,
@@ -312,24 +325,31 @@ def _plan_snapshot_download(model_ref: str) -> list[Any] | None:
     return planned if isinstance(planned, list) else None
 
 
+def _whisper_cache_root() -> Path:
+    configured = os.environ.get("WHISPER_CACHE_DIR")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    from app_core.app_data import build_app_data_paths
+    return build_app_data_paths().whisper_cache_dir
+
+
 def _default_hf_cache_roots() -> list[Path]:
-    roots: list[Path] = []
-    for env_name in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"):
-        value = os.environ.get(env_name)
-        if value:
-            roots.append(Path(value))
-    xdg_cache_home = os.environ.get("XDG_CACHE_HOME")
-    if xdg_cache_home:
-        roots.append(Path(xdg_cache_home) / "huggingface" / "hub")
-    roots.append(Path.home() / ".cache" / "huggingface" / "hub")
-    seen: set[Path] = set()
-    unique_roots: list[Path] = []
-    for root in roots:
-        resolved = root.expanduser()
-        if resolved not in seen:
-            seen.add(resolved)
-            unique_roots.append(resolved)
-    return unique_roots
+    # Never accept a model from the user's global Hugging Face cache as ready.
+    return [_whisper_cache_root()]
+
+
+def _check_download_disk_space(pending_bytes: int) -> None:
+    cache_root = _whisper_cache_root()
+    existing = cache_root
+    while not existing.exists():
+        existing = existing.parent
+    free_bytes = shutil.disk_usage(existing).free
+    required_bytes = pending_bytes + MODEL_DOWNLOAD_RESERVE_BYTES
+    if free_bytes < required_bytes:
+        raise InsufficientDiskSpaceError(
+            f"Speech model download needs {required_bytes / 1_000_000_000:.1f} GB free "
+            f"on the cache volume; {free_bytes / 1_000_000_000:.1f} GB is available."
+        )
 
 
 def _model_repo_id(model_size: str) -> str:
@@ -353,17 +373,23 @@ def _resolve_cached_model_path(model_size: str) -> str | None:
         snapshots_dir = cache_root / cache_dir_name / "snapshots"
         if not snapshots_dir.exists():
             continue
-        snapshots = sorted(path for path in snapshots_dir.iterdir() if path.is_dir())
+        snapshots = sorted(path for path in snapshots_dir.iterdir() if _snapshot_ready(path))
         if not snapshots:
             continue
         ref_main = cache_root / cache_dir_name / "refs" / "main"
         if ref_main.exists():
             ref = ref_main.read_text(encoding="utf-8").strip()
             preferred = snapshots_dir / ref
-            if preferred.is_dir():
+            if _snapshot_ready(preferred):
                 return str(preferred)
         return str(snapshots[-1])
     return None
+
+
+def _snapshot_ready(path: Path) -> bool:
+    return path.is_dir() and (path / "config.json").is_file() and (path / "model.bin").is_file() and (
+        (path / "tokenizer.json").is_file() or bool(list(path.glob("vocabulary.*")))
+    )
 
 
 def describe_model_availability(model_size: str) -> dict:
@@ -377,34 +403,9 @@ def describe_model_availability(model_size: str) -> dict:
 
 
 def recommend_model_choice() -> dict:
-    if describe_model_availability("large-v3")["cached"]:
-        return {
-            "model": "large-v3",
-            "reason": "`large-v3` ist lokal vorhanden und liefert die beste Bewertungsqualität.",
-        }
-    if describe_model_availability("large-v3-turbo")["cached"]:
-        return {
-            "model": "large-v3-turbo",
-            "reason": "`large-v3-turbo` ist lokal vorhanden und bietet einen schnellen Qualitätskompromiss.",
-        }
-    if describe_model_availability("medium")["cached"]:
-        return {
-            "model": "medium",
-            "reason": "`medium` ist lokal vorhanden und ein guter Qualitätskompromiss.",
-        }
-    if describe_model_availability("small")["cached"]:
-        return {
-            "model": "small",
-            "reason": "`small` ist lokal vorhanden und schneller als die größeren Modelle.",
-        }
-    if describe_model_availability("tiny")["cached"]:
-        return {
-            "model": "tiny",
-            "reason": "`tiny` ist sofort nutzbar. Für bessere Qualität solltest du später `large-v3` laden.",
-        }
     return {
-        "model": "tiny",
-        "reason": "Noch kein Modell im Cache. Starte mit `tiny` oder lade direkt `large-v3` für bessere Qualität.",
+        "model": "large-v3-turbo",
+        "reason": "The local speech model is large-v3-turbo.",
     }
 
 
@@ -513,7 +514,7 @@ def _wav_duration_sec(path: Path) -> float:
 
 def _initialize_whisper_model(model_ref: str, compute_type: str, fallback_compute_type: str | None) -> tuple[object, str, bool]:
     try:
-        model = WhisperModel(model_ref, compute_type=compute_type)
+        model = WhisperModel(model_ref, compute_type=compute_type, download_root=str(_whisper_cache_root()))
         return model, compute_type, False
     except ImportError as exc:
         if "socksio" in str(exc).lower():
@@ -529,7 +530,7 @@ def _initialize_whisper_model(model_ref: str, compute_type: str, fallback_comput
             ) from first_exc
         if fallback_compute_type and fallback_compute_type != compute_type:
             try:
-                model = WhisperModel(model_ref, compute_type=fallback_compute_type)
+                model = WhisperModel(model_ref, compute_type=fallback_compute_type, download_root=str(_whisper_cache_root()))
                 return model, fallback_compute_type, True
             except Exception as fallback_exc:
                 raise RuntimeError(
@@ -576,6 +577,7 @@ def ensure_model_downloaded(
         total_bytes = sum(max(int(getattr(item, "file_size", 0) or 0), 0) for item in planned_files)
         cached_files = [item for item in planned_files if not bool(getattr(item, "will_download", True))]
         pending_files = [item for item in planned_files if bool(getattr(item, "will_download", True))]
+        _check_download_disk_space(sum(max(int(getattr(item, "file_size", 0) or 0), 0) for item in pending_files))
         planned_snapshot_path = str(Path(str(getattr(planned_files[0], "local_path"))).parent)
         reporter = _DownloadReporter(
             model_size=model_size,
@@ -600,6 +602,7 @@ def ensure_model_downloaded(
                 filename=file_name,
                 revision=str(getattr(item, "commit_hash")),
                 tqdm_class=progress_tqdm,
+                cache_dir=str(_whisper_cache_root()),
             )
             if planned_snapshot_path is None:
                 planned_snapshot_path = str(Path(downloaded_path).parent)
@@ -618,6 +621,7 @@ def ensure_model_downloaded(
             )
         model_ref = planned_snapshot_path or model_ref
     else:
+        _check_download_disk_space(MODEL_DOWNLOAD_BYTES)
         if progress_callback is not None:
             progress_callback({"stage": "starting_download", "model": model_size})
     model, _, _ = _initialize_whisper_model(model_ref, compute_type, fallback_compute_type)
@@ -625,7 +629,7 @@ def ensure_model_downloaded(
     availability = describe_model_availability(model_size)
     if not availability["cached"] and planned_snapshot_path:
         snapshot_path = Path(planned_snapshot_path)
-        if snapshot_path.exists():
+        if _snapshot_ready(snapshot_path):
             availability = {
                 **availability,
                 "cached": True,
@@ -650,7 +654,7 @@ def ensure_model_downloaded(
 
 def transcribe_file(
     path: Path,
-    model_size: str = "large-v3",
+    model_size: str = "large-v3-turbo",
     language: str | None = None,
     compute_type: str = "default",
     fallback_compute_type: str | None = "int8",
@@ -739,7 +743,7 @@ def _transcribe_file_chunked(
 
 def transcribe(
     path: Path,
-    model_size: str = "large-v3",
+    model_size: str = "large-v3-turbo",
     language: str | None = None,
     compute_type: str = "default",
     fallback_compute_type: str | None = "int8",

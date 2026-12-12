@@ -239,7 +239,7 @@ def test_success_publishes_without_frontend_polling(tmp_path, manager, monkeypat
         assert 'refresh-private' not in file.read_text()
     saved = client.put('/v1/runtime/settings', json={'ui_locale':'it', 'whisper_model':'large-v3', 'clear_saved_secret':False, 'connection':{'connection_id':connection['connection_id'], 'provider_choice':'chatgpt', 'model':connection['model'], 'base_url':connection['base_url']}})
     assert saved.status_code == 200
-    assert saved.json()['ui_locale'] == 'it' and saved.json()['whisper_model'] == 'large-v3'
+    assert saved.json()['ui_locale'] == 'it' and saved.json()['whisper_model'] == 'large-v3-turbo'
     assert saved.json()['connections'][0]['has_api_key']
     cancel = Mock()
     monkeypatch.setattr(app.state.job_manager, 'cancel_provider', cancel)

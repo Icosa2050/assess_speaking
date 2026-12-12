@@ -12,7 +12,7 @@ for (const locale of ["en", "it"]) {
       last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {
         persistent: false, models: [{slug:"plan-one",display_name:"Plan one"}, {slug:"plan-two",display_name:"Plan two"}],
       } });
-    await page.route("**/v1/runtime/settings", r => r.fulfill({json: { ui_locale: locale, whisper_model: "tiny", active_connection_id: connected ? "account" : "", connections: connected ? [record()] : [] }}));
+    await page.route("**/v1/runtime/settings", r => r.fulfill({json: { ui_locale: locale, whisper_model: "large-v3-turbo", active_connection_id: connected ? "account" : "", connections: connected ? [record()] : [] }}));
     await page.route("**/v1/runtime", r => r.fulfill({json: {configured: connected, provider: "chatgpt", model, base_url: "https://api.openai.com/v1", requires_api_key: true, has_api_key: connected}}));
     await page.route("**/v1/runtime/chatgpt/sign-in", async r => {
       expect(r.request().headers()["x-vostavo-client"]).toBe("desktop");
@@ -61,7 +61,7 @@ for (const locale of ["en", "it"]) {
 }
 
 test("xAI uses API keys at its fixed endpoint; switching providers clears an entered key", async ({page}) => {
-  await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:"en",whisper_model:"tiny",connections:[],active_connection_id:""}}));
+  await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:"en",whisper_model:"large-v3-turbo",connections:[],active_connection_id:""}}));
   await page.goto("/settings");
   await page.getByTestId("settings.open_setup").click();
   const select = page.getByTestId("runtime_connection.provider");
@@ -78,7 +78,7 @@ for (const locale of ["en", "it"]) {
   test(`Groq key setup, quota error and retry (${locale})`, async ({ page }) => {
     let probes = 0;
     let selectedModel = "openai/gpt-oss-120b";
-    await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:locale,whisper_model:"tiny",connections:[],active_connection_id:""}}));
+    await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:locale,whisper_model:"large-v3-turbo",connections:[],active_connection_id:""}}));
     await page.route("**/v1/runtime/settings/test-connection", async r => {
       probes++;
       expect(r.request().postDataJSON().connection).toMatchObject({provider_choice:"groq",model:selectedModel,base_url:"https://api.groq.com/openai/v1",api_key:"groq-fixture"});
@@ -127,7 +127,7 @@ for (const locale of ["en", "it"] as const) {
     ].map(c => ({...c,provider_choice:c.provider_key,provider_label:c.provider_key,base_url:"https://openrouter.ai/api/v1",is_local:false,requires_api_key:true,has_api_key:true,secret_state:"present",last_test_status:"",last_tested_at:"",openrouter_http_referer:"",openrouter_app_title:"",provider_metadata:{}}));
     let settings = {version:1,asr_provider:"local",asr_connection_id:"",asr_model:"whisper-large-v3",openrouter_modes:{free:"free"},fallback_connection_id:"",paid_fallback_enabled:false,monthly_budget_usd:5,max_output_tokens:4096};
     let spent = 0; let reserved = .1; let saved = 0; let reconciled = 0; let finished = false;
-    await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:locale,whisper_model:"tiny",active_connection_id:"free",connections:records}}));
+    await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:locale,whisper_model:"large-v3-turbo",active_connection_id:"free",connections:records}}));
     await page.route("**/v1/runtime", r => r.fulfill({json:{configured:true,provider:"openrouter",model:"vendor/model:free",has_api_key:true}}));
     await page.route("**/v1/runtime/cloud**", async r => {
       const request = r.request(); const path = new URL(request.url()).pathname;
@@ -177,7 +177,7 @@ const savedConnection = (id: string, label: string, isDefault: boolean) => ({
 test("Settings selects the active saved connection", async ({page}) => {
   let active = "bravo";
   let selected = "";
-  const settings = () => ({ui_locale: "en", whisper_model: "tiny", active_connection_id: active,
+  const settings = () => ({ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: active,
     connections: [savedConnection("alpha", "Alpha", active === "alpha"), savedConnection("bravo", "Bravo", active === "bravo")]});
   await page.route("**/v1/runtime/settings", r => r.fulfill({json: settings()}));
   await page.route("**/v1/runtime/settings/connections/alpha/default", async r => {
@@ -195,7 +195,7 @@ test("Settings selects the active saved connection", async ({page}) => {
 test("Edit returns from Settings through Setup on save and cancel", async ({page}) => {
   let model = "fixture-model";
   let saves = 0;
-  const settings = () => ({ui_locale: "en", whisper_model: "tiny", active_connection_id: "alpha",
+  const settings = () => ({ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "alpha",
     connections: [{...savedConnection("alpha", "Alpha", true), model}]});
   await page.route("**/v1/runtime/settings", async r => {
     if (r.request().method() === "PUT") {
@@ -222,7 +222,7 @@ test("Edit returns from Settings through Setup on save and cancel", async ({page
 
 test("first run still creates a provider in Setup", async ({page}) => {
   let saved = false;
-  const settings = () => ({ui_locale: "en", whisper_model: "tiny", active_connection_id: saved ? "first" : "",
+  const settings = () => ({ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: saved ? "first" : "",
     connections: saved ? [savedConnection("first", "First provider", true)] : []});
   await page.route("**/v1/runtime/settings", async r => {
     if (r.request().method() === "PUT") {
@@ -252,7 +252,7 @@ test("Session-only provider save returns to Settings with a credential warning",
   });
   await page.route("**/v1/runtime/settings", async r => {
     if (r.request().method() === "PUT") saved = true;
-    await r.fulfill({json: {ui_locale: "en", whisper_model: "tiny", active_connection_id: saved ? "session-key" : "", connections: saved ? [record()] : []}});
+    await r.fulfill({json: {ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: saved ? "session-key" : "", connections: saved ? [record()] : []}});
   });
   await page.goto("/settings");
   await page.getByTestId("settings.open_setup").click();

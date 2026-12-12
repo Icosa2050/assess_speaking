@@ -593,7 +593,7 @@ describe("Speak route", () => {
     ] });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "small",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "conn-primary",
       connections: [],
     });
@@ -1094,7 +1094,7 @@ describe("Speak route", () => {
     saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "assessment-one",
       assessmentId: "", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "upload",
       frozenRequestBody: JSON.stringify({ request_id: "assessment-one", sharing_fingerprint: "a".repeat(64),
-        audio_id: "audio-1", whisper: "small", provider: "ollama_local", llm_model: "old-model",
+        audio_id: "audio-1", whisper: "large-v3-turbo", provider: "ollama_local", llm_model: "old-model",
         expected_language: "en", feedback_language: "de", speaker_id: "bern", task_family: "opinion_monologue",
         theme: "The pros and cons of working from home", target_duration_sec: 120,
         prompt_id: "work-home-b2", prompt_text: "Give your opinion on working from home.",
@@ -1269,7 +1269,7 @@ describe("Speak route", () => {
 
     const statusPanel = screen.getByTestId("speak.status_panel");
     expect(await screen.findByTestId("speak.runtime_detail")).toHaveTextContent(
-      "Runtime: ollama_local · llama3.2:3b · Whisper small",
+      "Runtime: ollama_local · llama3.2:3b · Whisper large-v3-turbo",
     );
     // Runtime details, label and notes wait behind one closed disclosure.
     expect(screen.getByTestId("speak.runtime_detail")).not.toBeVisible();
@@ -1354,7 +1354,7 @@ describe("Speak route", () => {
       status: 200, headers: { "Content-Type": "application/json" },
     })));
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-primary", asr_provider: "groq",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "conn-primary", asr_provider: "groq",
       connections: [{
         connection_id: "groq-1", provider_key: "groq", provider_choice: "groq", provider_label: "Groq",
         label: "Speech", model: "whisper-large-v3", base_url: "https://api.groq.com", is_default: false,
@@ -1706,7 +1706,7 @@ describe("Speak route", () => {
     });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "small",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "conn-openrouter",
       connections: [
         {
@@ -1783,13 +1783,13 @@ describe("Speak route", () => {
         expect.objectContaining({
           openrouter_app_title: "Vostavo Review",
           openrouter_http_referer: "https://example.test/assess-speaking",
-          whisper: "small",
+          whisper: "large-v3-turbo",
         }),
       );
     });
-    expect(within(statusPanel).getByTestId("speak.runtime_detail")).toHaveTextContent("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper small");
+    expect(within(statusPanel).getByTestId("speak.runtime_detail")).toHaveTextContent("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper large-v3-turbo");
     fireEvent.click(within(statusPanel).getByText("Add optional context"));
-    expect(within(statusPanel).getByText("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper small")).toBeVisible();
+    expect(within(statusPanel).getByText("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper large-v3-turbo")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel assessment" }));
 

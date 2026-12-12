@@ -38,8 +38,7 @@ const endpoint = process.env.LOCAL_E2E_BASE_URL || ({
 }[provider]!);
 const model = process.env.LOCAL_E2E_MODEL || (provider === "lmstudio" ? "qwen2.5-3b-instruct" : provider === "openrouter" ? "mistralai/mistral-small-3.2-24b-instruct" : process.env.OLLAMA_E2E_MODEL || "qwen3.5:4b");
 const alternateModel = process.env.LOCAL_E2E_ALTERNATE_MODEL || model;
-const whisper = process.env.OLLAMA_E2E_WHISPER || "large-v3";
-const alternateWhisper = process.env.LIVE_E2E_ALTERNATE_WHISPER || "tiny";
+const whisper = "large-v3-turbo";
 const allowGuardedFallback = process.env.LIVE_E2E_ALLOW_GUARDED_FALLBACK === "1";
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -47,7 +46,6 @@ async function saveSettings(page: Page, language: string, selectedModel: string,
   await page.locator('a[href="/settings"]').click();
   await expect(page.getByTestId("settings.connection_id")).not.toHaveValue("");
   await page.getByTestId("settings.ui_locale").selectOption(language);
-  await page.getByTestId("settings.whisper_model").selectOption(selectedWhisper);
   const preferencesSaved = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/runtime/preferences" && r.request().method() === "PATCH");
   await page.getByTestId("settings.save_preferences").click();
   expect((await preferencesSaved).ok()).toBeTruthy();
@@ -118,7 +116,6 @@ test(`${providerName} setup discovers the installed model and saves its connecti
     await page.getByRole("combobox", { name: "Detected local models" }).selectOption(model);
   }
   await page.getByTestId("runtime_connection.model").fill(model);
-  await page.getByRole("combobox", { name: "Whisper model", exact: true }).selectOption(whisper);
   const resultPromise = page.waitForResponse(response => new URL(response.url()).pathname === "/v1/runtime/settings/test-connection");
   await page.getByTestId("runtime_connection.test_connection").click();
   const response = await resultPromise;
@@ -165,7 +162,7 @@ for (const language of ["en", "it"] as const) {
         let firstSession = "";
         let firstPrompt = "";
         for (let attempt = 0; attempt < (item.goal === "B1" ? 2 : 1); attempt++) {
-          const selectedWhisper = attempt ? alternateWhisper : whisper;
+          const selectedWhisper = whisper;
           const selectedModel = attempt ? alternateModel : model;
           if (attempt) {
             // Change runtime through the UI while preserving the retry draft in memory.
@@ -304,7 +301,7 @@ for (const language of ["en", "it"] as const) {
           expect(row.practice).toMatchObject({ model: selectedModel, whisper_model: selectedWhisper });
           expect(row.elapsed_wpm).toBeCloseTo(Number(row.word_count) * 60 / Number((report.metrics as JsonRecord).duration_sec), 1);
           if (attempt) {
-            expect(detail.payload.meta.practice.whisper_model).not.toBe(((firstPayload!.meta as JsonRecord).practice as JsonRecord).whisper_model);
+            expect(detail.payload.meta.practice.whisper_model).toBe(((firstPayload!.meta as JsonRecord).practice as JsonRecord).whisper_model);
             const oldDetail = await (await request.get(`${backend}/v1/history/${firstSession}`)).json();
             expect(oldDetail.payload.report).toEqual(firstPayload!.report);
           }
@@ -313,8 +310,7 @@ for (const language of ["en", "it"] as const) {
           await page.reload();
           await page.getByTestId("history-language-filter").selectOption(language);
           await expect(page.getByTestId("history-detail-caption")).toContainText(session);
-          // A changed analysis/model is a distinct comparison cohort even for a linked retry.
-          await expect(page.getByTestId("practice-progress").locator("svg circle")).toHaveCount(attempt && selectedWhisper !== whisper ? 1 : attempt + 1);
+          await expect(page.getByTestId("practice-progress").locator("svg circle")).toHaveCount(attempt + 1);
           const playbackDuration = await playAndSeek(page, `audio[src$="/${session}/audio"]`);
           expect(playbackDuration).toBeCloseTo(Number((report.metrics as JsonRecord).duration_sec), 0);
           const range = await request.get(`${backend}/v1/history/${session}/audio`, { headers: { Range: "bytes=0-63" } });

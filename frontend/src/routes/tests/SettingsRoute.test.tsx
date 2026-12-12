@@ -117,7 +117,7 @@ const runtimeSettings = (
   overrides: Partial<RuntimeSettingsResponse> = {},
 ): RuntimeSettingsResponse => ({
   ui_locale: "en",
-  whisper_model: "large-v3",
+  whisper_model: "large-v3-turbo",
   active_connection_id: "conn-bravo",
   connections: [alphaConnection, bravoConnection],
   ...overrides,
@@ -194,10 +194,10 @@ describe("Settings route", () => {
     });
     mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings());
     mockedGetWhisperModelStatus.mockResolvedValue({
-      model: "large-v3",
-      repo_id: "systran/faster-whisper-large-v3",
+      model: "large-v3-turbo",
+      repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
       cached: true,
-      cached_path: "/tmp/whisper/large-v3",
+      cached_path: "/tmp/whisper/large-v3-turbo",
       recommended: true,
       recommendation_reason: "Scoring baseline",
     });
@@ -216,11 +216,11 @@ describe("Settings route", () => {
     expect(screen.getByRole("heading", { name: "Set up a provider" })).toHaveFocus();
   });
 
-  it("shows Whisper download progress, the real failure, and a working retry", async () => {
+  it("shows Whisper download progress, a localized failure, and a working retry", async () => {
     let attempt = 0;
     let server: "idle" | "running" | "failed" | "done" = "idle";
     let finishRunningJob = false;
-    const base = { model: "large-v3", repo_id: "systran/faster-whisper-large-v3", recommended: true, recommendation_reason: "" };
+    const base = { model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", recommended: true, recommendation_reason: "" };
     const job = (status: "running" | "failed" | "completed") => ({
       status, stage: status === "running" ? "downloading" : status, downloaded_bytes: 400_000_000, total_bytes: 800_000_000,
       completed_files: 1, total_files: 4, progress: status === "completed" ? 1 : 0.5,
@@ -229,7 +229,7 @@ describe("Settings route", () => {
     });
     const currentStatus = () => {
       if (server === "running" && finishRunningJob) server = attempt === 1 ? "failed" : "done";
-      if (server === "done") return { ...base, cached: true, cached_path: "/tmp/whisper/large-v3", download: job("completed") };
+      if (server === "done") return { ...base, cached: true, cached_path: "/tmp/whisper/large-v3-turbo", download: job("completed") };
       return { ...base, cached: false, cached_path: "", download: server === "idle" ? null : job(server) };
     };
     mockedGetWhisperModelStatus.mockImplementation(async () => currentStatus());
@@ -241,15 +241,16 @@ describe("Settings route", () => {
     });
 
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
-    expect(await screen.findByText("This model is not cached yet and will need to be downloaded once.")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Download selected Whisper model" }));
+    expect(await screen.findByText("The speech model needs a one-time 1.6 GB download.")).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Whisper model" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Download speech model (1.6 GB)" }));
 
     expect(await screen.findByRole("progressbar", { name: "Whisper model download progress" })).toHaveAttribute("value", "50");
     expect(screen.getByText("Downloading: 50% (400 MB of 800 MB).")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Download selected Whisper model" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Download speech model (1.6 GB)" })).toBeDisabled();
 
     finishRunningJob = true;
-    expect(await screen.findByRole("alert")).toHaveTextContent("Whisper download failed: connection reset by peer");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Speech model download failed. Check your connection and retry.");
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     const retry = screen.getByRole("button", { name: "Retry download" });
     expect(retry).toBeEnabled();
@@ -257,10 +258,10 @@ describe("Settings route", () => {
     fireEvent.click(retry);
     await screen.findByRole("progressbar", { name: "Whisper model download progress" });
     finishRunningJob = true;
-    expect(await screen.findByText("Whisper model is ready at /tmp/whisper/large-v3.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Download selected Whisper model" })).toBeEnabled();
+    expect(await screen.findByText("Whisper model is ready at /tmp/whisper/large-v3-turbo.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Download speech model (1.6 GB)" })).toBeEnabled();
     expect(mockedPostWhisperModelDownload).toHaveBeenCalledTimes(2);
-    expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("large-v3");
+    expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("large-v3-turbo");
   });
 
   it("shows release identity, licenses and provider privacy in Settings", async () => {
@@ -482,18 +483,18 @@ describe("Settings route", () => {
 
   it("saves preferences before a provider is configured", async () => {
     mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ connections: [], active_connection_id: "" }));
-    mockedPatchRuntimePreferences.mockResolvedValue({ ui_locale: "fr", whisper_model: "large-v3" });
+    mockedPatchRuntimePreferences.mockResolvedValue({ ui_locale: "fr", whisper_model: "large-v3-turbo" });
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     const save = await screen.findByTestId("settings.save_preferences");
     await waitFor(() => expect(save).toBeEnabled());
     fireEvent.change(screen.getByTestId("settings.ui_locale"), { target: { value: "fr" } });
     fireEvent.click(save);
-    await waitFor(() => expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ ui_locale: "fr", whisper_model: "large-v3" }));
+    await waitFor(() => expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ ui_locale: "fr" }));
     expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
   });
 
   it("keeps UI language and appearance in Settings", async () => {
-    mockedPatchRuntimePreferences.mockResolvedValue({ui_locale: "de", whisper_model: "large-v3"});
+    mockedPatchRuntimePreferences.mockResolvedValue({ui_locale: "de", whisper_model: "large-v3-turbo"});
     const { store } = renderWithProviders(<AppFrame />, {initialEntries: ["/settings"], locale: "en"});
     await screen.findAllByText("Bravo runtime");
     const localeField = screen.getByTestId("settings.ui_locale");
@@ -502,7 +503,7 @@ describe("Settings route", () => {
     ]);
     fireEvent.change(localeField, {target: {value: "de"}});
     fireEvent.click(screen.getByRole("button", {name: "Save preferences"}));
-    await waitFor(() => expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ui_locale: "de", whisper_model: "large-v3"}));
+    await waitFor(() => expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ui_locale: "de"}));
     await waitFor(() => expect(store.getState().preferences.uiLocale).toBe("de"));
     fireEvent.change(screen.getByTestId("settings.appearance"), {target: {value: "dark"}});
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));

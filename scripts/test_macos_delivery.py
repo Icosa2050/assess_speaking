@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Acceptance test of the DMG's copied frozen backend, including real ASR.
 
-No paid provider calls. Existing tiny weights are copied into isolated test state.
+No paid provider calls. Existing turbo weights are copied into isolated test state.
 Native microphone/TCC and Developer ID Gatekeeper acceptance are separate gates.
 """
 from __future__ import annotations
@@ -134,10 +134,10 @@ def main():
         assert json.loads(isolated.stdout)['ok']
         assert json.loads(isolated.stdout)['cloud_broker_fixture']
         evidence['checks'].append('copied helper self-test with repository/Homebrew/global cache reads denied')
-        source = Path.home() / '.cache/huggingface/hub/models--Systran--faster-whisper-tiny'
+        source = Path(os.environ.get('WHISPER_CACHE_DIR') or Path.home() / 'Library/Caches/Vostavo/whisper').expanduser() / 'models--mobiuslabsgmbh--faster-whisper-large-v3-turbo'
         if not source.is_dir():
-            raise RuntimeError('Cache tiny once before this offline artifact test; no mock ASR fallback is allowed.')
-        target = work / 'cache/huggingface/hub' / source.name
+            raise RuntimeError('Download large-v3-turbo into Vostavo\'s Whisper cache before this offline artifact test; no mock ASR fallback is allowed.')
+        target = work / 'cache/whisper' / source.name
         target.parent.mkdir(parents=True)
         shutil.copytree(source, target, symlinks=False)
         env['HF_HUB_CACHE'] = str(target.parent)
@@ -222,7 +222,7 @@ def main():
                 boundary = 'Vostavo' + uuid.uuid4().hex
                 multipart = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="sample.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode() + audio.read_bytes() + f'\r\n--{boundary}--\r\n'.encode())
                 upload = request('/v1/uploads', method='POST', data=multipart, content_type=f'multipart/form-data; boundary={boundary}')
-                selection = dict(whisper='tiny', provider='ollama', llm_model='delivery-no-llm', llm_base_url='http://127.0.0.1:1')
+                selection = dict(whisper='large-v3-turbo', provider='ollama', llm_model='delivery-no-llm', llm_base_url='http://127.0.0.1:1')
                 route = request('/v1/assessment-route', method='POST', data=selection)
                 assert route['available'] and route['audio']['local'] and route['analysis']['local']
                 try:

@@ -49,7 +49,7 @@ def assert_timestamps(words, duration):
 def live_asr(monkeypatch):
     if os.getenv("RUN_AUDIO_INTEGRATION") != "1":
         pytest.skip("Set RUN_AUDIO_INTEGRATION=1 for live transcription checks")
-    model = os.getenv("WHISPER_MODEL", "tiny")
+    model = os.getenv("WHISPER_MODEL", "large-v3-turbo")
     assert describe_model_availability(model)["cached"], f"Download Whisper {model} before running ASR integration tests"
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     return model

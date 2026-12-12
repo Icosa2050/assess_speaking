@@ -117,7 +117,7 @@ const backend = async (page: Page, requests: Requests) => {
   await stubReadyReadiness(page);
   await page.route("**/v1/runtime", route => route.fulfill({ json: { configured: true, provider: "ollama", model: "test",
     base_url: "http://127.0.0.1:11434/v1", requires_api_key: false, has_api_key: false } }));
-  await page.route("**/v1/runtime/settings", route => route.fulfill({ json: { ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [] } }));
+  await page.route("**/v1/runtime/settings", route => route.fulfill({ json: { ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [] } }));
   await page.route("**/v1/diagnostics", route => route.fulfill({ json: { items: [] } }));
   await page.route("**/v1/history", route => route.fulfill({ json: { items: [] } }));
   await page.route("**/v1/history/*", route => route.fulfill({ json: {

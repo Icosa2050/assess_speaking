@@ -106,6 +106,11 @@
     [
       "e2e/readinessContract.spec.ts",
       "",
+      "uncached local speech opens the one-time turbo download step"
+    ],
+    [
+      "e2e/readinessContract.spec.ts",
+      "",
       "ready Groq speech shows cloud processing copy and no action on the Ready row"
     ],
     [

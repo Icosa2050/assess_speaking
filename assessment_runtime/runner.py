@@ -10,7 +10,7 @@ from typing import Any, Callable, Optional
 @dataclass(frozen=True)
 class AssessmentRunRequest:
     audio: Path
-    whisper_model: str = "large-v3"
+    whisper_model: str = "large-v3-turbo"
     asr_provider: Optional[str] = None
     llm_model: Optional[str] = None
     provider: Optional[str] = None

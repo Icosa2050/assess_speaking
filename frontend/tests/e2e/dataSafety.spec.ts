@@ -7,7 +7,7 @@ import { expect, test } from "../fixtures";
 const damaged = { transaction: null, archived: [], completed: [], recovery_error: "Synthetic damaged journal; saved history remains available." };
 
 test("damaged journal offers a safe first action and confirms start fresh without removing recordings", async ({ page }) => {
-  const rehearsal = createRehearsal("en", "B1", "Retained practice", { provider: "ollama", model: "fixture", baseUrl: "", whisper: "tiny", feedbackLanguage: "en" });
+  const rehearsal = createRehearsal("en", "B1", "Retained practice", { provider: "ollama", model: "fixture", baseUrl: "", whisper: "large-v3-turbo", feedbackLanguage: "en" });
   rehearsal.parts = [rehearsal.parts[0]];
   rehearsal.parts[0].recorded = true;
   await page.goto("/");

@@ -19,7 +19,7 @@ for (const eligible of [false, true]) {
         progress_delta: { comparison_verified: true, previous_session_id: "older", score_delta: { final: 1 } } },
     };
     await page.route("**/v1/runtime/settings", (route) => route.fulfill({ json: {
-      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
     } }));
     await page.route("**/v1/history", (route) => route.fulfill({ json: { items: [{
       session_id: "synthetic-speech", timestamp: "2026-10-08T07:00:00Z", speaker_id: "synthetic",

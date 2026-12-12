@@ -24,6 +24,7 @@ from app_core.runtime_providers import requires_api_key
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
 from app_core.app_data import AppDataPaths
 from app_core.cloud_policy import read_settings
+from app_core.state import DEFAULT_WHISPER_MODEL
 
 DiagnosticStatus = Literal["ok", "warning", "error", "info"]
 REDACTED_DETAIL_VALUE = "[redacted]"
@@ -263,7 +264,7 @@ def _speech_recognition_readiness(state, paths: AppDataPaths) -> ReadinessCheck:
         elif not resolve_connection_runtime(connection).api_key:
             check.state, check.reason = "needs_setup", "credential_missing"
     else:
-        model = str(state.prefs.whisper_model or "small")
+        model = DEFAULT_WHISPER_MODEL
         check.detail_args = {"provider": "local", "model": model}
         if _whisper_diagnostic(model).status != "ok":
             check.state, check.reason = "needs_setup", "model_not_cached"
@@ -443,7 +444,7 @@ def collect_startup_diagnostics(state, *, include_runtime_health: bool = True) -
     diagnostics = [
         _app_data_writable_diagnostic(paths),
         _media_diagnostic(),
-        _whisper_diagnostic(str(getattr(state.prefs, "whisper_model", "") or "small")),
+        _whisper_diagnostic(DEFAULT_WHISPER_MODEL),
     ]
     repo_local_override = _repo_local_override_diagnostic(paths)
     if repo_local_override is not None:

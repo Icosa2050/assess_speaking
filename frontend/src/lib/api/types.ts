@@ -149,7 +149,6 @@ export interface RuntimeSettingsSaveRequest {
 
 export interface RuntimePreferencesPatchRequest {
   ui_locale?: string;
-  whisper_model?: string;
 }
 
 export interface RuntimePreferencesResponse {

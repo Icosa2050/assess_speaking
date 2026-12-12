@@ -95,7 +95,7 @@ describe("Home and Runtime Setup routes", () => {
     vi.mocked(apiClient.getHistory).mockResolvedValue({ items: [] });
     mockedGetReadiness.mockResolvedValue(readyReadiness);
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "",
       connections: [], asr_provider: "local",
     });
     mockedGetDiagnostics.mockResolvedValue({
@@ -724,7 +724,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "medium",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "",
       connections: [],
     });
@@ -816,7 +816,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "medium",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "",
       connections: [],
     });
@@ -853,7 +853,7 @@ describe("Home and Runtime Setup routes", () => {
       requires_api_key: true, has_api_key: true,
     });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "cloud-connection",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "cloud-connection",
       connections: [], asr_provider: "groq",
     });
 
@@ -891,7 +891,7 @@ describe("Home and Runtime Setup routes", () => {
       requires_api_key: true, has_api_key: true,
     });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "groq-1", asr_provider: "groq",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "groq-1", asr_provider: "groq",
       connections: [{
         connection_id: "groq-1", provider_key: "groq", provider_choice: "groq", provider_label: "Groq",
         label: "Groq speech", model: "test", base_url: "https://example.test", is_default: true,
@@ -978,7 +978,7 @@ describe("Home and Runtime Setup routes", () => {
       { key: "runtime", status: "ok", title_key: "", detail_key: "", detail_args: {} },
     ] });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "local-1", asr_provider: "local",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "local-1", asr_provider: "local",
       connections: [{
         connection_id: "local-1", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
         label: "Local tutor", model: "llama3.2:3b", base_url: "http://localhost:11434", is_default: true,
@@ -1057,7 +1057,7 @@ describe("Home and Runtime Setup routes", () => {
       { key: "whisper", status: "ok", title_key: "", detail_key: "", detail_args: {} },
     ] });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [], asr_provider: "local",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [], asr_provider: "local",
     });
     mockedGetWhisperModelStatus.mockResolvedValue({
       model: "small", repo_id: "systran/faster-whisper-small", cached: true, cached_path: "/tmp/small",
@@ -1075,7 +1075,7 @@ describe("Home and Runtime Setup routes", () => {
         requires_api_key: false, has_api_key: false,
       });
       return {
-        ui_locale: "en", whisper_model: "small", active_connection_id: "new-local", asr_provider: "local",
+        ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "new-local", asr_provider: "local",
         connections: [{
           connection_id: "new-local", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
           label: "Ollama local", model: "local-model", base_url: "http://localhost:11434", is_default: true,
@@ -1142,69 +1142,30 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByRole("button", { name: "Start speaking" })).toBeVisible();
   });
 
-  it("does not continue with a downloaded speech model until that model is saved", async () => {
-    let savedModel = "small";
-    mockedGetReadiness.mockImplementation(async () => savedModel === "medium" ? readyReadiness : readinessWith("speech_recognition", "model_not_cached"));
-    let mediumCached = false;
-    const connection = {
-      connection_id: "local-1", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
-      label: "Local tutor", model: "llama3.2:3b", base_url: "http://localhost:11434", is_default: true,
-      is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent" as const,
-      last_test_status: "", last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
-    };
-    mockedGetRuntime.mockResolvedValue({
-      configured: true, provider: "ollama", model: "llama3.2:3b", base_url: "http://localhost:11434/v1",
-      requires_api_key: false, has_api_key: false,
+  it("uses turbo for a legacy saved model and offers no picker", async () => {
+    let cached = false;
+    mockedGetReadiness.mockImplementation(async () => cached ? readyReadiness : readinessWith("speech_recognition", "model_not_cached"));
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [], asr_provider: "local",
     });
-    mockedGetRuntimeSettings.mockImplementation(async () => ({
-      ui_locale: "en", whisper_model: savedModel, active_connection_id: "local-1",
-      asr_provider: "local", connections: [connection],
-    }));
-    mockedGetDiagnostics.mockImplementation(async () => ({ items: [
-      { key: "whisper", status: savedModel === "small" ? "warning" as const : "ok" as const, title_key: "", detail_key: "", detail_args: {} },
-      { key: "runtime", status: "ok" as const, title_key: "", detail_key: "", detail_args: {} },
-    ] }));
     mockedGetWhisperModelStatus.mockImplementation(async (model) => ({
-      model, repo_id: `systran/faster-whisper-${model}`, cached: model === "medium" && mediumCached,
-      cached_path: model === "medium" && mediumCached ? "/tmp/medium" : "",
-      recommended: true, recommendation_reason: "Practice tier",
-      download: model === "medium" && mediumCached ? whisperDownload("completed") : null,
+      model, repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached,
+      cached_path: cached ? "/tmp/large-v3-turbo" : "",
+      recommended: true, recommendation_reason: "",
+      download: cached ? whisperDownload("completed") : null,
     }));
     mockedPostWhisperModelDownload.mockImplementation(async (model) => {
-      mediumCached = true;
-      return { model, repo_id: `systran/faster-whisper-${model}`, cached: false,
-        cached_path: "", recommended: true, recommendation_reason: "Practice tier", download: whisperDownload("running") };
+      cached = true;
+      return { model, repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: false,
+        cached_path: "", recommended: true, recommendation_reason: "", download: whisperDownload("running") };
     });
-    mockedPutRuntimeSettings.mockImplementation(async (request) => {
-      savedModel = request.whisper_model;
-      return { ui_locale: "en", whisper_model: savedModel, active_connection_id: "local-1",
-        asr_provider: "local", connections: [connection] };
-    });
-
-    renderWithProviders(<AppFrame />, {
-      initialEntries: ["/runtime-setup"], locale: "en",
-      appState: { microphoneStatus: "ready", microphoneSetupPassed: true },
-    });
-    const speech = await screen.findByTestId("runtime_setup.setup_guide.speech_recognition");
-    await waitFor(() => expect(speech).toHaveAttribute("data-status", "setup"));
-    fireEvent.change(screen.getByLabelText("Whisper model"), { target: { value: "medium" } });
-    expect(screen.getByText(/Practice still uses the saved speech model/)).toHaveTextContent("medium");
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    expect(await screen.findByText("Whisper model: large-v3-turbo")).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Whisper model" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("runtime_setup.download_model"));
-    await waitFor(() => expect(screen.getByTestId("runtime_setup.whisper_status")).toHaveTextContent("/tmp/medium"), DOWNLOAD_POLL_WAIT);
-    expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("medium");
-    expect(speech).toHaveAttribute("data-status", "setup");
-    expect(screen.queryByRole("button", { name: "Choose a practice task" })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
-    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({ whisper_model: "medium" })));
-    await waitFor(() => expect(speech).toHaveAttribute("data-status", "ready"));
-    expect(screen.getByRole("button", { name: "Choose a practice task" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Choose a practice task" }));
-    fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
-    fireEvent.change(screen.getByLabelText("Which language do you want to practise?"), { target: { value: "it" } });
-    fireEvent.click(screen.getByTestId("setup.recommended_start"));
-    expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Ready to record");
-    expect(screen.getByRole("button", { name: "Start speaking" })).toBeVisible();
+    await waitFor(() => expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("large-v3-turbo"));
+    await waitFor(() => expect(screen.getByTestId("runtime_setup.whisper_status")).toHaveTextContent("/tmp/large-v3-turbo"), DOWNLOAD_POLL_WAIT);
+    expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
   });
 
   it("shows the runtime setup branch on Home and renders interactive runtime controls", async () => {
@@ -1218,13 +1179,13 @@ describe("Home and Runtime Setup routes", () => {
     });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "medium",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "",
       connections: [],
     });
     mockedPutRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "medium",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "conn-ollama",
       connections: [
         {
@@ -1259,7 +1220,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     mockedPutRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "medium",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "conn-ollama",
       connections: [
         {
@@ -1350,7 +1311,7 @@ describe("Home and Runtime Setup routes", () => {
       expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(
         expect.objectContaining({
           ui_locale: "en",
-          whisper_model: "medium",
+          whisper_model: "large-v3-turbo",
           connection: expect.objectContaining({
             provider_choice: "ollama_local",
             model: "llama3.2:3b",
@@ -1372,7 +1333,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "medium",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "",
       connections: [],
     });
@@ -1431,7 +1392,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     let accountConnected = false;
     mockedGetRuntimeSettings.mockImplementation(async () => ({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "",
       asr_provider: "local", connections: accountConnected ? [{
         connection_id: "openrouter-account", provider_key: "openrouter",
         provider_choice: "openrouter", provider_label: "OpenRouter",
@@ -1494,7 +1455,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "large-v3",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "conn-primary",
       connections: [
         {
@@ -1532,7 +1493,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     mockedPutRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "large-v3",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "conn-primary",
       connections: [
         {
@@ -1621,7 +1582,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "medium",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "",
       connections: [],
     });
@@ -1655,11 +1616,11 @@ describe("Home and Runtime Setup routes", () => {
       configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false,
     });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
     });
     mockedPostRuntimeSettingsTestConnection.mockRejectedValue(new Error("Network error: [Errno 61] Connection refused"));
     mockedPutRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-ollama",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "conn-ollama",
       connections: [{
         connection_id: "conn-ollama", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
         label: "Ollama local", model: "qwen3.5:4b", base_url: "http://localhost:11434", is_default: true, is_local: true,
@@ -1724,7 +1685,7 @@ describe("Home and Runtime Setup routes", () => {
       configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false,
     });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
     });
     mockedPostRuntimeSettingsTestConnection.mockResolvedValue({
       provider: "lmstudio", base_url: "http://localhost:1234/v1", service_base_url: "http://localhost:1234",
@@ -1732,7 +1693,7 @@ describe("Home and Runtime Setup routes", () => {
       tested_at: "2026-12-08T10:00:00+00:00", content_preview: "ok",
     });
     mockedPutRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-lms",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "conn-lms",
       connections: [{
         connection_id: "conn-lms", provider_key: "lmstudio", provider_choice: "lmstudio_local", provider_label: "LM Studio local",
         label: "LM Studio local", model: "qwen2.5-3b-instruct", base_url: "http://localhost:1234/v1", is_default: true, is_local: true,
@@ -1800,11 +1761,11 @@ describe("Home and Runtime Setup routes", () => {
       requires_api_key: true, has_api_key: true,
     });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-cloud", connections: [savedCloud],
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "conn-cloud", connections: [savedCloud],
     });
     mockedPostRuntimeSettingsTestConnection.mockRejectedValue(new Error("HTTP 401: invalid api key"));
     mockedPutRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-cloud", connections: [savedCloud],
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "conn-cloud", connections: [savedCloud],
     });
 
     renderWithProviders(<AppFrame />, {

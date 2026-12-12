@@ -1,128 +1,27 @@
-# Vostavo – Local Whisper Model Guide
+# Vostavo local speech model
 
-> **Architecture**: Whisper runs on the user's machine → transcript + metadata sent to Vostavo service → CEFR rubric returned.
-> Audio never leaves the user's device.
+Vostavo uses **faster-whisper `large-v3-turbo`** for all local speech recognition. There is no local model choice. Groq cloud transcription has its own `whisper-large-v3` and `whisper-large-v3-turbo` choices and is separate from this local setup.
 
----
+## First run
 
-## Quick Decision: Can My Machine Run Whisper?
+Setup shows **Download speech model (1.6 GB)** when the model is not cached. The download runs in the background with byte progress, checks free space on the cache volume before transferring model files, and can be retried after failure. Vostavo downloads and loads the model from its own `whisper_cache_dir` (`~/Library/Caches/Vostavo/whisper` by default on macOS), without using the user's global Hugging Face cache. Files already in Vostavo's cache can be resumed. After the one-time download, local transcription runs offline. Keep at least about 2.2 GB free for the download and a working margin.
 
-| Hardware | Verdict | Recommended Model |
-|---|---|---|
-| Apple Silicon Mac (M1–M4, any RAM) | ✅ Excellent | `large-v3` |
-| Windows/Linux + NVIDIA GPU ≥ 8 GB VRAM | ✅ Excellent | `large-v3` |
-| Windows/Linux + NVIDIA GPU 6 GB VRAM | ✅ Good | `medium` |
-| Windows/Linux + NVIDIA GPU 4 GB VRAM | ⚠️ Limited | `small` (quality reduced) |
-| Any machine, CPU only | ❌ Too slow | Not recommended |
-| iPhone 15+ / recent iPad | ✅ Supported | Native iOS path; use quality tier guidance |
-| Older smartphone / Chromebook | ⚠️ Limited or unsupported | Not recommended for full CEFR scoring |
+Each assessment runs in a separate worker process. It loads turbo once for that recording (about 7 seconds observed), then releases the roughly 4 GiB model when the worker exits. The app does not keep those weights resident while idle. This preserves assessment cancellation and crash isolation on the 8 GB M1 target.
 
----
+## Why turbo
 
-## Language → Model Mapping
+The November 2026 synthetic benchmark (worker -61 artifact) used 60-second Italian and English macOS `say` clips with planted learner mistakes, rate changes, and noise on an M1 Pro with 32 GB RAM. These are screening results, not real learner validation.
 
-Whisper quality varies significantly by language, accent, audio conditions, and CEFR level. Use this table to select the minimum acceptable model for local practice, and the full-quality model for scored assessment.
+| Model | Planted errors retained | Mean normalized WER | Download | Peak process RSS |
+| --- | ---: | ---: | ---: | ---: |
+| `large-v3-turbo` | 51/52 | 1.51% | 1.62 GB | 4.03 GiB |
+| `small` | 45/52 | 3.85% | 0.486 GB | 1.87 GiB |
+| `large-v3` | 50/52 | See source results | 3.091 GB | 7.91 GiB |
 
-| Language | Minimum for practice | Full-quality CEFR scoring | Notes |
-|---|---|---|---|
-| English | `small` | `large-v3` for B2/C1 | `small` is usable for rough EN feedback; scored results still benefit from `large-v3`. |
-| German | `medium` | `large-v3` | `small` has materially higher WER on varied public benchmarks; use `large-v3` for case endings, compounds, and B2/C1 detail. |
-| Italian | `medium` | `large-v3` | `medium` is the minimum for practice; `large-v3` is the baseline for B2/C1 grammar and function-word sensitivity. |
-| French | `medium` | `large-v3` | Public benchmarks show a large jump from `small` to `medium`/`large`; use `large-v3` for scored work. |
-| Spanish | `medium` | `large-v3` | Spanish benchmarks are comparatively strong, but `large-v3` is still the scoring baseline for dialect, accent, and B2/C1 detail. |
-| Portuguese | `medium` | `large-v3` | Use `large-v3` for scored European/Brazilian Portuguese because dialect and accent variance affect WER. |
-| Dutch | `medium` | `large-v3` | `medium` can support practice; use `large-v3` for full scoring and function-word reliability. |
-| Polish / Czech | `large-v3` | `large-v3` | Morphology and benchmark WER make smaller models too risky for scoring. |
-| Slovak / lower-resource targets | Not recommended until calibrated | `large-v3` plus validation | Do not promise full scoring until Vostavo has language-specific benchmark evidence. |
-| Other languages | `large-v3` for trials | `large-v3` plus validation | Default to `large-v3`, then calibrate before claiming reliable CEFR scoring. |
+Turbo took 30.1–35.3 seconds for clean 60-second clips and 87.2 seconds (Italian) or 153.7 seconds (English) for clean 120-second clips. Both `large-v3` 120-second probes reached a 900-second timeout. The benchmark host had other work running, so timings are observed wall time, not an isolated performance limit.
 
-> **Rule of thumb**: For any scored CEFR assessment at B2 level or above, use `large-v3`. `medium` is acceptable for practice in several major European languages, but reduced-quality transcripts can corrupt grammar, cohesion, and range scoring.
+The **8 GB M1** target was not tested directly. Turbo's roughly 4 GiB process peak suggests it may fit, but other apps or macOS pressure may cause swapping and slower assessments. `large-v3` approached 8 GiB for the benchmark process alone. Validate actual 8 GB hardware and natural learner speech before a release claim about performance or accuracy.
 
----
+## Language handling
 
-## Model Size & Download Info
-
-Users need to download the model once; it is cached locally afterward.
-
-| Model | Download Size | RAM Required | Relative Speed |
-|---|---|---|---|
-| `tiny` | ~75 MB | ~1 GB | Very fast (not for CEFR) |
-| `base` | ~145 MB | ~1 GB | Fast (not for CEFR) |
-| `small` | ~460 MB | ~2 GB | Fast |
-| `medium` | ~1.5 GB | ~5 GB | Moderate |
-| `large-v3-turbo` | ~1.6 GB | ~6 GB | Fast, near-`large-v3` quality |
-| `large-v3` | ~3.0 GB | ~10 GB | Slower, highest accuracy |
-
-> ℹ️ The model is downloaded automatically on first use and stored in the Vostavo cache directory. Subsequent runs use the local cache.
-
----
-
-## ⚠️ Warnings to Show in the UI
-
-These warnings should be surfaced in **Runtime Setup** before the user starts a session.
-
-### CPU-only machine detected
-> **⚠️ Local Whisper is not recommended on this machine.**
-> No compatible GPU was found. Transcribing a 2-minute recording on CPU only may take 5–15 minutes, which will block your session.
-> **Options:**
-> – Switch to audio upload mode (your recording is sent to the Vostavo server for transcription).
-> – Continue locally and expect long wait times.
-
-### GPU with less than 6 GB VRAM
-> **⚠️ Your GPU has limited memory.**
-> Only the `small` Whisper model is recommended. For languages other than English, transcription quality may be reduced, and CEFR scores at B2 and above may be less reliable.
-> Consider using audio upload mode for better accuracy.
-
-### Language selected requires `large-v3`, but user chose a smaller model
-> **⚠️ The selected Whisper model may not be accurate enough for [Italian / German / Polish / …].**
-> `large-v3` is recommended for this language to ensure reliable CEFR scoring.
-> Your current model is `[model]`. Transcription may contain errors that affect your score.
-
-### Model not yet downloaded
-> **ℹ️ The `large-v3` model (~3.0 GB) needs to be downloaded before your first session.**
-> This happens automatically and is stored locally. You will not need to download it again.
-> Ensure you have a stable internet connection and ~3 GB of free disk space.
-
----
-
-## Throughput Reference (for 2-minute recordings)
-
-| Hardware | Model | Transcription Time | Suitable for Vostavo? |
-|---|---|---|---|
-| M1 Mac (8 GB) | `large-v3` | ~15–25 s | ✅ Yes |
-| M4 Max (128 GB) | `large-v3` | ~8–15 s | ✅ Yes |
-| RTX 3060 (12 GB) | `large-v3` | ~10–20 s | ✅ Yes |
-| GTX 1060 (6 GB) | `medium` | ~20–40 s | ✅ Acceptable |
-| RTX 3050 (4 GB) | `small` | ~15–30 s | ⚠️ Quality limited |
-| iPhone 15+ | Native iOS model | Device/model dependent | ✅ Supported with quality tier caveats |
-| CPU only (any) | `medium` | 5–15 min | ❌ Not suitable |
-
----
-
-## Architecture Note
-
-The local Whisper path keeps audio private and reduces server load. The service receives only:
-
-- Plain-text transcript
-- Detected language
-- Objective metrics (WPM, pause count, filler words, duration)
-- Session metadata (CEFR target, topic/theme, speaker ID)
-
-The CEFR rubric scoring runs server-side and is returned as structured JSON.
-
----
-
-## Evidence Basis
-
-- OpenAI's Whisper paper shows that multilingual transcription improves with model size and reports materially higher WER for `small` than `medium`/`large` on datasets such as MLS, Common Voice, and FLEURS.
-- The `large-v3` model card reports broad multilingual improvements over `large-v2`, but also warns that performance is uneven across languages, accents, and dialects.
-- Vostavo's stricter rule is product-specific: CEFR scoring depends on grammar, function words, cohesion markers, and lexical range, so a transcript that is "readable" may still be too noisy for reliable B2/C1 scoring.
-
-Sources:
-- https://cdn.openai.com/papers/whisper.pdf
-- https://huggingface.co/openai/whisper-large-v3
-- https://github.com/openai/whisper/blob/main/model-card.md
-
----
-
-*Last updated: April 2026 — Vostavo / assess\_speaking*
+The learner's practice language from Session setup is passed to the local transcription decoder. A short independent language detection still supplies the assessment's mismatch check. If detection is unavailable, the decoder keeps the expected language; it does not invent a confident mismatch. Cloud ASR settings are unchanged.

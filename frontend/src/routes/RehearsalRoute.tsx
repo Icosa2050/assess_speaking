@@ -1,4 +1,5 @@
 import { useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
+import { LOCAL_WHISPER_MODEL } from "@/lib/setup/useWhisperModelDownload";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -131,7 +132,7 @@ export const RehearsalRoute = () => {
   const start = () => operate(async () => {
     if (!runtime.data?.configured || !speaker.trim()) return;
     const next = createRehearsal(language, goal, speaker, { provider: runtime.data.provider || "", model: runtime.data.model || "",
-      baseUrl: runtime.data.base_url || "", whisper: settings.data?.whisper_model || "large-v3", feedbackLanguage: locale });
+      baseUrl: runtime.data.base_url || "", whisper: LOCAL_WHISPER_MODEL, feedbackLanguage: locale });
     await persist(next); setReports({}); setReportLoadStates({}); setFile(null);
   });
   const remaining = session?.preparationEndsAt ? secondsRemaining(session.preparationEndsAt) : 0;

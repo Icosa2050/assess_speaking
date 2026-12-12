@@ -119,8 +119,8 @@ def test_readiness_acceptance(readiness_env, monkeypatch, scenario, overrides):
     assert payload["ready"] == all(check["state"] == "available" for check in payload["checks"] if check["blocking"])
     speech = payload["checks"][1]
     if asr == "local":
-        cached.assert_called_once_with("medium")
-        assert speech["detail_args"] == {"provider": "local", "model": "medium"}
+        cached.assert_called_once_with("large-v3-turbo")
+        assert speech["detail_args"] == {"provider": "local", "model": "large-v3-turbo"}
     else:
         cached.assert_not_called()
         assert speech["detail_args"] == {"provider": "groq", "model": "whisper-large-v3-turbo"}
