@@ -65,9 +65,9 @@ fn open_local_provider_download(provider: String) -> Result<(), String> {
     let url = local_provider_download_url(&provider).ok_or("Unsupported local provider")?;
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("/usr/bin/open").arg(url).spawn()
+        let status = std::process::Command::new("/usr/bin/open").arg(url).status()
             .map_err(|_| "Download page could not be opened".to_string())?;
-        Ok(())
+        if status.success() { Ok(()) } else { Err("Download page could not be opened".into()) }
     }
     #[cfg(not(target_os = "macos"))]
     { let _ = url; Err("Download page is only available on macOS".into()) }

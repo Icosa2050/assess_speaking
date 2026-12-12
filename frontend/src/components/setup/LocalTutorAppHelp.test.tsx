@@ -54,6 +54,16 @@ describe("LocalTutorAppHelp", () => {
     expect(post).toHaveBeenCalledOnce();
   });
 
+  it("shows completion after a long model pull", async () => {
+    vi.mocked(apiClient.getOllamaModelPullStatus)
+      .mockResolvedValueOnce(status("running"))
+      .mockResolvedValue(status("completed"));
+    renderHelp();
+    expect(await screen.findByText("Downloading a model file: 40%")).toBeVisible();
+    expect(await screen.findByText("Ollama model downloaded. Choose it in Setup, then check again.", {}, { timeout: 4_000 })).toBeVisible();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
   it("gives a clear fallback when the pull API is unavailable", async () => {
     vi.mocked(apiClient.getOllamaModelPullStatus).mockRejectedValue(new Error("unavailable"));
     renderHelp();
