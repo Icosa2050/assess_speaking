@@ -10,6 +10,7 @@ import { queryKeys } from "@/lib/query/queryClient";
 import { draftAdapterFixture, savedDraftFixture } from "@/test/draftAdapterFixture";
 import { desktopBridge } from "@/lib/runtime/desktopBridge";
 import { DraftStoreError } from "@/lib/state/draftStore";
+import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 
@@ -1193,6 +1194,58 @@ describe("Speak route", () => {
       expect.objectContaining({ audioId: "audio-1", speakerId: "bern" })));
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
     expect(mockedCreateAssessment).toHaveBeenCalledOnce();
+  });
+
+  it.each(["queued", "failed"] as const)("attaches a lost-response %s assessment to a take saved after storage recovers", async (status) => {
+    const adapter = draftAdapterFixture();
+    adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
+      .mockImplementationOnce(async (draft, file) => ({ ...draft, revision: draft.revision + 1,
+        status: "take_ready" as const, take: { ...savedDraftFixture().take!, originalFilename: file.name,
+          size: file.size, sha256: await sha256File(file) } }));
+    mockedCreateAssessment.mockRejectedValueOnce(new TypeError("response lost"));
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
+    const first = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    const requestId = mockedCreateAssessment.mock.calls[0][0].request_id;
+    const pending = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
+      .filter(key => key.startsWith("vostavo.pending-submission.v1."))
+      .map(key => [key, window.localStorage.getItem(key)!] as const);
+    expect(pending).toHaveLength(1);
+    first.unmount();
+
+    vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-existing", status, report_id: null });
+    if (status === "failed") mockedGetAssessmentStatus.mockResolvedValue({ assessment_id: "asmt-existing",
+      status: "failed", phase: "failed", last_phase: "analyzing_audio", progress: 1,
+      error: { code: "media_decode_error", detail: "raw decoder exception" }, report_path: null,
+      payload: null, summary: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    for (const [key, value] of pending) window.localStorage.setItem(key, value);
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledTimes(4));
+    expect(vi.mocked(adapter.markSubmission).mock.calls.map(call => call[1])).toEqual([
+      "upload_uncertain", "uploaded", "assessment_uncertain", "assessing",
+    ]);
+    expect(vi.mocked(adapter.markSubmission).mock.calls[3][2]).toMatchObject({
+      assessmentRequestId: requestId, assessmentId: "asmt-existing", audioId: "audio-1",
+    });
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+    expect(mockedCreateAssessment).toHaveBeenCalledOnce();
+    expect(window.localStorage.getItem(pending[0][0])).toBeNull();
+    if (status === "failed") {
+      expect(screen.getByTestId("speak.status_panel")).toHaveTextContent("This audio file could not be decoded");
+      expect(screen.getByTestId("speak.status_panel")).not.toHaveTextContent("raw decoder exception");
+      fireEvent.click(await screen.findByTestId("speak.retry_assessment"));
+      await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(2));
+      expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({
+        resume_assessment_id: "asmt-existing", audio_id: "audio-1",
+      });
+      expect(mockedUploadAudio).toHaveBeenCalledOnce();
+    }
   });
 
   it.each(["failed", "cancelled"] as const)("retries a %s assessment with no saved take using one new request ID", async (status) => {

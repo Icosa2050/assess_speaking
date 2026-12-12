@@ -171,7 +171,7 @@ const toReviewState = (
   };
 };
 
-const assessmentErrorDetail = (error: Pick<ErrorResponse, "code"> | null | undefined, translate: ReturnType<typeof createTranslator>): string => {
+const assessmentErrorDetail = (error: { code: string } | null | undefined, translate: ReturnType<typeof createTranslator>): string => {
   if (!error) return "";
   if (error.code === "recording_too_short") return translate("speak.recording_too_short");
   if (error.code === "media_decode_error") return translate("speak.media_decode_error");
@@ -705,7 +705,7 @@ export const SpeakRoute = () => {
         }
         receiptDraft = saved;
         setReceiptSaveFailed(false);
-        if (pendingKey) {
+        if (pendingKey && (!pending?.assessmentRequestId || next.assessmentRequestId === pending.assessmentRequestId)) {
           clearPendingSubmission(pendingKey);
           pendingKey = null;
           pending = null;
@@ -715,6 +715,30 @@ export const SpeakRoute = () => {
         setReceiptSaveFailed(true);
         throw error;
       }
+    };
+    const adoptPendingUpload = async (stored: PendingSubmission) => {
+      if (!receiptDraft?.take) return;
+      if (receiptDraft.status === "take_ready") {
+        await commitReceipt("upload_uncertain", emptyReceipt(stored.uploadRequestId));
+      }
+      if (receiptDraft.status === "upload_uncertain") {
+        await commitReceipt("uploaded", { ...emptyReceipt(stored.uploadRequestId),
+          audioId: stored.audioId, lastConfirmedPhase: "upload" });
+      }
+      receipt = receiptDraft.submission;
+      if (!receipt || receipt.uploadRequestId !== stored.uploadRequestId || receipt.audioId !== stored.audioId) {
+        throw new DraftStoreError("conflict", "The recovered upload does not match the saved take.");
+      }
+    };
+    const restoreFoundJob = async (found: Awaited<ReturnType<typeof apiClient.getAssessmentByRequest>>) => {
+      const failedStatus = found.status === "failed"
+        ? await apiClient.getAssessmentStatus(found.assessment_id).catch(() => null) : null;
+      setRecordingJob({ assessmentId: found.assessment_id, status: found.status,
+        phase: failedStatus?.last_phase || failedStatus?.phase || found.status,
+        progress: ["completed", "failed", "cancelled"].includes(found.status) ? 1 : 0,
+        error: found.status === "failed"
+          ? assessmentErrorDetail(failedStatus?.error ?? { code: "unknown_error" }, translate) : "",
+        reportPath: failedStatus?.report_path ?? "" });
     };
     const priorTerminalJob = recording.job.assessmentId && (recording.job.status === "failed" || recording.job.status === "cancelled")
       ? recording.job : null;
@@ -782,8 +806,30 @@ export const SpeakRoute = () => {
                 pending = { ...pending, assessmentRequestId: "", signatureDigest: "" };
                 persistPending();
               } else {
-                setRecordingAssessing({ assessmentId: found.assessment_id, status: found.status, phase: found.status,
-                  progress: ["completed", "failed", "cancelled"].includes(found.status) ? 1 : 0, error: "", reportPath: "" });
+                if (receiptDraft?.take) {
+                  const resolved = pending;
+                  await adoptPendingUpload(resolved);
+                  const adoptedReceipt = receiptDraft.submission;
+                  if (adoptedReceipt?.assessmentRequestId && adoptedReceipt.assessmentRequestId !== resolved.assessmentRequestId) {
+                    throw new DraftStoreError("conflict", "The recovered assessment does not match the saved take.");
+                  }
+                  if (receiptDraft.status === "uploaded") {
+                    receipt = { ...adoptedReceipt!, assessmentRequestId: resolved.assessmentRequestId,
+                      assessmentId: found.assessment_id, requestFingerprint: sharingQuery.data.fingerprint,
+                      // The pending record holds only opaque IDs. This identity
+                      // body supports reconciliation; it must never be replayed.
+                      frozenRequestBody: JSON.stringify({ request_id: resolved.assessmentRequestId,
+                        audio_id: resolved.audioId, sharing_fingerprint: sharingQuery.data.fingerprint }),
+                      lastConfirmedPhase: "upload" };
+                    await commitReceipt("assessment_uncertain", receipt);
+                  }
+                  if (receiptDraft.status === "assessment_uncertain") {
+                    receipt = { ...receiptDraft.submission!, assessmentId: found.assessment_id,
+                      lastConfirmedPhase: found.status === "failed" || found.status === "cancelled" ? found.status : "assessment" };
+                    await commitReceipt("assessing", receipt);
+                  }
+                }
+                await restoreFoundJob(found);
                 if (found.status === "completed") {
                   const full = await apiClient.getAssessmentStatus(found.assessment_id);
                   const reviewState = full.payload ? toReviewState(full) : null;
@@ -800,10 +846,10 @@ export const SpeakRoute = () => {
             } catch (error) { if (!isAbsentRequest(error)) throw error; }
           }
           if (pending.audioId) {
-            savedUpload.current = { file: attachedFile, audioId: pending.audioId };
+            const stored = pending;
+            savedUpload.current = { file: attachedFile, audioId: stored.audioId };
             if (receiptDraft?.take) {
-              receipt = { ...emptyReceipt(pending.uploadRequestId), audioId: pending.audioId, lastConfirmedPhase: "upload" };
-              await commitReceipt("uploaded", receipt);
+              await adoptPendingUpload(stored);
             }
           } else if (receiptDraft?.take) {
             receipt = emptyReceipt(pending.uploadRequestId);
@@ -821,8 +867,7 @@ export const SpeakRoute = () => {
               lastConfirmedPhase: found.status === "failed" ? "failed" : "cancelled" };
             await commitReceipt("assessing", receipt);
           } else {
-            setRecordingAssessing({ assessmentId: found.assessment_id, status: found.status, phase: found.status,
-              progress: ["completed", "failed", "cancelled"].includes(found.status) ? 1 : 0, error: "", reportPath: "" });
+            await restoreFoundJob(found);
             if (found.status === "completed") {
               const full = await apiClient.getAssessmentStatus(found.assessment_id);
               if (full.payload) updateReview(toReviewState(full));
@@ -934,6 +979,9 @@ export const SpeakRoute = () => {
       let bodyFields: Record<string, unknown> = request;
       if (replayingFrozen && receipt) {
         const frozen = JSON.parse(receipt.frozenRequestBody) as Record<string, unknown>;
+        if (!frozen.speaker_id) {
+          throw new LocalizedFlowError("speak.job_status_unknown");
+        }
         if (frozen.audio_id !== savedUpload.current.audioId || frozen.request_id !== receipt.assessmentRequestId) {
           throw new LocalizedFlowError("sharing.changed");
         }
