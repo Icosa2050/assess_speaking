@@ -23,6 +23,8 @@ from assessment_runtime.theme_library import save_workspace_prefs
     ("http://localhost:11434", "http://localhost:11434/api/pull"),
     ("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/api/pull"),
     ("http://[::1]:11434/api", "http://[::1]:11434/api/pull"),
+    ("http://localhost:11434/proxy/v1", "http://localhost:11434/proxy/api/pull"),
+    ("http://localhost:11434/proxy/api/pull", "http://localhost:11434/proxy/api/pull"),
 ])
 def test_local_pull_url_accepts_loopback_base_variants(candidate, expected):
     assert local_ollama_pull_url(candidate) == expected
@@ -77,6 +79,13 @@ def test_pull_posts_fixed_model_and_reports_stream_progress():
     assert json.loads(request.data) == {"name": RECOMMENDED_OLLAMA_MODEL, "stream": True}
     assert updates[1] == {"stage": "downloading"}
     assert updates[-1] == {"stage": "downloading", "total_bytes": 100, "downloaded_bytes": 100}
+
+
+def test_pull_keeps_captured_local_proxy_destination():
+    destination = "http://localhost:11434/proxy/api/pull"
+    with patch("app_backend.ollama_pulls._open_local_request", return_value=io.BytesIO(b'{"status":"success"}\n')) as open_url:
+        pull_ollama_model(RECOMMENDED_OLLAMA_MODEL, base_url=destination, progress_callback=lambda _event: None)
+    assert open_url.call_args.args[0].full_url == destination
 
 
 def test_pull_hides_provider_error_text():

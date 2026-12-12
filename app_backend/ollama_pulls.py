@@ -52,7 +52,10 @@ def local_ollama_pull_url(base_url: str | None) -> str:
             raise ValueError("Ollama must use a local port")
     except ValueError as exc:
         raise ValueError("Ollama must use a local port") from exc
-    return urlunsplit(("http", parsed.netloc, "/api/pull", "", ""))
+    prefix = parsed.path.rstrip("/")
+    if prefix.endswith("/api/pull"):
+        prefix = prefix[: -len("/api/pull")]
+    return urlunsplit(("http", parsed.netloc, f"{prefix}/api/pull", "", ""))
 
 
 def pull_ollama_model(
