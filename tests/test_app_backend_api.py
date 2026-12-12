@@ -1023,6 +1023,26 @@ class BackendApiTests(unittest.TestCase):
         )
         mock_test_connection.assert_called_once()
 
+    @mock.patch("app_core.services.llm_health_check")
+    @mock.patch("app_core.services.test_llm_connection")
+    def test_runtime_model_discovery_does_not_generate_text(self, mock_test_connection, mock_health_check):
+        mock_health_check.return_value = {
+            "provider": "ollama", "endpoint": "http://localhost:11434/api/tags",
+            "payload": {"models": [{"name": "qwen3.5:4b"}]},
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = build_backend_runtime_config(
+                app_data_dir=Path(tmpdir) / "app", cache_dir=Path(tmpdir) / "cache", log_dir=tmpdir, port=8774,
+            )
+            client = TestClient(create_app(config))
+            response = client.post("/v1/runtime/settings/test-connection", json={
+                "discover_only": True,
+                "connection": {"provider_choice": "ollama_local", "model": "", "base_url": "http://localhost:11434"},
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["discovered_models"], ["qwen3.5:4b"])
+        mock_test_connection.assert_not_called()
+
     @mock.patch("app_backend.sharing.assessment_route", return_value={"available": True, "fingerprint": "a" * 64})
     def test_assessment_routes_delegate_to_job_manager(self, _route):
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -2,6 +2,7 @@
 
 import io
 import json
+from threading import Event
 from unittest.mock import patch
 
 import pytest
@@ -85,12 +86,61 @@ def test_pull_route_starts_job_and_reports_completion(tmp_path, monkeypatch):
         with TestClient(app) as client:
             started = client.post("/v1/runtime/ollama-model/pull")
             assert started.status_code == 202
-            assert app.state.ollama_downloads.wait(RECOMMENDED_OLLAMA_MODEL, timeout=2)
+            assert app.state.ollama_downloads.wait(local_ollama_pull_url("http://127.0.0.1:11555/v1"), timeout=2)
             status = client.get("/v1/runtime/ollama-model")
             assert status.status_code == 200
+            assert status.json()["destination"] == local_ollama_pull_url("http://127.0.0.1:11555/v1")
             assert status.json()["download"]["status"] == "completed"
             assert status.json()["download"]["progress"] == 1.0
-    assert seen == [(RECOMMENDED_OLLAMA_MODEL, "http://127.0.0.1:11555/v1")]
+    assert seen == [(RECOMMENDED_OLLAMA_MODEL, local_ollama_pull_url("http://127.0.0.1:11555/v1"))]
+
+
+def test_pull_job_stays_with_its_original_ollama_address(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOSTAVO_HOME", str(tmp_path / "app"))
+    monkeypatch.setenv("VOSTAVO_CACHE_HOME", str(tmp_path / "cache"))
+    config = build_backend_runtime_config(app_data_dir=tmp_path / "app", cache_dir=tmp_path / "cache", port=8766)
+    first = "http://127.0.0.1:11555/v1"
+    second = "http://127.0.0.1:11556/v1"
+
+    def save_address(base_url):
+        save_workspace_prefs(config.app_data.reports_dir, {
+            "connections": serialize_connections([ProviderConnection(
+                connection_id="tutor", provider_kind="ollama", default_model=RECOMMENDED_OLLAMA_MODEL,
+                base_url=base_url, is_default=True, is_local=True,
+            )]),
+            "active_connection_id": "tutor", "setup_complete": True,
+        })
+
+    save_address(first)
+    app = create_app(config)
+    first_started = Event()
+    release_first = Event()
+    second_started = Event()
+    seen = []
+
+    def fake_pull(model, *, base_url, progress_callback):
+        seen.append((model, base_url))
+        if base_url == first or base_url == local_ollama_pull_url(first):
+            first_started.set()
+            assert release_first.wait(2)
+        else:
+            second_started.set()
+
+    try:
+        with patch("app_backend.app.pull_ollama_model", side_effect=fake_pull):
+            with TestClient(app) as client:
+                assert client.post("/v1/runtime/ollama-model/pull").status_code == 202
+                assert first_started.wait(1)
+                save_address(second)
+                status = client.get("/v1/runtime/ollama-model")
+                assert status.status_code == 200
+                assert status.json()["destination"] == local_ollama_pull_url(second)
+                assert status.json()["download"] is None
+                assert client.post("/v1/runtime/ollama-model/pull").status_code == 202
+                assert second_started.wait(1)
+    finally:
+        release_first.set()
+    assert [base for _, base in seen] == [local_ollama_pull_url(first), local_ollama_pull_url(second)]
 
 
 def test_pull_route_requires_saved_local_ollama_connection(tmp_path, monkeypatch):

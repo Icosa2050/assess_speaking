@@ -8,8 +8,9 @@ import { createTranslator } from "@/lib/i18n";
 import { LocalTutorAppHelp } from "./LocalTutorAppHelp";
 
 const translate = createTranslator("en");
-const status = (state: "running" | "completed" | "failed" | null) => ({
+const status = (state: "running" | "completed" | "failed" | null, destination = "http://127.0.0.1:11555/api/pull") => ({
   model: "qwen3.5:4b" as const,
+  destination,
   download: state ? {
     status: state, stage: "downloading", downloaded_bytes: state === "running" ? 40 : 100,
     total_bytes: 100, completed_files: 0, total_files: 0, progress: state === "running" ? 0.4 : 1,
@@ -62,6 +63,20 @@ describe("LocalTutorAppHelp", () => {
     expect(await screen.findByText("Downloading a model file: 40%")).toBeVisible();
     expect(await screen.findByText("Ollama model downloaded. Choose it in Setup, then check again.", {}, { timeout: 4_000 })).toBeVisible();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("does not show the old address's pull after the saved address changes", async () => {
+    const first = "http://127.0.0.1:11555/v1";
+    const second = "http://127.0.0.1:11556/v1";
+    vi.mocked(apiClient.getOllamaModelPullStatus)
+      .mockResolvedValueOnce(status("running"))
+      .mockResolvedValue(status(null, "http://127.0.0.1:11556/api/pull"));
+    const queryClient = new QueryClient();
+    const view = render(<QueryClientProvider client={queryClient}><LocalTutorAppHelp translate={translate} canPull pullAddress={first} /></QueryClientProvider>);
+    expect(await screen.findByText("Downloading a model file: 40%")).toBeVisible();
+    view.rerender(<QueryClientProvider client={queryClient}><LocalTutorAppHelp translate={translate} canPull pullAddress={second} /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download recommended Ollama model" })).toBeEnabled());
+    expect(screen.queryByText("Downloading a model file: 40%")).not.toBeInTheDocument();
   });
 
   it("gives a clear fallback when the pull API is unavailable", async () => {

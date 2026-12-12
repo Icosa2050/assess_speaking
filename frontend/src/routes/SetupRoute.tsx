@@ -384,6 +384,7 @@ export const SetupRoute = () => {
     setDetectedModelMessage(translate("runtime_setup.detecting_local_models"));
     try {
       const response = await apiClient.postRuntimeSettingsTestConnection({
+        discover_only: true,
         connection: {
           ...connection,
           model: "",
@@ -410,7 +411,7 @@ export const SetupRoute = () => {
       setDetectedModelTone("error");
       setDetectedModelMessage(
         describeConnectionError({ detail, providerChoice: connection.provider_choice, translate }) ??
-          translate("runtime_setup.detected_local_models_failed", { detail }),
+          translate("runtime_setup.detected_local_models_failed"),
       );
     } finally {
       setIsBusy(false);
@@ -480,7 +481,9 @@ export const SetupRoute = () => {
           providerChoice: connection.provider_choice,
           model: connection.model,
           translate,
-        }) ?? translate("runtime_setup.test_error", { detail }),
+        }) ?? (caught instanceof ApiClientError
+          ? translate("runtime_setup.test_error", { detail })
+          : translate("runtime_setup.test_error_generic")),
       );
     } finally {
       setIsBusy(false);
@@ -569,7 +572,7 @@ export const SetupRoute = () => {
           <li>{translate("first_run.prerequisite_mac")}</li>
           <li>
             {translate("first_run.prerequisite_download")}
-            <LocalTutorAppHelp translate={translate} canPull={canPullRecommendedModel} />
+            <LocalTutorAppHelp translate={translate} canPull={canPullRecommendedModel} pullAddress={activeConnection?.base_url ?? ""} />
           </li>
           <li>{translate("first_run.prerequisite_microphone")}</li>
         </ol> : null}

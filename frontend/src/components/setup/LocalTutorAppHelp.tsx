@@ -13,15 +13,17 @@ import styles from "./LocalTutorAppHelp.module.css";
 type LocalTutorAppHelpProps = {
   translate: (key: string, vars?: Record<string, string | number>) => string;
   canPull?: boolean;
+  pullAddress?: string;
 };
 
-export const LocalTutorAppHelp = ({ translate, canPull = false }: LocalTutorAppHelpProps) => {
+export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = "" }: LocalTutorAppHelpProps) => {
   const queryClient = useQueryClient();
   const [starting, setStarting] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
   const [downloadPageFailed, setDownloadPageFailed] = useState(false);
+  const pullQueryKey = ["ollama-model-pull", pullAddress];
   const pull = useQuery({
-    queryKey: ["ollama-model-pull"],
+    queryKey: pullQueryKey,
     queryFn: () => apiClient.getOllamaModelPullStatus(),
     enabled: canPull,
     retry: false,
@@ -43,7 +45,7 @@ export const LocalTutorAppHelp = ({ translate, canPull = false }: LocalTutorAppH
     setStartFailed(false);
     try {
       const response = await apiClient.postOllamaModelPull();
-      queryClient.setQueryData(["ollama-model-pull"], response);
+      queryClient.setQueryData(pullQueryKey, response);
     } catch {
       setStartFailed(true);
     } finally {

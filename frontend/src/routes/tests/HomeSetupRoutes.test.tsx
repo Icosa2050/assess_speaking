@@ -1698,6 +1698,30 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
   });
 
+  it("keeps model discovery abort details out of the setup screen", async () => {
+    mockedGetRuntime.mockResolvedValue({
+      configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
+    });
+    mockedPostRuntimeSettingsTestConnection
+      .mockRejectedValueOnce(new DOMException("signal is aborted without reason", "AbortError"))
+      .mockResolvedValue({
+        provider: "ollama", base_url: "http://localhost:11434/v1", service_base_url: "http://localhost:11434",
+        health_endpoint: "http://localhost:11434/api/tags", discovered_models: ["qwen3.5:4b"],
+        tested_at: "", content_preview: "",
+      });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    fireEvent.click(await screen.findByTestId("runtime_setup.detect_local_models"));
+    const detection = await screen.findByTestId("runtime_connection.detected_models_status");
+    await waitFor(() => expect(detection).toHaveAttribute("role", "alert"));
+    expect(detection).not.toHaveTextContent("signal is aborted without reason");
+    expect(mockedPostRuntimeSettingsTestConnection).toHaveBeenCalledWith(expect.objectContaining({ discover_only: true }));
+    fireEvent.click(screen.getByTestId("runtime_setup.detect_local_models"));
+    expect(await screen.findByRole("combobox", { name: "Detected local models" })).toBeVisible();
+  });
+
   it("does not pull an Ollama model while the saved address has unsaved edits", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1",

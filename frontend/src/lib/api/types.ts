@@ -163,6 +163,7 @@ export interface RuntimePreferencesResponse {
 
 export interface RuntimeConnectionTestRequest {
   connection: RuntimeConnectionDraft;
+  discover_only?: boolean;
 }
 
 export interface RuntimeConnectionTestResponse {
@@ -190,6 +191,7 @@ export interface WhisperModelDownloadState {
 
 export interface OllamaModelPullResponse {
   model: "qwen3.5:4b";
+  destination: string;
   download: WhisperModelDownloadState | null;
 }
 

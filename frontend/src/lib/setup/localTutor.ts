@@ -31,6 +31,7 @@ export const classifyConnectionError = (detail: string): ConnectionErrorKind => 
     return "not_running";
   }
   if (/timed out|timeout/i.test(text)) return "timeout";
+  if (/aborterror|signal is aborted|aborted without reason|operation was aborted/i.test(text)) return "timeout";
   // A status code alone is not evidence: providers also answer 404 for routing
   // or policy problems (OpenRouter "No endpoints match ..."), which must keep
   // their own message instead of being turned into "load the model".

@@ -85,6 +85,7 @@ from app_core.services import (
     build_provider_connection,
     delete_provider_connection,
     download_whisper_model,
+    discover_runtime_models,
     history_rows,
     hydrate_state_from_storage,
     load_report_payload,
@@ -473,17 +474,17 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         lambda model_size, progress_callback: download_whisper_model(model_size, progress_callback=progress_callback)
     )
     app.state.whisper_downloads = whisper_downloads
-    def saved_ollama_pull_base_url() -> str:
+    def saved_ollama_pull_destination() -> str:
         state = _load_persisted_state(runtime_config)
         connection = active_connection(state.prefs)
         if not connection or not connection.is_local or connection.provider_kind != "ollama":
             raise ValueError("Save an Ollama connection before downloading its model.")
-        base_url = resolve_connection_runtime(connection).base_url
-        local_ollama_pull_url(base_url)
-        return base_url
+        return local_ollama_pull_url(connection.base_url)
 
-    def pull_recommended_ollama(model: str, progress_callback) -> None:
-        pull_ollama_model(model, base_url=saved_ollama_pull_base_url(), progress_callback=progress_callback)
+    def pull_recommended_ollama(destination: str, progress_callback) -> None:
+        # The queued job owns this already-validated destination even if Setup
+        # saves a different active connection before the worker starts.
+        pull_ollama_model(RECOMMENDED_OLLAMA_MODEL, base_url=destination, progress_callback=progress_callback)
 
     ollama_downloads = WhisperDownloadManager(pull_recommended_ollama)
     app.state.ollama_downloads = ollama_downloads
@@ -602,15 +603,21 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             api_key = _runtime_settings_test_connection_secret(state, draft)
             from app_core.openrouter_cloud import probe_policy
             with probe_policy(runtime_config.app_data.root, draft.connection_id, draft.model, api_key):
-                result = test_runtime_connection(
-                    provider=str(draft.provider_choice or "").strip(),
-                    provider_choice=str(draft.provider_choice or "").strip(),
-                    model=str(draft.model or "").strip(),
-                    base_url=str(draft.base_url or "").strip(),
-                    api_key=api_key,
-                    openrouter_http_referer=str(draft.openrouter_http_referer or "").strip(),
-                    openrouter_app_title=str(draft.openrouter_app_title or "").strip(),
-                )
+                provider_choice = str(draft.provider_choice or "").strip()
+                common = {
+                    "provider": provider_choice,
+                    "provider_choice": provider_choice,
+                    "base_url": str(draft.base_url or "").strip(),
+                    "api_key": api_key,
+                    "openrouter_http_referer": str(draft.openrouter_http_referer or "").strip(),
+                    "openrouter_app_title": str(draft.openrouter_app_title or "").strip(),
+                }
+                if request.discover_only:
+                    if provider_choice not in {"ollama_local", "lmstudio_local"}:
+                        raise ValueError("Choose a local provider to detect models.")
+                    result = discover_runtime_models(**common, timeout_sec=12.0)
+                else:
+                    result = test_runtime_connection(**common, model=str(draft.model or "").strip())
         except ValueError as exc:
             raise _http_error(400, ErrorCode.VALIDATION, str(exc)) from exc
         except OSError as exc:
@@ -693,15 +700,19 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
 
     @app.get("/v1/runtime/ollama-model", response_model=OllamaModelPullResponse, tags=[LOCAL_RUNTIME_TAG])
     def runtime_ollama_model_status() -> OllamaModelPullResponse:
-        return OllamaModelPullResponse(download=ollama_downloads.status(RECOMMENDED_OLLAMA_MODEL))
+        try:
+            destination = saved_ollama_pull_destination()
+        except ValueError:
+            return OllamaModelPullResponse()
+        return OllamaModelPullResponse(destination=destination, download=ollama_downloads.status(destination))
 
     @app.post("/v1/runtime/ollama-model/pull", response_model=OllamaModelPullResponse, status_code=202, tags=[LOCAL_RUNTIME_TAG])
     def runtime_ollama_model_pull() -> OllamaModelPullResponse:
         try:
-            saved_ollama_pull_base_url()
+            destination = saved_ollama_pull_destination()
         except ValueError:
             raise _http_error(400, ErrorCode.VALIDATION, "Save an Ollama connection with a local address before downloading its model.") from None
-        return OllamaModelPullResponse(download=ollama_downloads.start(RECOMMENDED_OLLAMA_MODEL))
+        return OllamaModelPullResponse(destination=destination, download=ollama_downloads.start(destination))
 
     @app.get("/v1/maintenance/storage", response_model=MaintenanceStorageResponse, tags=[LOCAL_SUPPORT_TAG])
     def maintenance_storage() -> MaintenanceStorageResponse:

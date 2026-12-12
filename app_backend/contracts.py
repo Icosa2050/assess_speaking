@@ -213,6 +213,7 @@ class RuntimePreferencesResponse(BaseModel):
 
 class RuntimeConnectionTestRequest(BaseModel):
     connection: RuntimeConnectionDraft
+    discover_only: bool = False
 
 
 class RuntimeConnectionTestResponse(BaseModel):
@@ -242,6 +243,7 @@ class WhisperModelDownloadState(BaseModel):
 
 class OllamaModelPullResponse(BaseModel):
     model: Literal["qwen3.5:4b"] = "qwen3.5:4b"
+    destination: str = ""
     download: WhisperModelDownloadState | None = None
 
 
