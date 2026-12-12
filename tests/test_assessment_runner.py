@@ -1,3 +1,4 @@
+import csv
 import json
 import tempfile
 import unittest
@@ -73,7 +74,8 @@ class AssessmentRunnerTests(unittest.TestCase):
         report["checks"]["content_validity_pass"] = True
         report["scores"]["final"] = 3.1
         report["input"].update(expected_language="en", feedback_language="en", theme="travel",
-                               target_duration_sec=90, speaker_id="bern", task_family="free_monologue")
+                               target_duration_sec=90, speaker_id="bern", task_family="free_monologue",
+                               whisper_model="small")
         report["warnings"] = ["coaching_unavailable"]
         report["errors"] = ["audio_quality_warning"]
         mock_run_assessment.return_value = {
@@ -87,12 +89,12 @@ class AssessmentRunnerTests(unittest.TestCase):
             cache = root / "stages"
             first = execute_assessment_run(AssessmentRunRequest(
                 audio=audio, log_dir=root, stage_cache_dir=cache, provider="openrouter",
-                llm_model="old-model", expected_language="en", feedback_language="en",
+                llm_model="old-model", whisper_model="small", expected_language="en", feedback_language="en",
                 theme="travel", target_duration_sec=90,
             ))
             request = AssessmentRunRequest(
                 audio=audio, log_dir=root, stage_cache_dir=cache, provider="ollama",
-                llm_model="new-model", expected_language="en", feedback_language="en",
+                llm_model="new-model", whisper_model="large-v3-turbo", expected_language="en", feedback_language="en",
                 theme="travel", target_duration_sec=90,
                 coaching_resume_payload=first.saved_payload,
             )
@@ -121,6 +123,11 @@ class AssessmentRunnerTests(unittest.TestCase):
             self.assertEqual(resumed.report["rubric"], first.report["rubric"])
             self.assertEqual(resumed.report["errors"], first.report["errors"])
             self.assertEqual(resumed.report["session_id"], first.report["session_id"])
+            self.assertEqual(resumed.report["input"]["whisper_model"], "small")
+            self.assertEqual(resumed.meta["whisper_model"], "small")
+            self.assertEqual(resumed.meta["practice"]["whisper_model"], "small")
+            with (root / "history.csv").open(newline="", encoding="utf-8") as handle:
+                self.assertEqual(list(csv.DictReader(handle))[0]["whisper"], "small")
             self.assertNotIn("coaching_unavailable", resumed.report["warnings"])
             self.assertEqual(history_rows(root)[0]["final_score"], 3.1)
             self.assertEqual(len(history_rows(root)), 1)
@@ -136,6 +143,10 @@ class AssessmentRunnerTests(unittest.TestCase):
         self.assertEqual(original["scoring_version"], "scorer-v4")
         self.assertEqual(original["goal"], "B2")
         self.assertEqual(original["scoring_mode"], "hybrid")
+        report["input"]["asr_decoding_policy"] = "local_v2"
+        changed_policy = _build_meta(request=request, report=report, timestamp="now")["practice"]
+        self.assertNotEqual(original["analysis_signature"], changed_policy["analysis_signature"])
+        del report["input"]["asr_decoding_policy"]
         report["scores"]["mode"] = "deterministic_only"
         fallback = _build_meta(request=request, report=report, timestamp="now")["practice"]
         self.assertNotEqual(original["scoring_mode"], fallback["scoring_mode"])

@@ -99,6 +99,7 @@ LMS_TOKEN_ENVS = {
 NONE_SENTINELS = {"", "none", "null"}
 TRANSCRIPTION_BASIS = "automatic_asr"
 TRANSCRIPTION_CAVEAT = "Assessment is based on automatic transcription and may contain ASR errors."
+LOCAL_ASR_DECODING_POLICY = "local_v2"
 SCORING_MODEL_VERSION = "hybrid_language_profile_v1"
 LANGUAGE_MISMATCH_CONFIDENCE_THRESHOLD = 0.75
 HISTORY_FIELDNAMES = [
@@ -954,7 +955,7 @@ def run_assessment(
 
         _emit_status("transcribing")
         stage_start = time.perf_counter()
-        asr_result = cached("transcript", {"asr_provider": chosen_asr_provider, "model": whisper_model, "normalization_policy": "groq_v3" if cloud_asr else "local_v2", "compute": chosen_asr_compute_type, "fallback": chosen_asr_fallback, "language": chosen_language},
+        asr_result = cached("transcript", {"asr_provider": chosen_asr_provider, "model": whisper_model, "normalization_policy": "groq_v3" if cloud_asr else LOCAL_ASR_DECODING_POLICY, "compute": chosen_asr_compute_type, "fallback": chosen_asr_fallback, "language": chosen_language},
             lambda: cloud_asr() if cloud_asr else transcribe(
                 tmp_wav, whisper_model, language=chosen_language, compute_type=chosen_asr_compute_type,
                 fallback_compute_type=chosen_asr_fallback, asr_provider=chosen_asr_provider))
@@ -1154,6 +1155,7 @@ def run_assessment(
                 "whisper_model": whisper_model,
                 "asr_provider": chosen_asr_provider,
                 "asr_model": asr_result.get("asr_model", whisper_model),
+                **({"asr_decoding_policy": LOCAL_ASR_DECODING_POLICY} if not cloud_asr else {}),
                 "asr_diagnostic_policy": asr_result.get("diagnostic_policy", TRANSCRIPT_QUALITY_POLICY),
                 "cloud_routes": provenance.get() or [],
                 "expected_language": chosen_language,

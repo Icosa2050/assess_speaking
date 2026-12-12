@@ -626,6 +626,7 @@ class RunAssessmentTests(unittest.TestCase):
         self.assertEqual(result["report"]["input"]["provider"], "openrouter")
         self.assertEqual(result["report"]["scores"]["mode"], "hybrid")
         self.assertEqual(result["report"]["input"]["transcription_basis"], "automatic_asr")
+        self.assertEqual(result["report"]["input"]["asr_decoding_policy"], "local_v2")
         self.assertIn("automatic transcription", result["report"]["input"]["transcription_caveat"])
         self.assertIsNotNone(result["report"]["coaching"])
         self.assertEqual(len(result["report"]["coaching"]["top_3_priorities"]), 3)

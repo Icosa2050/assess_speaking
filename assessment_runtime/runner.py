@@ -61,22 +61,24 @@ def _build_meta(*, request: AssessmentRunRequest, report: dict[str, Any], timest
     report_input = report.get("input") if isinstance(report.get("input"), dict) else {}
     scores = report.get("scores") if isinstance(report.get("scores"), dict) else {}
     # A report schema version describes its shape, not how the score or measurements were produced.
-    analysis_signature = json.dumps(
-        {key: report_input.get(key) for key in (
-            "rubric_prompt_version", "transcription_basis", "language_profile_key",
-            "asr_compute_type_used", "pause_threshold_offset_db", "llm_inference_profile",
-            "language_profile_version", "coaching_prompt_version", "feedback_language",
-            "transcript_quality_policy", "feedback_claim_policy", "asr_model", "asr_diagnostic_policy",
-        )},
-        sort_keys=True,
+    analysis_keys = (
+        "rubric_prompt_version", "transcription_basis", "language_profile_key",
+        "asr_compute_type_used", "pause_threshold_offset_db", "llm_inference_profile",
+        "language_profile_version", "coaching_prompt_version", "feedback_language",
+        "transcript_quality_policy", "feedback_claim_policy", "asr_model", "asr_diagnostic_policy",
     )
+    analysis_inputs = {key: report_input.get(key) for key in analysis_keys}
+    if report_input.get("asr_decoding_policy"):
+        analysis_inputs["asr_decoding_policy"] = report_input["asr_decoding_policy"]
+    analysis_signature = json.dumps(analysis_inputs, sort_keys=True)
+    whisper_model = str(report_input.get("whisper_model") or request.whisper_model)
     routes = [{key: route.get(key) for key in ("provider", "model", "route")} for route in report_input.get("cloud_routes", [])]
     if routes:
         analysis_signature = json.dumps({"analysis": analysis_signature, "routes": routes}, sort_keys=True)
     return {
         "timestamp": timestamp,
         "audio_path": str(request.audio.resolve()),
-        "whisper_model": request.whisper_model,
+        "whisper_model": whisper_model,
         "asr_provider": str(report_input.get("asr_provider") or request.asr_provider or ""),
         "llm_model": str(report_input.get("llm_model") or request.llm_model or ""),
         "provider": str(report_input.get("provider") or request.provider or ""),
@@ -98,7 +100,7 @@ def _build_meta(*, request: AssessmentRunRequest, report: dict[str, Any], timest
             "provider": str(report_input.get("provider") or request.provider or ""),
             "model": str(report_input.get("llm_model") or request.llm_model or ""),
             "asr_provider": str(report_input.get("asr_provider") or request.asr_provider or ""),
-            "whisper_model": request.whisper_model,
+            "whisper_model": whisper_model,
             "dry_run": request.dry_run,
         },
         **({"label": request.label} if request.label else {}),
@@ -303,7 +305,7 @@ def _execute_assessment_run(
             "task_family": report.get("input", {}).get("task_family", request.task_family),
             "theme": report.get("input", {}).get("theme", request.theme),
             "audio": request.audio.name,
-            "whisper": request.whisper_model,
+            "whisper": meta["whisper_model"],
             "llm": meta["llm_model"],
             "label": request.label,
             "target_duration_sec": report.get("input", {}).get("target_duration_sec", request.target_duration_sec),
