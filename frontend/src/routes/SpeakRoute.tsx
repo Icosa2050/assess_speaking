@@ -718,6 +718,9 @@ export const SpeakRoute = () => {
     };
     const adoptPendingUpload = async (stored: PendingSubmission) => {
       if (!receiptDraft?.take) return;
+      if (receiptDraft.submission?.uploadRequestId && receiptDraft.submission.uploadRequestId !== stored.uploadRequestId) {
+        throw new DraftStoreError("conflict", "The recovered upload does not match the saved take.");
+      }
       if (receiptDraft.status === "take_ready") {
         await commitReceipt("upload_uncertain", emptyReceipt(stored.uploadRequestId));
       }
@@ -781,7 +784,9 @@ export const SpeakRoute = () => {
           if (error instanceof DraftStoreError && error.kind === "uncertain") throw error;
         } finally { saveInFlight.current = false; }
       }
-      if (!receipt) {
+      // A partial receipt may hold only the upload ID. Keep the pending
+      // assessment identity until its request ID is durable in the draft.
+      if (!receipt?.assessmentRequestId) {
         pendingDigest = receiptDraft?.take?.sha256 || await sha256File(attachedFile);
         pendingKey = pendingSubmissionKey(pendingDigest, attachedFile.name, draft.speakerId, sharingQuery.data.fingerprint,
           JSON.stringify([draft.learningLanguage, draft.cefrLevel, draft.durationSec, draft.taskFamily, draft.themeLabel, draft.promptText]));
@@ -852,9 +857,14 @@ export const SpeakRoute = () => {
               await adoptPendingUpload(stored);
             }
           } else if (receiptDraft?.take) {
-            receipt = emptyReceipt(pending.uploadRequestId);
-            await commitReceipt("upload_uncertain", receipt);
-            receipt = receiptDraft.submission;
+            if (receipt?.uploadRequestId && receipt.uploadRequestId !== pending.uploadRequestId) {
+              throw new DraftStoreError("conflict", "The recovered upload does not match the saved take.");
+            }
+            if (receiptDraft.status === "take_ready") {
+              receipt = emptyReceipt(pending.uploadRequestId);
+              await commitReceipt("upload_uncertain", receipt);
+              receipt = receiptDraft.submission;
+            }
           }
         }
       }

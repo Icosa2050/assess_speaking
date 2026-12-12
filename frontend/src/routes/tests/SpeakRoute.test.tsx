@@ -1299,6 +1299,59 @@ describe("Speak route", () => {
     }
   });
 
+  it.each(["uploaded", "assessment_uncertain"] as const)("reconciles a pending assessment after the adopted %s receipt fails once", async (failedReceipt) => {
+    const adapter = draftAdapterFixture();
+    adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
+      .mockImplementationOnce(async (draft, file) => ({ ...draft, revision: draft.revision + 1,
+        status: "take_ready" as const, take: { ...savedDraftFixture().take!, originalFilename: file.name,
+          size: file.size, sha256: await sha256File(file) } }));
+    let failOnce = true;
+    adapter.markSubmission.mockImplementation(async (draft, status, submission) => {
+      const previous = { upload_uncertain: "take_ready", uploaded: "upload_uncertain",
+        assessment_uncertain: "uploaded", assessing: "assessment_uncertain" } as const;
+      if (status in previous && draft.status !== previous[status as keyof typeof previous]) {
+        throw new Error(`Invalid native transition: ${draft.status} -> ${status}`);
+      }
+      if (status === failedReceipt && failOnce) {
+        failOnce = false;
+        throw new Error("native receipt temporarily unavailable");
+      }
+      return { ...draft, status, submission, revision: draft.revision + 1 };
+    });
+    mockedCreateAssessment.mockRejectedValueOnce(new TypeError("assessment response lost"));
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
+    const first = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    const requestId = mockedCreateAssessment.mock.calls[0][0].request_id;
+    const pending = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
+      .filter(key => key.startsWith("vostavo.pending-submission.v1."))
+      .map(key => [key, window.localStorage.getItem(key)!] as const);
+    expect(pending).toHaveLength(1);
+    first.unmount();
+
+    vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-existing", status: "queued", report_id: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    for (const [key, value] of pending) window.localStorage.setItem(key, value);
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledWith(expect.anything(), failedReceipt, expect.anything()));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    expect(window.localStorage.getItem(pending[0][0])).not.toBeNull();
+
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledWith(expect.anything(), "assessing",
+      expect.objectContaining({ assessmentRequestId: requestId, assessmentId: "asmt-existing" })));
+    expect(apiClient.getAssessmentByRequest).toHaveBeenCalledWith(requestId,
+      expect.objectContaining({ audioId: "audio-1", speakerId: "bern" }));
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+    expect(mockedCreateAssessment).toHaveBeenCalledOnce();
+    expect(window.localStorage.getItem(pending[0][0])).toBeNull();
+  });
+
   it.each(["failed", "cancelled"] as const)("retries a %s assessment with no saved take using one new request ID", async (status) => {
     mockedCreateAssessment.mockResolvedValueOnce({ assessment_id: "asmt-1", status: "queued" })
       .mockResolvedValueOnce({ assessment_id: "asmt-2", status: "queued" });
