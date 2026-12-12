@@ -15,17 +15,19 @@ const row: SetupReadinessRow = {
 const labels: Record<string, string> = {
   "first_run.start_ollama": "Start Ollama",
   "first_run.tutor_app_get_ollama": "Get Ollama",
+  "first_run.ollama_not_installed": "Ollama app wasn't found on this Mac.",
+  "first_run.choose_model": "Choose a model",
   "first_run.check_again": "Check again",
   "first_run.choose_another_provider": "Choose another provider",
   "first_run.provider_launch_failed": "Could not open",
   "first_run.provider_download_failed": "Could not open download page",
 };
 const translate = (key: string) => labels[key] || key;
-const renderRecovery = (queryClient = new QueryClient()) => render(
+const renderRecovery = (queryClient = new QueryClient(), recoveryRow = row) => render(
   <QueryClientProvider client={queryClient}>
     <MemoryRouter initialEntries={["/"]}>
       <Routes>
-        <Route path="/" element={<LocalProviderRecovery row={row} translate={translate} />} />
+        <Route path="/" element={<LocalProviderRecovery row={recoveryRow} translate={translate} />} />
         <Route path="/runtime-setup" element={<p>Provider Setup</p>} />
       </Routes>
     </MemoryRouter>
@@ -58,6 +60,19 @@ it("offers Get Ollama when the desktop app is missing", async () => {
   expect(screen.queryByRole("button", { name: "Start Ollama" })).not.toBeInTheDocument();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Get Ollama" })); });
   expect(openDownload).toHaveBeenCalledWith("ollama");
+});
+
+it.each(["model_unavailable", "model_not_selected"] as const)("keeps app-install guidance hidden for %s", async (reason) => {
+  const available = vi.fn().mockResolvedValue(false);
+  Object.assign(window, { __VOSTAVO_DESKTOP__: {
+    localProviderAppAvailable: available, launchLocalProviderApp: vi.fn(), openLocalProviderDownload: vi.fn(),
+  } });
+  renderRecovery(new QueryClient(), { ...row, reason });
+  await act(async () => { await Promise.resolve(); });
+  expect(available).not.toHaveBeenCalled();
+  expect(screen.queryByText("Ollama app wasn't found on this Mac.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Get Ollama" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Choose a model" })).toBeVisible();
 });
 
 it("offers Start after Ollama is installed and Check again is pressed", async () => {

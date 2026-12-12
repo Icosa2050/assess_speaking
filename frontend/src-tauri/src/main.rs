@@ -53,8 +53,8 @@ fn launch_local_provider_app(provider: String) -> Result<(), String> {
         let mut command = std::process::Command::new("/usr/bin/open");
         if provider == "ollama" { command.args(["-b", open_target]); }
         else { command.args(["-a", open_target]); }
-        command.spawn().map_err(|_| "Provider app could not be opened".to_string())?;
-        Ok(())
+        let status = command.status().map_err(|_| "Provider app could not be opened".to_string())?;
+        if status.success() { Ok(()) } else { Err("Provider app could not be opened".into()) }
     }
     #[cfg(not(target_os = "macos"))]
     { let _ = open_target; Err("Provider app is only available on macOS".into()) }

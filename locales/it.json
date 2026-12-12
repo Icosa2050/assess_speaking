@@ -170,8 +170,8 @@
     "tutor_app_pull_ready": "Modello Ollama scaricato. Sceglilo in Configurazione e ricontrolla.",
     "tutor_app_pull_failed": "Ollama non è riuscito a scaricare il modello. Avvia Ollama e riprova, oppure scegli un altro provider.",
     "tutor_app_pull_unavailable": "Questa app non può scaricare il modello qui. Usa i controlli dei modelli di Ollama o scegli un altro provider.",
-    "ollama_not_installed": "Ollama non è installato su questo Mac. Scarica Ollama e ricontrolla.",
-    "lmstudio_not_installed": "LM Studio non è installato su questo Mac. Scarica LM Studio e ricontrolla.",
+    "ollama_not_installed": "L'app Ollama non è stata trovata su questo Mac. Scarica Ollama e ricontrolla.",
+    "lmstudio_not_installed": "L'app LM Studio non è stata trovata su questo Mac. Scarica LM Studio e ricontrolla.",
     "choose_model": "Scegli un modello"
   },
   "history_slice10": {

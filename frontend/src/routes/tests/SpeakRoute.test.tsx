@@ -1419,6 +1419,7 @@ describe("Speak route", () => {
     expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible();
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
     expect(await screen.findByTestId("speak.readiness_changed")).toHaveTextContent("Ollama isn't running at localhost:11434.");
+    expect(screen.getByTestId("speak.readiness_changed")).not.toHaveTextContent("Make sure the app service is running");
     expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("your take is preserved");
     const chooseProvider = screen.getByRole("button", { name: "Choose another provider" });
     expect(chooseProvider).toBeDisabled();

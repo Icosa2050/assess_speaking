@@ -37,7 +37,7 @@ export const LocalProviderRecovery = ({ row, translate, onNavigateToSetup, navig
   }, [provider, queryClient]);
 
   useEffect(() => {
-    if (!provider || row.status === "ready") return;
+    if (!provider || !unavailable) return;
     const bridge = readDesktopRuntimeBridge();
     let active = true;
     if (!bridge.localProviderAppAvailable || !bridge.launchLocalProviderApp) {
@@ -48,7 +48,7 @@ export const LocalProviderRecovery = ({ row, translate, onNavigateToSetup, navig
       if (active) setInstalled(value === true);
     }).catch(() => { if (active) setInstalled(false); });
     return () => { active = false; };
-  }, [provider, row.status]);
+  }, [provider, unavailable]);
 
   useEffect(() => {
     if (!unavailable || !element.current || typeof IntersectionObserver === "undefined") return;
@@ -90,13 +90,13 @@ export const LocalProviderRecovery = ({ row, translate, onNavigateToSetup, navig
   const linkClass = [controls.button, controls.primary, controls.small].join(" ");
   return (
     <div ref={element} style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }} data-testid="local-provider-recovery">
-      {installed === false && readDesktopRuntimeBridge().localProviderAppAvailable ? (
+      {unavailable && installed === false && readDesktopRuntimeBridge().localProviderAppAvailable ? (
         <p role="status" style={{ flexBasis: "100%", margin: 0 }}>{translate(provider === "ollama" ? "first_run.ollama_not_installed" : "first_run.lmstudio_not_installed")}</p>
       ) : null}
       {unavailable && installed && ["local_service_not_running", "local_service_unreachable"].includes(row.reason || "") ? (
         <Button size="small" variant="primary" onClick={() => void launch()}>{translate(provider === "ollama" ? "first_run.start_ollama" : "first_run.start_lmstudio")}</Button>
       ) : null}
-      {installed === false ? (
+      {unavailable && installed === false ? (
         readDesktopRuntimeBridge().openLocalProviderDownload
           ? <Button size="small" variant="primary" onClick={getApp}>{getLabel}</Button>
           : <a className={linkClass} href={provider === "ollama" ? OLLAMA_DOWNLOAD_URL : LM_STUDIO_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">{getLabel}</a>

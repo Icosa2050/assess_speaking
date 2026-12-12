@@ -959,7 +959,7 @@ export const SpeakRoute = () => {
         <div data-testid="speak.readiness_changed">
           <StatusBanner title={translate("first_run.readiness_changed_title")} tone="warning">
             <p>{blockedReadinessCheck ? readinessRowDetail(blockedReadinessCheck, translate) : translate("first_run.readiness_backend_unavailable")}</p>
-            <p>{translate(blockedReadinessCheck?.rescueKey ?? "first_run.readiness_retry_backend")}</p>
+            {!blockedReadinessCheck?.localProvider ? <p>{translate(blockedReadinessCheck?.rescueKey ?? "first_run.readiness_retry_backend")}</p> : null}
             <p>{translate("first_run.readiness_changed_body")}</p>
             <Button onClick={() => void readinessQuery.refetch()}>{translate("first_run.check_readiness")}</Button>
             {blockedReadinessCheck ? <LocalProviderRecovery row={blockedReadinessCheck} translate={translate}
