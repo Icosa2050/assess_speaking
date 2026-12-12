@@ -1417,15 +1417,52 @@ describe("Speak route", () => {
     await screen.findByRole("button", { name: "Stop recording" });
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
 
-    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable", "unavailable"));
+    const failedReadiness = readinessWith("ai_tutor", "local_service_unreachable", "unavailable");
+    failedReadiness.checks[1] = { ...failedReadiness.checks[1], detail_args: { provider: "ollama", address: "localhost:11434", connection_scope: "local" } };
+    mockedGetReadiness.mockResolvedValue(failedReadiness);
     await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
 
     expect(queryClient.getQueryState(queryKeys.readiness)?.status).toBe("success");
     expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
     expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible();
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
-    expect(await screen.findByTestId("speak.readiness_changed")).toHaveTextContent("The local tutor service cannot be reached.");
+    expect(await screen.findByTestId("speak.readiness_changed")).toHaveTextContent("Ollama isn't running at localhost:11434.");
+    expect(screen.getByTestId("speak.readiness_changed")).not.toHaveTextContent("Make sure the app service is running");
     expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("your take is preserved");
+    const chooseProvider = screen.getByRole("button", { name: "Choose another provider" });
+    expect(chooseProvider).toBeDisabled();
+    fireEvent.click(chooseProvider);
+    expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
+    expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
+  });
+
+  it("confirms before leaving a take that failed to save locally", async () => {
+    const adapter = draftAdapterFixture();
+    adapter.saveTake.mockRejectedValue(new Error("Disk unavailable"));
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 32 }); });
+    const { queryClient } = renderWithProviders(<AppFrame />, {
+      initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter,
+    });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Could not save locally"));
+
+    const failedReadiness = readinessWith("ai_tutor", "local_service_unreachable", "unavailable");
+    failedReadiness.checks[1] = { ...failedReadiness.checks[1], detail_args: { provider: "ollama", address: "localhost:11434", connection_scope: "local" } };
+    mockedGetReadiness.mockResolvedValue(failedReadiness);
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+
+    const chooseProvider = await screen.findByRole("button", { name: "Choose another provider" });
+    expect(chooseProvider).toBeEnabled();
+    fireEvent.click(chooseProvider);
+    expect(await screen.findByTestId("local-confirm-cancel")).toBeVisible();
+    expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "attempt.wav");
+    fireEvent.click(screen.getByTestId("local-confirm-cancel"));
+    fireEvent.click(chooseProvider);
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
+    await waitFor(() => expect(screen.queryByTestId("speak.recording_panel")).not.toBeInTheDocument());
+    expect(screen.getByTestId("runtime_setup.local_path")).toBeVisible();
   });
 
   it("preserves an attached take and blocks submission until readiness recovers", async () => {
@@ -1446,7 +1483,7 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
     expect(screen.getByRole("button", { name: "Remove recording" })).toBeVisible();
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeDisabled());
-    expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("Start the local tutor app");
+    expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("Start the selected provider app");
     expect(screen.getByTestId("speak.readiness_changed")).not.toHaveTextContent("The selected speech model is not cached.");
 
     mockedGetReadiness.mockResolvedValue(readyReadiness);
