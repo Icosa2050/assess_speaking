@@ -34,6 +34,8 @@ export type FrozenApiRoute =
   | `/v1/runtime/settings/connections/${string}/default`
   | `/v1/runtime/whisper-models/${string}`
   | `/v1/runtime/whisper-models/${string}/download`
+  | "/v1/runtime/ollama-model"
+  | "/v1/runtime/ollama-model/pull"
   | "/v1/maintenance/storage"
   | "/v1/maintenance/cleanup"
   | "/v1/support-bundles"
@@ -75,7 +77,9 @@ export interface ReadinessCheck {
   state: "available" | "needs_setup" | "unavailable";
   blocking: boolean;
   reason: "available" | "not_configured" | "credential_missing" | "local_service_unreachable" |
-    "model_not_cached" | "model_unavailable" | "media_decoder_missing" | "storage_not_writable";
+    "local_service_not_running" | "local_service_timeout" | "local_service_http_error" |
+    "local_service_unexpected_answer" | "model_not_selected" | "model_not_cached" |
+    "model_unavailable" | "media_decoder_missing" | "storage_not_writable";
   detail_args: Record<string, string>;
 }
 
@@ -182,6 +186,11 @@ export interface WhisperModelDownloadState {
   error: ErrorResponse | null;
   started_at: string | null;
   updated_at: string | null;
+}
+
+export interface OllamaModelPullResponse {
+  model: "qwen3.5:4b";
+  download: WhisperModelDownloadState | null;
 }
 
 export interface WhisperModelStatusResponse {

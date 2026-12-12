@@ -4,13 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 
 import { PracticeBriefCard } from "@/components/setup/PracticeBriefCard";
 import { FirstRunPreview } from "@/components/setup/FirstRunPreview";
+import { LocalProviderRecovery } from "@/components/setup/LocalProviderRecovery";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { ThemeForm, type SessionSetupStep } from "@/components/setup/ThemeForm";
 import { apiClient } from "@/lib/api/client";
 import type { HistoryRow } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
-import { buildSetupReadinessRows, canEnterSpeak, canRecord, isCoreSetupReadinessKey } from "@/lib/setup/readiness";
+import { buildSetupReadinessRows, canEnterSpeak, canRecord, isCoreSetupReadinessKey, readinessRowDetail } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
 import { initialPracticeLanguage, rememberPracticeLanguage } from "@/lib/setup/practiceLanguagePreference";
 import {
@@ -243,13 +244,14 @@ const SessionSetupContent = () => {
   }).filter((row) => isCoreSetupReadinessKey(row.key));
   const readyToRecord = canRecord(requiredChecks);
   const canContinueToSpeak = canEnterSpeak(requiredChecks);
+  const blockedTutor = requiredChecks.find((row) => row.key === "ai_tutor" && row.status !== "ready");
   const primaryActionLabel = canContinueToSpeak
     ? translate("setup.start_speaking")
     : translate("setup.save_and_setup_device");
   const runtimeCalloutTitle = translate(readyToRecord
     ? "setup.runtime_ready_title"
     : canContinueToSpeak ? "first_run.continue_to_speak_title" : "setup.runtime_setup_needed_title");
-  const runtimeCalloutBody = translate(readyToRecord
+  const runtimeCalloutBody = blockedTutor?.localProvider ? readinessRowDetail(blockedTutor, translate) : translate(readyToRecord
     ? "setup.runtime_ready_body"
     : canContinueToSpeak ? "first_run.continue_to_speak_body" : "setup.runtime_setup_needed_body");
 
@@ -522,6 +524,7 @@ const SessionSetupContent = () => {
         resolvedThemeLabel={resolvedThemeLabel}
         runtimeCalloutBody={runtimeCalloutBody}
         runtimeCalloutTitle={runtimeCalloutTitle}
+        runtimeRecovery={blockedTutor ? <LocalProviderRecovery row={blockedTutor} translate={translate} /> : undefined}
         selectionDetails={[
           {
             label: translate("setup.speaker_id"),

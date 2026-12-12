@@ -1,0 +1,83 @@
+"""The recommended Ollama model downloads only through a loopback API."""
+
+import io
+import json
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app_backend.app import create_app
+from app_backend.config import build_backend_runtime_config
+from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, _NoRedirect, local_ollama_pull_url, pull_ollama_model
+
+
+@pytest.mark.parametrize("candidate,expected", [
+    ("http://localhost:11434", "http://localhost:11434/api/pull"),
+    ("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/api/pull"),
+    ("http://[::1]:11434/api", "http://[::1]:11434/api/pull"),
+])
+def test_local_pull_url_accepts_loopback_base_variants(candidate, expected):
+    assert local_ollama_pull_url(candidate) == expected
+
+
+@pytest.mark.parametrize("candidate", [
+    "https://localhost:11434", "http://example.test:11434", "http://user:secret@localhost:11434",
+    "http://localhost:bad-port", "http://localhost:11434?token=secret",
+])
+def test_local_pull_url_rejects_nonlocal_or_credential_bearing_addresses(candidate):
+    with pytest.raises(ValueError):
+        local_ollama_pull_url(candidate)
+
+
+def test_pull_posts_fixed_model_and_reports_stream_progress():
+    stream = io.BytesIO(b'{"status":"pulling","total":100,"completed":40}\n{"status":"verifying"}\n{"status":"success","total":100,"completed":100}\n')
+    updates = []
+    with patch("app_backend.ollama_pulls._open_local_request", return_value=stream) as open_url:
+        pull_ollama_model(RECOMMENDED_OLLAMA_MODEL, base_url="http://localhost:11434/v1", progress_callback=updates.append)
+    request = open_url.call_args.args[0]
+    assert request.full_url == "http://localhost:11434/api/pull"
+    assert json.loads(request.data) == {"name": RECOMMENDED_OLLAMA_MODEL, "stream": True}
+    assert updates[1] == {"stage": "downloading"}
+    assert updates[-1] == {"stage": "downloading", "total_bytes": 100, "downloaded_bytes": 100}
+
+
+def test_pull_hides_provider_error_text():
+    stream = io.BytesIO(b'{"error":"private-token@localhost:11434"}\n')
+    with patch("app_backend.ollama_pulls._open_local_request", return_value=stream):
+        with pytest.raises(RuntimeError) as caught:
+            pull_ollama_model(RECOMMENDED_OLLAMA_MODEL, base_url="http://localhost:11434", progress_callback=lambda _event: None)
+    assert "private-token" not in str(caught.value)
+
+
+def test_pull_hides_malformed_provider_response():
+    stream = io.BytesIO(b"\xffprivate-token\n")
+    with patch("app_backend.ollama_pulls._open_local_request", return_value=stream):
+        with pytest.raises(RuntimeError) as caught:
+            pull_ollama_model(RECOMMENDED_OLLAMA_MODEL, base_url="http://localhost:11434", progress_callback=lambda _event: None)
+    assert str(caught.value) == "Ollama could not download the model. Start Ollama and try again."
+
+
+def test_pull_never_follows_local_server_redirect():
+    assert _NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://example.test/secret") is None
+
+
+def test_pull_route_starts_job_and_reports_completion(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOSTAVO_HOME", str(tmp_path / "app"))
+    monkeypatch.setenv("VOSTAVO_CACHE_HOME", str(tmp_path / "cache"))
+    config = build_backend_runtime_config(app_data_dir=tmp_path / "app", cache_dir=tmp_path / "cache", port=8766)
+    app = create_app(config)
+    seen = []
+    def fake_pull(model, *, base_url, progress_callback):
+        seen.append((model, base_url))
+        progress_callback({"stage": "downloading", "total_bytes": 100, "downloaded_bytes": 100})
+    with patch("app_backend.app.pull_ollama_model", side_effect=fake_pull):
+        with TestClient(app) as client:
+            started = client.post("/v1/runtime/ollama-model/pull")
+            assert started.status_code == 202
+            assert app.state.ollama_downloads.wait(RECOMMENDED_OLLAMA_MODEL, timeout=2)
+            status = client.get("/v1/runtime/ollama-model")
+            assert status.status_code == 200
+            assert status.json()["download"]["status"] == "completed"
+            assert status.json()["download"]["progress"] == 1.0
+    assert seen == [(RECOMMENDED_OLLAMA_MODEL, "http://localhost:11434")]

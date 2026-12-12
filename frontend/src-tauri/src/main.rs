@@ -6,6 +6,73 @@ use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 use tauri::{webview::PageLoadEvent, Manager};
 
+fn local_provider_app(provider: &str) -> Option<(&'static str, &'static str)> {
+    match provider {
+        "ollama" => Some(("Ollama.app", "com.electron.ollama")),
+        "lmstudio" => Some(("LM Studio.app", "LM Studio")),
+        _ => None,
+    }
+}
+
+fn local_provider_download_url(provider: &str) -> Option<&'static str> {
+    match provider {
+        "ollama" => Some("https://ollama.com/download"),
+        "lmstudio" => Some("https://lmstudio.ai/download"),
+        _ => None,
+    }
+}
+
+fn local_provider_installed(provider: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let Some((app_name, _)) = local_provider_app(provider) else { return false; };
+        let system_app = std::path::Path::new("/Applications").join(app_name);
+        let user_app = std::env::var_os("HOME")
+            .map(|home| std::path::PathBuf::from(home).join("Applications").join(app_name));
+        system_app.is_dir() || user_app.is_some_and(|path| path.is_dir())
+    }
+    #[cfg(not(target_os = "macos"))]
+    { let _ = provider; false }
+}
+
+#[tauri::command]
+fn local_provider_app_available(provider: String) -> bool {
+    local_provider_installed(&provider)
+}
+
+#[tauri::command]
+fn launch_local_provider_app(provider: String) -> Result<(), String> {
+    let Some((_, open_target)) = local_provider_app(&provider) else {
+        return Err("Unsupported local provider".into());
+    };
+    if !local_provider_installed(&provider) {
+        return Err("Provider app is not installed".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut command = std::process::Command::new("/usr/bin/open");
+        if provider == "ollama" { command.args(["-b", open_target]); }
+        else { command.args(["-a", open_target]); }
+        command.spawn().map_err(|_| "Provider app could not be opened".to_string())?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    { let _ = open_target; Err("Provider app is only available on macOS".into()) }
+}
+
+#[tauri::command]
+fn open_local_provider_download(provider: String) -> Result<(), String> {
+    let url = local_provider_download_url(&provider).ok_or("Unsupported local provider")?;
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/open").arg(url).spawn()
+            .map_err(|_| "Download page could not be opened".to_string())?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    { let _ = url; Err("Download page is only available on macOS".into()) }
+}
+
 fn validate_draft_confirmation(label: &str, message: &str) -> Result<(), String> {
     if label != "main"
         || message.is_empty()
@@ -72,7 +139,7 @@ const DRAFT_BRIDGE_JS: &str = r#"({
 })"#;
 
 fn bridge(runtime: &desktop::Runtime) -> String {
-    format!("window.__VOSTAVO_DESKTOP__ = Object.freeze(Object.assign({{}}, {}, {{ confirmDraft: (message) => window.__TAURI_INTERNALS__.invoke(\"confirm_draft_action\", {{ message }}), saveLearnerBackup: (backupId) => window.__TAURI_INTERNALS__.invoke(\"save_learner_backup\", {{ backupId }}), draftSupportEmail: (bundleId, recipient) => window.__TAURI_INTERNALS__.invoke(\"draft_support_email\", {{ bundleId, recipient }}), saveSupportBundle: (bundleId) => window.__TAURI_INTERNALS__.invoke(\"save_support_bundle\", {{ bundleId }}), draftStore: Object.freeze({}) }}));", serde_json::json!({
+    format!("window.__VOSTAVO_DESKTOP__ = Object.freeze(Object.assign({{}}, {}, {{ confirmDraft: (message) => window.__TAURI_INTERNALS__.invoke(\"confirm_draft_action\", {{ message }}), localProviderAppAvailable: (provider) => window.__TAURI_INTERNALS__.invoke(\"local_provider_app_available\", {{ provider }}), launchLocalProviderApp: (provider) => window.__TAURI_INTERNALS__.invoke(\"launch_local_provider_app\", {{ provider }}), openLocalProviderDownload: (provider) => window.__TAURI_INTERNALS__.invoke(\"open_local_provider_download\", {{ provider }}), saveLearnerBackup: (backupId) => window.__TAURI_INTERNALS__.invoke(\"save_learner_backup\", {{ backupId }}), draftSupportEmail: (bundleId, recipient) => window.__TAURI_INTERNALS__.invoke(\"draft_support_email\", {{ bundleId, recipient }}), saveSupportBundle: (bundleId) => window.__TAURI_INTERNALS__.invoke(\"save_support_bundle\", {{ bundleId }}), draftStore: Object.freeze({}) }}));", serde_json::json!({
         "apiBaseUrl": runtime.api_base_url, "sessionToken": runtime.session_token,
         "mediaToken": runtime.media_token,
         "deploymentMode": "local", "launchMode": runtime.launch_mode,
@@ -100,7 +167,7 @@ fn main() {
     #[cfg(target_os = "macos")]
     context.set_default_window_icon(None);
     let app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![confirm_draft_action, support::save_support_bundle, support::save_learner_backup, support::draft_support_email,
+        .invoke_handler(tauri::generate_handler![confirm_draft_action, local_provider_app_available, launch_local_provider_app, open_local_provider_download, support::save_support_bundle, support::save_learner_backup, support::draft_support_email,
             draft_store::draft_list, draft_store::draft_recovery_ids, draft_store::draft_save_setup, draft_store::draft_replace_setup, draft_store::draft_detach_retry, draft_store::draft_import_legacy_brief, draft_store::draft_begin_take,
             draft_store::draft_write_take_chunk, draft_store::draft_abort_take, draft_store::draft_abort_take_for_draft, draft_store::draft_finish_take, draft_store::draft_load_take_chunk,
             draft_store::draft_mark_submission, draft_store::draft_discard, draft_store::draft_expire])
@@ -194,6 +261,18 @@ mod tests {
         assert!(validate_draft_confirmation("main", &"a".repeat(16_385)).is_err());
         assert!(validate_draft_confirmation("main", "Unexpected\0byte").is_err());
         assert!(validate_draft_confirmation("main", "Two\nlines").is_ok());
+    }
+
+    #[test]
+    fn local_provider_launcher_has_a_fixed_allow_list() {
+        assert_eq!(local_provider_app("ollama"), Some(("Ollama.app", "com.electron.ollama")));
+        assert_eq!(local_provider_app("lmstudio"), Some(("LM Studio.app", "LM Studio")));
+        for value in ["", "openrouter", "../../Other.app", "Ollama.app", "ollama; touch /tmp/x"] {
+            assert_eq!(local_provider_app(value), None);
+            assert_eq!(local_provider_download_url(value), None);
+        }
+        assert_eq!(local_provider_download_url("ollama"), Some("https://ollama.com/download"));
+        assert_eq!(local_provider_download_url("lmstudio"), Some("https://lmstudio.ai/download"));
     }
 
     #[test]

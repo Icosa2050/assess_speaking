@@ -192,8 +192,13 @@ export const SetupRoute = () => {
   const returningToSettings = navigation?.returnTo === "/settings";
   const requestedConnectionId = returningToSettings ? navigation?.connectionId || "__new__" : null;
   useEffect(() => {
-    if (hash === "#runtime-setup-microphone" || hash === "#runtime-setup-cloud") {
+    if (hash === "#runtime-setup-microphone" || hash === "#runtime-setup-cloud" || hash === "#runtime-setup-connection") {
       document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
+    }
+    if (hash === "#runtime-setup-model") {
+      const model = document.querySelector<HTMLElement>('[data-testid="runtime_connection.model"]');
+      model?.scrollIntoView?.({ block: "center" });
+      model?.focus();
     }
   }, [hash]);
   const queryClient = useQueryClient();

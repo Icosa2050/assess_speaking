@@ -12,6 +12,10 @@ export type SetupReadinessRow = {
   disabled: boolean;
   key: SetupReadinessKey;
   rescueKey?: string;
+  address?: string;
+  model?: string;
+  localProvider?: "ollama" | "lmstudio";
+  reason?: ReadinessCheck["reason"];
   status: SetupReadinessStatus;
   titleKey: string;
 };
@@ -23,6 +27,14 @@ export type SetupReadinessInput = {
   microphoneStatus?: MicrophoneStatus;
   microphoneSetupPassed?: boolean;
 };
+
+export const readinessRowDetail = (
+  row: SetupReadinessRow,
+  translate: (key: string, vars?: Record<string, string | number>) => string,
+): string => translate(row.detailKey, {
+  address: row.address || translate("first_run.configured_address"),
+  model: row.model || translate("first_run.selected_model"),
+});
 
 export type SetupReadinessActionTarget =
   | { kind: "route"; value: "/session-setup" }
@@ -59,6 +71,11 @@ const reasonCopy: Record<ReadinessCheck["reason"], { detail: string; rescue?: st
   not_configured: { detail: "first_run.readiness_not_configured", rescue: "first_run.readiness_configure" },
   credential_missing: { detail: "first_run.readiness_credential_missing", rescue: "first_run.readiness_add_credential" },
   local_service_unreachable: { detail: "first_run.readiness_service_unreachable", rescue: "first_run.readiness_start_service" },
+  local_service_not_running: { detail: "first_run.readiness_service_unreachable" },
+  local_service_timeout: { detail: "first_run.readiness_service_unreachable" },
+  local_service_http_error: { detail: "first_run.readiness_service_unreachable" },
+  local_service_unexpected_answer: { detail: "first_run.readiness_service_unreachable" },
+  model_not_selected: { detail: "first_run.readiness_model_not_selected", rescue: "first_run.readiness_select_model" },
   model_not_cached: { detail: "first_run.readiness_model_not_cached", rescue: "first_run.readiness_download_model" },
   model_unavailable: { detail: "first_run.readiness_model_unavailable", rescue: "first_run.readiness_select_model" },
   media_decoder_missing: { detail: "first_run.readiness_media_missing", rescue: "first_run.readiness_install_media" },
@@ -106,15 +123,24 @@ export const buildSetupReadinessRows = ({
       : !readiness && readinessError ? "unavailable"
         : check?.state === "available" ? "ready" : "setup";
     const copy = check ? reasonCopy[check.reason] : undefined;
+    const localProvider = key === "ai_tutor" && ["ollama", "lmstudio"].includes(check?.detail_args.provider || "")
+      ? check?.detail_args.provider as "ollama" | "lmstudio" : undefined;
+    const localFailure = localProvider && check?.reason.startsWith("local_service_");
+    const localModelIssue = localProvider && (check?.reason === "model_not_selected" || check?.reason === "model_unavailable");
     return {
       key, status,
+      address: localProvider ? check?.detail_args.address : undefined,
+      model: localProvider ? check?.detail_args.model : undefined,
+      localProvider, reason: check?.reason,
       backendReady, blocking: check?.blocking ?? true,
       titleKey: meta.title,
       detailKey: status === "ready" ? cloudSpeech ? "first_run.cloud_speech_ready" : meta.ready : status === "loading"
         ? "runtime_setup.setup_guide_loading" : status === "unavailable"
-          ? "first_run.readiness_backend_unavailable" : cloudSpeech
-            ? "first_run.cloud_speech_missing" : copy?.detail || "first_run.readiness_not_configured",
-      rescueKey: status === "setup" ? cloudSpeech
+          ? "first_run.readiness_backend_unavailable" : localFailure
+            ? `first_run.readiness_${localProvider}_${check?.reason === "local_service_unreachable" ? "not_running" : check?.reason.replace("local_service_", "")}`
+            : localModelIssue ? `first_run.readiness_${localProvider}_${check?.reason}`
+            : cloudSpeech ? "first_run.cloud_speech_missing" : copy?.detail || "first_run.readiness_not_configured",
+      rescueKey: status === "setup" ? (localFailure || localModelIssue) ? undefined : cloudSpeech
         ? "first_run.rescue_cloud_speech" : copy?.rescue || "first_run.readiness_configure"
         : status === "unavailable" ? "first_run.readiness_retry_backend" : undefined,
       actionKey: cloudSpeech ? status === "ready"

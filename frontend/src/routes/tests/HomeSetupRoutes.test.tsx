@@ -29,6 +29,8 @@ vi.mock("@/lib/api/client", () => ({
     getRuntimeSettings: vi.fn(),
     getWhisperModelStatus: vi.fn(),
     postWhisperModelDownload: vi.fn(),
+    getOllamaModelPullStatus: vi.fn().mockResolvedValue({ model: "qwen3.5:4b", download: null }),
+    postOllamaModelPull: vi.fn(),
     postRuntimeSettingsTestConnection: vi.fn(),
     putRuntimeSettings: vi.fn(),
   },
@@ -361,7 +363,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByRole("heading", { name: "2 things left before you can record" })).toBeVisible();
     const items = within(screen.getByTestId("home.missing_checks")).getAllByRole("listitem");
     expect(items.map(item => item.querySelector("strong")?.textContent)).toEqual(["AI tutor", "Microphone"]);
-    expect(items[0]).toHaveTextContent("The local tutor service cannot be reached.");
+    expect(items[0]).toHaveTextContent("Ollama or LM Studio is not reachable at its configured address.");
     const meter = screen.getByRole("progressbar", { name: "Practice readiness" });
     expect(meter).toHaveAttribute("aria-valuetext", "Still needed: AI tutor and Microphone");
     expect(screen.queryByText(/checks ready/)).not.toBeInTheDocument();
@@ -839,7 +841,8 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Get Ollama" })).toHaveAttribute("href", "https://ollama.com/download");
     expect(screen.getByRole("link", { name: "Get LM Studio" })).toHaveAttribute("href", "https://lmstudio.ai/download");
-    expect(screen.getByTestId("runtime_setup.tutor_app.command")).toHaveTextContent("ollama pull qwen3.5:4b");
+    expect(await screen.findByRole("button", { name: "Download recommended Ollama model" })).toBeVisible();
+    expect(screen.getByTestId("runtime_setup.tutor_app")).not.toHaveTextContent("Terminal");
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
   });

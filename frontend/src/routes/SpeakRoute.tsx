@@ -26,8 +26,9 @@ import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { sameDraftAttempt } from "@/lib/state/draftStore";
 import { hasFirstTakeMilestone, recordFirstTakeMilestone } from "@/lib/history/firstTakeMilestone";
 import { StatusBanner } from "@/components/ui/StatusBanner";
+import { LocalProviderRecovery } from "@/components/setup/LocalProviderRecovery";
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
-import { buildSetupReadinessRows, canEnterSpeak, isBlockingSetupReadinessRow } from "@/lib/setup/readiness";
+import { buildSetupReadinessRows, canEnterSpeak, isBlockingSetupReadinessRow, readinessRowDetail } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
 import {
   selectAssessmentLifecycleState,
@@ -945,10 +946,11 @@ export const SpeakRoute = () => {
       {readinessBlocked && ownsTake ? (
         <div data-testid="speak.readiness_changed">
           <StatusBanner title={translate("first_run.readiness_changed_title")} tone="warning">
-            <p>{translate(blockedReadinessCheck?.detailKey ?? "first_run.readiness_backend_unavailable")}</p>
+            <p>{blockedReadinessCheck ? readinessRowDetail(blockedReadinessCheck, translate) : translate("first_run.readiness_backend_unavailable")}</p>
             <p>{translate(blockedReadinessCheck?.rescueKey ?? "first_run.readiness_retry_backend")}</p>
             <p>{translate("first_run.readiness_changed_body")}</p>
             <Button onClick={() => void readinessQuery.refetch()}>{translate("first_run.check_readiness")}</Button>
+            {blockedReadinessCheck ? <LocalProviderRecovery row={blockedReadinessCheck} translate={translate} /> : null}
           </StatusBanner>
         </div>
       ) : null}
