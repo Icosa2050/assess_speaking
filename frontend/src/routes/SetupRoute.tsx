@@ -204,6 +204,7 @@ export const SetupRoute = () => {
   const setActiveConnectionId = useAppStore((state) => state.setActiveConnectionId);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
   const setSetupComplete = useAppStore((state) => state.setSetupComplete);
+  const setupComplete = useAppStore((state) => state.preferences.setupComplete);
 
   const translate = createTranslator(locale);
   const microphoneTest = useMicrophoneTest();
@@ -498,10 +499,12 @@ export const SetupRoute = () => {
       !connection.api_key &&
       !clearSavedSecret,
     );
-    // A save counts as working setup when this draft passed a test, or readiness
-    // already confirms this unchanged active connection.
+    // A save counts as working setup when this draft passed a test, or previously
+    // completed setup and readiness still confirm this unchanged active connection.
     const unchangedWorkingConnection = Boolean(
-      unchangedConnection && aiTutorReady && editingConnection?.connection_id === activeConnection?.connection_id,
+      unchangedConnection && setupComplete && aiTutorReady &&
+      editingConnection?.last_test_status !== "failed" &&
+      editingConnection?.connection_id === activeConnection?.connection_id,
     );
     // A test that used the saved key no longer counts once that key is being removed.
     const credentialRemoved = clearSavedSecret && !connection.api_key;
@@ -521,7 +524,9 @@ export const SetupRoute = () => {
         ...testMetadata,
         connection,
       });
-      setLastTest(null);
+      // Keep a failed test of this saved configuration authoritative on later
+      // saves, even when cloud readiness only confirms that a key exists.
+      if (!(unchangedConnection && matchingTest && !matchingTest.passed)) setLastTest(null);
       const savedConnectionId = connection.connection_id || response.active_connection_id;
       const { restored, restoreFailed } = await restorePreviousActiveConnection(response.active_connection_id);
       setActiveConnectionId(restored?.active_connection_id || response.active_connection_id);
