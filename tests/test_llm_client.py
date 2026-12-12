@@ -37,18 +37,39 @@ VALID_JSON = """
 class LlmClientTests(unittest.TestCase):
     @mock.patch("assessment_runtime.llm_client._post_json")
     def test_ollama_requests_bounded_json_without_thinking(self, mock_post):
-        mock_post.return_value = {"choices": [{"message": {"content": VALID_JSON}}]}
+        mock_post.return_value = {"message": {"content": VALID_JSON}, "done": True, "done_reason": "stop"}
         rubric, _raw = llm_client.generate_rubric(
             provider="ollama", model="qwen3.5:4b", prompt="rubric", timeout_sec=12,
         )
         self.assertEqual(rubric.overall, 4)
         url, payload, _headers, timeout = mock_post.call_args.args
-        self.assertEqual(url, "http://localhost:11434/v1/chat/completions")
+        self.assertEqual(url, "http://localhost:11434/api/chat")
         self.assertEqual(timeout, 12)
-        self.assertEqual(payload["reasoning_effort"], "none")
-        self.assertEqual(payload["response_format"]["type"], "json_schema")
+        self.assertIs(payload["think"], False)
+        self.assertIs(payload["stream"], False)
+        self.assertEqual(payload["format"], llm_client.generation_json_schema("rubric"))
         self.assertNotIn("provider", payload)
-        self.assertEqual(payload["max_tokens"], 4096)
+        self.assertEqual(payload["options"], {"temperature": 0.2, "num_ctx": 8192, "num_predict": 2048})
+
+    def test_extract_json_object_ignores_think_block_before_json(self):
+        payload = llm_client.extract_json_object('<think>{"wrong": true}</think>\n{"overall": 4}')
+        self.assertEqual(payload, {"overall": 4})
+
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_remote_ollama_keeps_compatible_chat_path(self, mock_post):
+        mock_post.return_value = {"choices": [{"message": {"content": VALID_JSON}}]}
+        llm_client._chat_completion("ollama", "model", "prompt", 12, None,
+                                    base_url="https://ollama.example/v1", require_json_object=True)
+        url, payload, _headers, _timeout = mock_post.call_args.args
+        self.assertEqual(url, "https://ollama.example/v1/chat/completions")
+        self.assertEqual(payload["reasoning_effort"], "none")
+        self.assertNotIn("think", payload)
+
+    def test_native_ollama_rejects_truncated_response(self):
+        for result in ({"message": {"content": "{}"}, "done_reason": "length"},
+                       {"message": {"content": "{}"}, "done": False}):
+            with self.assertRaisesRegex(LLMClientError, "truncated"):
+                llm_client._extract_ollama_native_text(result)
 
     def test_extract_json_object_accepts_dict_input(self):
         payload = {"overall": 4}

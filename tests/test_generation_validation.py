@@ -87,6 +87,41 @@ def test_grounding_repair_can_return_corrected_second_response():
     assert rubric.evidence_quotes == []
 
 
+def test_local_ollama_removes_outer_quote_marks_only_for_real_evidence():
+    payload = rubric_payload()
+    payload["recurring_grammar_errors"] = [{"category": "verb_conjugation_present",
+                                             "explanation": "The verb disagrees with the singular subject.",
+                                             "examples": ['"My sister take the train"']}]
+    payload["evidence_quotes"] = ['"My sister take the train"']
+    transcript = "My sister take the train every morning."
+    with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(payload)):
+        rubric, _ = llm_client.generate_rubric("ollama", "model", "prompt", transcript=transcript,
+                                               max_validation_retries=0)
+    assert rubric.recurring_grammar_errors[0].examples == ["My sister take the train"]
+    assert rubric.evidence_quotes == ["My sister take the train"]
+
+    payload["evidence_quotes"] = ['"invented phrase"']
+    with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(payload)):
+        with pytest.raises(llm_client.LLMSchemaError, match="evidence_quotes"):
+            llm_client.generate_rubric("ollama", "model", "prompt", transcript=transcript,
+                                       max_validation_retries=0)
+
+
+@pytest.mark.parametrize("field", ["evidence_quotes", "recurring_grammar_errors"])
+def test_local_ollama_blank_quote_uses_bounded_validation_retry(field):
+    invalid = rubric_payload()
+    if field == "evidence_quotes":
+        invalid[field] = ["   "]
+    else:
+        invalid[field] = [{"category": "verb_conjugation_present", "explanation": "A claimed error",
+                           "examples": ["   "]}]
+    with mock.patch.object(llm_client, "_chat_completion",
+                           side_effect=[json.dumps(invalid), json.dumps(rubric_payload())]) as chat:
+        rubric, _ = llm_client.generate_rubric("ollama", "model", "prompt", transcript="My sister takes the train.")
+    assert chat.call_count == 2
+    assert rubric.evidence_quotes == []
+
+
 @pytest.mark.parametrize("field", ["next_focus", "next_exercise", "coach_summary"])
 def test_blank_generated_coaching_rejected_but_legacy_payload_loads(field):
     payload = coaching_payload()
@@ -310,7 +345,9 @@ def test_overlapping_repeated_quotes_include_uncertain_last_occurrence():
 
 @pytest.mark.parametrize("provider", ["ollama", "lmstudio", "openai_compatible"])
 def test_cloud_key_is_never_used_for_local_or_compatible_provider(provider):
-    with mock.patch.object(llm_client, "_post_json", return_value={"choices": [{"message": {"content": "OK"}}]}) as post:
+    response = ({"message": {"content": "OK"}, "done": True} if provider == "ollama"
+                else {"choices": [{"message": {"content": "OK"}}]})
+    with mock.patch.object(llm_client, "_post_json", return_value=response) as post:
         llm_client._chat_completion(provider, "model", "prompt", 1, "cloud-placeholder", base_url="http://localhost:1234/v1")
     assert "Authorization" not in post.call_args.args[2]
 
