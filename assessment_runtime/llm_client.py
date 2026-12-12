@@ -411,6 +411,8 @@ def _clean_local_ollama_quotes(payload: dict[str, Any], transcript: str | None) 
 def _complete_local_ollama_fix(fix: CompactFix, transcript: str | None) -> CompactFix:
     if not transcript or fix.better.endswith((".", "!", "?")) or len(fix.better) >= 100:
         return fix
+    if normalize_evidence(fix.better).rstrip(" .!?") == normalize_evidence(fix.you_said).rstrip(" .!?"):
+        return fix
     source = normalize_evidence(transcript)
     quote = normalize_evidence(fix.you_said)
     start = source.find(quote)

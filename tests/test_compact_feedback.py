@@ -65,6 +65,18 @@ def test_local_ollama_does_not_turn_partial_phrase_into_sentence():
     assert compact.fixes == []
 
 
+@pytest.mark.parametrize("you_said", ["I goes to Rome", "I goes to Rome."])
+def test_local_ollama_does_not_add_punctuation_to_unchanged_fix(you_said):
+    data = payload()
+    data["fixes"][0].update(you_said=you_said, better="I goes to Rome")
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=RUBRIC, transcript="I goes to Rome.",
+                                               feedback_language="en", practice_language="en")
+    assert chat.call_count == 1
+    assert compact.fixes == []
+
+
 def test_local_ollama_replaces_acoustic_next_step():
     data = payload()
     data["next_step"] = "Record for 90 seconds and improve your pronunciation."
