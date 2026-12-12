@@ -1195,6 +1195,28 @@ describe("Speak route", () => {
     expect(mockedCreateAssessment).toHaveBeenCalledOnce();
   });
 
+  it.each(["failed", "cancelled"] as const)("retries a %s assessment with no saved take using one new request ID", async (status) => {
+    mockedCreateAssessment.mockResolvedValueOnce({ assessment_id: "asmt-1", status: "queued" })
+      .mockResolvedValueOnce({ assessment_id: "asmt-2", status: "queued" });
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await screen.findByTestId("speak.cancel_assessment");
+    act(() => { queryClient.setQueryData(queryKeys.assessment("asmt-1"), {
+      assessment_id: "asmt-1", status, phase: status, last_phase: "scoring_rubric", progress: 1,
+      error: status === "failed" ? { code: "runtime_error", detail: "provider error" } : null,
+      report_path: null, payload: null, summary: null,
+    }); });
+    await screen.findByTestId("speak.retry_assessment");
+    vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValueOnce({ assessment_id: "asmt-1", status, report_id: null });
+    fireEvent.click(screen.getByTestId("speak.retry_assessment"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(2));
+    expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({ resume_assessment_id: "asmt-1", audio_id: "audio-1" });
+    expect(mockedCreateAssessment.mock.calls[1][0].request_id).not.toBe(mockedCreateAssessment.mock.calls[0][0].request_id);
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+  });
+
   it.each(["upload limits", "upload receipt"])("reports cancellation during %s as upload cancellation", async (phase) => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
     if (phase === "upload limits") vi.mocked(apiClient.getUploadLimits).mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));

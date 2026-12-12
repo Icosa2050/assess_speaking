@@ -776,20 +776,27 @@ export const SpeakRoute = () => {
               const found = await apiClient.getAssessmentByRequest(pending.assessmentRequestId, {
                 audioId: pending.audioId, speakerId: draft.speakerId, sharingFingerprint: sharingQuery.data.fingerprint,
               });
-              setRecordingAssessing({ assessmentId: found.assessment_id, status: found.status, phase: found.status,
-                progress: ["completed", "failed", "cancelled"].includes(found.status) ? 1 : 0, error: "", reportPath: "" });
-              if (found.status === "completed") {
-                const full = await apiClient.getAssessmentStatus(found.assessment_id);
-                const reviewState = full.payload ? toReviewState(full) : null;
-                if (reviewState) updateReview(reviewState);
-                if (receiptDraft?.take && reviewState && found.report_id === reviewState.reportId) {
-                  await draftRecovery.discardActive();
+              if (resumeAssessmentId && ["failed", "cancelled"].includes(found.status)) {
+                // This explicit retry needs a new request ID. The old request
+                // is terminal, while its uploaded audio remains reusable.
+                pending = { ...pending, assessmentRequestId: "", signatureDigest: "" };
+                persistPending();
+              } else {
+                setRecordingAssessing({ assessmentId: found.assessment_id, status: found.status, phase: found.status,
+                  progress: ["completed", "failed", "cancelled"].includes(found.status) ? 1 : 0, error: "", reportPath: "" });
+                if (found.status === "completed") {
+                  const full = await apiClient.getAssessmentStatus(found.assessment_id);
+                  const reviewState = full.payload ? toReviewState(full) : null;
+                  if (reviewState) updateReview(reviewState);
+                  if (receiptDraft?.take && reviewState && found.report_id === reviewState.reportId) {
+                    await draftRecovery.discardActive();
+                  }
+                  if (pendingKey && (!receiptDraft?.take || (reviewState && found.report_id === reviewState.reportId))) {
+                    clearPendingSubmission(pendingKey);
+                  }
                 }
-                if (pendingKey && (!receiptDraft?.take || (reviewState && found.report_id === reviewState.reportId))) {
-                  clearPendingSubmission(pendingKey);
-                }
+                return;
               }
-              return;
             } catch (error) { if (!isAbsentRequest(error)) throw error; }
           }
           if (pending.audioId) {
