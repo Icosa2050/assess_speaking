@@ -21,7 +21,22 @@ class _NoRedirect(request.HTTPRedirectHandler):
 
 
 def _open_local_request(req: request.Request):
-    return request.build_opener(_NoRedirect).open(req, timeout=PULL_READ_TIMEOUT_SECONDS)
+    return request.build_opener(request.ProxyHandler({}), _NoRedirect).open(req, timeout=PULL_READ_TIMEOUT_SECONDS)
+
+
+def _read_update_line(response, deadline: float) -> bytes:
+    line = bytearray()
+    while True:
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Ollama model download timed out")
+        chunk = response.read(1)
+        if not chunk:
+            return bytes(line)
+        line.extend(chunk)
+        if len(line) > 16_384:
+            raise RuntimeError("Ollama returned an unexpected download update")
+        if chunk == b"\n":
+            return bytes(line)
 
 
 def local_ollama_pull_url(base_url: str | None) -> str:
@@ -52,15 +67,13 @@ def pull_ollama_model(
         url = local_ollama_pull_url(base_url)
         payload = json.dumps({"name": model, "stream": True}).encode("utf-8")
         req = request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-        started = time.monotonic()
+        deadline = time.monotonic() + PULL_MAX_SECONDS
         completed = False
         with _open_local_request(req) as response:
-            while time.monotonic() - started < PULL_MAX_SECONDS:
-                line = response.readline(16_385)
+            while time.monotonic() < deadline:
+                line = _read_update_line(response, deadline)
                 if not line:
                     break
-                if len(line) > 16_384:
-                    raise RuntimeError("Ollama returned an unexpected download update")
                 update = json.loads(line)
                 if not isinstance(update, dict) or update.get("error"):
                     raise RuntimeError("Ollama could not download the model")

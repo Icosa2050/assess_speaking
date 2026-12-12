@@ -1440,8 +1440,6 @@ describe("Speak route", () => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValue(new Error("Disk unavailable"));
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 32 }); });
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("confirm", confirm);
     const { queryClient } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter,
     });
@@ -1458,10 +1456,11 @@ describe("Speak route", () => {
     const chooseProvider = await screen.findByRole("button", { name: "Choose another provider" });
     expect(chooseProvider).toBeEnabled();
     fireEvent.click(chooseProvider);
-    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(await screen.findByTestId("local-confirm-cancel")).toBeVisible();
     expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "attempt.wav");
-    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByTestId("local-confirm-cancel"));
     fireEvent.click(chooseProvider);
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     await waitFor(() => expect(screen.queryByTestId("speak.recording_panel")).not.toBeInTheDocument());
     expect(screen.getByTestId("runtime_setup.local_path")).toBeVisible();
   });

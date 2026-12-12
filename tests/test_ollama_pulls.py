@@ -2,6 +2,7 @@
 
 import io
 import json
+from urllib import request
 from threading import Event
 from unittest.mock import patch
 
@@ -10,7 +11,9 @@ from fastapi.testclient import TestClient
 
 from app_backend.app import create_app
 from app_backend.config import build_backend_runtime_config
-from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, _NoRedirect, local_ollama_pull_url, pull_ollama_model
+from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, _NoRedirect, _open_local_request, _read_update_line, local_ollama_pull_url, pull_ollama_model
+from app_core.runtime_providers import runtime_base_url
+from app_core.services import build_provider_connection
 from app_core.runtime_connections import serialize_connections
 from app_core.state import ProviderConnection
 from assessment_runtime.theme_library import save_workspace_prefs
@@ -32,6 +35,36 @@ def test_local_pull_url_accepts_loopback_base_variants(candidate, expected):
 def test_local_pull_url_rejects_nonlocal_or_credential_bearing_addresses(candidate):
     with pytest.raises(ValueError):
         local_ollama_pull_url(candidate)
+
+
+def test_local_pull_ignores_environment_proxy_for_ipv6_loopback():
+    with patch("app_backend.ollama_pulls.request.build_opener") as build_opener:
+        _open_local_request(request.Request("http://[::1]:11434/api/pull"))
+    handlers = build_opener.call_args.args
+    assert any(isinstance(handler, request.ProxyHandler) and handler.proxies == {} for handler in handlers)
+    assert _NoRedirect in handlers
+
+
+def test_trickling_update_cannot_outlive_download_deadline():
+    class TricklingResponse:
+        def __init__(self):
+            self.reads = 0
+
+        def read(self, _size):
+            self.reads += 1
+            return b"x"
+
+    response = TricklingResponse()
+    with patch("app_backend.ollama_pulls.time.monotonic", side_effect=[0.0, 0.1, 0.2, 0.3]):
+        with pytest.raises(RuntimeError, match="timed out"):
+            _read_update_line(response, 0.25)
+    assert response.reads == 3
+
+
+def test_malformed_saved_lm_studio_url_can_load_but_cannot_be_saved_again():
+    assert runtime_base_url("lmstudio", "http://[::1") == "http://[::1"
+    with pytest.raises(ValueError, match="valid local provider address"):
+        build_provider_connection(provider_choice="lmstudio_local", label="LM Studio", model="test-model", base_url="http://[::1")
 
 
 def test_pull_posts_fixed_model_and_reports_stream_progress():

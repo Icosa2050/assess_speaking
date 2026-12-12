@@ -28,7 +28,7 @@ test("stopped Ollama shows recovery actions and automatically rechecks when it s
   await expect(page.getByRole("button", { name: "Choose a practice task" })).toHaveCount(0);
 
   await tutor.getByRole("button", { name: "Check again" }).click();
-  expect(calls).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => calls).toBeGreaterThanOrEqual(2);
   reachable = true;
   await expect(tutor).toHaveAttribute("data-status", "ready", { timeout: 12_000 });
   await expect(page.getByRole("button", { name: "Choose a practice task" })).toBeEnabled();

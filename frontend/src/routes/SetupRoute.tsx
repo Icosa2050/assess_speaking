@@ -202,7 +202,7 @@ export const SetupRoute = () => {
       model?.scrollIntoView?.({ block: "center" });
       model?.focus();
     }
-  }, [hash]);
+  }, [hash, location.key]);
   const queryClient = useQueryClient();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const draft = useAppStore((state) => state.draft);
@@ -594,6 +594,9 @@ export const SetupRoute = () => {
           </li>
           <li>{translate("first_run.prerequisite_microphone")}</li>
         </ol> : null}
+        {!recommendedLocalPath && canPullRecommendedModel ? (
+          <LocalTutorAppHelp translate={translate} canPull pullAddress={activeConnection?.base_url ?? ""} />
+        ) : null}
         <div className={styles.pathActions}>
           <Button variant="primary" onClick={() => void handleInvalidateRuntime()}>
             {translate("first_run.check_again")}

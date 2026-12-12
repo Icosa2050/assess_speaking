@@ -103,8 +103,13 @@ def runtime_base_url(provider: str | None, base_url: str | None) -> str:
     resolved = resolved_base_url(normalized_provider, base_url)
     if normalized_provider == "ollama" and resolved:
         return f"{service_base_url(normalized_provider, resolved)}/v1"
-    if normalized_provider == "lmstudio" and resolved and urlsplit(resolved).path in {"", "/"}:
-        return f"{resolved.rstrip('/')}/v1"
+    if normalized_provider == "lmstudio" and resolved:
+        try:
+            if urlsplit(resolved).path in {"", "/"}:
+                return f"{resolved.rstrip('/')}/v1"
+        except ValueError:
+            # An older saved URL must remain loadable so Setup can correct it.
+            return resolved
     return resolved.rstrip("/")
 
 

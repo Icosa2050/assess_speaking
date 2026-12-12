@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/Button";
 import controls from "@/components/ui/controls.module.css";
@@ -19,7 +19,8 @@ export const LocalProviderRecovery = ({ row, translate, onNavigateToSetup, navig
 }) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const navigateToSetup = (target: string) => onNavigateToSetup ? onNavigateToSetup(target) : navigate(target);
+  const location = useLocation();
+  const navigateToSetup = (target: string) => onNavigateToSetup ? onNavigateToSetup(target) : navigate(target, { state: location.state });
   const element = useRef<HTMLDivElement>(null);
   const rechecks = useRef(0);
   const [visible, setVisible] = useState(true);

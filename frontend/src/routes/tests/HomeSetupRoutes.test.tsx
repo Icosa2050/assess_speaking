@@ -1846,6 +1846,31 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByText("Save the Ollama connection below before downloading its model.")).toBeVisible();
   });
 
+  it("offers the Ollama model download with Groq transcription", async () => {
+    mockedGetReadiness.mockResolvedValue({ ...readyReadiness, checks: readyReadiness.checks.map((check) =>
+      check.key === "speech_recognition" ? { ...check, detail_args: { ...check.detail_args, provider: "groq" } } : check),
+    });
+    mockedGetRuntime.mockResolvedValue({
+      configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1",
+      requires_api_key: false, has_api_key: false,
+    });
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-ollama", asr_provider: "groq",
+      connections: [{
+        connection_id: "conn-ollama", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
+        label: "Ollama local", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1", is_default: true,
+        is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await screen.findByRole("button", { name: "Download recommended Ollama model" });
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.base_url")).toHaveValue("http://127.0.0.1:11555/v1"));
+    await waitFor(() => expect(apiClient.getOllamaModelPullStatus).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download recommended Ollama model" })).toBeEnabled());
+  });
+
   it("keeps Home in setup mode while the saved AI tutor is not reachable", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://localhost:11434/v1",

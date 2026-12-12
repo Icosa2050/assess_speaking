@@ -45,6 +45,7 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
     setStartFailed(false);
     try {
       const response = await apiClient.postOllamaModelPull();
+      await queryClient.cancelQueries({ queryKey: pullQueryKey });
       queryClient.setQueryData(pullQueryKey, response);
     } catch {
       setStartFailed(true);
@@ -87,6 +88,7 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
       {download?.status === "failed" || startFailed ? <p role="alert">{translate("first_run.tutor_app_pull_failed")}</p> : null}
       {downloadPageFailed ? <p role="alert">{translate("first_run.provider_download_failed")}</p> : null}
       {canPull && pull.isError ? <p role="status">{translate("first_run.tutor_app_pull_unavailable")}</p> : null}
+      {canPull && pull.isError ? <Button size="small" onClick={() => void pull.refetch()}>{translate("first_run.check_again")}</Button> : null}
     </div>
   );
 };

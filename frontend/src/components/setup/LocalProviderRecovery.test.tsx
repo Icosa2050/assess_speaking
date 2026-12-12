@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 import type { SetupReadinessRow } from "@/lib/setup/readiness";
 import { LocalProviderRecovery } from "./LocalProviderRecovery";
@@ -47,6 +47,22 @@ it("keeps Start hidden in a browser and opens provider Setup", () => {
   expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Choose another provider" }));
   expect(screen.getByText("Provider Setup")).toBeVisible();
+});
+
+it("keeps the selected connection and return destination during in-page recovery", () => {
+  const StateProbe = () => {
+    const location = useLocation();
+    return <p>{JSON.stringify(location.state)}</p>;
+  };
+  render(<QueryClientProvider client={new QueryClient()}>
+    <MemoryRouter initialEntries={[{ pathname: "/runtime-setup", state: { connectionId: "B", returnTo: "/settings" } }]}>
+      <Routes>
+        <Route path="/runtime-setup" element={<><LocalProviderRecovery row={row} translate={translate} /><StateProbe /></>} />
+      </Routes>
+    </MemoryRouter>
+  </QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Choose another provider" }));
+  expect(screen.getByText('{"connectionId":"B","returnTo":"/settings"}')).toBeVisible();
 });
 
 it("offers Get Ollama when the desktop app is missing", async () => {

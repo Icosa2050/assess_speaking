@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
@@ -152,6 +153,15 @@ def build_provider_connection(
     connection.label = str(label or default_connection_label(provider_choice)).strip() or default_connection_label(provider_choice)
     connection.default_model = str(model).strip()
     sanitized_base_url = sanitize_setup_base_url(provider_choice, base_url)
+    if provider_choice in {"ollama_local", "lmstudio_local"} and sanitized_base_url:
+        try:
+            parsed_url = urlsplit(sanitized_base_url)
+            valid_url = parsed_url.scheme == "http" and bool(parsed_url.hostname) and parsed_url.port is not None
+            valid_url = valid_url and not (parsed_url.username or parsed_url.password or parsed_url.query or parsed_url.fragment)
+        except ValueError:
+            valid_url = False
+        if not valid_url:
+            raise ValueError("Enter a valid local provider address.")
     connection.base_url = str(
         sanitized_base_url or default_setup_base_url(provider_choice) or default_base_url(connection.provider_kind)
     ).strip()

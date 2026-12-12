@@ -84,6 +84,17 @@ describe("LocalTutorAppHelp", () => {
     renderHelp();
     expect(await screen.findByText("This app cannot download the model here. Use Ollama’s model controls or choose another provider.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Download recommended Ollama model" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled();
+  });
+
+  it("recovers after a transient pull-status failure", async () => {
+    vi.mocked(apiClient.getOllamaModelPullStatus)
+      .mockRejectedValueOnce(new Error("temporary failure"))
+      .mockResolvedValue(status(null));
+    renderHelp();
+    fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download recommended Ollama model" })).toBeEnabled());
+    expect(screen.queryByText("temporary failure")).not.toBeInTheDocument();
   });
 
   it("reports a failed Get link without claiming the model download failed", async () => {
