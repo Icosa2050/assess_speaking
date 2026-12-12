@@ -1,9 +1,25 @@
-import { desktopBridge } from "./desktopBridge";
+export type LocalDraftConfirmation = {
+  message: string;
+  returnFocus: HTMLElement | null;
+  resolve: (accepted: boolean) => void;
+};
 
-export const confirmLocalDraft = (message: string): boolean | Promise<boolean> => {
-  if (!desktopBridge.isDesktopRuntime()) return window.confirm(message);
-  const nativeConfirm = desktopBridge.readRuntime().confirmDraft;
-  if (!nativeConfirm) return false;
-  try { return nativeConfirm(message).catch(() => false); }
-  catch { return false; }
+const listeners: Array<(request: LocalDraftConfirmation) => void> = [];
+
+export const registerLocalDraftConfirmation = (listener: (request: LocalDraftConfirmation) => void): (() => void) => {
+  listeners.push(listener);
+  return () => {
+    const index = listeners.indexOf(listener);
+    if (index >= 0) listeners.splice(index, 1);
+  };
+};
+
+export const confirmLocalDraft = (message: string, returnFocus?: HTMLElement): Promise<boolean> => {
+  const listener = listeners.at(-1);
+  if (!listener || !message.trim()) return Promise.resolve(false);
+  return new Promise((resolve) => listener({
+    message,
+    returnFocus: returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null),
+    resolve,
+  }));
 };

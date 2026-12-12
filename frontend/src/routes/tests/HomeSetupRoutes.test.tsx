@@ -1613,6 +1613,106 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
   });
 
+  it("keeps an unchanged ready ChatGPT account working when optional fields are omitted", async () => {
+    const settings = {
+      ui_locale: "en", whisper_model: "small", active_connection_id: "chatgpt-1", asr_provider: "local",
+      connections: [{
+        connection_id: "chatgpt-1", provider_key: "chatgpt", provider_choice: "chatgpt",
+        provider_label: "ChatGPT", label: "ChatGPT", model: "gpt-5.2", base_url: "https://chatgpt.com",
+        is_default: true, is_local: false, requires_api_key: true, has_api_key: true,
+        secret_state: "present", last_test_status: "passed", last_tested_at: "2026-04-30T12:00:00+00:00",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: { persistent: true,
+          models: [{ slug: "gpt-5.2", display_name: "GPT 5.2" }] },
+      }],
+    } as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>;
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "chatgpt", model: "gpt-5.2",
+      base_url: "https://chatgpt.com", requires_api_key: true, has_api_key: true });
+    mockedGetRuntimeSettings.mockResolvedValue(settings);
+    mockedPutRuntimeSettings.mockResolvedValue(settings);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}")));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "chatgpt-1", setupComplete: true } } });
+    const account = await screen.findByRole("region", { name: "ChatGPT" });
+    fireEvent.click(within(account).getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
+    expect(mockedPutRuntimeSettings.mock.calls[0][0]).not.toHaveProperty("last_test_status");
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+    expect(screen.queryByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).not.toBeInTheDocument();
+  });
+
+  it("recovers a previously passed local connection after readiness returns", async () => {
+    const settings = {
+      ui_locale: "en", whisper_model: "small", active_connection_id: "local-1", asr_provider: "local",
+      connections: [{
+        connection_id: "local-1", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama local", label: "Local tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent",
+        last_test_status: "passed", last_tested_at: "2026-04-30T12:00:00+00:00",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    } as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>;
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue(settings);
+    mockedPutRuntimeSettings.mockResolvedValue(settings);
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable"));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "local-1", setupComplete: true } } });
+
+    const save = await screen.findByTestId("runtime_connection.save_connection");
+    fireEvent.click(save);
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(false));
+
+    mockedGetReadiness.mockResolvedValue(readyReadiness);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
+    fireEvent.click(save);
+    expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+    expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2);
+    expect(mockedPutRuntimeSettings.mock.calls[1][0]).not.toHaveProperty("last_test_status");
+    expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
+  });
+
+  it("does not reuse a saved-key test after replacing that key and saving again", async () => {
+    let connection = {
+      connection_id: "cloud-1", provider_key: "openrouter", provider_choice: "openrouter",
+      provider_label: "OpenRouter", label: "Cloud", model: "vendor/model:free",
+      base_url: "https://openrouter.ai/api/v1", is_default: true, is_local: false,
+      requires_api_key: true, has_api_key: true, secret_state: "present",
+      last_test_status: "passed", last_tested_at: "2026-04-30T12:00:00+00:00",
+      openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+    } as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>["connections"][number];
+    const settings = () => ({ ui_locale: "en", whisper_model: "small", active_connection_id: "cloud-1",
+      asr_provider: "local", connections: [connection] } as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>);
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: connection.model,
+      base_url: connection.base_url, requires_api_key: true, has_api_key: true });
+    mockedGetRuntimeSettings.mockImplementation(async () => settings());
+    mockedPostRuntimeSettingsTestConnection.mockResolvedValue({ provider: "openrouter",
+      base_url: connection.base_url, service_base_url: "https://openrouter.ai/api", health_endpoint: "https://openrouter.ai/api/v1/models",
+      discovered_models: [connection.model], tested_at: "2026-05-01T12:00:00+00:00", content_preview: "ok" });
+    mockedPutRuntimeSettings.mockImplementation(async (request) => {
+      connection = { ...connection, last_test_status: request.last_test_status ?? "",
+        last_tested_at: request.last_tested_at ?? "" };
+      return settings();
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "cloud-1", setupComplete: true } } });
+    fireEvent.click(await screen.findByRole("button", { name: "Replace saved key" }));
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent("succeeded"));
+    fireEvent.change(screen.getByTestId("runtime_connection.api_key"), { target: { value: "key-b" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(1));
+    expect(mockedPutRuntimeSettings.mock.calls[0][0].last_test_status).toBe("");
+    await waitFor(() => expect(screen.queryByTestId("runtime_connection.api_key")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
+    expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).not.toBe("passed");
+  });
+
   it("blocks invalid OpenRouter referers before saving", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: false,
@@ -1840,7 +1940,7 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("lets a failed test of the active cloud connection beat its ready readiness check", async () => {
-    const savedCloud = {
+    let savedCloud = {
       connection_id: "conn-cloud", provider_key: "openrouter", provider_choice: "openrouter", provider_label: "OpenRouter",
       label: "Cloud tutor", model: "google/gemini-3.1-pro-preview", base_url: "https://openrouter.ai/api/v1",
       is_default: true, is_local: false, requires_api_key: true, has_api_key: true, secret_state: "present" as const,
@@ -1850,15 +1950,18 @@ describe("Home and Runtime Setup routes", () => {
       configured: true, provider: "openrouter", model: savedCloud.model, base_url: savedCloud.base_url,
       requires_api_key: true, has_api_key: true,
     });
-    mockedGetRuntimeSettings.mockResolvedValue({
+    mockedGetRuntimeSettings.mockImplementation(async () => ({
       ui_locale: "en", whisper_model: "small", active_connection_id: "conn-cloud", connections: [savedCloud],
-    });
+    }));
     mockedPostRuntimeSettingsTestConnection.mockRejectedValue(new Error("HTTP 401: invalid api key"));
-    mockedPutRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-cloud", connections: [savedCloud],
+    mockedPutRuntimeSettings.mockImplementation(async (request) => {
+      savedCloud = { ...savedCloud,
+        last_test_status: request.last_test_status ?? savedCloud.last_test_status,
+        last_tested_at: request.last_tested_at ?? savedCloud.last_tested_at };
+      return { ui_locale: "en", whisper_model: "small", active_connection_id: "conn-cloud", connections: [savedCloud] };
     });
 
-    renderWithProviders(<AppFrame />, {
+    const first = renderWithProviders(<AppFrame />, {
       initialEntries: ["/runtime-setup"], locale: "en",
       appState: { preferences: { activeConnectionId: "conn-cloud", setupComplete: true } },
     });
@@ -1870,9 +1973,28 @@ describe("Home and Runtime Setup routes", () => {
       .toHaveTextContent("OpenRouter did not accept the API key. Check the key, then try again."));
 
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
-    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalled());
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(1));
+    expect(mockedPutRuntimeSettings.mock.calls[0][0].last_test_status).toBe("failed");
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
     expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
+    expect(first.store.getState().preferences.setupComplete).toBe(false);
+
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
+    expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).toBe("failed");
+    expect(first.store.getState().preferences.setupComplete).toBe(false);
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+
+    first.unmount();
+    const reopened = renderWithProviders(<AppFrame />, {
+      initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "conn-cloud", setupComplete: true } },
+    });
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.model")).toHaveValue(savedCloud.model));
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(reopened.store.getState().preferences.setupComplete).toBe(false);
   });
 });
 

@@ -497,6 +497,8 @@ class BackendApiTests(unittest.TestCase):
                             "ui_locale": "de",
                             "whisper_model": "large-v3",
                             "clear_saved_secret": False,
+                            "last_test_status": "passed",
+                            "last_tested_at": "2026-04-30T12:00:00+00:00",
                             "connection": {
                                 "connection_id": secondary.connection_id,
                                 "provider_choice": "lmstudio_local",
@@ -520,6 +522,36 @@ class BackendApiTests(unittest.TestCase):
                     self.assertTrue(updated_secondary["is_default"])
                     self.assertEqual(updated_secondary["label"], "Desk LM Studio Updated")
                     self.assertEqual(updated_secondary["model"], "qwen-local-2")
+                    self.assertEqual(updated_secondary["last_test_status"], "passed")
+                    self.assertEqual(updated_secondary["last_tested_at"], "2026-04-30T12:00:00+00:00")
+                    reloaded = client.get("/v1/runtime/settings")
+                    reloaded_secondary = next(
+                        item for item in reloaded.json()["connections"] if item["connection_id"] == secondary.connection_id
+                    )
+                    self.assertEqual(reloaded_secondary["last_test_status"], "passed")
+                    self.assertEqual(reloaded_secondary["last_tested_at"], "2026-04-30T12:00:00+00:00")
+
+                    unchanged = client.put(
+                        "/v1/runtime/settings",
+                        json={
+                            "ui_locale": "de",
+                            "whisper_model": "large-v3",
+                            "connection": {
+                                "connection_id": secondary.connection_id,
+                                "provider_choice": "lmstudio_local",
+                                "label": "Desk LM Studio Updated",
+                                "model": "qwen-local-2",
+                                "base_url": "http://localhost:1234/v1",
+                                "api_key": "",
+                            },
+                        },
+                    )
+                    self.assertEqual(unchanged.status_code, 200)
+                    unchanged_secondary = next(
+                        item for item in unchanged.json()["connections"] if item["connection_id"] == secondary.connection_id
+                    )
+                    self.assertEqual(unchanged_secondary["last_test_status"], "passed")
+                    self.assertEqual(unchanged_secondary["last_tested_at"], "2026-04-30T12:00:00+00:00")
 
                     defaulted = client.post(f"/v1/runtime/settings/connections/{primary.connection_id}/default")
                     self.assertEqual(defaulted.status_code, 200)
