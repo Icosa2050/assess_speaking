@@ -3,10 +3,35 @@
 from __future__ import annotations
 
 from pathlib import Path
+import struct
 import tempfile
 import wave
 
 import numpy as np
+
+
+def _wav_format_tag(path: Path) -> int | None:
+    """Read the RIFF format tag so float samples are never treated as integers."""
+    with path.open("rb") as stream:
+        if stream.read(4) != b"RIFF":
+            return None
+        stream.read(4)
+        if stream.read(4) != b"WAVE":
+            return None
+        while header := stream.read(8):
+            if len(header) != 8:
+                raise wave.Error("Truncated WAV chunk")
+            chunk, size = struct.unpack("<4sI", header)
+            if chunk == b"fmt ":
+                fields = stream.read(min(size, 40))
+                if len(fields) < 16:
+                    raise wave.Error("Truncated WAV format")
+                tag = struct.unpack_from("<H", fields)[0]
+                if tag == 0xFFFE and len(fields) >= 40:
+                    return struct.unpack_from("<H", fields, 24)[0]
+                return tag
+            stream.seek(size + (size & 1), 1)
+    raise wave.Error("WAV format chunk missing")
 
 
 def _squared_samples(audio: wave.Wave_read) -> np.ndarray:
@@ -60,6 +85,8 @@ def _intensity_db(squared: np.ndarray, rate: int, duration: float) -> tuple[np.n
 
 def load_audio_features(wav_path: Path, threshold_offset_db: float = -10.0) -> dict:
     try:
+        if _wav_format_tag(wav_path) != 1:
+            raise wave.Error("WAV is not integer PCM")
         with wave.open(str(wav_path), "rb") as audio:
             rate = audio.getframerate()
             total_duration = audio.getnframes() / rate

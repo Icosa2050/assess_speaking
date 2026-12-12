@@ -8,6 +8,9 @@ import numpy as np
 import pytest
 
 from assessment_runtime.audio_features import load_audio_features
+from assessment_runtime.dimension_scoring import score_dimensions
+from assessment_runtime.metrics import metrics_from
+from assess_core.language_profiles import fallback_language_profile
 
 
 def _write_wav(path: Path, samples: np.ndarray, rate: int = 16000) -> None:
@@ -74,3 +77,46 @@ def test_float_wav_is_decoded_by_packaged_media_path(tmp_path: Path) -> None:
     assert result['duration_sec'] == pytest.approx(1.9, abs=0.001)
     assert len(result['pauses']) == 1
     assert result['pauses'][0][:2] == pytest.approx((0.74, 1.17), abs=0.02)
+
+
+@pytest.mark.parametrize("rate", [16000, 22050])
+def test_stereo_24_bit_wav_matches_16_bit_pcm(tmp_path: Path, rate: int) -> None:
+    t = np.arange(round(0.7 * rate)) / rate
+    voiced = 0.35 * np.sin(2 * np.pi * 220 * t)
+    samples = np.concatenate((voiced, np.zeros(round(0.5 * rate)), voiced))
+    baseline = tmp_path / "baseline.wav"
+    _write_wav(baseline, samples, rate=rate)
+    integer = (np.clip(samples, -1, 1) * 8388607).astype("<i4")
+    packed = np.repeat(integer[:, None], 2, axis=1).reshape(-1).view(np.uint8).reshape(-1, 4)[:, :3]
+    path = tmp_path / "stereo-24.wav"
+    with wave.open(str(path), "wb") as audio:
+        audio.setnchannels(2)
+        audio.setsampwidth(3)
+        audio.setframerate(rate)
+        audio.writeframes(packed.tobytes())
+    actual = load_audio_features(path)
+    expected = load_audio_features(baseline)
+    assert actual["duration_sec"] == pytest.approx(expected["duration_sec"])
+    assert actual["pauses"] == pytest.approx(expected["pauses"], abs=0.01)
+
+
+@pytest.mark.parametrize("gap,expected", [
+    (0.2, (0, 0.0, 1.6, 112.5, 4.26)),
+    (0.5, (1, 0.43, 1.47, 122.4, 3.68)),
+])
+def test_extracted_pauses_pin_downstream_metrics(
+    tmp_path: Path, gap: float, expected: tuple[int, float, float, float, float]
+) -> None:
+    rate = 16000
+    t = np.arange(int(0.7 * rate)) / rate
+    voiced = 0.35 * np.sin(2 * np.pi * 220 * t)
+    path = tmp_path / "metrics.wav"
+    _write_wav(path, np.concatenate((voiced, np.zeros(round(gap * rate)), voiced)))
+    features = load_audio_features(path)
+    words = [{"text": word} for word in ("this", "is", "speech")]
+    metrics = metrics_from(words, features, language_code="en")
+    profile = fallback_language_profile("en")
+    dimensions = score_dimensions(metrics=metrics, rubric=None, checks={}, profile=profile,
+                                  detected_language_probability=None)
+    assert (metrics["pause_count"], metrics["pause_total_sec"], metrics["speaking_time_sec"],
+            metrics["wpm"], dimensions["fluency"]["score"]) == expected

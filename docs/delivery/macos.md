@@ -140,20 +140,21 @@ x264/x265. `build_macos.py` accepts `--allow-gpl-ffmpeg-distribution` and passes
 it to the notice generator, but the flag does not bypass the build's LGPL-only
 and native-library checks.
 
-Release mode also checks declared GPL/AGPL licences for every production-lock
-Python runtime distribution, every Python distribution with metadata in the
-frozen helper, every locked npm runtime dependency, and every registry crate in the
-locked Cargo graph. LGPL declarations remain permitted. The gate runs before
-signing and fails on a GPL/AGPL declaration unless its exact ecosystem, name,
-version and licence text appear in `packaging/gpl-license-allowlist.json` with
-an owner justification. That file is empty under the current proprietary-code
-decision. A dual-licence declaration containing GPL or AGPL is restricted too.
-PyInstaller and its hooks are build tools in the Python lock and are
-excluded from the runtime lock check; if either enters the frozen helper, its
-metadata is checked and the release fails. CI runs dry checks against the
-installed, platform-selected Python packages shared with the production lock,
-the npm runtime graph, and fetched Rust crates without building a DMG. The
-notice generator's
+Release mode checks licences for every production-lock Python runtime
+distribution, every frozen Python distribution, installed npm runtime and
+optional dependency, and registry crate in the locked Cargo graph. PyInstaller
+analysis also rejects a bundled third-party module that cannot be mapped to a
+locked distribution. Unknown, missing, or unparseable declarations fail closed;
+declared licence files are checked when metadata has no usable expression.
+SPDX `OR` permits a package if a permitted branch can be chosen, while every
+`AND` branch must be permitted. LGPL declarations remain permitted. Any
+exception needs the exact ecosystem, name, version and licence text in
+`packaging/gpl-license-allowlist.json` with an owner justification. That file
+is empty under the current proprietary-code decision. PyInstaller and its hooks
+are excluded as build tools; bundling their code would fail the frozen-module
+and metadata checks. CI runs dry checks against installed, platform-selected
+Python packages shared with the production lock, the npm runtime graph, and
+fetched Rust crates. The notice generator's
 `--check-licenses` option runs the same checks locally after those dependencies
 are installed. A declared licence gate does not replace review of actual native
 libraries or the final signed bundle.
