@@ -27,7 +27,7 @@ from assessment_runtime.llm_client import (
 )
 import assessment_runtime.theme_library as theme_library_store
 from scripts import progress_dashboard
-from app_core.runtime_connections import deserialize_connections, ensure_single_default_connection, serialize_connections
+from app_core.runtime_connections import connection_needs_no_secret, deserialize_connections, ensure_single_default_connection, serialize_connections
 from app_core.runtime_providers import (
     DEFAULT_PROVIDER,
     connection_secret_ref,
@@ -88,6 +88,8 @@ def _secret_env_var_names(provider: str) -> tuple[str, ...]:
 
 def _persist_connection_secret(connection: ProviderConnection, api_key: str) -> SecretStoreStatus:
     connection.secret_ref = str(connection.secret_ref or connection_secret_ref(connection.connection_id)).strip()
+    if connection_needs_no_secret(connection):
+        return SecretStoreStatus(persistent=False, backend_name="not_required")
     if not str(api_key or "").strip():
         return delete_secret(connection.secret_ref, env_var_names=_secret_env_var_names(connection.provider_kind))
     status = set_secret(connection.secret_ref, str(api_key).strip(), env_var_names=_secret_env_var_names(connection.provider_kind))
@@ -275,7 +277,7 @@ def delete_provider_connection(
     if removed is None:
         return False
 
-    if removed.provider_kind != "chatgpt":
+    if removed.provider_kind != "chatgpt" and not connection_needs_no_secret(removed):
         delete_secret(
             str(removed.secret_ref or connection_secret_ref(removed.connection_id)).strip(),
             env_var_names=_secret_env_var_names(removed.provider_kind),
@@ -534,9 +536,9 @@ def build_client_snapshot(state) -> dict[str, Any]:
         "provider_requires_auth": provider_requires_auth,
         "has_saved_secret": has_saved_secret,
         "credentials_missing": credentials_missing,
-        "secure_storage_persistent": secret_store_status(
+        "secure_storage_persistent": (secret_store_status(
             env_var_names=_secret_env_var_names(connection.provider_kind)
-        ).persistent,
+        ).persistent if not connection_needs_no_secret(connection) else False),
         "credential_state": credential_state,
     }
 
@@ -702,8 +704,11 @@ def save_state_preferences(state, *, persist_draft: bool = True) -> SecretStoreS
         if active_connection(state.prefs) is not None:
             sync_runtime_fields(state.prefs)
     active = active_connection(state.prefs)
-    if active is not None and current_api_key and active.provider_kind != "chatgpt":
+    if (active is not None and current_api_key and active.provider_kind != "chatgpt"
+            and not connection_needs_no_secret(active)):
         secret_status = _persist_connection_secret(active, current_api_key)
+    elif active is not None and connection_needs_no_secret(active):
+        secret_status = SecretStoreStatus(persistent=False, backend_name="not_required")
     else:
         secret_status = secret_store_status(env_var_names=_secret_env_var_names(state.prefs.provider))
     stored = load_workspace_prefs(state.prefs.log_dir or DEFAULT_LOG_DIR)

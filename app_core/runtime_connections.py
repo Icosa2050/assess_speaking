@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from app_core.state import DEFAULT_MODEL, ProviderConnection
@@ -8,8 +9,20 @@ from app_core.runtime_providers import connection_secret_ref, default_base_url, 
 
 
 def _is_local_url(url: str) -> bool:
-    candidate = str(url or "").strip().lower()
-    return candidate.startswith("http://localhost") or candidate.startswith("http://127.0.0.1")
+    try:
+        candidate = urlsplit(str(url or "").strip())
+    except ValueError:
+        return False
+    return candidate.scheme == "http" and candidate.hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+def connection_needs_no_secret(connection: ProviderConnection) -> bool:
+    if connection.auth_mode != "none":
+        return False
+    if connection.provider_kind == "ollama":
+        return (connection.is_local or _is_local_url(connection.base_url)
+                or (connection.provider_metadata or {}).get("deployment") == "local")
+    return connection.provider_kind in {"lmstudio", "openai_compatible"}
 
 
 def deserialize_connections(raw_connections: object) -> list[ProviderConnection]:

@@ -4,6 +4,7 @@ from unittest import mock
 import pytest
 
 from assess_core.schemas import CompactFeedback, SchemaValidationError
+from assessment_runtime import llm_client
 from assessment_runtime.llm_client import LLMSchemaError, generate_coaching_summary
 from assessment_runtime.output_validation import generation_json_schema, validate_compact_generation
 
@@ -35,6 +36,71 @@ def test_valid_compact_feedback_and_provider_schema():
     assert schema["additionalProperties"] is False
     assert schema["properties"]["fixes"]["maxItems"] == 3
     assert schema["properties"]["summary"]["maxLength"] == 160
+
+
+def test_local_ollama_keeps_grounded_fix_and_drops_unsupported_extra():
+    data = payload()
+    transcript = "I goes to Rome. I visit a museum."
+    data["fixes"][0]["you_said"] = "I goes to Rome"
+    data["fixes"][0]["better"] = "I go to Rome"
+    data["fixes"].append({"you_said": "I visit a museum", "better": "I toured a museum.",
+                          "why": "Use a different expression."})
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=RUBRIC, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert chat.call_count == 1
+    assert [fix.better for fix in compact.fixes] == ["I go to Rome."]
+
+
+def test_local_ollama_does_not_turn_partial_phrase_into_sentence():
+    data = payload()
+    data["fixes"][0]["you_said"] = "goes to Rome"
+    data["fixes"][0]["better"] = "go to Rome"
+    rubric = {"recurring_grammar_errors": [{"examples": ["goes to Rome"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=TRANSCRIPT,
+                                               feedback_language="en", practice_language="en")
+    assert compact.fixes == []
+
+
+def test_local_ollama_replaces_acoustic_next_step():
+    data = payload()
+    data["next_step"] = "Record for 90 seconds and improve your pronunciation."
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=RUBRIC, transcript=TRANSCRIPT,
+                                               feedback_language="en", practice_language="en")
+    assert chat.call_count == 1
+    assert "pronunciation" not in compact.next_step
+    assert "90 seconds" in compact.next_step
+    assert len(compact.fixes) == 1
+
+
+def test_local_ollama_replaces_wrong_retry_duration():
+    data = payload()
+    data["next_step"] = "Record a 10 seconds retry with one clear opening."
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=RUBRIC, transcript=TRANSCRIPT,
+                                               feedback_language="en", practice_language="en")
+    assert compact.next_step == llm_client._safe_spoken_next_step("en", 90)
+
+
+@pytest.mark.parametrize("language,summary", [
+    ("en", "The answer has one clear detail."),
+    ("it", "La risposta contiene un dettaglio chiaro."),
+    ("de", "Die Antwort enthält ein klares Detail."),
+    ("fr", "La réponse contient un détail clair."),
+    ("es", "La respuesta contiene un detalle claro."),
+])
+def test_safe_spoken_next_step_obeys_five_ui_language_contracts(language, summary):
+    report = CompactFeedback(summary=summary, fixes=[],
+                             next_step=llm_client._safe_spoken_next_step(language, 90),
+                             feedback_language=language, practice_language="en")
+    validate_compact_generation(report, transcript="I go home.", feedback_language=language,
+                                practice_language="en", target_duration_sec=90, rubric={})
 
 
 @pytest.mark.parametrize("field", ["summary", "next_step"])

@@ -74,11 +74,20 @@ def test_provider_schema_requires_separate_style_array():
     assert schema["properties"]["style_suggestions"]["items"]["required"] == ["original", "suggestion", "explanation"]
 
 
-def test_invalid_style_is_repaired_through_production_client():
+def test_invalid_optional_style_is_dropped_for_local_ollama():
+    invalid = style_payload()
+    invalid["style_suggestions"][0]["original"] = "Invented text"
+    with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(invalid)) as chat:
+        rubric, _ = llm_client.generate_rubric("ollama", "model", "prompt", transcript="The trip was good.")
+    assert chat.call_count == 1
+    assert rubric.style_suggestions == []
+
+
+def test_invalid_optional_style_still_retries_for_other_providers():
     invalid = style_payload()
     invalid["style_suggestions"][0]["original"] = "Invented text"
     with mock.patch.object(llm_client, "_chat_completion", side_effect=[json.dumps(invalid), json.dumps(style_payload())]) as chat:
-        rubric, _ = llm_client.generate_rubric("ollama", "model", "prompt", transcript="The trip was good.")
+        rubric, _ = llm_client.generate_rubric("lmstudio", "model", "prompt", transcript="The trip was good.")
     assert chat.call_count == 2
     assert rubric.style_suggestions[0].original == "The trip was good"
 

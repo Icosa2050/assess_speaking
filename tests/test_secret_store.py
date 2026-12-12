@@ -1,5 +1,6 @@
 import os
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from app_core import secret_store
@@ -170,6 +171,21 @@ class SecretStoreTests(unittest.TestCase):
 
         self.assertTrue(status.persistent)
         self.assertIn("Could not delete secret", "\n".join(logs.output))
+
+    @mock.patch("app_core.secret_store._load_keyring_module")
+    def test_missing_keyring_entry_does_not_log_traceback(self, mock_load_keyring):
+        class PasswordDeleteError(Exception):
+            pass
+
+        keyring = FailingKeyringModule(fail_delete=True)
+        keyring.errors = SimpleNamespace(PasswordDeleteError=PasswordDeleteError)
+        keyring.delete_password = mock.Mock(side_effect=PasswordDeleteError("Item not found"))
+        mock_load_keyring.return_value = (
+            keyring, secret_store.SecretStoreStatus(persistent=True, backend_name="mock-keyring"),
+        )
+        with mock.patch.object(secret_store.logger, "warning") as warning:
+            secret_store.delete_secret("absent")
+        warning.assert_not_called()
 
     @mock.patch("app_core.secret_store.KeyringSecretStore.delete_secret", side_effect=RuntimeError("wrapped failed"))
     def test_delete_secret_logs_wrapper_delete_failures(self, _mock_delete_secret):
