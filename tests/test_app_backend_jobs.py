@@ -14,9 +14,82 @@ from app_backend.contracts import AssessmentCreateRequest, AssessmentCreateRespo
 from app_backend.jobs import AssessmentBusyError, JobManager, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json, _update_job_file, _write_json, prunable_job_metadata_files
 from app_core.cloud_policy import locked_file
 from assessment_runtime.runner import AssessmentRunResult
+from test_schemas import _report_data
 
 
 class BackendJobsTests(unittest.TestCase):
+    def test_completed_graded_resume_passes_saved_report_only_to_worker(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            upload = manager.register_upload(data=b"audio", filename="clip.wav")
+            report = _report_data()
+            report["metrics"]["duration_sec"] = 90.0
+            report["checks"]["content_validity_pass"] = True
+            report["warnings"] = ["coaching_unavailable"]
+            retained = {"report": report, "metrics": report["metrics"],
+                        "transcript_full": "A saved transcript", "report_path": str(Path(app_dir) / "saved.json")}
+            _write_json(config.jobs_dir / "asmt_prior.json", {
+                "status": "completed", "request": {"audio_id": upload.audio_id},
+                "payload": retained,
+            })
+            request = AssessmentCreateRequest(audio_id=upload.audio_id, whisper="tiny", provider="ollama",
+                llm_model="new-model", expected_language="en", feedback_language="en", speaker_id="test",
+                task_family="generic", theme="test", target_duration_sec=90,
+                resume_assessment_id="asmt_prior")
+            process = mock.Mock()
+            process.is_alive.return_value = False
+            with mock.patch.object(manager._ctx, "Process", return_value=process) as create_process:
+                created = manager.submit(request)
+            worker_request = create_process.call_args.kwargs["args"][1]
+            self.assertEqual(worker_request["coaching_resume_payload"], retained)
+            saved_job = _read_json(config.jobs_dir / f"{created.assessment_id}.json")
+            self.assertNotIn("coaching_resume_payload", saved_job["request"])
+            report["warnings"] = []
+            _write_json(config.jobs_dir / "asmt_prior.json", {
+                "status": "completed", "request": {"audio_id": upload.audio_id},
+                "payload": retained,
+            })
+            with self.assertRaisesRegex(ValueError, "no resumable coaching"):
+                manager.submit(request)
+            report["rubric"] = None
+            report["warnings"] = ["llm_unavailable"]
+            _write_json(config.jobs_dir / "asmt_prior.json", {
+                "status": "completed", "request": {"audio_id": upload.audio_id},
+                "payload": retained,
+            })
+            with self.assertRaisesRegex(ValueError, "estimate is preserved"):
+                manager.submit(request)
+            self.assertEqual(_read_json(config.jobs_dir / "asmt_prior.json")["payload"]["report"]["scores"]["final"], 3.7)
+
+    @mock.patch("app_backend.jobs.validate_audio_duration")
+    @mock.patch("app_backend.jobs.execute_assessment_run", side_effect=RuntimeError("coaching retry failed"))
+    def test_failed_coaching_retry_exposes_original_grade_without_replacing_report(self, _run, _duration):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            report = _report_data()
+            report["metrics"]["duration_sec"] = 90.0
+            report["checks"]["content_validity_pass"] = True
+            report["warnings"] = ["coaching_unavailable"]
+            retained = {"report": report, "metrics": report["metrics"],
+                        "report_path": str(root / "graded.json")}
+            report_file = root / "graded.json"
+            report_file.write_text(json.dumps(retained), encoding="utf-8")
+            job_file = root / "retry.json"
+            _write_json(job_file, {"status": "queued", "payload": None})
+            _job_worker(str(job_file), {
+                "whisper": "tiny", "provider": "ollama", "llm_model": "new-model",
+                "theme": "travel", "task_family": "generic", "speaker_id": "test",
+                "target_duration_sec": 90, "log_dir": str(root),
+                "coaching_resume_payload": retained,
+            }, str(root / "clip.wav"))
+            failed = _read_json(job_file)
+            self.assertEqual(failed["status"], "failed")
+            self.assertEqual(failed["payload"]["report"]["scores"]["final"], 3.7)
+            self.assertEqual(failed["report_path"], str(report_file))
+            self.assertEqual(failed["summary"]["score_overall"], 3.7)
+            self.assertEqual(json.loads(report_file.read_text()), retained)
+
     def test_cloud_submit_persists_deadline_inputs(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
             config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
