@@ -2271,7 +2271,7 @@ describe("Speak route", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
 
-    expect(getUserMedia).toHaveBeenCalledWith({ audio: { autoGainControl: false, echoCancellation: true, noiseSuppression: true } });
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledWith({ audio: { autoGainControl: false, echoCancellation: true, noiseSuppression: true } }));
     expect(await screen.findByRole("button", { name: "Stop recording" })).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
@@ -2311,11 +2311,8 @@ describe("Speak route", () => {
         await vi.advanceTimersByTimeAsync(8_000);
       });
 
-      expect(
-        screen.getByText(
-          "Microphone access is still pending. Check the permission prompt in your browser or upload an audio file.",
-        ),
-      ).toBeVisible();
+      expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("The microphone did not respond in time.");
+      expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("turn off Voice processing");
 
       fireEvent.click(screen.getByRole("button", { name: "Upload" }));
 

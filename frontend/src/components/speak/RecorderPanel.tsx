@@ -198,6 +198,7 @@ export const RecorderPanel = ({
   const pendingClose = useRef<Promise<void>>(Promise.resolve());
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const meterContext = useRef<AudioContext | null>(null);
+  const meterGraph = useRef<ReturnType<typeof connectInputMeter> | null>(null);
   const meterTimer = useRef<number | null>(null);
   const firstChunkTimer = useRef<number | null>(null);
   const signalTimer = useRef<number | null>(null);
@@ -271,6 +272,8 @@ export const RecorderPanel = ({
     detachTrackEnd.current = null;
     if (meterTimer.current !== null) window.clearInterval(meterTimer.current);
     meterTimer.current = null;
+    meterGraph.current?.disconnect();
+    meterGraph.current = null;
     if (meterContext.current) {
       const closing = meterContext.current.close().catch(() => undefined);
       pendingClose.current = Promise.all([pendingClose.current, closing]).then(() => undefined);
@@ -576,17 +579,31 @@ export const RecorderPanel = ({
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     if (!attemptIsCurrent()) { cancelStart(); return; }
-    const streamPromise = navigator.mediaDevices.getUserMedia(microphoneConstraints(microphoneDeviceId, microphoneVoiceProcessing));
-    streamPromise.then(
-      (stream) => {
-        if (requestIdRef.current !== requestId) {
-          stream.getTracks().forEach((track) => track.stop());
-        }
-      },
-      () => undefined,
-    );
-
+    const previousClose = pendingClose.current;
     try {
+      let closeTimeoutId: number | null = null;
+      try {
+        await Promise.race([
+          previousClose,
+          new Promise<never>((_, reject) => {
+            closeTimeoutId = window.setTimeout(() => {
+              const error = new Error("Previous audio graph did not close.");
+              error.name = "TimeoutError";
+              reject(error);
+            }, AUDIO_GRAPH_RESUME_TIMEOUT_MS);
+          }),
+        ]);
+      } finally {
+        if (closeTimeoutId !== null) window.clearTimeout(closeTimeoutId);
+      }
+      if (requestIdRef.current !== requestId) return;
+      const streamPromise = navigator.mediaDevices.getUserMedia(microphoneConstraints(microphoneDeviceId, microphoneVoiceProcessing));
+      streamPromise.then(
+        (stream) => {
+          if (requestIdRef.current !== requestId) stream.getTracks().forEach((track) => track.stop());
+        },
+        () => undefined,
+      );
       const stream = await Promise.race([
         streamPromise,
         new Promise<never>((_, reject) => {
@@ -641,7 +658,7 @@ export const RecorderPanel = ({
           !hasEncodedData || track.muted || track.readyState === "ended") return;
         // A nonempty encoder chunk can contain only VPIO startup silence. When
         // the meter runs, wait for actual input before cueing the learner.
-        const meterUnavailable = !meterContext.current;
+        const meterUnavailable = !meterContext.current || meterContext.current.state !== "running";
         if (!hasInputSignal && !(meterUnavailable && Date.now() - recorderStartedAt >= fallbackWarmupMs)) return;
         captureReadyRef.current = true;
         onRecordingStarted?.();
@@ -661,6 +678,7 @@ export const RecorderPanel = ({
         }, 1000);
       };
       const meter = meterContext.current ? connectInputMeter(meterContext.current, stream) : null;
+      meterGraph.current = meter;
       const monitor = meter ? new RecordingSignal() : null;
       signal.current = monitor;
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);

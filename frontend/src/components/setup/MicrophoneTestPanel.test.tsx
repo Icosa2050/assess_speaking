@@ -8,9 +8,10 @@ import { MicrophoneTestPanel, useMicrophoneTest } from "./MicrophoneTestPanel";
 import * as capture from "@/lib/setup/audioCapture";
 
 const getUserMedia = vi.fn();
-const track = { stop: vi.fn(), addEventListener: vi.fn(), getSettings: () => ({ deviceId: "tested-mic" }) };
+const track = { stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), getSettings: () => ({ deviceId: "tested-mic" }) };
 const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
 const close = vi.fn().mockResolvedValue(undefined);
+const disconnectNode = vi.fn();
 const revoke = vi.fn();
 let amplitude = 0;
 let encoderStalled = false;
@@ -45,9 +46,9 @@ beforeEach(() => {
     close = close;
     resume = vi.fn(() => resumeGate ?? Promise.resolve());
     destination = {};
-    createGain = () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() });
-    createMediaStreamSource = () => ({ connect: vi.fn(), disconnect: vi.fn() });
-    createAnalyser = () => ({ connect: vi.fn(), disconnect: vi.fn(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(amplitude) });
+    createGain = () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: disconnectNode });
+    createMediaStreamSource = () => ({ connect: vi.fn(), disconnect: disconnectNode });
+    createAnalyser = () => ({ connect: vi.fn(), disconnect: disconnectNode, fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(amplitude) });
   });
   vi.stubGlobal("MediaRecorder", class {
     static isTypeSupported() { return true; }
@@ -203,6 +204,34 @@ it("does not enable the next sample from the previous close callback", async () 
   await act(async () => finishClose[1]());
   await tick(3_500);
   expect(screen.getByTestId("microphone-test-playback")).toHaveAttribute("controls");
+});
+
+it("waits for the previous capture graph to close before reacquiring the mic", async () => {
+  let finishClose!: () => void;
+  close.mockImplementationOnce(() => new Promise<void>(resolve => { finishClose = resolve; }))
+    .mockResolvedValue(undefined);
+  amplitude = 0.04;
+  renderWithProviders(<Test />);
+  click(); await tick(5_100);
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  click(); await tick(100);
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  await act(async () => finishClose());
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+});
+
+it("releases meter nodes, tracks and listeners over forty mic-test cycles", async () => {
+  amplitude = 0.04;
+  renderWithProviders(<Test />);
+  for (let cycle = 0; cycle < 40; cycle += 1) {
+    click(); await tick(5_100);
+    expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("microphone_test_needs_review");
+  }
+  expect(getUserMedia).toHaveBeenCalledTimes(40);
+  expect(track.stop).toHaveBeenCalledTimes(40);
+  expect(close).toHaveBeenCalledTimes(40);
+  expect(disconnectNode).toHaveBeenCalledTimes(120);
+  expect(track.removeEventListener).toHaveBeenCalledTimes(40);
 });
 
 it.each([[0, "silent"], [0.005, "quiet"], [0.99, "clipping"]])("rejects unsuitable input %s as %s even after playback", async (input, status) => {

@@ -32,9 +32,11 @@ export const useMicrophoneTest = () => {
   const mounted = useRef(true);
   const previewRef = useRef("");
   const playbackTimer = useRef<number | null>(null);
+  const pendingClose = useRef<Promise<void>>(Promise.resolve());
   const retryNoDataRef = useRef<() => void>(() => undefined);
   const resources = useRef<{
     stream?: MediaStream; context?: AudioContext; recorder?: MediaRecorder;
+    meter?: ReturnType<typeof connectInputMeter>; onEnded?: () => void;
     deadline?: number; interval?: number; onVisibility?: () => void;
   }>({});
 
@@ -49,17 +51,23 @@ export const useMicrophoneTest = () => {
     generation.current += 1;
     if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
     playbackTimer.current = null;
-    const { stream, context, recorder, deadline, interval, onVisibility } = resources.current;
+    const { stream, context, recorder, meter, onEnded, deadline, interval, onVisibility } = resources.current;
     resources.current = {};
     window.clearTimeout(deadline);
     window.clearInterval(interval);
     if (onVisibility) document.removeEventListener("visibilitychange", onVisibility);
+    if (stream && onEnded) stream.getAudioTracks()[0]?.removeEventListener?.("ended", onEnded);
     if (recorder) {
       recorder.onstop = null; recorder.onerror = null; recorder.ondataavailable = null;
       if (recorder.state !== "inactive") { try { recorder.stop(); } catch { /* Already stopped. */ } }
     }
+    meter?.disconnect();
     stream?.getTracks().forEach(track => track.stop());
-    const closed = context && context.state !== "closed" ? context.close().catch(() => undefined) : Promise.resolve();
+    if (context && context.state !== "closed") {
+      const closing = context.close().catch(() => undefined);
+      pendingClose.current = Promise.all([pendingClose.current, closing]).then(() => undefined);
+    }
+    const closed = pendingClose.current;
     if (stream && preparePlayback) {
       const prepared = generation.current;
       void closed.then(() => {
@@ -112,7 +120,7 @@ export const useMicrophoneTest = () => {
   }, [release, refreshDevices, stop, storeApi]);
 
   const start = useCallback(async (retrying = false) => {
-    release(); clearPreview();
+    const previousClosed = release(); clearPreview();
     const current = generation.current;
     setLevel(0); setPeak(0); setRemaining(5); setPlaybackReady(false); setStatus("unknown"); setPassed(false);
     const finish = (result: MicrophoneStatus, lastLevel = 0, lastPeak = 0) => {
@@ -123,18 +131,36 @@ export const useMicrophoneTest = () => {
       finish("unsupported"); return;
     }
     setPhase("requesting");
-    resources.current.deadline = window.setTimeout(() => finish("timeout"), 15_000);
+    const timedOut = new Promise<never>((_, reject) => {
+      resources.current.deadline = window.setTimeout(() => {
+        const error = new Error("Microphone request did not resolve.");
+        error.name = "TimeoutError";
+        reject(error);
+      }, 15_000);
+    });
     try {
       const context = microphoneContext();
       resources.current.context = context;
       const resumed = context.resume();
       void resumed.catch(() => undefined);
-      const stream = await navigator.mediaDevices.getUserMedia(microphoneConstraints(deviceId, voiceProcessing));
-      if (current !== generation.current) { stream.getTracks().forEach(track => track.stop()); return; }
+      // Avoid overlapping WebKit voice-processing captures during rapid retries.
+      await Promise.race([previousClosed, timedOut]);
+      if (current !== generation.current) return;
+      const streamPromise = navigator.mediaDevices.getUserMedia(microphoneConstraints(deviceId, voiceProcessing));
+      let staleStreamStopped = false;
+      const stopStaleStream = (stream: MediaStream) => {
+        if (current !== generation.current && !staleStreamStopped) {
+          staleStreamStopped = true;
+          stream.getTracks().forEach(track => track.stop());
+        }
+      };
+      void streamPromise.then(stopStaleStream, () => undefined);
+      const stream = await Promise.race([streamPromise, timedOut]);
+      if (current !== generation.current) { stopStaleStream(stream); return; }
       resources.current.stream = stream;
       // WebKit's voice-processing capture can remain empty when its recorder starts
       // before the audio graph is running. Keep the RC2 start order.
-      await resumed;
+      await Promise.race([resumed, timedOut]);
       if (current !== generation.current) return;
       const track = stream.getAudioTracks()[0];
       if (!track) { finish("missing"); return; }
@@ -143,6 +169,7 @@ export const useMicrophoneTest = () => {
       void refreshDevices();
       rememberInputSettings(stream);
       const meter = connectInputMeter(context, stream);
+      resources.current.meter = meter;
       let signalSamples = 0; let hotSamples = 0; let maxRms = 0; let maxPeak = 0; let maxLevel = 0;
       let captureStartedAt = 0; let captureDeadline = 0;
       const mimeType = preferredRecordingMimeType();
@@ -190,7 +217,9 @@ export const useMicrophoneTest = () => {
         previewRef.current = url; setPreview(url);
         finish(result, maxLevel, maxPeak);
       };
-      track.addEventListener("ended", () => finish("missing"), { once: true });
+      const onEnded = () => finish("missing");
+      resources.current.onEnded = onEnded;
+      track.addEventListener("ended", onEnded, { once: true });
       window.clearTimeout(resources.current.deadline);
       setPhase("warming"); recorder.start(1000);
       const readMeter = () => {
@@ -210,12 +239,13 @@ export const useMicrophoneTest = () => {
       document.addEventListener("visibilitychange", resources.current.onVisibility);
       resources.current.deadline = window.setTimeout(() => retryNoData(maxLevel, maxPeak), 8_000);
     } catch (error) {
+      if (current !== generation.current) return;
       // A remembered input can be gone after a restart: fall back to the system default for the retry.
       if (deviceId && (error as { name?: string } | null)?.name === "OverconstrainedError") {
         if (current === generation.current) setDeviceId("");
         finish("missing"); return;
       }
-      finish(microphoneErrorStatus(error));
+      finish(error instanceof Error && error.name === "TimeoutError" ? "timeout" : microphoneErrorStatus(error));
     }
   }, [release, clearPreview, setStatus, setPassed, deviceId, voiceProcessing, setDeviceId, refreshDevices]);
   retryNoDataRef.current = () => { void start(true); };
