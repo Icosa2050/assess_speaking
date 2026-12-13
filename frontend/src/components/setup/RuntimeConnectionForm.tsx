@@ -159,6 +159,7 @@ const formStateColor = (state: RuntimeConnectionFormState): string => {
 };
 
 type RuntimeConnectionFormProps = {
+  autoSelectDetectedModel?: boolean;
   detectedModelMessage?: string;
   detectedModelTone?: "info" | "error";
   detectedModels?: string[];
@@ -183,6 +184,7 @@ type RuntimeConnectionFormProps = {
 };
 
 export const RuntimeConnectionForm = ({
+  autoSelectDetectedModel = true,
   detectedModelMessage = "",
   detectedModelTone = "info",
   detectedModels = [],
@@ -246,6 +248,7 @@ export const RuntimeConnectionForm = ({
     // The first listed model is the one a connection test uses when Model is empty.
     const detectedModel = String(detectedModels[0] || "").trim();
     const current = draftRef.current;
+    if (!autoSelectDetectedModel) return;
     if (detectedModelsProvider && current.provider_choice !== detectedModelsProvider) return;
     // Replace the untouched recommended default when this Mac has other models only.
     const replaceDefault =
@@ -262,7 +265,7 @@ export const RuntimeConnectionForm = ({
       ...current,
       model: detectedModel,
     }));
-  }, [detectedModels, detectedModelsProvider]);
+  }, [autoSelectDetectedModel, detectedModels, detectedModelsProvider]);
 
   const isDirty =
     JSON.stringify(normalizedDraft) !== JSON.stringify(normalizedInitialDraft) || clearStage !== "idle";

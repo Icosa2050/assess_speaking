@@ -173,6 +173,7 @@ export const SetupRoute = () => {
   const [detectedModelMessage, setDetectedModelMessage] = useState("");
   const [detectedModels, setDetectedModels] = useState<string[]>([]);
   const [detectedModelsProvider, setDetectedModelsProvider] = useState("");
+  const [passiveDetectedModels, setPassiveDetectedModels] = useState(false);
   const [formStatus, setFormStatus] = useState<
     "idle" | "testing" | "test-succeeded" | "test-failed" | "saving" | "save-failed" | "saved" | "saved-untested"
   >("idle");
@@ -328,6 +329,7 @@ export const SetupRoute = () => {
   const handleOllamaReady = (models: string[], afterLaunch: boolean) => {
     setDetectedModels(models);
     setDetectedModelsProvider("ollama_local");
+    setPassiveDetectedModels(true);
     if (afterLaunch) {
       setFormStatus("idle");
       setFormStatusMessage("");
@@ -348,6 +350,7 @@ export const SetupRoute = () => {
       });
       setDetectedModels(response.discovered_models);
       setDetectedModelsProvider(connection.provider_choice);
+      setPassiveDetectedModels(false);
       if (response.discovered_models.length > 0) {
         setDetectedModelMessage(
           translate("runtime_setup.detected_local_models_message", {
@@ -379,6 +382,7 @@ export const SetupRoute = () => {
   const handleProviderChange = () => {
     setDetectedModels([]);
     setDetectedModelsProvider("");
+    setPassiveDetectedModels(false);
     setDetectedModelMessage("");
     setDetectedModelTone("info");
     setFormStatus("idle");
@@ -419,6 +423,7 @@ export const SetupRoute = () => {
       const response = await apiClient.postRuntimeSettingsTestConnection({ connection });
       setDetectedModels(response.discovered_models);
       setDetectedModelsProvider(connection.provider_choice);
+      setPassiveDetectedModels(false);
       // With an empty model the service tests its first listed model, which is also
       // the one the form fills in; record that model so the following save matches.
       const testedModel = connection.model || response.discovered_models[0] || "";
@@ -689,6 +694,7 @@ export const SetupRoute = () => {
           detectedModelTone={detectedModelTone}
           detectedModels={detectedModels}
           detectedModelsProvider={detectedModelsProvider}
+          autoSelectDetectedModel={!passiveDetectedModels || Boolean(runtimeSettings && !editingConnection)}
           initialDraft={initialDraft}
           initialSecretState={initialSecretState}
           initialSecretPersistent={editingConnection?.provider_metadata.persistent !== false}

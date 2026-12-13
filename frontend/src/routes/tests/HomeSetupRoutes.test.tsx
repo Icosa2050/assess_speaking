@@ -1842,25 +1842,34 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByText("Save the Ollama connection below before downloading its model.")).toBeVisible();
   });
 
-  it("offers the Ollama model download with Groq transcription", async () => {
-    mockedGetReadiness.mockResolvedValue({ ...readyReadiness, checks: readyReadiness.checks.map((check) =>
-      check.key === "speech_recognition" ? { ...check, detail_args: { ...check.detail_args, provider: "groq" } } : check),
-    });
+  it("keeps the saved recommended Ollama model available to pull after passive discovery", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: true, provider: "ollama", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1",
       requires_api_key: false, has_api_key: false,
     });
-    mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-ollama", asr_provider: "groq",
+    const savedSettings: Awaited<ReturnType<typeof apiClient.getRuntimeSettings>> = {
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-ollama", asr_provider: "local",
       connections: [{
         connection_id: "conn-ollama", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
         label: "Ollama local", model: "qwen3.5:4b", base_url: "http://127.0.0.1:11555/v1", is_default: true,
         is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
         last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
       }],
+    };
+    let finishSettings: (value: typeof savedSettings) => void = () => undefined;
+    mockedGetRuntimeSettings.mockImplementationOnce(() => new Promise(resolve => { finishSettings = resolve; }))
+      .mockResolvedValue(savedSettings);
+    mockedPostRuntimeSettingsTestConnection.mockResolvedValue({
+      provider: "ollama", base_url: "http://127.0.0.1:11555/v1", service_base_url: "http://127.0.0.1:11555",
+      health_endpoint: "http://127.0.0.1:11555/api/tags", discovered_models: ["llama3.2:3b"],
+      tested_at: "", content_preview: "",
     });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
     await screen.findByRole("button", { name: "Download recommended Ollama model" });
+    await waitFor(() => expect(mockedPostRuntimeSettingsTestConnection.mock.calls.some(([request]) => request.discover_only)).toBe(true));
+    expect(await screen.findByText("Ollama is running.")).toBeVisible();
+    await act(async () => finishSettings(savedSettings));
+    expect(await screen.findByRole("combobox", { name: "Detected local models" })).toBeVisible();
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
     await waitFor(() => expect(screen.getByTestId("runtime_connection.base_url")).toHaveValue("http://127.0.0.1:11555/v1"));
     await waitFor(() => expect(apiClient.getOllamaModelPullStatus).toHaveBeenCalled());
