@@ -138,12 +138,16 @@ if result is None:
     raise SystemExit(1)
 arm_rows = [key for key in rows if key[0] == arm and key[1] in cases]
 fully_judged = all(len(judged.get(key, [])) == 2 for key in arm_rows)
+required_cases = {case_id for case_id, case in cases.items() if not case["real"]}
+case_coverage = all(len({key[2] for key in arm_rows if key[1] == case_id and len(judged.get(key, [])) == 2}) >= 3
+                    for case_id in required_cases)
 conditional_fully = (result["in_tx_fully"] or 0) / max(result["in_tx_found"] or 0, 1e-9)
 checks = {
-    "all sessions have two blind judges": fully_judged and len(arm_rows) >= len(cases) * 3,
+    "all sessions have two blind judges": fully_judged and len(arm_rows) >= len(required_cases) * 3,
+    "at least three judged runs per synthetic case": case_coverage,
     "input-error recall >= 95%": (result["in_tx_found"] or 0) >= 0.95,
     "fully correct among found >= 90%": conditional_fully >= 0.90,
-    "false claims per session <= 0.3": (result["wrong_claims"] or float("inf")) <= 0.3,
+    "false claims per session <= 0.3": result["wrong_claims"] is not None and result["wrong_claims"] <= 0.3,
     "known ASR artefacts never blamed": result["asr_blamed"] == 0,
     "zero no-feedback sessions": result["failed"] == 0,
 }

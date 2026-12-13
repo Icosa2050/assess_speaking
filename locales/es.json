@@ -22,7 +22,7 @@
   "tutor": {
     "setup_intro": "El Tutor en la nube usa el modelo OpenRouter elegido tras tu consentimiento para compartir la transcripción. Elige Ollama local para correcciones sin conexión y sin reglas escritas por el modelo.",
     "consent_title": "Tutor en la nube: confirma el envío",
-    "consent_body": "Tu transcripción automática, la tarea/tema, el nivel MCER objetivo y los errores recurrentes recientes se enviarán mediante OpenRouter a {provider} para recibir comentarios del Tutor. Puede haber un coste.",
+    "consent_body": "Tu transcripción automática, la tarea/tema, el nivel MCER objetivo y los errores recurrentes recientes se enviarán para recibir comentarios del Tutor a los destinos indicados abajo. Puede haber un coste.",
     "consent_audio_local": "La grabación y el audio permanecen en este dispositivo. La transcripción es local.",
     "consent_audio_groq": "El audio también se enviará a Groq para transcripción en la nube según tu ajuste de voz.",
     "consent_confirm": "Acepto y quiero comentarios",

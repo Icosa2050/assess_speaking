@@ -22,7 +22,7 @@
   "tutor": {
     "setup_intro": "Le Tuteur cloud utilise le modèle OpenRouter choisi après votre accord pour partager la transcription. Choisissez Ollama local pour des corrections hors ligne sans règles rédigées par le modèle.",
     "consent_title": "Tuteur cloud : confirmer le partage",
-    "consent_body": "Votre transcription automatique, la tâche/le sujet, le niveau CECR visé et vos erreurs récurrentes récentes seront envoyés via OpenRouter à {provider} pour le retour du Tuteur. Des frais peuvent s’appliquer.",
+    "consent_body": "Votre transcription automatique, la tâche/le sujet, le niveau CECR visé et vos erreurs récurrentes récentes seront envoyés pour le retour du Tuteur aux destinations indiquées ci-dessous. Des frais peuvent s’appliquer.",
     "consent_audio_local": "Votre enregistrement et l’audio restent sur cet appareil. La transcription est locale.",
     "consent_audio_groq": "Votre audio sera aussi envoyé à Groq pour la transcription cloud selon votre réglage vocal.",
     "consent_confirm": "Accepter et obtenir le retour",

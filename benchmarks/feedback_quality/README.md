@@ -32,8 +32,8 @@ ARM_INCLUDE='^(vostavo:tutor|direct:)' $PY -I benchmarks/feedback_quality/judge.
 $PY -I benchmarks/feedback_quality/score.py /tmp/vostavo-tutor-gate/runs "$CORPUS" --judges /tmp/vostavo-tutor-gate/opus.jsonl /tmp/vostavo-tutor-gate/gpt.jsonl
 ```
 
-The final scorer exits nonzero unless every default arm session has both blind
-judges, input-error recall is at least 95%, at least 90% of found errors have
+The final scorer exits nonzero unless each synthetic case has at least three
+distinct runs with both blind judges, input-error recall is at least 95%, at least 90% of found errors have
 both a correct fix and rule, false claims average at most 0.3 per session,
 known ASR artefacts are never blamed, and no session lacks feedback.
 

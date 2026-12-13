@@ -1,4 +1,4 @@
-import { SharingSummary } from "@/lib/setup/sharing";
+import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -146,6 +146,7 @@ export const ReviewRoute = () => {
   const draftRecovery = useDraftRecovery();
   const [resumeError, setResumeError] = useState("");
   const [resuming, setResuming] = useState(false);
+  const [resumeConsentPending, setResumeConsentPending] = useState(false);
   const resumeSubmission = useRef<{sessionId: string; requestId: string} | null>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -247,6 +248,41 @@ export const ReviewRoute = () => {
     ? summary.compactReport.summary || translate("review.compact_unavailable_summary")
     : summary.coachSummary || translate("review.coach_takeaway_placeholder");
 
+  const handleResume = (consentConfirmed = false) => {
+    const route = sharingQuery.data;
+    if (!route?.available || resuming) return;
+    const cloudFeedback = requiresCloudConsent(route);
+    let rememberedConsent = false;
+    try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
+    if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
+      setResumeConsentPending(true);
+      return;
+    }
+    setResumeConsentPending(false);
+    setResuming(true); setResumeError("");
+    const report = (review.payload.report || {}) as Record<string, unknown>;
+    const id = String(report.session_id || review.reportId);
+    if (resumeSubmission.current?.sessionId !== id) resumeSubmission.current = {sessionId: id, requestId: crypto.randomUUID()};
+    const requestId = resumeSubmission.current.requestId;
+    const submit = async () => {
+      const refreshed = await sharingQuery.refetch();
+      if (!refreshed.data?.available || refreshed.data.fingerprint !== route.fingerprint) throw new Error(translate("sharing.changed"));
+      try { return await apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback); }
+      catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        return apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback);
+      }
+    };
+    void submit().then(created => {
+      resumeSubmission.current = null;
+      setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
+    }).catch(error => setResumeError(
+      error instanceof Error && error.message === translate("sharing.changed")
+        ? translate("sharing.changed")
+        : assessmentRequestError(error, translate, route.analysis.provider),
+    )).finally(() => setResuming(false));
+  };
+
   const handleTryAgain = async () => {
     setResumeError("");
     if (!await draftRecovery.prepareNewAttempt(draft.speakerId)) return;
@@ -324,30 +360,20 @@ export const ReviewRoute = () => {
     >
       {unfinishedAnalysis && <section style={cardStyle}>
         <SharingSummary route={sharingQuery.data} locale={locale} />
-        <button type="button" disabled={resuming || recording.status === "assessing" || !sharingQuery.data?.available} onClick={() => {
-          setResuming(true); setResumeError("");
-          const report = (review.payload.report || {}) as Record<string, unknown>;
-          const id = String(report.session_id || review.reportId);
-          if (resumeSubmission.current?.sessionId !== id) resumeSubmission.current = {sessionId: id, requestId: crypto.randomUUID()};
-          const requestId = resumeSubmission.current.requestId;
-          const submit = async () => {
-            const refreshed = await sharingQuery.refetch();
-            if (!refreshed.data?.available || refreshed.data.fingerprint !== sharingQuery.data?.fingerprint) throw new Error(translate("sharing.changed"));
-            try { return await apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint); }
-            catch (error) {
-              if (!(error instanceof TypeError)) throw error;
-              return apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint);
-            }
-          };
-          void submit().then(created => {
-            resumeSubmission.current = null;
-            setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
-          }).catch(error => setResumeError(
-            error instanceof Error && error.message === translate("sharing.changed")
-              ? translate("sharing.changed")
-              : assessmentRequestError(error, translate, sharingQuery.data?.analysis.provider),
-          )).finally(() => setResuming(false));
-        }}>{({en: "Resume unfinished analysis", it: "Riprendi l’analisi incompleta", de: "Unvollständige Analyse fortsetzen", es: "Continuar el análisis pendiente", fr: "Reprendre l’analyse inachevée"})[locale]}</button>
+        <button type="button" disabled={resuming || recording.status === "assessing" || !sharingQuery.data?.available} onClick={() => handleResume()}>{({en: "Resume unfinished analysis", it: "Riprendi l’analisi incompleta", de: "Unvollständige Analyse fortsetzen", es: "Continuar el análisis pendiente", fr: "Reprendre l’analyse inachevée"})[locale]}</button>
+        {resumeConsentPending && <section style={cardStyle} data-testid="review-cloud-tutor-consent">
+          <h3 style={{ margin: 0 }}>{translate("tutor.consent_title")}</h3>
+          <CloudConsentDetails route={sharingQuery.data} locale={locale} />
+          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+            <Button variant="primary" onClick={() => {
+              const route = sharingQuery.data;
+              if (!route?.available) return;
+              try { window.localStorage.setItem(cloudConsentKey(route), "yes"); } catch { /* consent still applies to this submission */ }
+              handleResume(true);
+            }}>{translate("tutor.consent_confirm")}</Button>
+            <Button onClick={() => setResumeConsentPending(false)}>{translate("tutor.consent_cancel")}</Button>
+          </div>
+        </section>}
         {resumeError && <p role="alert">{resumeError}</p>}
       </section>}
 

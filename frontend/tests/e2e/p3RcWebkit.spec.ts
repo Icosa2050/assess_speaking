@@ -112,3 +112,51 @@ test("interrupted Ollama coaching keeps the estimate and gives a Resume instruct
   await expect(page.getByRole("alert")).not.toContainText("Errno 61");
   await expect(page.getByTestId("review-result-estimate")).toContainText("3.1/5");
 });
+
+test("WebKit asks for current cloud consent before resuming a local assessment", async ({ page }) => {
+  const requests: Requests = { uploads: 0, assessments: 0 };
+  await backend(page, requests);
+  const payload = {
+    meta: { learning_language: "it" }, transcript_full: "Ho parlato del mio viaggio.", metrics: { duration_sec: 32 },
+    report: { session_id: "report-1", input: { expected_language: "it" },
+      scores: { final: 3.1, band: "3", mode: "hybrid", llm: 3.1, deterministic: 3.1 },
+      checks: { language_pass: true, topic_pass: true, content_validity_pass: true, duration_pass: true, min_words_pass: true },
+      rubric: { recurring_grammar_errors: [], coherence_issues: [] }, warnings: ["coaching_unavailable"],
+      requires_human_review: true, coaching: null },
+  };
+  await page.route("**/v1/assessments/assessment-1", route => route.fulfill({ json: {
+    assessment_id: "assessment-1", status: "completed", phase: "done", progress: 1,
+    error: null, report_path: "/tmp/report-1.json", payload,
+    summary: { score_overall: 3.1, band: "3", next_focus: "" },
+  } }));
+  const cloudRoute = { version: 1, available: true, fingerprint: "f".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "chatgpt", model: "gpt-test", connection_id: "account", host: "chatgpt.com", local: false, mode: "" }, fallback: null };
+  await page.route("**/v1/history/report-1/resume-route", route => route.fulfill({ json: cloudRoute }));
+  const resumes: Record<string, unknown>[] = [];
+  await page.route("**/v1/history/report-1/resume", route => {
+    resumes.push(route.request().postDataJSON() as Record<string, unknown>);
+    return route.fulfill({ json: { assessment_id: "assessment-cloud", status: "queued" } });
+  });
+  await page.route("**/v1/assessments/assessment-cloud", route => route.fulfill({ json: {
+    assessment_id: "assessment-cloud", status: "queued", phase: "queued", progress: 0,
+    error: null, report_path: null, payload: null, summary: null,
+  } }));
+  await chooseTask(page);
+  await page.getByTestId("setup.continue").click();
+  await page.getByTestId("speak.input_mode_upload").click();
+  await page.getByTestId("speak.upload_input").setInputFiles({ name: "take.wav", mimeType: "audio/wav", buffer: wav() });
+  await expect(page.getByTestId("speak.submit")).toBeEnabled();
+  await page.getByTestId("speak.submit").click();
+  await expect(page).toHaveURL(/\/review$/);
+  await page.getByRole("button", { name: "Resume unfinished analysis" }).click();
+  const consent = page.getByTestId("review-cloud-tutor-consent");
+  await expect(consent).toContainText("chatgpt at chatgpt.com (gpt-test)");
+  expect(resumes).toHaveLength(0);
+  await consent.getByRole("button", { name: "Not now" }).click();
+  expect(resumes).toHaveLength(0);
+  await page.getByRole("button", { name: "Resume unfinished analysis" }).click();
+  await consent.getByRole("button", { name: "Agree and get Tutor feedback" }).click();
+  await expect.poll(() => resumes.length).toBe(1);
+  expect(resumes[0]).toMatchObject({ cloud_feedback_consent: true, sharing_fingerprint: cloudRoute.fingerprint });
+});

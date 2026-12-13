@@ -1,4 +1,4 @@
-import { useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
+import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -705,8 +705,8 @@ export const SpeakRoute = () => {
     if (draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
       return;
     }
-    const cloudFeedback = !["ollama", "ollama_local", "lmstudio", "lmstudio_local"].includes(String(runtime?.provider || "").toLowerCase());
-    const consentKey = `vostavo.tutor.cloud-consent.v1:${runtime?.provider || ""}:${runtime?.model || ""}`;
+    const cloudFeedback = requiresCloudConsent(sharingQuery.data);
+    const consentKey = cloudConsentKey(sharingQuery.data);
     let rememberedConsent = false;
     try { rememberedConsent = window.localStorage.getItem(consentKey) === "yes"; } catch { /* private storage may be unavailable */ }
     if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
@@ -1352,13 +1352,12 @@ export const SpeakRoute = () => {
           {cloudConsentPending && (
             <Card as="section" data-testid="speak-cloud-tutor-consent" style={{ display: "grid", gap: "0.75rem" }}>
               <h2 style={{ margin: 0 }}>{translate("tutor.consent_title")}</h2>
-              <p style={{ margin: 0 }}>
-                {translate("tutor.consent_body", { provider: runtime?.model?.startsWith("anthropic/") ? "Anthropic (Claude Sonnet)" : "Google (Gemini)" })}
-              </p>
-              <p style={{ margin: 0 }}>{translate(sharingQuery.data?.audio?.provider === "groq" ? "tutor.consent_audio_groq" : "tutor.consent_audio_local")}</p>
+              <CloudConsentDetails route={sharingQuery.data} locale={locale} />
               <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
                 <Button variant="primary" onClick={() => {
-                  const key = `vostavo.tutor.cloud-consent.v1:${runtime?.provider || ""}:${runtime?.model || ""}`;
+                  const route = sharingQuery.data;
+                  if (!route?.available) return;
+                  const key = cloudConsentKey(route);
                   try { window.localStorage.setItem(key, "yes"); } catch { /* consent still applies to this submission */ }
                   void handleSubmit(undefined, true);
                 }}>{translate("tutor.consent_confirm")}</Button>

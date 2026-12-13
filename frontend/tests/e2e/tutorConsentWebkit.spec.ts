@@ -46,7 +46,7 @@ test("WebKit asks before the first cloud Tutor upload and shows both model choic
   await expect(page.getByTestId("speak.submit")).toBeEnabled();
   await page.getByTestId("speak.submit").click();
   const consent = page.getByTestId("speak-cloud-tutor-consent");
-  await expect(consent).toContainText("through OpenRouter to Google");
+  await expect(consent).toContainText("openrouter.ai (google/gemini-3.8-flash)");
   await expect(consent).toContainText("audio stay on this device");
   expect(requests.uploads).toBe(0);
   expect(requests.assessments).toBe(0);

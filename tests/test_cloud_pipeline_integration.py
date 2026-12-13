@@ -48,7 +48,7 @@ def test_real_cloud_pipeline(tmp_path, mode):
             old_timestamp = report['meta']['timestamp']
             before = [(c['phase'], c['route']) for c in calls]
             app.set_scenario('free')
-            new = app.request('POST', f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-resume'})
+            new = app.request('POST', f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-resume', 'cloud_feedback_consent': True})
             resumed = app.wait(new['assessment_id'])
             assert resumed['status'] == 'completed'
             final = json.loads((tmp_path / 'app/jobs' / (new['assessment_id'] + '.json')).read_text())['payload']
@@ -59,6 +59,25 @@ def test_real_cloud_pipeline(tmp_path, mode):
             assert [(c['phase'], c['route']) for c in after if c['phase'] != 'other'] == [('tutor', 'free')]
             assert old_path.is_file()
             assert len(app.request('GET', '/v1/history')['items']) == 1
+
+
+def test_legacy_cloud_resume_requires_consent_in_current_request(tmp_path):
+    with backend(tmp_path, 'resume') as app:
+        app.configure()
+        identity = app.submit()
+        assert app.wait(identity)['status'] == 'completed'
+        job_path = tmp_path / 'app/jobs' / (identity + '.json')
+        prior = json.loads(job_path.read_text())
+        prior['request'].pop('cloud_feedback_consent')
+        job_path.write_text(json.dumps(prior))
+        route = app.api.get(f'/v1/assessments/{identity}/resume-route').json()
+        body = {'request_id': 'fixture-legacy-resume', 'sharing_fingerprint': route['fingerprint']}
+        refused = app.api.post(f'/v1/assessments/{identity}/resume', json=body)
+        assert refused.status_code == 400
+        assert 'Confirm cloud Tutor sharing' in refused.text
+        app.set_scenario('free')
+        created = app.request('POST', f'/v1/assessments/{identity}/resume', json={**body, 'cloud_feedback_consent': True})
+        assert app.wait(created['assessment_id'])['payload']['report'].get('tutor')
 
 
 def test_groq_language_uncertainty_withholds_grade_and_positive_coaching(tmp_path):

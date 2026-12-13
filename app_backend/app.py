@@ -947,6 +947,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 raise _http_error(400, ErrorCode.CONFIG, "Select a saved analysis connection first.")
             request = AssessmentCreateRequest.model_validate({**prior["request"], "request_id": body.get("request_id", ""),
                 "sharing_fingerprint": body.get("sharing_fingerprint", ""),
+                "cloud_feedback_consent": body.get("cloud_feedback_consent") is True,
                 "resume_assessment_id": assessment_id, "provider": selected.provider_kind, "llm_model": selected.default_model,
                 "llm_base_url": selected.base_url, "llm_api_key": ""})
             return create_assessment(request)

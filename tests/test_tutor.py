@@ -44,6 +44,7 @@ def test_tutor_keeps_every_error_and_repairs_final_period():
     assert len(result.errors) == 4
     assert result.errors[-1]["correction"] == "We were happy."
     assert result.to_rubric().overall == 3
+    assert assess_speaking._report_grammar_categories({"tutor": result.to_dict()}) == "tense_aspect|number_agreement|verb_form"
 
 
 def test_low_confidence_quote_is_flagged_instead_of_rejected():

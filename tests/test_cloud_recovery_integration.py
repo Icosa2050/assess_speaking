@@ -39,7 +39,7 @@ def test_published_reply_survives_process_loss_and_resume(tmp_path, loss):
         if loss == 'backend-loss':
             app.start()
             assert app.request('GET', '/v1/assessments/' + identity)['status'] == 'failed'
-        resumed = app.request('POST', f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-recover'})
+        resumed = app.request('POST', f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-recover', 'cloud_feedback_consent': True})
         final = app.wait(resumed['assessment_id'])
         assert final['status'] == 'completed'
         generations = [c for c in app.dispatches() if c['phase'] in ('asr', 'tutor')]
@@ -70,7 +70,7 @@ def test_unknown_paid_result_survives_restart_and_budget_blocks_post(tmp_path):
         settings = restarted['settings']
         settings['monthly_budget_usd'] = max(.01, reserved)
         app.request('PUT', '/v1/runtime/cloud', json=settings)
-        resumed = app.request('POST', f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-budget-retry'})
+        resumed = app.request('POST', f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-budget-retry', 'cloud_feedback_consent': True})
         final = app.wait(resumed['assessment_id'])
         assert final['status'] == 'completed'
         assert final['payload']['report']['scores']['llm'] is None
@@ -79,7 +79,7 @@ def test_unknown_paid_result_survives_restart_and_budget_blocks_post(tmp_path):
         # Budget-only policy permits a sequential user retry while the old outcome is unknown.
         settings['monthly_budget_usd'] = 5
         app.request('PUT', '/v1/runtime/cloud', json=settings)
-        retry = app.request('POST', f'/v1/assessments/{resumed["assessment_id"]}/resume', json={'request_id': 'fixture-confirmed-retry'})
+        retry = app.request('POST', f'/v1/assessments/{resumed["assessment_id"]}/resume', json={'request_id': 'fixture-confirmed-retry', 'cloud_feedback_consent': True})
         assert app.wait(retry['assessment_id'])['payload']['report']['rubric']
         assert len([c for c in app.dispatches() if c['phase'] == 'tutor']) == 2
         pending = app.request('GET', '/v1/runtime/cloud')['spending']

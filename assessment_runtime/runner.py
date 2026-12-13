@@ -327,7 +327,7 @@ def _execute_assessment_run(
             "top_priority_1": padded_priorities[0],
             "top_priority_2": padded_priorities[1],
             "top_priority_3": padded_priorities[2],
-            "grammar_error_categories": assess_cli._extract_issue_categories(rubric_obj, "recurring_grammar_errors"),
+            "grammar_error_categories": assess_cli._report_grammar_categories(report),
             "coherence_issue_categories": assess_cli._extract_issue_categories(rubric_obj, "coherence_issues"),
             "report_path": str(report_path.resolve()),
         },

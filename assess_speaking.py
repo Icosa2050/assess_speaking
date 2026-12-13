@@ -285,6 +285,17 @@ def _extract_issue_categories(rubric: dict | None, field: str) -> str:
     return "|".join(categories)
 
 
+def _report_grammar_categories(report: dict) -> str:
+    tutor = report.get("tutor")
+    if isinstance(tutor, dict) and isinstance(tutor.get("errors"), list):
+        return "|".join(dict.fromkeys(
+            str(item["category"]) for item in tutor["errors"]
+            if isinstance(item, dict) and isinstance(item.get("category"), str)
+            and item["category"] and item.get("certainty") == "sure" and not item.get("asr_artifact")
+        ))
+    return _extract_issue_categories(report.get("rubric"), "recurring_grammar_errors")
+
+
 def _parse_history_bool(value: str) -> Optional[bool]:
     lowered = str(value).strip().lower()
     if not lowered:
@@ -349,9 +360,7 @@ def build_progress_delta(history_path: Path, report: dict, *, practice: dict | N
         latest_priorities = [str(item.get("why") or "") for item in (report.get("coaching", {}) or {}).get("fixes", [])
                              if isinstance(item, dict) and str(item.get("why") or "").strip()]
 
-    current_grammar = _split_pipe_categories(
-        _extract_issue_categories(report.get("rubric"), "recurring_grammar_errors")
-    )
+    current_grammar = _split_pipe_categories(_report_grammar_categories(report))
     current_coherence = _split_pipe_categories(
         _extract_issue_categories(report.get("rubric"), "coherence_issues")
     )

@@ -22,7 +22,7 @@
   "tutor": {
     "setup_intro": "Der Cloud-Tutor verwendet nach deiner Einwilligung das gewählte OpenRouter-Modell für dein Transkript. Wähle Ollama lokal für Offline-Korrekturen ohne modellgeschriebene Regeln.",
     "consent_title": "Cloud-Tutor: Weitergabe bestätigen",
-    "consent_body": "Dein automatisches Transkript, Aufgabe/Thema, CEFR-Ziel und letzte wiederkehrende Fehler werden über OpenRouter an {provider} für Tutor-Feedback gesendet. Dabei können Kosten entstehen.",
+    "consent_body": "Dein automatisches Transkript, Aufgabe/Thema, CEFR-Ziel und letzte wiederkehrende Fehler werden für Tutor-Feedback an die unten angezeigten Ziele gesendet. Dabei können Kosten entstehen.",
     "consent_audio_local": "Deine Aufnahme und Audiodaten bleiben auf diesem Gerät. Die Transkription erfolgt lokal.",
     "consent_audio_groq": "Deine Audiodaten werden gemäß deiner Spracheinstellung auch an Groq zur Cloud-Transkription gesendet.",
     "consent_confirm": "Zustimmen und Tutor-Feedback erhalten",

@@ -22,7 +22,7 @@
   "tutor": {
     "setup_intro": "Il Tutor cloud usa il modello OpenRouter selezionato dopo il tuo consenso all'invio della trascrizione. Scegli Ollama locale per correzioni offline senza regole scritte dal modello.",
     "consent_title": "Tutor cloud: conferma la condivisione",
-    "consent_body": "La trascrizione automatica, il compito/argomento, il livello QCER desiderato e gli errori ricorrenti recenti saranno inviati tramite OpenRouter a {provider} per il feedback del Tutor. Potrebbero esserci costi.",
+    "consent_body": "La trascrizione automatica, il compito/argomento, il livello QCER desiderato e gli errori ricorrenti recenti saranno inviati per il feedback del Tutor alle destinazioni indicate qui sotto. Potrebbero esserci costi.",
     "consent_audio_local": "La registrazione e l’audio restano su questo dispositivo. La trascrizione avviene localmente.",
     "consent_audio_groq": "L’audio sarà inviato anche a Groq per la trascrizione cloud, secondo le impostazioni vocali selezionate.",
     "consent_confirm": "Acconsento e ricevo il feedback",

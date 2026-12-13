@@ -2247,6 +2247,9 @@ describe("Speak route", () => {
   });
 
   it("runs the cloud provider lifecycle and acknowledges cancel", async () => {
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "c".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "google/gemini-3.1-pro-preview", connection_id: "conn-openrouter", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null });
     mockedGetRuntime.mockResolvedValue({
       configured: true,
       provider: "OpenRouter",
@@ -2306,7 +2309,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
-    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toHaveTextContent("through OpenRouter to Google");
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toHaveTextContent("openrouter.ai (google/gemini-3.1-pro-preview)");
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));
