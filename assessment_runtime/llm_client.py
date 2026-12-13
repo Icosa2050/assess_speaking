@@ -13,6 +13,7 @@ from typing import Any, Callable
 from urllib import error, request
 from urllib.parse import urlsplit
 
+from assess_core.coaching_taxonomy import GRAMMAR_ERROR_CATEGORIES
 from assess_core.schemas import CompactFeedback, CompactFix, PRACTICE_LANGUAGES, UI_LANGUAGES, RubricResult, SchemaValidationError
 from app_core.runtime_providers import normalize_provider, runtime_base_url, service_base_url
 from assessment_runtime.assessment_prompts import language_name
@@ -546,9 +547,6 @@ def _filtered_provider_compact(report: CompactFeedback, *, transcript: str | Non
     return filtered
 
 
-_CONCRETE_GRAMMAR = frozenset({
-    "verb_conjugation_present", "verb_conjugation_past", "number_agreement", "gender_agreement",
-})
 _ITALIAN_AVERE_TO_ESSERE = {
     "ho": "sono", "hai": "sei", "ha": "è", "abbiamo": "siamo",
     "avete": "siete", "hanno": "sono",
@@ -662,12 +660,16 @@ def _locally_supported_grammar_fix(fix: CompactFix, rubric: dict[str, Any],
         if not matching:
             continue
         category = issue.get("category")
-        if category in _CONCRETE_GRAMMAR and _single_form_change(fix, practice_language):
+        # A one-word auxiliary swap can still require a matching participle;
+        # keep this construction-specific check before the general rule.
+        if practice_language == "it" and category == "auxiliary_choice":
+            if _italian_essere_auxiliary_change(fix):
+                return True
+            continue
+        if category in GRAMMAR_ERROR_CATEGORIES and _single_form_change(fix, practice_language):
             return True
         if practice_language == "it":
             if category == "article_usage" and _italian_plural_existential_change(fix):
-                return True
-            if category == "auxiliary_choice" and _italian_essere_auxiliary_change(fix):
                 return True
             context = (_source_sentence_for_example(transcript, fix.you_said) if transcript
                        else max(matching, key=len))
@@ -846,13 +848,11 @@ def _supplementable_issue(issue: dict[str, Any], example: str, practice_language
                           transcript: str | None = None) -> bool:
     category = issue.get("category")
     context = _source_sentence_for_example(transcript, example) if transcript else example
-    return (category in _CONCRETE_GRAMMAR
-            or practice_language == "it" and category == "auxiliary_choice"
-            and bool(re.search(r"\b(?:ho|hai|ha|abbiamo|avete|hanno)\s+\w+", example, re.IGNORECASE))
-            or practice_language == "it" and category == "article_usage"
-            and bool(_ITALIAN_EXISTENTIAL.search(example))
-            or practice_language == "it" and category == "tense_consistency"
-            and bool(_ITALIAN_HABITUAL.search(context)))
+    if practice_language == "it" and category == "auxiliary_choice":
+        return bool(re.search(r"\b(?:ho|hai|ha|abbiamo|avete|hanno)\s+\w+", example, re.IGNORECASE))
+    return (category in GRAMMAR_ERROR_CATEGORIES
+            and (practice_language != "it" or category != "tense_consistency"
+                 or bool(_ITALIAN_HABITUAL.search(context))))
 
 
 def _missing_grammar_examples(report: CompactFeedback, rubric: dict[str, Any],

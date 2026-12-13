@@ -266,7 +266,7 @@ _ITALIAN_IF_NONPAST = re.compile(r"\bse\s+(?:avrei|avrai)\b", re.IGNORECASE)
 _ITALIAN_IF_PAST_PERFECT = re.compile(r"\bse\s+avessi\s+avut[oaie]\b", re.IGNORECASE)
 _ITALIAN_PRESENT_CONDITIONAL = re.compile(r"\b\w+rei\b", re.IGNORECASE)
 _INSTEAD_OF_QUOTED_SOURCE = re.compile(
-    r"\binstead\s+of\b[^;,.!?\n]{0,50}?['‘\"“`]([\wÀ-ÿ]+)['’\"”`]", re.IGNORECASE,
+    r"\binstead\s+of\s+['‘\"“`]([\wÀ-ÿ]+)['’\"”`]", re.IGNORECASE,
 )
 _PAST_HISTORIC_QUOTED_FORM = re.compile(
     r"\b(?:past\s+historic|passato\s+remoto)\b[^;,.!?\n]{0,40}?['‘\"“`]([\wÀ-ÿ]+)['’\"”`]",

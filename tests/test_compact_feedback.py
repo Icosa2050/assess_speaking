@@ -390,6 +390,44 @@ def test_local_ollama_supports_held_out_italian_constructions(said, better, cate
     assert llm_client._supplementable_issue(rubric["recurring_grammar_errors"][0], said, "it")
 
 
+@pytest.mark.parametrize("said,better,category,why,language", [
+    ("Penso che lui è stanco", "Penso che lui sia stanco.", "mood_selection",
+     "Use the subjunctive sia after penso che.", "it"),
+    ("Sono andato in Roma", "Sono andato a Roma.", "preposition_choice",
+     "Use a before the city name Roma.", "it"),
+    ("I bought a apple", "I bought an apple.", "article_usage",
+     "Use an before a vowel sound.", "en"),
+])
+def test_local_ollama_keeps_single_form_fix_in_any_grammar_category(said, better, category, why, language):
+    data = payload()
+    data.update(practice_language=language, fixes=[
+        {"you_said": said, "better": better, "why": why}])
+    rubric = {"recurring_grammar_errors": [{"category": category, "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language=language)
+    assert chat.call_count == 1
+    assert [fix.better for fix in compact.fixes] == [better]
+    assert compact.fixes[0].why == why
+
+
+def test_local_ollama_supplements_mood_fix_missing_from_first_pass():
+    said = "Penso che lui è stanco"
+    data = payload()
+    data.update(practice_language="it", fixes=[])
+    rubric = {"recurring_grammar_errors": [{"category": "mood_selection", "examples": [said]}]}
+    targeted = {"fixes": [{"you_said": said, "better": "Penso che lui sia stanco.",
+                            "why": "Use the subjunctive sia after penso che."}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion",
+                    side_effect=[json.dumps(data), json.dumps(targeted)]) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 2
+    assert [fix.better for fix in compact.fixes] == ["Penso che lui sia stanco."]
+
+
 def test_local_ollama_rejects_plural_auxiliary_with_singular_participle():
     fix = CompactFix("Abbiamo andato al porto", "Siamo andato al porto.", "Use essere.")
     rubric = {"recurring_grammar_errors": [
@@ -1044,6 +1082,21 @@ def test_cloud_filters_false_conditional_explanation_but_keeps_other_fix(source,
                                                feedback_language="en", practice_language="it")
     assert chat.call_count == 1
     assert [fix.better for fix in compact.fixes] == ["C'erano molti turisti."]
+
+
+def test_cloud_accepts_quoted_suffix_in_valid_past_explanation():
+    transcript = "She buyed milk."
+    data = payload()
+    data["fixes"] = [{"you_said": "She buyed milk", "better": "She bought milk.",
+                      "why": "Use 'bought' instead of adding 'ed' to buy."}]
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["She buyed milk"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("openrouter", "fixture", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert chat.call_count == 1
+    assert [fix.better for fix in compact.fixes] == ["She bought milk."]
 
 
 def test_supported_lexical_fix_may_follow_a_grammar_fix_for_cloud_generation():
