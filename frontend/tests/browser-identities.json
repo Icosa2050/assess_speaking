@@ -116,6 +116,11 @@
     [
       "e2e/p3RcWebkit.spec.ts",
       "",
+      "replacing an unkept CAF explains that no recovery copy exists"
+    ],
+    [
+      "e2e/p3RcWebkit.spec.ts",
+      "",
       "interrupted Ollama coaching keeps the estimate and gives a Resume instruction"
     ],
     [

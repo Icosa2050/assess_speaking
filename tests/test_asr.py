@@ -263,9 +263,10 @@ class AsrTests(unittest.TestCase):
         downloading_events = [event for event in events if event["stage"] == "downloading"]
         self.assertTrue(any(event.get("current_file") == "model.bin" for event in downloading_events))
 
-    def test_xet_cache_growth_reports_bytes_without_tqdm_callbacks(self):
+    def test_xet_chunk_cache_growth_reports_bytes_without_tqdm_callbacks(self):
         with TemporaryDirectory() as tmpdir:
             cache_root = Path(tmpdir) / "whisper"
+            xet_cache = Path(tmpdir) / "xet"
             observed = threading.Event()
             events = []
             def on_progress(event):
@@ -274,7 +275,7 @@ class AsrTests(unittest.TestCase):
                     observed.set()
             def xet_download(_repo_id, filename, revision, tqdm_class=None, cache_dir=None):
                 self.assertIsNotNone(tqdm_class)
-                blob = cache_root / "blobs" / "model.incomplete"
+                blob = xet_cache / "chunk-cache" / "model.chunk"
                 blob.parent.mkdir(parents=True)
                 blob.write_bytes(b"x" * 300)
                 self.assertTrue(observed.wait(3), "cache byte probe did not report xet growth")
@@ -289,6 +290,7 @@ class AsrTests(unittest.TestCase):
                 ]),
                 mock.patch.object(asr, "_plan_snapshot_download", return_value=planned),
                 mock.patch.object(asr, "_whisper_cache_root", return_value=cache_root),
+                mock.patch.object(asr, "HF_XET_CACHE", str(xet_cache)),
                 mock.patch.object(asr, "_check_download_disk_space"),
                 mock.patch.object(asr, "hf_hub_download", side_effect=xet_download),
                 mock.patch.object(asr, "_initialize_whisper_model", return_value=(object(), "default", False)),

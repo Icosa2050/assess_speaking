@@ -73,6 +73,25 @@ test("leaving with an attached take asks before discarding it", async ({ page })
   expect(requests).toMatchObject({ uploads: 0, assessments: 0 });
 });
 
+test("replacing an unkept CAF explains that no recovery copy exists", async ({ page }) => {
+  const requests: Requests = { uploads: 0, assessments: 0 };
+  await injectDraftBridge(page); await backend(page, requests);
+  await chooseTask(page);
+  await page.getByTestId("setup.continue").click();
+  await page.getByTestId("speak.input_mode_upload").click();
+  await page.getByTestId("speak.upload_input").setInputFiles({ name: "take.caf", mimeType: "audio/x-caf", buffer: Buffer.from("caf") });
+  await expect(page.getByTestId("speak.local_recovery_notice")).toContainText("cannot be saved or assessed");
+  await page.getByRole("link", { name: "Progress", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Confirm action" })).toContainText("no local recovery copy");
+  await page.getByTestId("local-confirm-cancel").click();
+  await page.getByTestId("speak.upload_input").setInputFiles({ name: "replacement.webm", mimeType: "audio/webm", buffer: Buffer.from("webm") });
+  const dialog = page.getByRole("dialog", { name: "Confirm action" });
+  await expect(dialog).toContainText("Replace this selected CAF file?");
+  await expect(dialog).toContainText("It has no local recovery copy");
+  await expect(dialog).not.toContainText("saved take remains");
+  expect(requests).toMatchObject({ uploads: 0, assessments: 0 });
+});
+
 test("interrupted Ollama coaching keeps the estimate and gives a Resume instruction", async ({ page }) => {
   const requests: Requests = { uploads: 0, assessments: 0 };
   await backend(page, requests);

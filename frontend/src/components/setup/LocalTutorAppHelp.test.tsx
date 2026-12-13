@@ -181,7 +181,7 @@ describe("LocalTutorAppHelp", () => {
     expect(await screen.findByRole("link", { name: "Get Ollama" })).toBeVisible();
   });
 
-  it("stops the startup state after a bounded wait", async () => {
+  it("keeps checking after startup guidance appears", async () => {
     vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockRejectedValue(new Error("Connection refused"));
     Object.assign(window, { __VOSTAVO_DESKTOP__: {
       localProviderAppAvailable: vi.fn().mockResolvedValue(true),
@@ -202,14 +202,40 @@ describe("LocalTutorAppHelp", () => {
     expect(vi.mocked(apiClient.postRuntimeSettingsTestConnection).mock.calls.length).toBeGreaterThan(probesBeforeFastPoll);
     await act(async () => { await vi.advanceTimersByTimeAsync(58_900); });
     expect(screen.queryByText("Starting Ollama…")).not.toBeInTheDocument();
-    expect(screen.getByText("Ollama did not become reachable within 60 seconds. Check Ollama and try again.")).toBeVisible();
+    expect(screen.getByText(/If it opened a window, finish setup there, then press Check again/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Start Ollama" })).toBeEnabled();
-    vi.useRealTimers();
+    const probesAfterGuidance = vi.mocked(apiClient.postRuntimeSettingsTestConnection).mock.calls.length;
     vi.mocked(apiClient.postRuntimeSettingsTestConnection).mockResolvedValue(discovered(["qwen3.5:4b"]));
-    await act(async () => { await client.invalidateQueries({ queryKey: ["ollama-setup-probe", ollamaDraft.base_url] }); });
-    expect(await screen.findByText("Ollama is running.")).toBeVisible();
-    expect(screen.queryByText("Ollama did not become reachable within 60 seconds. Check Ollama and try again.")).not.toBeInTheDocument();
-    expect(onReady).toHaveBeenLastCalledWith(["qwen3.5:4b"], false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_100); });
+    expect(vi.mocked(apiClient.postRuntimeSettingsTestConnection).mock.calls.length).toBeGreaterThan(probesAfterGuidance);
+    expect(screen.getByText("Ollama is running.")).toBeVisible();
+    expect(screen.queryByText(/If it opened a window, finish setup there/)).not.toBeInTheDocument();
+    expect(onReady).toHaveBeenLastCalledWith(["qwen3.5:4b"], true);
+  });
+
+  it("keeps recovery controls after a timed-out relaunch fails", async () => {
+    vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockRejectedValue(new Error("Connection refused"));
+    const launch = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Launch failed"));
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {
+      localProviderAppAvailable: vi.fn().mockResolvedValue(true), launchLocalProviderApp: launch,
+    } });
+    render(<QueryClientProvider client={new QueryClient()}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    const start = await screen.findByRole("button", { name: "Start Ollama" });
+    vi.useFakeTimers();
+    fireEvent.click(start);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(screen.getByText(/If it opened a window, finish setup there/)).toBeVisible();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start Ollama" }));
+      await Promise.resolve();
+    });
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByText(/If it opened a window, finish setup there/)).toBeVisible();
+    expect(screen.queryByText("Starting Ollama…")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start Ollama" })).toBeEnabled();
   });
 
   it("clears the Ollama launch action when the draft switches provider", async () => {

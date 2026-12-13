@@ -96,12 +96,32 @@ fn respond_to_quit(handle: tauri::AppHandle, id: u64, accepted: bool) -> Result<
     Ok(())
 }
 
-fn local_provider_app(provider: &str) -> Option<(&'static str, &'static str)> {
+fn local_provider_app(provider: &str) -> Option<&'static str> {
     match provider {
-        "ollama" => Some(("Ollama.app", "com.electron.ollama")),
-        "lmstudio" => Some(("LM Studio.app", "LM Studio")),
+        "ollama" => Some("Ollama.app"),
+        "lmstudio" => Some("LM Studio.app"),
         _ => None,
     }
+}
+
+fn find_local_provider_app(
+    provider: &str,
+    user_apps: Option<&std::path::Path>,
+    system_apps: &std::path::Path,
+    is_dir: impl Fn(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    let app_name = local_provider_app(provider)?;
+    user_apps.map(|root| root.join(app_name)).filter(|path| is_dir(path))
+        .or_else(|| Some(system_apps.join(app_name)).filter(|path| is_dir(path)))
+}
+
+fn installed_local_provider_path(provider: &str) -> Option<std::path::PathBuf> {
+    let user_apps = std::env::var_os("HOME")
+        .map(|home| std::path::PathBuf::from(home).join("Applications"));
+    find_local_provider_app(
+        provider, user_apps.as_deref(), std::path::Path::new("/Applications"),
+        std::path::Path::is_dir,
+    )
 }
 
 fn local_provider_download_url(provider: &str) -> Option<&'static str> {
@@ -115,11 +135,7 @@ fn local_provider_download_url(provider: &str) -> Option<&'static str> {
 fn local_provider_installed(provider: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let Some((app_name, _)) = local_provider_app(provider) else { return false; };
-        let system_app = std::path::Path::new("/Applications").join(app_name);
-        let user_app = std::env::var_os("HOME")
-            .map(|home| std::path::PathBuf::from(home).join("Applications").join(app_name));
-        system_app.is_dir() || user_app.is_some_and(|path| path.is_dir())
+        installed_local_provider_path(provider).is_some()
     }
     #[cfg(not(target_os = "macos"))]
     { let _ = provider; false }
@@ -132,22 +148,21 @@ fn local_provider_app_available(provider: String) -> bool {
 
 #[tauri::command]
 fn launch_local_provider_app(provider: String) -> Result<(), String> {
-    let Some((_, open_target)) = local_provider_app(&provider) else {
+    if local_provider_app(&provider).is_none() {
         return Err("Unsupported local provider".into());
-    };
-    if !local_provider_installed(&provider) {
-        return Err("Provider app is not installed".into());
     }
+    let Some(app_path) = installed_local_provider_path(&provider) else {
+        return Err("Provider app is not installed".into());
+    };
     #[cfg(target_os = "macos")]
     {
         let mut command = std::process::Command::new("/usr/bin/open");
-        if provider == "ollama" { command.args(["-b", open_target]); }
-        else { command.args(["-a", open_target]); }
+        command.arg("-a").arg(app_path);
         let status = command.status().map_err(|_| "Provider app could not be opened".to_string())?;
         if status.success() { Ok(()) } else { Err("Provider app could not be opened".into()) }
     }
     #[cfg(not(target_os = "macos"))]
-    { let _ = open_target; Err("Provider app is only available on macOS".into()) }
+    { let _ = app_path; Err("Provider app is only available on macOS".into()) }
 }
 
 #[tauri::command]
@@ -417,14 +432,27 @@ mod tests {
 
     #[test]
     fn local_provider_launcher_has_a_fixed_allow_list() {
-        assert_eq!(local_provider_app("ollama"), Some(("Ollama.app", "com.electron.ollama")));
-        assert_eq!(local_provider_app("lmstudio"), Some(("LM Studio.app", "LM Studio")));
+        assert_eq!(local_provider_app("ollama"), Some("Ollama.app"));
+        assert_eq!(local_provider_app("lmstudio"), Some("LM Studio.app"));
         for value in ["", "openrouter", "../../Other.app", "Ollama.app", "ollama; touch /tmp/x"] {
             assert_eq!(local_provider_app(value), None);
             assert_eq!(local_provider_download_url(value), None);
         }
         assert_eq!(local_provider_download_url("ollama"), Some("https://ollama.com/download"));
         assert_eq!(local_provider_download_url("lmstudio"), Some("https://lmstudio.ai/download"));
+    }
+
+    #[test]
+    fn local_provider_launcher_uses_the_installed_user_app_path() {
+        use std::path::Path;
+        let user = Path::new("/fake-home/Applications");
+        let system = Path::new("/Applications");
+        let user_ollama = user.join("Ollama.app");
+        let system_ollama = system.join("Ollama.app");
+        assert_eq!(find_local_provider_app("ollama", Some(user), system, |path| path == user_ollama), Some(user_ollama.clone()));
+        assert_eq!(find_local_provider_app("ollama", Some(user), system, |path| path == user_ollama || path == system_ollama), Some(user_ollama));
+        assert_eq!(find_local_provider_app("ollama", Some(user), system, |path| path == system_ollama), Some(system_ollama));
+        assert_eq!(find_local_provider_app("ollama", Some(user), system, |_| false), None);
     }
 
     #[test]
