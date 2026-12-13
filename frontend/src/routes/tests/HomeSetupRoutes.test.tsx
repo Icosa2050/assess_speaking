@@ -137,6 +137,11 @@ describe("Home and Runtime Setup routes", () => {
       recommended: true,
       recommendation_reason: "Practice tier",
     });
+    mockedPostRuntimeSettingsTestConnection.mockResolvedValue({
+      provider: "ollama", base_url: "http://localhost:11434/v1", service_base_url: "http://localhost:11434",
+      health_endpoint: "http://localhost:11434/api/tags", discovered_models: [],
+      tested_at: new Date().toISOString(), content_preview: "",
+    });
   });
 
   it("keeps configured Home focused on the next speaking action", async () => {
@@ -839,8 +844,9 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Start a session" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Get Ollama" })).toHaveAttribute("href", "https://ollama.com/download");
-    expect(screen.getByRole("link", { name: "Get LM Studio" })).toHaveAttribute("href", "https://lmstudio.ai/download");
+    expect(await screen.findByText("Ollama is running.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Get Ollama" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Get LM Studio" })).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Download recommended Ollama model" })).toBeVisible();
     expect(screen.getByTestId("runtime_setup.tutor_app")).not.toHaveTextContent("Terminal");
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
@@ -1649,7 +1655,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
     expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2);
     expect(mockedPutRuntimeSettings.mock.calls[1][0]).not.toHaveProperty("last_test_status");
-    expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
+    expect(mockedPostRuntimeSettingsTestConnection.mock.calls.every(([request]) => request.discover_only)).toBe(true);
   });
 
   it("does not reuse a saved-key test after replacing that key and saving again", async () => {
@@ -1781,13 +1787,17 @@ describe("Home and Runtime Setup routes", () => {
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [],
     });
-    mockedPostRuntimeSettingsTestConnection
-      .mockRejectedValueOnce(new DOMException("signal is aborted without reason", "AbortError"))
-      .mockResolvedValue({
+    let manualChecks = 0;
+    mockedPostRuntimeSettingsTestConnection.mockImplementation((_request, options) => {
+      if (!options?.timeoutMs && ++manualChecks === 1) {
+        return Promise.reject(new DOMException("signal is aborted without reason", "AbortError"));
+      }
+      return Promise.resolve({
         provider: "ollama", base_url: "http://localhost:11434/v1", service_base_url: "http://localhost:11434",
         health_endpoint: "http://localhost:11434/api/tags", discovered_models: ["qwen3.5:4b"],
         tested_at: "", content_preview: "",
       });
+    });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
     fireEvent.click(await screen.findByTestId("runtime_setup.detect_local_models"));
     const detection = await screen.findByTestId("runtime_connection.detected_models_status");

@@ -8,6 +8,12 @@ import { createTranslator } from "@/lib/i18n";
 import { LocalTutorAppHelp } from "./LocalTutorAppHelp";
 
 const translate = createTranslator("en");
+const ollamaDraft = { provider_choice: "ollama_local", label: "Ollama local", model: "qwen3.5:4b", base_url: "http://localhost:11434/v1" };
+const discovered = (models: string[]) => ({
+  provider: "ollama", base_url: ollamaDraft.base_url, service_base_url: "http://localhost:11434",
+  health_endpoint: "http://localhost:11434/api/tags", discovered_models: models,
+  tested_at: new Date().toISOString(), content_preview: "",
+});
 const status = (state: "running" | "completed" | "failed" | null, destination = "http://127.0.0.1:11555/api/pull") => ({
   model: "qwen3.5:4b" as const,
   destination,
@@ -25,10 +31,64 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   Reflect.deleteProperty(window, "__VOSTAVO_DESKTOP__");
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
 describe("LocalTutorAppHelp", () => {
+  it("shows a running Ollama and hides the pull when its recommended model is installed", async () => {
+    vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockResolvedValue(discovered(["qwen3.5:4b"]));
+    render(<QueryClientProvider client={new QueryClient()}>
+      <LocalTutorAppHelp translate={translate} canPull connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    expect(await screen.findByText("Ollama is running.")).toBeVisible();
+    expect(screen.getByText("Recommended Ollama model qwen3.5:4b is installed.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Get Ollama" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Get LM Studio" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download recommended Ollama model" })).not.toBeInTheDocument();
+  });
+
+  it("offers Start on an unsaved connection and waits for Ollama to become reachable", async () => {
+    let finish: (value: ReturnType<typeof discovered>) => void = () => undefined;
+    vi.spyOn(apiClient, "postRuntimeSettingsTestConnection")
+      .mockRejectedValueOnce(new Error("Connection refused"))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const launch = vi.fn().mockResolvedValue(undefined);
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {
+      localProviderAppAvailable: vi.fn().mockResolvedValue(true), launchLocalProviderApp: launch,
+    } });
+    const onReady = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} onOllamaReady={onReady} />
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Start Ollama" }));
+    expect(await screen.findByText("Starting Ollama…")).toBeVisible();
+    expect(launch).toHaveBeenCalledWith("ollama");
+    await act(async () => finish(discovered(["qwen3.5:4b"])));
+    expect(await screen.findByText("Ollama is running.")).toBeVisible();
+    expect(onReady).toHaveBeenCalledWith(["qwen3.5:4b"]);
+  });
+
+  it("stops the startup state after a bounded wait", async () => {
+    vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockRejectedValue(new Error("Connection refused"));
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {
+      localProviderAppAvailable: vi.fn().mockResolvedValue(true),
+      launchLocalProviderApp: vi.fn().mockResolvedValue(undefined),
+    } });
+    render(<QueryClientProvider client={new QueryClient()}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    const start = await screen.findByRole("button", { name: "Start Ollama" });
+    vi.useFakeTimers();
+    fireEvent.click(start);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText("Starting Ollama…")).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(screen.queryByText("Starting Ollama…")).not.toBeInTheDocument();
+    expect(screen.getByText("Ollama did not become reachable within 60 seconds. Check Ollama and try again.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start Ollama" })).toBeEnabled();
+  });
+
   it("requires a saved Ollama connection before downloading", () => {
     const post = vi.spyOn(apiClient, "postOllamaModelPull");
     renderHelp(false);

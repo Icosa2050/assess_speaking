@@ -25,6 +25,8 @@ COPYRIGHT = 'Copyright © 2026 Vostavo'
 PROFILE_ENV = 'VOSTAVO_PROVISIONING_PROFILE'
 FORBIDDEN_FFMPEG_FLAGS = re.compile(r'--enable-(?:gpl|nonfree|version3|libx264|libx265)(?:\s|$)')
 FORBIDDEN_CODEC_LIBRARIES = re.compile(r'(?i)(?:^|/)lib(?:x264|x265)(?:\.|$)')
+# Ignore Python's Windows-drive examples (C:/Users/...), not file:/Users/... URLs.
+MACOS_USER_PATH = re.compile(rb'(?<!\b[A-Za-z]:)/Users/[^/\x00-\x20]+')
 SYNTHETIC_AUDIO = (
     'tone.wav', 'tone.m4a', 'tone.mp4', 'tone.aac', 'tone.mp3',
     'tone.webm', 'tone.ogg', 'tone.opus', 'tone.flac', 'tone.aiff',
@@ -161,6 +163,58 @@ def relocate_lgpl_ffmpeg(python: Path, library_dir: Path) -> None:
     for path in av_dir.rglob('*.so'):
         relative_libdir = os.path.relpath(bundled, path.parent)
         run(['install_name_tool', '-add_rpath', '@loader_path/' + relative_libdir, path])
+
+
+def strip_local_wheel_origin(python: Path) -> None:
+    site_packages = Path(output([python, '-c', 'import site; print(site.getsitepackages()[0])']))
+    origins = list(site_packages.glob('av-14.2.0.dist-info/direct_url.json'))
+    if len(origins) != 1:
+        raise RuntimeError('Pinned PyAV wheel origin metadata is missing')
+    origins[0].unlink()
+
+
+def strip_pyav_build_symbols(python: Path) -> None:
+    site_packages = Path(output([python, '-c', 'import site; print(site.getsitepackages()[0])']))
+    extensions = list((site_packages / 'av').rglob('*.so'))
+    if not extensions:
+        raise RuntimeError('Pinned PyAV extensions are missing')
+    for extension in extensions:
+        run(['strip', '-S', '-x', extension])
+
+
+def redact_bundled_user_paths(bundle: Path) -> None:
+    """Remove source-machine homes from native binaries and bundled metadata."""
+    native_files = set(macho_files(bundle))
+    for path in bundle.rglob('*'):
+        if not path.is_file() or path.is_symlink():
+            continue
+        relative = path.relative_to(bundle)
+        if path.resolve() not in native_files and not any(part.endswith('.dist-info') for part in relative.parts):
+            continue
+        data = path.read_bytes()
+        if not MACOS_USER_PATH.search(data):
+            continue
+        # Mach-O string offsets and Rust string lengths must remain unchanged.
+        redacted = MACOS_USER_PATH.sub(lambda match: b'/build/' + b'x' * (len(match.group()) - 7), data)
+        path.write_bytes(redacted)
+
+
+def assert_no_user_paths(bundle: Path) -> None:
+    """Reject host usernames and home paths in any bundled file before signing."""
+    for path in bundle.rglob('*'):
+        if path.is_symlink():
+            if MACOS_USER_PATH.search(os.readlink(path).encode()):
+                raise RuntimeError(f'Mac user path embedded in bundle link: {path.relative_to(bundle)}')
+            continue
+        if not path.is_file():
+            continue
+        with path.open('rb') as stream:
+            carry = b''
+            while chunk := stream.read(1024 * 1024):
+                data = carry + chunk
+                if MACOS_USER_PATH.search(data):
+                    raise RuntimeError(f'Mac user path embedded in bundle: {path.relative_to(bundle)}')
+                carry = data[-256:]
 
 
 def audit(bundle):
@@ -414,7 +468,9 @@ def main(argv=None):
     run([ROOT / 'scripts/build_lgpl_pyav.sh', BUILD / 'lgpl-pyav', python])
     wheel = next((BUILD / 'lgpl-pyav/wheels').glob('av-14.2.0-*.whl'))
     run(['uv', 'pip', 'install', '--python', python, '--no-deps', '--reinstall', wheel])
-    relocate_lgpl_ffmpeg(python, BUILD / 'lgpl-pyav/ffmpeg-install/lib')
+    strip_local_wheel_origin(python)
+    relocate_lgpl_ffmpeg(python, BUILD / 'lgpl-pyav/ffmpeg-stage/opt/vostavo-ffmpeg/lib')
+    strip_pyav_build_symbols(python)
     ffmpeg_license_report([python, '-c', 'import json, av, av._core; print(json.dumps({"pyav_version": av.__version__, "libraries": av._core.library_meta}))'])
     if output([python, '-c', 'import platform; print(platform.python_version(), platform.machine())']) != PYTHON_VERSION + ' arm64':
         raise RuntimeError('Packaging requires pinned CPython 3.12.11 arm64')
@@ -423,7 +479,7 @@ def main(argv=None):
     helper = BUILD / 'dist/VostavoBackend.app'
     if not args.reuse_helper:
         run([python, '-m', 'PyInstaller', '--clean', '--noconfirm', '--distpath', BUILD / 'dist', '--workpath', BUILD / 'pyinstaller', ROOT / 'packaging/vostavo-backend.spec'], cwd=ROOT,
-            env={**os.environ, 'VOSTAVO_LGPL_FFMPEG_LIBDIR': str(BUILD / 'lgpl-pyav/ffmpeg-install/lib')})
+            env={**os.environ, 'VOSTAVO_LGPL_FFMPEG_LIBDIR': str(BUILD / 'lgpl-pyav/ffmpeg-stage/opt/vostavo-ffmpeg/lib')})
     if not helper.is_dir():
         raise RuntimeError('Frozen helper app was not produced')
     frozen_license = ffmpeg_license_report([helper / 'Contents/MacOS/vostavo-backend', '--ffmpeg-license-report'])
@@ -503,6 +559,8 @@ def main(argv=None):
     entitlements = ROOT / 'packaging/entitlements.plist'
     if profile_source and profile_claims:
         entitlements = embed_profile(bundle, profile_source, profile_claims, BUILD / 'release-entitlements.plist')
+    redact_bundled_user_paths(bundle)
+    assert_no_user_paths(bundle)
     sign_app_with_notices(bundle, notices, signing_cert_sha1 if release else '-', release, entitlements,
                           local_sign_only=args.local_sign_only)
     verify_helper_relink_entitlement(bundle / 'Contents/Helpers/VostavoBackend.app')

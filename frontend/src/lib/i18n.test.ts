@@ -34,7 +34,7 @@ describe("translation catalog integrity", () => {
   it("names the actual Submit button in each local retention message", () => {
     for (const locale of SUPPORTED_UI_LOCALES) {
       const submit = t("speak.submit", { locale });
-      for (const key of ["draft.privacy", "draft.saved_on_mac", "draft.submit_uncertain"] as const) {
+      for (const key of ["draft.privacy", "draft.privacy_device_only", "draft.saved_on_mac", "draft.submit_uncertain"] as const) {
         expect(t(key, { locale, vars: { detail: "error" } }), `${locale}:${key}`).toContain(submit);
       }
     }

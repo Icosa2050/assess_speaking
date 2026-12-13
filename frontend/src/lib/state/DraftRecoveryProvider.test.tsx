@@ -86,6 +86,15 @@ describe("desktop draft recovery gate", () => {
     vi.spyOn(apiClient, "getHistoryDetail").mockResolvedValue({ payload: {} }); });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it.each([
+    ["device-only", "Device-only keys stay on this Mac"],
+    ["development-fallback", "With the login Keychain fallback"],
+  ] as const)("shows %s storage copy", async (mode, expected) => {
+    vi.stubGlobal("__VOSTAVO_DESKTOP__", { draftStorageMode: mode });
+    show(fake());
+    expect(await screen.findByTestId("draft.recovery")).toHaveTextContent(expected);
+  });
+
   it("detaches an imported retry parent before loading the saved take", async () => {
     const ready = draft();
     ready.setup = { ...ready.setup, retryOfSessionId: "imported-parent", coachingGoal: "Finish clearly", retryGoalEligible: true };

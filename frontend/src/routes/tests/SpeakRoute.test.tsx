@@ -1433,9 +1433,17 @@ describe("Speak route", () => {
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "take.caf")] } });
     expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("Convertilo in WAV");
     expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Convertilo in WAV");
+    expect(screen.queryByRole("button", { name: "Conserva questo file come registrazione locale" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("speak.recording_panel").querySelector("audio")).toBeNull();
     expect(screen.getByTestId("speak.submit")).toBeDisabled();
     expect(mockedUploadAudio).not.toHaveBeenCalled();
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    const home = document.querySelector<HTMLAnchorElement>('a[href="/"]');
+    expect(home).not.toBeNull();
+    fireEvent.click(home!);
+    expect(await screen.findByTestId("local-confirm-cancel")).toBeVisible();
+    expect(screen.getByRole("dialog")).toHaveTextContent("Convertilo in WAV");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("La valutazione può continuare");
   });
 
   it("submits a WebKit MP4 recording when local recovery fails", async () => {
@@ -1475,14 +1483,12 @@ describe("Speak route", () => {
 
   it("clears a stale CAF recovery warning as soon as a new file is selected", async () => {
     const adapter = draftAdapterFixture();
-    adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("format_caf", "raw CAF error"));
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "it", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "take.caf")] } });
     expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("Convertilo in WAV");
-    fireEvent.click(screen.getByRole("button", { name: "Conserva questo file come registrazione locale" }));
-    await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("Convertilo in WAV"));
+    expect(adapter.saveTake).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "take.wav", { type: "audio/x-wav" })] } });
     await acceptDraftConfirmation();
     await waitFor(() => expect(screen.queryByTestId("speak.local_recovery_notice")).not.toBeInTheDocument());

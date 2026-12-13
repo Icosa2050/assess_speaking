@@ -11,6 +11,7 @@ import { useAppStore, useAppStoreApi } from "./appStore";
 import { createDraftStoreAdapter, draftStoreErrorKey, DraftStoreError, normalizedLearner, sameDraftAttempt, type DraftStoreAdapter } from "./draftStore";
 import { clearRetryDraft, readLegacyRetryBrief, readRetryDraft } from "./retryBriefStorage";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
+import { readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
 import { forgetRetryMarkers, hasFreshRetryParent, hasRestoredRetryParent } from "@/lib/rehearsal/draftConflicts";
 import type { SessionDraft } from "./sessionDraft";
 
@@ -540,7 +541,7 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
   const recoveryCard = (
       <Card as="section" data-testid="draft.recovery" style={{ display: "grid", gap: "var(--space-3)" }}>
         <h1 ref={heading} tabIndex={-1}>{translate("draft.resume_title")}</h1>
-        <p>{translate("draft.privacy")}</p>
+        <p>{translate(readDesktopRuntimeBridge().draftStorageMode === "device-only" ? "draft.privacy_device_only" : "draft.privacy")}</p>
         {drafts.map(entry => <div key={entry.draftId} data-testid="draft.entry">
           <h2>{entry.setup.speakerId} · {entry.setup.themeLabel || entry.setup.promptText}</h2>
           <p>{translate(entry.take ? "draft.recorded_at" : "draft.edited_at", { date: new Date(entry.take?.captureEndedAt ?? entry.updatedAt).toLocaleString(locale) })}</p>

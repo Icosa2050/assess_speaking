@@ -412,7 +412,8 @@ export const SpeakRoute = () => {
       savedUpload.current?.file !== attachedFile && !recording.job.assessmentId);
     void readDesktopRuntimeBridge().setUnsavedTake?.(unsavedTake ? translate("draft.close_unsaved_confirm") : null)
       .catch(() => undefined);
-    if (!unsavedTake) return;
+    if (!unsavedTake || !attachedFile) return;
+    const unsavedFile = attachedFile;
     const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     const blockLink = (event: MouseEvent) => {
       const target = event.target;
@@ -421,7 +422,9 @@ export const SpeakRoute = () => {
       event.preventDefault();
       if (localSaveState === "saving") return;
       const destination = link.getAttribute("href");
-      void Promise.resolve(confirmLocalDraft(translate("draft.recovery_unavailable_notice"))).then(confirmed => {
+      const notice = normalizeTakeMime(unsavedFile.type, unsavedFile.name) === "audio/x-caf"
+        ? "draft.format_caf_error" : "draft.recovery_unavailable_notice";
+      void Promise.resolve(confirmLocalDraft(translate(notice))).then(confirmed => {
         if (!confirmed || !destination) return;
         if (destination.startsWith("/")) navigate(destination);
         else window.location.assign(link.href);
@@ -462,7 +465,8 @@ export const SpeakRoute = () => {
     clearAttachment();
     draftRecovery.clearError();
 
-    const nextPreviewUrl = URL.createObjectURL(file);
+    const unsupportedCaf = normalizeTakeMime(file.type, file.name) === "audio/x-caf";
+    const nextPreviewUrl = unsupportedCaf ? "" : URL.createObjectURL(file);
     previewUrlRef.current = nextPreviewUrl;
     setPreviewUrl(nextPreviewUrl);
     setAttachedFile(file);
@@ -472,7 +476,7 @@ export const SpeakRoute = () => {
       setFirstTakeJustRecorded(hasFirstTakeMilestone());
     }
     updateRecording({
-      status: normalizeTakeMime(file.type, file.name) !== "audio/x-caf" &&
+      status: !unsupportedCaf &&
         (durationSec === undefined || isReviewableTake(durationSec)) ? "ready" : "idle",
       assessmentState: "idle",
       audioPath: nextPreviewUrl,
@@ -495,7 +499,8 @@ export const SpeakRoute = () => {
   };
 
   const keepSelectedFile = async () => {
-    if (!attachedFile || !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || saveInFlight.current) return;
+    if (!attachedFile || normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf" ||
+        !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || saveInFlight.current) return;
     saveInFlight.current = true;
     setLocalSaveState("saving");
     try {
@@ -1301,7 +1306,7 @@ export const SpeakRoute = () => {
             <p role="note" data-testid="speak.local_recovery_notice">{translate(selectedCaf
               ? "draft.format_caf_error" : "draft.recovery_unavailable_notice")}</p> : null}
           {draftRecovery.browserOnly && attachedFile ? <p role="note">{translate("draft.browser_unsupported")}</p> : null}
-          {draftRecovery.supported && inputMode === "upload" && attachedFile && localSaveState !== "saved" && localSaveState !== "saving" ? (
+          {draftRecovery.supported && inputMode === "upload" && attachedFile && !selectedCaf && localSaveState !== "saved" && localSaveState !== "saving" ? (
             <div style={{ display: "grid", gap: "var(--space-2)" }}>
               <p>{translate("draft.save_upload_note")}</p>
               <Button onClick={() => void keepSelectedFile()}>{translate("draft.save_upload_action")}</Button>
