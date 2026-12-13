@@ -10,6 +10,7 @@ from unittest import mock
 from app_backend.config import (
     BACKEND_JOBS_DIRNAME,
     BACKEND_LOG_FILENAME,
+    BACKEND_LOG_MAX_BYTES,
     BACKEND_STATE_FILENAME,
     DEFAULT_JOB_METADATA_RETENTION_DAYS,
     allocate_local_port,
@@ -260,10 +261,12 @@ class BackendConfigTests(unittest.TestCase):
             active_log = config.log_file
             rotated_log = config.app_data.logs_dir / "backend.log.1"
             custom_log = config.app_data.logs_dir / "unexpected.log"
+            startup_log = config.app_data.logs_dir / "desktop-startup.log"
             active_log.parent.mkdir(parents=True, exist_ok=True)
             active_log.write_text("active", encoding="utf-8")
             rotated_log.write_text("rotated", encoding="utf-8")
             custom_log.write_text("custom", encoding="utf-8")
+            startup_log.write_text("active startup", encoding="utf-8")
 
             stale_job = config.jobs_dir / "stale.json"
             recent_job = config.jobs_dir / "recent.json"
@@ -308,9 +311,29 @@ class BackendConfigTests(unittest.TestCase):
             self.assertTrue(active_log.exists())
             self.assertFalse(rotated_log.exists())
             self.assertFalse(custom_log.exists())
+            self.assertEqual(startup_log.read_text(encoding="utf-8"), "active startup")
             self.assertTrue(report_file.exists())
             self.assertTrue(recording_file.exists())
             self.assertTrue(upload_file.exists())
+
+    def test_log_cleanup_truncates_oversized_startup_log_in_place(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8764)
+            startup_log = config.app_data.logs_dir / "desktop-startup.log"
+            startup_log.write_bytes(b"x" * (BACKEND_LOG_MAX_BYTES + 1))
+            with startup_log.open("ab") as active_stream:
+                dry_run = execute_cleanup(config, CleanupTarget.LOGS, dry_run=True)
+                self.assertEqual(dry_run.deleted_file_count, 0)
+                self.assertEqual(dry_run.freed_bytes, BACKEND_LOG_MAX_BYTES + 1)
+                self.assertEqual(startup_log.stat().st_size, BACKEND_LOG_MAX_BYTES + 1)
+
+                cleaned = execute_cleanup(config, CleanupTarget.LOGS)
+                self.assertEqual(cleaned.deleted_file_count, 0)
+                self.assertEqual(cleaned.freed_bytes, BACKEND_LOG_MAX_BYTES + 1)
+                self.assertEqual(startup_log.stat().st_size, 0)
+                active_stream.write(b"current launch\n")
+                active_stream.flush()
+            self.assertEqual(startup_log.read_bytes(), b"current launch\n")
 
     def test_execute_cleanup_counts_only_successful_non_dry_run_deletes(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:

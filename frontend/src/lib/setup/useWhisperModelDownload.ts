@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
@@ -54,6 +54,9 @@ export const deriveWhisperDownloadView = (
   if (download?.status === "completed" && status?.cached) {
     return { ...base, phase: "ready", percent: 100 };
   }
+  if (status?.cached && !download) {
+    return { ...base, phase: "ready", percent: 100 };
+  }
   return { ...base, phase: "idle" };
 };
 
@@ -63,12 +66,16 @@ export const formatDownloadBytes = (bytes: number, locale?: string): string => {
   return gigabytes >= 1 ? `${formatter.format(gigabytes)} GB` : `${formatter.format(bytes / 1_000_000)} MB`;
 };
 
+export const displayWhisperCachePath = (path: string): string =>
+  path.replace(/^\/(?:Users|home)\/[^/]+(?=\/)/, "~");
+
 const whisperStatusQueryOptions = (modelSize: string, enabled = true) =>
   queryOptions({
     queryKey: whisperModelQueryKey(modelSize),
     queryFn: ({ signal }) => apiClient.getWhisperModelStatus(modelSize, { signal }),
     enabled: Boolean(modelSize) && enabled,
     refetchInterval: (query) => (isActiveDownload(query.state.data?.download) ? pollingIntervals.liveMs : false),
+    refetchIntervalInBackground: true,
   });
 
 // Models with a download in progress. Module-level so tracking outlives the route that started it.
@@ -138,21 +145,34 @@ export function useWhisperModelDownload(modelSize: string, { enabled = true }: {
   const refreshSetupStatus = useRefreshSetupStatus();
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
+  const observedActive = useRef(false);
+  const refreshedInitialTerminal = useRef(false);
 
   const statusQuery = useQuery(whisperStatusQueryOptions(modelSize, enabled));
 
   useEffect(() => {
     setStartError("");
+    observedActive.current = false;
+    refreshedInitialTerminal.current = false;
   }, [modelSize]);
 
   // A download already running when its model is selected (for example, after an app reload).
   const selectedDownloadActive = isActiveDownload(statusQuery.data?.download);
   useEffect(() => {
     if (selectedDownloadActive && modelSize) {
+      observedActive.current = true;
       trackWhisperDownload(modelSize);
       void refreshSetupStatus();
     }
   }, [selectedDownloadActive, modelSize, refreshSetupStatus]);
+
+  useEffect(() => {
+    const terminal = statusQuery.data?.cached || statusQuery.data?.download?.status === "completed";
+    if (modelSize && terminal && !observedActive.current && !refreshedInitialTerminal.current) {
+      refreshedInitialTerminal.current = true;
+      void refreshSetupStatus();
+    }
+  }, [modelSize, statusQuery.data?.cached, statusQuery.data?.download?.status, refreshSetupStatus]);
 
   const start = useCallback(async () => {
     if (!modelSize) {
@@ -166,9 +186,12 @@ export function useWhisperModelDownload(modelSize: string, { enabled = true }: {
       await queryClient.cancelQueries({ queryKey: whisperModelQueryKey(modelSize) });
       // Seeding the cache with the queued/running state switches the status query into polling.
       queryClient.setQueryData(whisperModelQueryKey(modelSize), status);
+      if (status.cached || status.download?.status === "completed") {
+        refreshedInitialTerminal.current = true;
+      }
       if (isActiveDownload(status.download)) {
         trackWhisperDownload(modelSize);
-      } else if (status.download?.status === "completed") {
+      } else if (status.cached || status.download?.status === "completed") {
         // Finished before the first poll (for example, the model was already cached).
         await refreshSetupStatus();
       }

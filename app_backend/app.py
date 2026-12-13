@@ -15,7 +15,7 @@ from starlette.formparsers import MultiPartException
 from starlette.requests import ClientDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from assessment_runtime.asr import KNOWN_WHISPER_MODELS
+from assessment_runtime.asr import KNOWN_WHISPER_MODELS, model_download_disk_space
 from app_core.chatgpt_auth import ChatGPTAuthError, cached_access_token, access_token
 from app_backend.chatgpt_routes import install_chatgpt_routes
 from app_core.preference_lock import synchronized_preferences, PREFERENCES_LOCK
@@ -487,7 +487,11 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     app.state.whisper_downloads = whisper_downloads
     def _whisper_download_active(download: WhisperModelDownloadState | None = None) -> bool:
         current = download if download is not None else whisper_downloads.status(DEFAULT_WHISPER_MODEL)
-        return current is not None and current.status in {JobStatus.QUEUED, JobStatus.RUNNING}
+        active = current is not None and current.status in {JobStatus.QUEUED, JobStatus.RUNNING}
+        if active and whisper_model_status(DEFAULT_WHISPER_MODEL).get("cached"):
+            whisper_downloads.complete_cached(DEFAULT_WHISPER_MODEL)
+            return False
+        return active
 
     def saved_ollama_pull_destination() -> str:
         state = _load_persisted_state(runtime_config)
@@ -698,7 +702,13 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         model_size: str, download: WhisperModelDownloadState | None
     ) -> WhisperModelStatusResponse:
         status = whisper_model_status(model_size)
-        cached = bool(status.get("cached")) and not _whisper_download_active(download)
+        cached = bool(status.get("cached"))
+        if cached:
+            download = whisper_downloads.complete_cached(model_size)
+        try:
+            disk = model_download_disk_space()
+        except OSError:
+            disk = {}
         return WhisperModelStatusResponse(
             model=str(status.get("model") or model_size),
             repo_id=str(status.get("repo_id") or ""),
@@ -706,6 +716,9 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             cached_path=str(status.get("cached_path") or "") if cached else "",
             recommended=bool(status.get("recommended")),
             recommendation_reason=str(status.get("recommendation_reason") or ""),
+            disk_available_bytes=disk.get("available_bytes"),
+            disk_download_bytes=disk.get("download_bytes", 0),
+            disk_required_bytes=disk.get("required_bytes", 0),
             download=download,
         )
 
@@ -727,6 +740,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         normalized = str(model_size or "").strip()
         if normalized not in KNOWN_WHISPER_MODELS:
             raise _http_error(400, ErrorCode.VALIDATION, "Only large-v3-turbo is available for local speech recognition.")
+        if whisper_model_status(normalized).get("cached"):
+            return _whisper_status_response(normalized, whisper_downloads.complete_cached(normalized))
         return _whisper_status_response(normalized, whisper_downloads.start(normalized))
 
     @app.get("/v1/runtime/ollama-model", response_model=OllamaModelPullResponse, tags=[LOCAL_RUNTIME_TAG])
