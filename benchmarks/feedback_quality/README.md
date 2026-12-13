@@ -33,9 +33,12 @@ $PY -I benchmarks/feedback_quality/score.py /tmp/vostavo-tutor-gate/runs "$CORPU
 ```
 
 Retries append to the run and judge JSONL files. The latest harness attempt
-wins for each arm, case and run. Judge records contain a hash of the exact
-output set and case material they saw; rerun both judges after a harness
-output changes. The scorer ignores superseded judgments.
+wins for each arm, case and run. Each run records a fingerprint of its arm,
+case inputs and effective prompt; the harness regenerates a stale latest run
+when any of those change. Judge records contain a hash of the exact output
+set and case material they saw; rerun both judges after a harness output
+changes. The scorer ignores superseded judgments, requires two distinct
+judge identities, and displays cost as unavailable when usage is incomplete.
 
 The final scorer exits nonzero unless each synthetic case has at least three
 distinct runs with both blind judges, input-error recall is at least 95%, at least 90% of found errors have

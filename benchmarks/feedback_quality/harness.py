@@ -8,6 +8,7 @@ Arms: vostavo:tutor:openrouter:google/gemini-3.8-flash,
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import subprocess
 import sys
@@ -23,6 +24,25 @@ from assessment_runtime.llm_client import generate_tutor  # noqa: E402
 from assessment_runtime.tutor import tutor_prompt  # noqa: E402
 
 LANG = {"en": "English", "it": "Italian"}
+
+
+def tutor_case_prompt(case: dict) -> str:
+    return tutor_prompt(case["transcript"], language=case["language"], feedback_language="en",
+                        target_cefr=case["cefr"], theme=case["theme"],
+                        target_duration_sec=case["target_duration_sec"])
+
+
+def direct_case_prompt(case: dict) -> str:
+    return (f"I'm learning {LANG[case['language']]}, level {case['cefr']}. Here is what I said in a speaking "
+            f"exercise (topic: \"{case['theme']}\"). It's the automatic transcript of my recording:\n\n"
+            f"{case['transcript']}\n\nGive me feedback.")
+
+
+def generation_fingerprint(arm: str, case: dict) -> str:
+    prompt = tutor_case_prompt(case) if arm.startswith("vostavo:tutor:") else direct_case_prompt(case)
+    canonical = json.dumps({"arm": arm, "case": case, "prompt": prompt}, sort_keys=True,
+                           ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def claude_cli(model: str, prompt: str, timeout: int = 600):
@@ -73,9 +93,7 @@ def chat(backend: str, model: str, prompt: str, temperature=None):
 
 
 def run_tutor(backend: str, model: str, case: dict):
-    prompt = tutor_prompt(case["transcript"], language=case["language"], feedback_language="en",
-                          target_cefr=case["cefr"], theme=case["theme"],
-                          target_duration_sec=case["target_duration_sec"])
+    prompt = tutor_case_prompt(case)
     def invoke():
         return generate_tutor("openrouter", model, prompt, transcript=case["transcript"],
                               asr_words=case["asr_words"], timeout_sec=300,
@@ -99,9 +117,7 @@ def run_tutor(backend: str, model: str, case: dict):
 
 
 def run_direct(backend: str, model: str, case: dict):
-    prompt = (f"I'm learning {LANG[case['language']]}, level {case['cefr']}. Here is what I said in a speaking "
-              f"exercise (topic: \"{case['theme']}\"). It's the automatic transcript of my recording:\n\n"
-              f"{case['transcript']}\n\nGive me feedback.")
+    prompt = direct_case_prompt(case)
     answer, usage = chat(backend, model, prompt)
     return answer, None, usage
 
@@ -130,11 +146,17 @@ def main():
     cases = json.loads(Path(corpus).read_text(encoding="utf-8"))
     if only:
         cases = [case for case in cases if case["id"] in only]
+    fingerprints = {case["id"]: generation_fingerprint(arm, case) for case in cases}
     done = set()
     out = Path(output)
     if out.exists():
-        done = {(row["case"], row["run"]) for row in map(json.loads, out.read_text().splitlines())
-                if not row.get("transport_error")}
+        latest = {}
+        for row in map(json.loads, out.read_text().splitlines()):
+            if row.get("arm") == arm:
+                latest[(row["case"], row["run"])] = row
+        done = {key for key, row in latest.items()
+                if row.get("generation_fingerprint") == fingerprints.get(key[0])
+                and row.get("output") and not row.get("transport_error")}
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("a", encoding="utf-8") as handle:
         for repeat in range(1, runs + 1):
@@ -142,7 +164,8 @@ def main():
                 if (case["id"], repeat) in done:
                     continue
                 started = time.monotonic()
-                row = {"arm": arm, "case": case["id"], "run": repeat, "real": False}
+                row = {"arm": arm, "case": case["id"], "run": repeat, "real": False,
+                       "generation_fingerprint": fingerprints[case["id"]]}
                 try:
                     answer, detail, usage = run(arm, case)
                     row.update(output=answer, detail=detail, usage=usage)

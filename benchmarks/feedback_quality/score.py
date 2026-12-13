@@ -26,18 +26,22 @@ PRICE = {"codex:gpt-6.2-sol": (2.0, 10.0)}
 def cost_of(r):
     u = r.get("usage") or {}
     calls = u.get("calls") if isinstance(u, dict) and "calls" in u else [u]
+    if not calls:
+        return None
     total = 0.0
     for c in calls:
         if not c:
-            continue
+            return None
         if c.get("cost") is not None:
             total += float(c["cost"])
-        elif c.get("total_tokens"):
+        elif c.get("total_tokens") is not None:
             total += c["total_tokens"] / 1e6 * 4.0  # codex: blended estimate, incl. agent system prompt
+        else:
+            return None
     return total
 
 
-judged = defaultdict(list)  # (arm, case, run) -> list of per-judge score dicts
+judged = defaultdict(dict)  # (arm, case, run) -> judge identity -> score
 agree = defaultdict(lambda: [0, 0])
 for jf in judge_files:
     latest_scores = {}
@@ -51,15 +55,19 @@ for jf in judge_files:
             continue
         if j.get("input_hash") != judge_input_hash(case, current):
             continue
+        judge_id = j.get("judge")
+        if not isinstance(judge_id, str) or not judge_id:
+            continue
         for lab, arm in j["labels"].items():
             s = j["scores"].get(lab)
             if s:
-                latest_scores[(arm, j["case"], j["run"])] = s
-    for key, score in latest_scores.items():
-        judged[key].append(score)
+                latest_scores[(arm, j["case"], j["run"], judge_id)] = s
+    for (arm, case_id, run, judge_id), score in latest_scores.items():
+        judged[(arm, case_id, run)][judge_id] = score
 
 # inter-judge agreement on found / explanation
-for key, ss in judged.items():
+for key, scores_by_judge in judged.items():
+    ss = list(scores_by_judge.values())
     if len(ss) < 2:
         continue
     a, b = ss[0], ss[1]
@@ -85,7 +93,7 @@ def summarize(subset_real):
         m = defaultdict(list)
         found_by_err = defaultdict(list)
         for k in keys:
-            r, c, ss = rows[k], cases[k[1]], judged.get(k, [])
+            r, c, ss = rows[k], cases[k[1]], list(judged.get(k, {}).values())
             m["latency"].append(r["latency_s"]); m["cost"].append(cost_of(r))
             m["failed"].append(1 if (not r.get("output") or r["output"].startswith("[No AI feedback")) else 0)
             if not ss:
@@ -122,7 +130,7 @@ def summarize(subset_real):
             "exp_vague": mean(m["exp_vague"]), "wrong_claims": mean(m["wrong_claims"]), "needless": mean(m["needless"]),
             "extra_valid": mean(m["extra"]), "asr_blamed": mean(m["asr_blamed"]), "action": mean(m["action"]),
             "level": mean(m["level"]), "consistency": mean(cons), "verbatim": mean(m["verbatim"]),
-            "latency_med": statistics.median(m["latency"]), "cost_mean": mean(m["cost"]), "failed": sum(m["failed"]),
+            "latency_med": statistics.median(m["latency"]), "cost_mean": mean(m["cost"]) if all(value is not None for value in m["cost"]) else None, "failed": sum(m["failed"]),
             "n_errors_judged": len(m["spoken"]),
         }
     return out

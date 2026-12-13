@@ -440,7 +440,8 @@ describe("Settings route", () => {
     mockedPutRuntimeSettings.mockResolvedValue(saved);
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     fireEvent.click((await screen.findAllByTestId("settings.connection_row_edit"))[1]);
-    expect(await screen.findByTestId("runtime_connection.model")).toHaveValue("gpt-4.1-mini");
+    expect(await screen.findByTestId("runtime_connection.model")).toHaveValue("__custom__");
+    expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue("gpt-4.1-mini");
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalled());
     const request = mockedPutRuntimeSettings.mock.calls[0][0];

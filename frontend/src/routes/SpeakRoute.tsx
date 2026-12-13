@@ -1054,7 +1054,7 @@ export const SpeakRoute = () => {
         }
         const runtimeFields = Object.fromEntries(Object.entries(request).filter(([key]) =>
           ["llm_base_url", "llm_api_key", "openrouter_http_referer", "openrouter_app_title"].includes(key)));
-        bodyFields = { ...frozen, ...runtimeFields };
+        bodyFields = { ...frozen, ...runtimeFields, cloud_feedback_consent: cloudFeedback };
       }
       const safeRequest = safeSubmissionBody(bodyFields);
       const { request_id: _frozenRequestId, ...safeWithoutId } = safeRequest;

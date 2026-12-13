@@ -73,6 +73,21 @@ def test_quote_must_be_in_transcript():
         TutorFeedback.from_dict(value, TRANSCRIPT)
 
 
+@pytest.mark.parametrize("invalid", [[], {}])
+def test_invalid_certainty_is_a_schema_error(invalid):
+    value = payload()
+    value["errors"][0]["certainty"] = invalid
+    with pytest.raises(SchemaValidationError, match="invalid labels"):
+        TutorFeedback.from_dict(value, TRANSCRIPT)
+
+
+def test_endpoint_locality_uses_the_effective_host():
+    assert assess_speaking._analysis_endpoint_local("http://localhost:11434/v1")
+    assert assess_speaking._analysis_endpoint_local("http://127.0.0.1:1234/v1")
+    assert assess_speaking._analysis_endpoint_local("http://[::1]:1234/v1")
+    assert not assess_speaking._analysis_endpoint_local("https://openrouter.ai/api/v1")
+
+
 @pytest.mark.parametrize("duration", [60, 120, 180])
 def test_tutor_retry_task_uses_selected_duration(duration):
     prompt = tutor_prompt(TRANSCRIPT, language="en", feedback_language="en",
@@ -88,8 +103,9 @@ def test_recent_errors_include_saved_legacy_rubric_examples(tmp_path):
         {"category": "preposition_choice", "explanation": "old model rule", "examples": ["a Spagna"]},
     ]}}}), encoding="utf-8")
     history = tmp_path / "history.csv"
-    history.write_text("speaker_id,learning_language,report_path\nlearner,it,prior.json\n", encoding="utf-8")
+    history.write_text("session_id,speaker_id,learning_language,report_path\ncurrent,learner,it,prior.json\n", encoding="utf-8")
     assert recent_recurring_errors(history, speaker_id="learner", language="it") == ["preposition_choice: a Spagna"]
+    assert recent_recurring_errors(history, speaker_id="learner", language="it", exclude_session_id="current") == []
 
 
 def test_cloud_tutor_uses_one_validated_completion_without_grammar_regexes():
@@ -147,8 +163,56 @@ def test_runtime_sends_level_and_topic_and_makes_one_tutor_call(word_probability
     old_coaching.assert_not_called()
     assert len(report["tutor"]["errors"]) == 4
     assert report["scores"]["llm"] is not None
+    assert report["input"]["analysis_local"] is False
     assert ("transcript_uncertain" in report["warnings"]) is uncertain
     if uncertain:
         assert all(item["certainty"] == "possible_asr_artifact" and item["listen_to_check"]
                    for item in report["tutor"]["errors"])
         assert assess_speaking._report_grammar_categories(report) == ""
+
+
+def test_stage_cache_invalidates_tutor_when_asr_evidence_changes(tmp_path):
+    source = tmp_path / "synthetic.wav"
+    source.write_bytes(b"synthetic audio")
+    def asr(probability):
+        return {"text": TRANSCRIPT, "words": [
+            {"t0": i * 0.5, "t1": (i + 1) * 0.5, "text": word, "probability": probability}
+            for i, word in enumerate(TRANSCRIPT.split())],
+            "detected_language": "en", "language_probability": 0.99}
+    def tutor(*_args, **kwargs):
+        result = TutorFeedback.from_dict(payload(), TRANSCRIPT, kwargs["asr_words"])
+        return result, json.dumps(payload())
+    with mock.patch.object(assess_speaking, "transcribe", side_effect=[asr(0.99), asr(0.2)]) as speech, \
+         mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 90.0, "pauses": []}), \
+         mock.patch.object(assess_speaking, "generate_tutor", side_effect=tutor) as complete:
+        args = dict(provider="openrouter", llm_model="google/gemini-3.8-flash", expected_language="en",
+                    min_word_count=1, stage_cache_dir=tmp_path / "stages")
+        first = assess_speaking.run_assessment(source, asr_compute_type="float32", **args)["report"]
+        second = assess_speaking.run_assessment(source, asr_compute_type="int8", **args)["report"]
+    assert speech.call_count == complete.call_count == 2
+    assert first["tutor"]["errors"][0]["certainty"] == "sure"
+    assert second["tutor"]["errors"][0]["certainty"] == "possible_asr_artifact"
+    assert second["tutor"]["errors"][0]["listen_to_check"] is True
+
+
+def test_stage_cache_freezes_history_context_across_resume(tmp_path):
+    source = tmp_path / "synthetic.wav"
+    source.write_bytes(b"synthetic audio")
+    history = tmp_path / "history.csv"
+    history.write_text("session_id,speaker_id,learning_language,report_path\n", encoding="utf-8")
+    asr = {"text": TRANSCRIPT, "words": [{"text": word, "probability": 0.99}
+        for word in TRANSCRIPT.split()], "detected_language": "en", "language_probability": 0.99}
+    with mock.patch.object(assess_speaking, "transcribe", return_value=asr), \
+         mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 90.0, "pauses": []}), \
+         mock.patch.object(assess_speaking, "generate_tutor", return_value=(
+             TutorFeedback.from_dict(payload(), TRANSCRIPT), json.dumps(payload()))) as complete:
+        args = dict(provider="openrouter", llm_model="google/gemini-3.8-flash", expected_language="en",
+                    speaker_id="learner", min_word_count=1, stage_cache_dir=tmp_path / "stages", history_path=history)
+        first = assess_speaking.run_assessment(source, **args)["report"]
+        saved = dict(first, session_id="later-prior")
+        (tmp_path / "prior.json").write_text(json.dumps({"report": saved}), encoding="utf-8")
+        history.write_text("session_id,speaker_id,learning_language,report_path\n"
+                           f"{saved['session_id']},learner,en,prior.json\n", encoding="utf-8")
+        assert recent_recurring_errors(history, speaker_id="learner", language="en")
+        assess_speaking.run_assessment(source, **args)
+    complete.assert_called_once()

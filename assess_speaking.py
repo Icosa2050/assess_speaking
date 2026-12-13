@@ -8,6 +8,7 @@ from assessment_runtime.eligibility import annotate_report
 import argparse
 from collections import Counter
 import csv
+import ipaddress
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from assess_core.language_profiles import default_language_profile_key, resolve_language_profile
@@ -296,6 +298,18 @@ def _report_grammar_categories(report: dict) -> str:
             and item["category"] and item.get("certainty") == "sure" and not item.get("asr_artifact")
         ))
     return _extract_issue_categories(report.get("rubric"), "recurring_grammar_errors")
+
+
+def _analysis_endpoint_local(base_url: str) -> bool:
+    host = urlsplit(base_url).hostname
+    if not host:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _parse_history_bool(value: str) -> Optional[bool]:
@@ -916,7 +930,7 @@ def run_assessment(
             audio_hash = hashlib.file_digest(handle, "sha256").hexdigest()
     def cached(name, identity, produce):
         return stage_cache.run(name, {"audio_sha256": audio_hash, **identity}, produce) if stage_cache else produce()
-    def cached_generation(name, prompt, produce):
+    def cached_generation(name, prompt, produce, *, asr_words=None):
         if not stage_cache:
             return produce()
         def packed():
@@ -924,9 +938,14 @@ def run_assessment(
             from assessment_runtime.cloud_transport import provenance
             routes = provenance.get() or []
             return {"value": value.to_dict(), "raw": raw, "cloud_route": routes[-1] if routes else None}
-        saved = cached(name, {"prompt": prompt, "provider": chosen_provider, "model": chosen_model,
-                              "base_url": chosen_llm_base_url, "connection_id": llm_connection_id,
-                              "checkpoint_version": 2}, packed)
+        identity = {"prompt": prompt, "provider": chosen_provider, "model": chosen_model,
+                    "base_url": chosen_llm_base_url, "connection_id": llm_connection_id,
+                    "checkpoint_version": 2}
+        if name == "tutor":
+            identity["asr_evidence_sha256"] = hashlib.sha256(json.dumps(
+                asr_words, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")).hexdigest()
+        saved = cached(name, identity, packed)
         from assessment_runtime.cloud_transport import provenance
         routes = provenance.get()
         if routes is not None and saved.get("cloud_route") and (not routes or routes[-1] != saved["cloud_route"]):
@@ -1009,11 +1028,17 @@ def run_assessment(
                 timings_ms["llm"] = 0.0
             else:
                 _emit_status("scoring_rubric")
+                recent_errors = cached("tutor_history", {
+                    "speaker_id": chosen_speaker_id, "language": chosen_language,
+                    "history_path": str(history_path), "checkpoint_version": 1,
+                }, lambda: recent_recurring_errors(
+                    history_path, speaker_id=chosen_speaker_id, language=chosen_language,
+                    exclude_session_id=stage_cache.attempt_id() if stage_cache else None,
+                ))
                 prompt = tutor_prompt(
                     transcript, language=chosen_language, feedback_language=chosen_feedback_language,
                     target_cefr=target_cefr, theme=theme, target_duration_sec=target_duration_sec,
-                    recent_errors=recent_recurring_errors(history_path, speaker_id=chosen_speaker_id,
-                                                          language=chosen_language),
+                    recent_errors=recent_errors,
                 )
                 stage_start = time.perf_counter()
                 try:
@@ -1026,7 +1051,7 @@ def run_assessment(
                         openrouter_http_referer=os.getenv("OPENROUTER_HTTP_REFERER"),
                         openrouter_app_title=os.getenv("OPENROUTER_APP_TITLE"),
                         max_validation_retries=1,
-                    ))
+                    ), asr_words=asr_result["words"])
                     if transcript_uncertain:
                         for item in tutor_obj.errors:
                             item["certainty"] = "possible_asr_artifact"
@@ -1117,6 +1142,7 @@ def run_assessment(
             "input": {
                 "provider": chosen_provider,
                 "llm_model": chosen_model,
+                "analysis_local": _analysis_endpoint_local(chosen_llm_base_url),
                 "whisper_model": whisper_model,
                 "asr_provider": chosen_asr_provider,
                 "asr_model": asr_result.get("asr_model", whisper_model),

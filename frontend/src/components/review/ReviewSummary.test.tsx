@@ -42,6 +42,17 @@ it("shows every Tutor correction and hides model-written rules only in offline m
     warnings: ["transcript_uncertain"] })} translate={createTranslator("en")} />);
   expect(screen.getByTestId("review-transcript-uncertain")).toHaveTextContent("Listen to the recording");
   expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(4);
+  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openai_compatible", analysis_local: true }, tutor })}
+    translate={createTranslator("en")} />);
+  expect(screen.getByText(/Offline corrections/)).toBeVisible();
+  expect(screen.queryByText("Rule 0")).not.toBeInTheDocument();
+  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openai_compatible", analysis_local: false }, tutor })}
+    translate={createTranslator("en")} />);
+  expect(screen.getByText("Rule 0")).toBeVisible();
+  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openrouter", analysis_local: false }, tutor,
+    checks: { ...eligibleChecks, language_pass: false } })} translate={createTranslator("en")} />);
+  expect(screen.getByTestId("review-tutor")).toHaveTextContent("Retell for 90 seconds.");
+  expect(screen.getByTestId("review-tutor")).not.toHaveTextContent("Progress toward B1.");
 });
 
 it.each(reviewEligibilityMatrix.cases)("matches backend eligibility for $name", (entry) => {

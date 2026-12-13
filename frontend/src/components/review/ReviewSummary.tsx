@@ -243,7 +243,8 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     category: String(item.category || ""), certainty: String(item.certainty || ""),
     asrArtifact: item.asr_artifact === true, listenToCheck: item.listen_to_check === true,
   })).filter(item => item.quote && item.correction) : [];
-  const tutorOffline = ["ollama", "lmstudio"].includes(String(reportInput.provider || ""));
+  const tutorOffline = typeof reportInput.analysis_local === "boolean" ? reportInput.analysis_local
+    : ["ollama", "lmstudio"].includes(String(reportInput.provider || ""));
   const tutorReport = typeof tutor.summary === "string" && typeof tutor.retry_task === "string" &&
     typeof tutor.level_comment === "string" && Array.isArray(tutor.priorities)
     ? { summary: tutor.summary, errors: tutorErrors, priorities: tutor.priorities.map(toRecord).map(item => ({
@@ -705,7 +706,7 @@ export const ReviewSummary = ({
           </ol>
         </section>
         <p style={{ margin: 0 }}><strong>{translate("tutor.retry_title")}:</strong> {summary.tutorReport.retryTask}</p>
-        <p style={{ margin: 0 }}><strong>{translate("tutor.level_title")}:</strong> {summary.tutorReport.levelComment}</p>
+        {summary.eligibilityState === "assessable" && <p style={{ margin: 0 }}><strong>{translate("tutor.level_title")}:</strong> {summary.tutorReport.levelComment}</p>}
       </div>}
       {!summary.tutorReport && <>
       {summary.generalPracticeTips && (

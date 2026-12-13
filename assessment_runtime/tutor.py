@@ -98,7 +98,7 @@ class TutorFeedback:
                 raise SchemaValidationError(f"Tutor errors[{index}] does not match the schema")
             if any(not isinstance(item[key], str) or not item[key].strip() for key in ("quote", "correction", "rule")):
                 raise SchemaValidationError(f"Tutor errors[{index}] needs nonblank text")
-            if item["category"] not in CATEGORIES or item["certainty"] not in {"sure", "possible_asr_artifact"} or type(item["asr_artifact"]) is not bool:
+            if not isinstance(item["category"], str) or item["category"] not in CATEGORIES or not isinstance(item["certainty"], str) or item["certainty"] not in {"sure", "possible_asr_artifact"} or type(item["asr_artifact"]) is not bool:
                 raise SchemaValidationError(f"Tutor errors[{index}] has invalid labels")
             if item["quote"] not in transcript:
                 raise SchemaValidationError(f"Tutor errors[{index}] quote is not in the transcript")
@@ -153,7 +153,7 @@ class TutorFeedback:
 
 
 def recent_recurring_errors(history_path: Path | None, *, speaker_id: str,
-                            language: str, limit: int = 5) -> list[str]:
+                            language: str, limit: int = 5, exclude_session_id: str | None = None) -> list[str]:
     """Use concrete corrections saved in recent sessions, never raw history notes."""
     if history_path is None or not history_path.exists():
         return []
@@ -164,6 +164,8 @@ def recent_recurring_errors(history_path: Path | None, *, speaker_id: str,
         return []
     examples: list[str] = []
     for row in reversed(rows[-30:]):
+        if exclude_session_id and row.get("session_id") == exclude_session_id:
+            continue
         if row.get("speaker_id") != speaker_id or row.get("learning_language") != language:
             continue
         report_path = Path(row.get("report_path") or "")

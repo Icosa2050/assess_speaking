@@ -1688,6 +1688,36 @@ describe("Speak route", () => {
     expect(mockedUploadAudio).not.toHaveBeenCalled();
   });
 
+  it("adds fresh consent when replaying a legacy frozen cloud request", async () => {
+    const saved = savedDraftFixture();
+    saved.status = "assessment_uncertain";
+    saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "legacy-request",
+      assessmentId: "", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "upload",
+      frozenRequestBody: JSON.stringify({ request_id: "legacy-request", sharing_fingerprint: "a".repeat(64),
+        audio_id: "audio-1", whisper: "large-v3-turbo", provider: "openrouter", llm_model: "google/gemini-3.8-flash",
+        expected_language: "en", feedback_language: "en", speaker_id: "bern", task_family: "opinion_monologue",
+        theme: "The pros and cons of working from home", target_duration_sec: 120,
+        prompt_id: "work-home-b2", prompt_text: "Give your opinion on working from home." }),
+    };
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "google/gemini-3.8-flash",
+      base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: true });
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "cloud", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null });
+    const adapter = draftAdapterFixture([saved]);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toBeVisible();
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
+      request_id: "legacy-request", cloud_feedback_consent: true,
+    })));
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
+  });
+
   it("explains a stall and retries only after cancellation with retained audio", async () => {
     mockedGetAssessmentStatus.mockResolvedValue({ assessment_id: "asmt-1", status: "running",
       phase: "scoring_rubric", progress: 0, created_at: new Date(Date.now() - 240_000).toISOString(),

@@ -2011,7 +2011,8 @@ describe("Home and Runtime Setup routes", () => {
       appState: { preferences: { activeConnectionId: "conn-cloud", setupComplete: true } },
     });
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
-    await waitFor(() => expect(screen.getByTestId("runtime_connection.model")).toHaveValue(savedCloud.model));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue(savedCloud.model));
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
 
     fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
     await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status"))
@@ -2035,7 +2036,8 @@ describe("Home and Runtime Setup routes", () => {
       initialEntries: ["/runtime-setup"], locale: "en",
       appState: { preferences: { activeConnectionId: "conn-cloud", setupComplete: true } },
     });
-    await waitFor(() => expect(screen.getByTestId("runtime_connection.model")).toHaveValue(savedCloud.model));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue(savedCloud.model));
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(3));
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
