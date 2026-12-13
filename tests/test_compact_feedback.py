@@ -813,6 +813,8 @@ def test_italian_semantic_claim_filters_only_unsound_fix(provider, said, better,
 @pytest.mark.parametrize("provider", ["ollama", "openrouter"])
 @pytest.mark.parametrize("said,better,why", [
     ("Avevo andato a Roma", "Ero andato a Roma.", "Andare takes essere in this compound past."),
+    ("Mi ho lavato le mani", "Mi sono lavato le mani.",
+     "A reflexive verb takes essere in the compound past."),
     ("Vedo cane", "Vedo il cane.", "A specific noun requires the definite article il."),
     ("La pizza l'ho mangiato", "La pizza l'ho mangiata.",
      "The participle agrees with the preceding object pronoun."),
@@ -826,6 +828,39 @@ def test_italian_semantic_claim_guard_keeps_valid_grammar(provider, said, better
                                                rubric=rubric, transcript=said + ".",
                                                feedback_language="en", practice_language="it")
     assert [fix.better for fix in compact.fixes] == [better]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_italian_essere_switch_cannot_keep_a_following_object(provider):
+    said = "Ho mangiato la pizza"
+    data = payload()
+    data.update(practice_language="it", fixes=[{
+        "you_said": said, "better": "Sono mangiato la pizza.",
+        "why": "Use essere for this compound past.",
+    }])
+    rubric = {"recurring_grammar_errors": [{"category": "auxiliary_choice", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes == []
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_italian_false_compound_tense_label_drops_one_fix(provider):
+    said = "Mia sorella mi ha raccontato una storia che avevo dimenticato"
+    data = payload()
+    data.update(practice_language="it", fixes=[{
+        "you_said": said,
+        "better": "Mia sorella mi ha raccontato una storia che ero dimenticata.",
+        "why": "The memory requires passato prossimo ('ero dimenticata') rather than imperfetto.",
+    }])
+    rubric = {"recurring_grammar_errors": [{"category": "tense_consistency", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes == []
 
 
 @pytest.mark.parametrize("provider", ["ollama", "openrouter"])

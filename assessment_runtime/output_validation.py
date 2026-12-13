@@ -291,16 +291,25 @@ _ARTICLE_ENDING_CLAIM = re.compile(
     r"\b(?:article|articolo)\b[^.!?]{0,35}\b(?:ending|ends?|termin\w*)\s+"
     r"(?:in|with|con)\s+['‘\"“]?-?[aioue]\b", re.IGNORECASE,
 )
+_FALSE_PASSATO_PROSSIMO_LABEL = re.compile(
+    r"\bpassato prossimo\s*\(\s*['‘\"“`]?"
+    r"(?:ero|eri|era|eravamo|eravate|erano)\s+\w+(?:at|ut|it)[oaie]\b",
+    re.IGNORECASE,
+)
 _ITALIAN_DEFINITE_ARTICLES = {
     "il", "lo", "la", "l", "i", "gli", "le", "al", "allo", "alla", "ai", "agli",
     "alle", "dal", "dallo", "dalla", "dai", "dagli", "dalle", "del", "dello",
     "della", "dei", "degli", "delle", "nel", "nello", "nella", "nei", "negli",
     "nelle", "sul", "sullo", "sulla", "sui", "sugli", "sulle",
 }
-_ESSERE_PARTICIPLE_STEMS = {
-    "andat", "arrivat", "cadut", "cresciut", "diventat", "entrat", "mort",
-    "nat", "partit", "piaciut", "restat", "rimast", "salit", "sces", "sparit",
-    "stat", "success", "tornat", "uscit", "venut",
+_ITALIAN_DIRECT_OBJECT_DETERMINERS = {
+    "il", "lo", "la", "i", "gli", "le", "un", "uno", "una", "questo",
+    "questa", "questi", "queste", "quel", "quello", "quella", "quei", "quelle",
+}
+_ITALIAN_IRREGULAR_PARTICIPLES = {
+    "acceso", "aperto", "chiuso", "corso", "detto", "fatto", "letto", "messo",
+    "morto", "nascosto", "perso", "preso", "reso", "rimasto", "risposto",
+    "rotto", "scelto", "scritto", "spento", "visto",
 }
 
 
@@ -340,15 +349,10 @@ def _false_avere_participle_agreement(fix) -> bool:
         return False
     auxiliaries = {"ho", "hai", "ha", "abbiamo", "avete", "hanno"}
     clitics = {"lo", "la", "li", "le", "l", "ne"}
-    irregular_participles = {
-        "acceso", "aperto", "chiuso", "corso", "detto", "fatto", "letto", "messo",
-        "morto", "nascosto", "perso", "preso", "reso", "rimasto", "risposto",
-        "rotto", "scelto", "scritto", "spento", "visto",
-    }
     for index, (old, new) in enumerate(zip(said, better)):
         if (index == 0 or old == new or len(old) < 4 or old[:-1] != new[:-1]
                 or not old.endswith("o")
-                or not (old.endswith(("ato", "uto", "ito")) or old in irregular_participles)
+                or not (old.endswith(("ato", "uto", "ito")) or old in _ITALIAN_IRREGULAR_PARTICIPLES)
                 or new[-1:] not in {"a", "i", "e"}):
             continue
         auxiliary = said[index - 1]
@@ -362,12 +366,8 @@ def _false_avere_participle_agreement(fix) -> bool:
     return False
 
 
-def _false_essere_auxiliary_choice(fix) -> bool:
-    """An avere-to-essere edit needs a participle that can take essere.
-
-    This only gates recognisable compound past constructions; an adjective
-    after the new essere form is not treated as a participle here.
-    """
+def _essere_switch_keeps_direct_object(fix) -> bool:
+    """Reject an auxiliary switch that leaves an active direct object in place."""
     token = r"\w+(?:['’]\w+)?"
     said = re.findall(token, normalize_evidence(fix.you_said))
     better = re.findall(token, normalize_evidence(fix.better))
@@ -384,9 +384,14 @@ def _false_essere_auxiliary_choice(fix) -> bool:
     for index, (old, new) in enumerate(zip(said[:-1], better[:-1])):
         if auxiliary_pairs.get(old) != new:
             continue
+        if any(word in {"mi", "ti", "si", "ci", "vi", "me", "te", "se", "ce", "ve"}
+               for word in said[max(0, index - 2):index]):
+            continue  # Reflexive verbs take essere and may retain their object.
         participle = better[index + 1]
-        if (re.fullmatch(r"\w+(?:at|ut|it)[oaie]", participle)
-                and participle[:-1] not in _ESSERE_PARTICIPLE_STEMS):
+        if (index + 2 < len(better)
+                and (re.fullmatch(r"\w+(?:at|ut|it)[oaie]", participle)
+                     or participle in _ITALIAN_IRREGULAR_PARTICIPLES)
+                and better[index + 2] in _ITALIAN_DIRECT_OBJECT_DETERMINERS):
             return True
     return False
 
@@ -452,8 +457,10 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         raise SchemaValidationError(f"fixes[{index}].why: applies an English suffix rule to Italian")
     if practice_language == "it" and _false_avere_participle_agreement(fix):
         raise SchemaValidationError(f"fixes[{index}].better: false avere participle agreement")
-    if practice_language == "it" and _false_essere_auxiliary_choice(fix):
-        raise SchemaValidationError(f"fixes[{index}].better: unsupported essere auxiliary")
+    if practice_language == "it" and _essere_switch_keeps_direct_object(fix):
+        raise SchemaValidationError(f"fixes[{index}].better: essere auxiliary keeps a direct object")
+    if (practice_language == "it" and _FALSE_PASSATO_PROSSIMO_LABEL.search(fix.why)):
+        raise SchemaValidationError(f"fixes[{index}].why: mislabels an imperfect auxiliary")
     if practice_language == "it" and _false_italian_article_claim(fix):
         raise SchemaValidationError(f"fixes[{index}].why: contradicts the article edit")
     if practice_language == "it":
