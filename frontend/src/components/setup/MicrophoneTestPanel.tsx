@@ -149,6 +149,15 @@ export const useMicrophoneTest = () => {
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       resources.current.recorder = recorder;
       const chunks: Blob[] = [];
+      const retryNoData = (lastLevel = 0, lastPeak = 0) => {
+        if (current !== generation.current) return;
+        if (retrying) { finish("no_data", lastLevel, lastPeak); return; }
+        const closed = release();
+        setPhase("warming");
+        void closed.then(() => {
+          if (mounted.current && generation.current === current + 1) retryNoDataRef.current();
+        });
+      };
       const finishCapture = () => {
         if (current !== generation.current || recorder.state === "inactive") return;
         window.clearInterval(resources.current.interval);
@@ -172,7 +181,7 @@ export const useMicrophoneTest = () => {
         window.clearTimeout(resources.current.deadline);
         const result = !captureStartedAt || context.currentTime - captureStartedAt < 0.5 ? "error"
           : hotSamples >= 3 ? "clipping" : signalSamples >= 10 ? "needs_review" : maxRms > 0.001 ? "quiet" : "silent";
-        if (!chunks.length) { finish("error"); return; }
+        if (!chunks.length) { retryNoData(maxLevel, maxPeak); return; }
         const blob = new File(chunks, "microphone-test.webm", { type: recorder.mimeType || mimeType || "audio/webm" });
         const decodedSeconds = await capturedAudioSeconds(blob, true);
         if (current !== generation.current) return;
@@ -199,15 +208,7 @@ export const useMicrophoneTest = () => {
       resources.current.interval = window.setInterval(readMeter, 100);
       resources.current.onVisibility = () => { if (!document.hidden) readMeter(); };
       document.addEventListener("visibilitychange", resources.current.onVisibility);
-      resources.current.deadline = window.setTimeout(() => {
-        if (current !== generation.current) return;
-        if (retrying) { finish("no_data", maxLevel, maxPeak); return; }
-        const closed = release();
-        setPhase("warming");
-        void closed.then(() => {
-          if (mounted.current && generation.current === current + 1) retryNoDataRef.current();
-        });
-      }, 8_000);
+      resources.current.deadline = window.setTimeout(() => retryNoData(maxLevel, maxPeak), 8_000);
     } catch (error) {
       // A remembered input can be gone after a restart: fall back to the system default for the retry.
       if (deviceId && (error as { name?: string } | null)?.name === "OverconstrainedError") {

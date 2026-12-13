@@ -57,7 +57,7 @@ test("label entered before a take survives keeping it and relaunching", async ({
 
 test("completed playback locks Submit and offers View result without a duplicate assessment", async ({ page }) => {
   const requests: Requests = { uploads: 0, assessments: 0 };
-  await injectDraftBridge(page); await backend(page, requests);
+  await backend(page, requests);
   let completed = false;
   await page.route("**/v1/assessments/assessment-1", route => route.fulfill({ json: completed ? {
     assessment_id: "assessment-1", status: "completed", phase: "finalizing_report", progress: 1,
@@ -80,9 +80,13 @@ test("completed playback locks Submit and offers View result without a duplicate
   await expect(page.getByTestId("speak.submit")).toBeEnabled();
   await page.getByTestId("speak.submit").click();
   await expect.poll(() => requests.assessments).toBe(1);
+  const pendingCount = () => page.evaluate(() => Object.keys(localStorage)
+    .filter(key => key.startsWith("vostavo.pending-submission.v1.")).length);
+  await expect.poll(pendingCount).toBe(1);
   await page.locator("audio[src]").evaluate(audio => audio.dispatchEvent(new Event("play")));
   completed = true;
   await expect(page.getByTestId("speak.view_result")).toBeVisible({ timeout: 10_000 });
+  await expect.poll(pendingCount).toBe(0);
   await expect(page.getByTestId("speak.submit")).toBeDisabled();
   await expect(page.getByTestId("speak.input_mode_upload")).toBeDisabled();
   expect(requests.assessments).toBe(1);

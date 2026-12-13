@@ -213,7 +213,6 @@ export const RecorderPanel = ({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const requestIdRef = useRef(0);
   const startAttemptRef = useRef(0);
-  const recordingStartNotifiedRef = useRef(false);
   const inputModeRef = useRef(inputMode);
   const takeChangesDisabledRef = useRef(takeChangesDisabled);
   const previousInputModeRef = useRef(inputMode);
@@ -511,7 +510,6 @@ export const RecorderPanel = ({
       return;
     }
 
-    if (!retrying) recordingStartNotifiedRef.current = false;
     setSignalWarning("");
     const attempt = ++startAttemptRef.current;
     // Start the meter in the Record gesture. A native replacement dialog can
@@ -630,7 +628,9 @@ export const RecorderPanel = ({
           if (resumeTimeoutId !== null) window.clearTimeout(resumeTimeoutId);
         }
       }
-      if (requestIdRef.current !== requestId) { cleanupRecorder(); return; }
+      // Stop or a mode change has already released this attempt. Shared refs
+      // may now belong to a newer recording.
+      if (requestIdRef.current !== requestId) return;
       captureReadyRef.current = false;
       let hasInputSignal = false;
       let hasEncodedData = false;
@@ -644,6 +644,7 @@ export const RecorderPanel = ({
         const meterUnavailable = !meterContext.current;
         if (!hasInputSignal && !(meterUnavailable && Date.now() - recorderStartedAt >= fallbackWarmupMs)) return;
         captureReadyRef.current = true;
+        onRecordingStarted?.();
         if (signalTimer.current !== null) window.clearTimeout(signalTimer.current);
         signalTimer.current = null;
         startedAtRef.current = Date.now();
@@ -774,9 +775,8 @@ export const RecorderPanel = ({
         if (hasEncodedData) return;
         firstChunkTimer.current = window.setTimeout(() => {
           if (requestIdRef.current !== requestId || hasEncodedData) return;
-          if (track.readyState === "ended" || track.muted) {
-            failCapture(track.readyState === "ended" ? "speak.recording_input_lost" : "speak.recording_input_muted");
-          } else retryEmptyCapture("speak.recording_no_data");
+          if (track.readyState === "ended" || track.muted) inputInterrupted(track.readyState === "ended" ? "lost" : "muted");
+          else retryEmptyCapture("speak.recording_no_data");
         }, FIRST_CHUNK_GRACE_MS);
       }, FIRST_CHUNK_PROBE_MS);
       signalTimer.current = window.setTimeout(() => {
@@ -788,16 +788,11 @@ export const RecorderPanel = ({
           else retryEmptyCapture("speak.recording_no_signal");
         }, INPUT_SIGNAL_TIMEOUT_MS - fallbackWarmupMs);
       }, fallbackWarmupMs);
-      if (!recordingStartNotifiedRef.current) {
-        recordingStartNotifiedRef.current = true;
-        onRecordingStarted?.();
-      }
     } catch (error) {
       if (requestTimeoutId !== null) {
         window.clearTimeout(requestTimeoutId);
       }
       if (requestIdRef.current !== requestId) {
-        cleanupRecorder();
         return;
       }
       const graphFailed = error instanceof Error && error.name === "AudioGraphError";

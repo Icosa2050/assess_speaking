@@ -458,7 +458,7 @@ export const SpeakRoute = () => {
     setInputMode(nextMode);
   };
   const saveRecordedTake = async (file: File, durationSec: number) => {
-    if (!draftRecovery.supported || assessmentLocksTake || saveInFlight.current || !isReviewableTake(durationSec)) return;
+    if (!draftRecovery.supported || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current || !isReviewableTake(durationSec)) return;
     saveInFlight.current = true;
     setLocalSaveState("saving");
     try {
@@ -521,7 +521,7 @@ export const SpeakRoute = () => {
 
   const keepSelectedFile = async () => {
     if (!attachedFile || normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf" ||
-        !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || saveInFlight.current) return;
+        !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
     saveInFlight.current = true;
     setLocalSaveState("saving");
     try {
@@ -583,8 +583,11 @@ export const SpeakRoute = () => {
   }, [assessmentStatusQuery.error, translate]);
 
   useEffect(() => {
+    if (lifecycleState === "completed" && review.reportId && pendingKeyRef.current && !draftRecovery.active?.take) {
+      clearPendingSubmission(pendingKeyRef.current);
+      pendingKeyRef.current = null;
+    }
     if (lifecycleState === "completed" && review.reportId && !previewPlaying) {
-      if (pendingKeyRef.current && !draftRecovery.active?.take) clearPendingSubmission(pendingKeyRef.current);
       navigate("/review");
     }
   }, [lifecycleState, navigate, previewPlaying, review.reportId, draftRecovery.active?.take]);
@@ -1351,11 +1354,11 @@ export const SpeakRoute = () => {
           {draftRecovery.supported && inputMode === "upload" && attachedFile && !selectedCaf && localSaveState !== "saved" && localSaveState !== "saving" ? (
             <div style={{ display: "grid", gap: "var(--space-2)" }}>
               <p>{translate("draft.save_upload_note")}</p>
-              <Button onClick={() => void keepSelectedFile()}>{translate("draft.save_upload_action")}</Button>
+              <Button disabled={handoffWaitingForPlayback} onClick={() => void keepSelectedFile()}>{translate("draft.save_upload_action")}</Button>
             </div>
           ) : null}
           {draftRecovery.supported && inputMode === "record" && attachedFile && localSaveState === "failed" && recordedDurationSec !== null ? (
-            <Button onClick={() => void saveRecordedTake(attachedFile, recordedDurationSec)}>{translate("draft.retry_save_action")}</Button>
+            <Button disabled={handoffWaitingForPlayback} onClick={() => void saveRecordedTake(attachedFile, recordedDurationSec)}>{translate("draft.retry_save_action")}</Button>
           ) : null}
           </fieldset>
           {lifecycleState === "completed" && review.reportId && previewPlaying ? (

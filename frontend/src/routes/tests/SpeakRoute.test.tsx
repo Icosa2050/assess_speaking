@@ -1227,6 +1227,8 @@ describe("Speak route", () => {
   it("continues assessment when pre-submit local save fails", async () => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValueOnce(new Error("disk unavailable"));
+    let finishAssessment!: (status: Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>) => void;
+    mockedGetAssessmentStatus.mockImplementationOnce(() => new Promise(resolve => { finishAssessment = resolve; }));
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
@@ -1237,6 +1239,19 @@ describe("Speak route", () => {
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
     expect(apiClient.getUploadByRequest).not.toHaveBeenCalled();
+    expect(adapter.saveTake).toHaveBeenCalledOnce();
+    const player = document.querySelector("audio[src]") as HTMLAudioElement;
+    fireEvent.play(player);
+    await waitFor(() => expect(typeof finishAssessment).toBe("function"));
+    await act(async () => finishAssessment({ assessment_id: "asmt-1", status: "completed", phase: "finalizing_report",
+      progress: 1, error: null, report_path: "/tmp/report.json", payload: { metrics: { duration_sec: 40 },
+        report: { session_id: "report-1", scores: { final: 3.5, band: 4, mode: "hybrid" },
+          checks: { language_pass: true, topic_pass: true, content_validity_pass: true, duration_pass: true, min_words_pass: true },
+          transcript: { text: "A recorded answer." }, coaching: { coach_summary: "Clear structure." } } },
+      summary: { score_overall: 3.5, band: "4", next_focus: "Clear structure." } }));
+    expect(await screen.findByTestId("speak.view_result")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Keep this selected file as the local take" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
     expect(adapter.saveTake).toHaveBeenCalledOnce();
   });
 
@@ -2552,6 +2567,9 @@ describe("Speak route", () => {
     const player = document.querySelector("audio[src]") as HTMLAudioElement;
     fireEvent.play(player);
     await waitFor(() => expect(typeof finishAssessment).toBe("function"), { timeout: 5_000 });
+    const pendingKeys = () => Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
+      .filter(key => key.startsWith("vostavo.pending-submission.v1."));
+    expect(pendingKeys()).toHaveLength(1);
     await act(async () => finishAssessment(completedStatus));
     expect(await screen.findByText("Your result is ready")).toBeVisible();
     expect(screen.getByTestId("speak.view_result")).toHaveTextContent("View result");
@@ -2562,6 +2580,7 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.upload_input")).toBeDisabled();
     expect(screen.getByTestId("speak.remove_recording")).toBeDisabled();
     expect(screen.getByTestId("speak.submit")).toBeDisabled();
+    expect(pendingKeys()).toHaveLength(0);
     fireEvent.click(screen.getByTestId("speak.submit"));
     expect(mockedCreateAssessment).toHaveBeenCalledTimes(2);
     fireEvent.ended(player);

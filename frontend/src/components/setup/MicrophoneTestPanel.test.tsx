@@ -17,6 +17,7 @@ let encoderStalled = false;
 let firstChunkDelay = 100;
 let firstChunkDelays: number[] = [];
 let recorderStarts = 0;
+let emptyAttempts = new Set<number>();
 let resumeGate: Promise<void> | undefined;
 const Test = () => <MicrophoneTestPanel test={useMicrophoneTest()} translate={(key, vars) =>
   key === "runtime_setup.microphone_test_countdown" ? String(vars?.seconds) : key} />;
@@ -31,7 +32,7 @@ const confirm = () => {
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); amplitude = 0; encoderStalled = false; firstChunkDelay = 100;
-  firstChunkDelays = []; recorderStarts = 0; resumeGate = undefined;
+  firstChunkDelays = []; recorderStarts = 0; emptyAttempts = new Set(); resumeGate = undefined;
   close.mockReset().mockResolvedValue(undefined);
   vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(5);
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
@@ -51,16 +52,18 @@ beforeEach(() => {
   vi.stubGlobal("MediaRecorder", class {
     static isTypeSupported() { return true; }
     state = "inactive"; mimeType = "audio/webm";
+    private attempt = -1;
     onstop?: () => void; onerror?: () => void; ondataavailable?: (event: { data: Blob }) => void;
     start() {
       this.state = "recording";
-      const delay = firstChunkDelays[recorderStarts++] ?? firstChunkDelay;
-      window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first synthetic frame"]) }), delay);
+      this.attempt = recorderStarts++;
+      const delay = firstChunkDelays[this.attempt] ?? firstChunkDelay;
+      if (!emptyAttempts.has(this.attempt)) window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first synthetic frame"]) }), delay);
     }
     stop() {
       this.state = "inactive";
       if (encoderStalled) return;
-      this.ondataavailable?.({ data: new Blob(["synthetic sample"]) });
+      if (!emptyAttempts.has(this.attempt)) this.ondataavailable?.({ data: new Blob(["synthetic sample"]) });
       this.onstop?.();
     }
   });
@@ -142,6 +145,20 @@ it("reopens an empty capture once and accepts frames that arrive after the retry
   await tick(5_000);
   expect(store.getState().microphoneStatus).toBe("needs_review");
   expect(getUserMedia).toHaveBeenCalledTimes(2);
+});
+
+it("retries when the meter has a signal but the encoder produces no bytes", async () => {
+  amplitude = 0.04;
+  emptyAttempts.add(0);
+  const { store } = renderWithProviders(<Test />);
+  click(); await tick(100);
+  expect(screen.getByTestId("microphone-test-countdown")).toHaveTextContent("5");
+  await tick(5_000);
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+  expect(recorderStarts).toBe(2);
+  expect(store.getState().microphoneStatus).toBe("unknown");
+  await tick(5_100);
+  expect(store.getState().microphoneStatus).toBe("needs_review");
 });
 
 it("explains voice-processing recovery when both capture attempts produce no data", async () => {
