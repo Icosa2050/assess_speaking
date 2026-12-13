@@ -99,6 +99,45 @@ test("completed playback locks Submit and offers View result without a duplicate
   expect(requests.assessments).toBe(1);
 });
 
+test("completed playback opens Review at the end even without WebKit pause or ended events", async ({ page }) => {
+  const requests: Requests = { uploads: 0, assessments: 0 };
+  await backend(page, requests);
+  let completed = false;
+  await page.route("**/v1/assessments/assessment-1", route => route.fulfill({ json: completed ? {
+    assessment_id: "assessment-1", status: "completed", phase: "finalizing_report", progress: 1,
+    error: null, report_path: "/tmp/report-1.json",
+    payload: { metrics: { duration_sec: 32 }, report: { session_id: "report-1",
+      scores: { final: 3.5, band: 4, mode: "hybrid" },
+      checks: { language_pass: true, topic_pass: true, content_validity_pass: true,
+        duration_pass: true, min_words_pass: true },
+      transcript: { text: "A recorded answer." }, coaching: { coach_summary: "Clear structure." },
+    } },
+    summary: { score_overall: 3.5, band: "4", next_focus: "Clear structure." },
+  } : {
+    assessment_id: "assessment-1", status: "queued", phase: "queued", progress: 0,
+    error: null, report_path: null, payload: null, summary: null,
+  } }));
+  await chooseTask(page);
+  await page.getByTestId("setup.continue").click();
+  await page.getByTestId("speak.input_mode_upload").click();
+  await page.getByTestId("speak.upload_input").setInputFiles({ name: "take.wav", mimeType: "audio/wav", buffer: wav() });
+  await page.getByTestId("speak.submit").click();
+  const player = page.locator("audio[src]");
+  await player.evaluate(async audio => { await (audio as HTMLAudioElement).play(); });
+  completed = true;
+  await expect(page.getByTestId("speak.view_result")).toBeVisible({ timeout: 10_000 });
+  await player.evaluate(audio => {
+    const media = audio as HTMLAudioElement;
+    media.addEventListener("pause", event => event.stopImmediatePropagation(), true);
+    media.addEventListener("ended", event => event.stopImmediatePropagation(), true);
+    media.currentTime = media.duration - 0.05;
+    media.dispatchEvent(new Event("timeupdate", { bubbles: true }));
+  });
+  await expect(page).toHaveURL(/\/review$/, { timeout: 5_000 });
+  await expect(page.getByTestId("review-summary")).toBeVisible();
+  expect(requests.assessments).toBe(1);
+});
+
 test("leaving with an attached take asks before discarding it", async ({ page }) => {
   const requests: Requests = { uploads: 0, assessments: 0 };
   await injectDraftBridge(page); await backend(page, requests);

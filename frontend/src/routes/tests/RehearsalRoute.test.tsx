@@ -135,7 +135,7 @@ it("rechecks consent against a reloaded rehearsal before a cross-tab upload", as
   expect(apiClient.uploadAudio).toHaveBeenCalledTimes(1);
 });
 
-it("clears an old rehearsal part and disables Save part when re-recording begins", async () => {
+it("keeps an old rehearsal part while replacement recording is in progress", async () => {
   renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale: "en",
     appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
   fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
@@ -147,7 +147,7 @@ it("clears an old rehearsal part and disables Save part when re-recording begins
   expect(screen.getByTestId("rehearsal-preview-url")).not.toBeEmptyDOMElement();
   fireEvent.click(screen.getByRole("button", { name: "Start replacement" }));
   expect(screen.getByTestId("rehearsal-save-part")).toBeDisabled();
-  await waitFor(() => expect(screen.getByTestId("rehearsal-preview-url")).toBeEmptyDOMElement());
+  expect(screen.getByTestId("rehearsal-preview-url")).not.toBeEmptyDOMElement();
 });
 
 it("keeps a short part selected but never labels it ready or saves it", async () => {
