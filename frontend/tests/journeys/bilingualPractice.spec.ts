@@ -162,7 +162,7 @@ for (const language of ["en", "it"] as const) {
       expect(secondRow.elapsed_wpm).toBeCloseTo(secondRow.word_count * 60 / duration, 1);
       const stored = await (await request.get(`${backend}/v1/history/${secondSession}`)).json();
       expect(stored.payload.report.tutor).toEqual(firstStatus.payload.report.tutor);
-      expect(stored.payload.report.input.coaching_prompt_version).toBe("tutor_single_v1");
+      expect(stored.payload.report.input.coaching_prompt_version).toBe("tutor_single_v2");
       expect(stored.payload.meta.practice).toMatchObject({ goal, prompt_text: first.body.prompt_text, retry_of_session_id: firstSession });
       await page.getByTestId("review-action-view-history").click();
       await assertHistory(page, request, speaker, language, [firstSession, secondSession]);
