@@ -106,7 +106,7 @@
     [
       "e2e/p3RcWebkit.spec.ts",
       "",
-      "saved take restores its label and submits it after relaunch"
+      "label entered before a take survives keeping it and relaunching"
     ],
     [
       "e2e/p3RcWebkit.spec.ts",

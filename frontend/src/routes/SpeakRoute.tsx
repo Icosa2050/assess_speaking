@@ -1351,7 +1351,8 @@ export const SpeakRoute = () => {
               if (submittingRef.current || saveInFlight.current) return;
               updateRecordingInputs(value, recording.notesInput);
               updateDraft({ labelInput: value });
-              if (draftRecovery.supported && draftRecovery.active?.status === "take_ready") {
+              if (draftRecovery.supported &&
+                  (draftRecovery.active?.status === "setup" || draftRecovery.active?.status === "take_ready")) {
                 void draftRecovery.saveSetup({ ...draft, labelInput: value }).catch(() => undefined);
               }
             }}

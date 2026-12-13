@@ -33,17 +33,17 @@ test("mic permission pending offers upload with honest guidance", async ({ page 
   await expect(page.getByTestId("speak.input_mode_upload")).toBeEnabled();
 });
 
-test("saved take restores its label and submits it after relaunch", async ({ page }) => {
+test("label entered before a take survives keeping it and relaunching", async ({ page }) => {
   const requests: Requests = { uploads: 0, assessments: 0 };
   await injectDraftBridge(page); await backend(page, requests);
   await chooseTask(page);
   await page.getByTestId("setup.continue").click();
+  await page.getByTestId("speak.optional_context").locator("summary").click();
+  await page.getByTestId("speak.label").fill("Verona P3");
   await page.getByTestId("speak.input_mode_upload").click();
   await page.getByTestId("speak.upload_input").setInputFiles({ name: "take.wav", mimeType: "audio/wav", buffer: wav() });
   await page.getByRole("button", { name: "Keep this selected file as the local take" }).click();
   await expect(page.getByTestId("speak.recording_status")).toContainText("Saved on this Mac", { timeout: 20000 });
-  await page.getByTestId("speak.optional_context").locator("summary").click();
-  await page.getByTestId("speak.label").fill("Verona P3");
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1")!)[0].manifest.setup.labelInput)).toBe("Verona P3");
   await page.reload();
   await page.getByRole("button", { name: "Resume" }).click();
