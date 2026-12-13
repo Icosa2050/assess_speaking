@@ -1161,6 +1161,33 @@ def test_essere_switch_allows_subject_agreement_explanation(provider):
     assert [fix.better for fix in compact.fixes] == ["Maria è andata a casa."]
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+@pytest.mark.parametrize("said,better,why,category", [
+    ("Io ho prenduto un libro", "Ho preso un libro.",
+     "Use the simple past 'preso' with the auxiliary avere.", "verb_conjugation_past"),
+    ("Io ho prenduto un libro", "Ho preso un libro.",
+     "Use auxiliary 'avere' instead of 'ho' for this verb.", "verb_conjugation_past"),
+    ("Mi è piaciuto camminare", "Mi sono piaciute camminare.",
+     "The participle agrees with the plural activities.", "number_agreement"),
+    ("Nella piazza c'era tante persone", "In piazza c'erano tante persone.",
+     "Place names like 'piazza' usually omit articles, and the verb agrees with persone.",
+     "number_agreement"),
+    ("La storia che avevo dimenticato", "La storia che ero stato a dimenticare.",
+     "The auxiliary avere requires the past participle to agree with the subject.",
+     "tense_consistency"),
+])
+def test_real_model_false_italian_rule_is_filtered(provider, said, better, why, category):
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": better, "why": why}])
+    rubric = {"recurring_grammar_errors": [{"category": category, "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes == []
+
+
 def test_cloud_keeps_quoted_suffix_explanation():
     said = "She buyed milk"
     data = payload()

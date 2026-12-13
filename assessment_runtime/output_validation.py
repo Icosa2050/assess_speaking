@@ -306,7 +306,7 @@ _ITALIAN_PARTICIPLE_PERSON_CLAIM = re.compile(
 )
 _ITALIAN_PARTICIPLE_SUBJECT_AGREEMENT = re.compile(
     r"\b(?:past\s+)?participle\b[^;.!?]{0,80}"
-    r"\b(?:must|should|needs?(?:\s+to)?|has\s+to)\s+agree\b"
+    r"\b(?:must|should|needs?(?:\s+to)?|has\s+to|to)\s+agree\b"
     r"[^;.!?]{0,55}\b(?:subject|soggetto)\b", re.IGNORECASE,
 )
 _ITALIAN_PAST_HISTORIC_COMPOUND = re.compile(
@@ -322,8 +322,13 @@ _ITALIAN_INFINITIVE_WITH_CLITIC = re.compile(
     r"\b\w+(?:ar|er|ir)(?:lo|la|li|le|mi|ti|ci|vi|ne)\b", re.IGNORECASE,
 )
 _ITALIAN_IN_OVER_NELLA_CLAIM = re.compile(
-    r"\buses?\s+['‘\"“]?in['’\"”]?\s+instead\s+of\s+['‘\"“]?nella\b",
+    r"\buses?\s+['‘\"“]?in['’\"”]?\s+instead\s+of\s+['‘\"“]?nella\b|"
+    r"\b(?:place names?|locations?)\b[^.!?]{0,55}\b(?:omit|drop|avoid)\s+(?:the\s+)?articles?\b",
     re.IGNORECASE,
+)
+_ITALIAN_PIACERE_WITH_INFINITIVE = re.compile(
+    r"\b(è|sono|sei|siamo|siete)\s+(piaciut[oaie])\s+"
+    r"[a-zà-ÿ]+(?:are|ere|ire)\b", re.IGNORECASE,
 )
 _ITALIAN_AVERE_FORMS = {
     "ho", "hai", "ha", "abbiamo", "avete", "hanno", "avevo", "avevi",
@@ -607,6 +612,10 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         raise SchemaValidationError(f"fixes[{index}].why: applies an English suffix rule to Italian")
     if practice_language == "it" and _false_avere_participle_agreement(fix):
         raise SchemaValidationError(f"fixes[{index}].better: false avere participle agreement")
+    if practice_language == "it" and any(
+            (match.group(1).casefold(), match.group(2).casefold()) != ("è", "piaciuto")
+            for match in _ITALIAN_PIACERE_WITH_INFINITIVE.finditer(fix.better)):
+        raise SchemaValidationError(f"fixes[{index}].better: piacere disagrees with infinitive subject")
     if practice_language == "it" and _essere_switch_keeps_direct_object(fix):
         raise SchemaValidationError(f"fixes[{index}].better: essere auxiliary keeps a direct object")
     if (practice_language == "it" and _FALSE_PASSATO_PROSSIMO_LABEL.search(fix.why)):
@@ -615,6 +624,9 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         raise SchemaValidationError(f"fixes[{index}].why: contradicts the article edit")
     if practice_language == "it" and _false_italian_rule_claim(fix):
         raise SchemaValidationError(f"fixes[{index}].why: false Italian grammar rule")
+    if (practice_language == "it" and _avere_edited_form(fix)
+            and re.search(r"\b(?:simple past|past simple)\b", fix.why, re.IGNORECASE)):
+        raise SchemaValidationError(f"fixes[{index}].why: mislabels a compound past participle")
     if practice_language == "it":
         for match in _AGREE_WITH_AUXILIARY.finditer(fix.why):
             clause_start = max(fix.why.rfind(mark, 0, match.start()) for mark in ",;.!?") + 1
@@ -651,8 +663,12 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         raise SchemaValidationError(f"fixes[{index}].better: changes the conditional time frame")
     for match in _INSTEAD_OF_QUOTED_SOURCE.finditer(fix.why):
         quoted = match.group(1)
-        if not re.search(r"(?<!\w)" + re.escape(quoted) + r"(?!\w)", fix.you_said, re.IGNORECASE):
+        quoted_token = re.compile(r"(?<!\w)" + re.escape(quoted) + r"(?!\w)", re.IGNORECASE)
+        old_count = len(quoted_token.findall(fix.you_said))
+        if not old_count:
             raise SchemaValidationError(f"fixes[{index}].why: names a source form not spoken")
+        if len(quoted_token.findall(fix.better)) >= old_count:
+            raise SchemaValidationError(f"fixes[{index}].why: contradicts the corrected wording")
     if practice_language == "it":
         for match in _PAST_HISTORIC_QUOTED_FORM.finditer(fix.why):
             if _ITALIAN_CONDITIONAL_ENDING.search(match.group(1)):
