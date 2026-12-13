@@ -120,6 +120,7 @@ const SessionSetupContent = () => {
   const navigate = useNavigate();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const microphoneStatus = useAppStore((state) => state.microphoneStatus);
+  const updateRecording = useAppStore((state) => state.updateRecording);
   const microphoneSetupPassed = useAppStore((state) => state.microphoneSetupPassed);
   const draft = useAppStore((state) => state.draft);
   const draftRecovery = useDraftRecovery();
@@ -254,7 +255,8 @@ const SessionSetupContent = () => {
     : canContinueToSpeak ? "setup.upload_without_microphone_title" : "setup.runtime_setup_needed_title");
   const runtimeCalloutBody = blockedTutor?.localProvider ? readinessRowDetail(blockedTutor, translate) : translate(readyToRecord
     ? "setup.runtime_ready_body"
-    : canContinueToSpeak ? "setup.upload_without_microphone_body" : "setup.runtime_setup_needed_body");
+    : canContinueToSpeak ? microphoneStatus === "ready" || microphoneStatus === "needs_review"
+      ? "setup.upload_without_microphone_test_body" : "setup.upload_without_microphone_body" : "setup.runtime_setup_needed_body");
   const navigateToProviderSetup = async (target: string) => {
     if (selectionEditedRef.current && !await confirmLocalDraft(translate("setup.leave_brief_confirm"))) return;
     navigate(target);
@@ -407,6 +409,7 @@ const SessionSetupContent = () => {
     rememberPracticeLanguage(nextSetup.learningLanguage);
 
     if (canContinueToSpeak) {
+      if (!readyToRecord) updateRecording({ inputMethod: "upload" });
       navigate("/speak");
       return;
     }

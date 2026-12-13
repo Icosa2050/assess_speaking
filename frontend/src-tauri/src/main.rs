@@ -1,18 +1,35 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod desktop;
 mod draft_store;
+#[cfg(target_os = "macos")]
+mod native_quit;
 mod support;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 use tauri::{webview::PageLoadEvent, Manager};
 
-#[derive(Default)]
-struct UnsavedTakeWarning(Option<String>);
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum QuitIntent { Window, Exit, Native }
 
-fn warning_for_exit(_code: Option<i32>, state: &Mutex<UnsavedTakeWarning>) -> Option<String> {
-    // macOS Quit may supply an exit code; the warning applies to either form.
-    state.lock().ok().and_then(|warning| warning.0.clone())
+#[derive(Clone, Copy, Debug)]
+struct PendingQuit { id: u64, intent: QuitIntent }
+
+#[derive(Default)]
+struct QuitGuard {
+    warning: Option<String>,
+    pending: Option<PendingQuit>,
+    next_id: u64,
+}
+
+impl QuitGuard {
+    fn answer(&mut self, id: u64, accepted: bool) -> Result<QuitIntent, String> {
+        let pending = self.pending.ok_or("Quit confirmation is unavailable")?;
+        if pending.id != id { return Err("Quit confirmation is unavailable".into()); }
+        self.pending = None;
+        if accepted { self.warning = None; }
+        Ok(pending.intent)
+    }
 }
 
 fn validate_unsaved_take_warning(label: &str, message: Option<&str>) -> Result<(), String> {
@@ -25,23 +42,58 @@ fn validate_unsaved_take_warning(label: &str, message: Option<&str>) -> Result<(
 #[tauri::command]
 fn set_unsaved_take(
     window: tauri::WebviewWindow,
-    state: tauri::State<'_, Mutex<UnsavedTakeWarning>>,
+    state: tauri::State<'_, Mutex<QuitGuard>>,
     message: Option<String>,
 ) -> Result<(), String> {
     validate_unsaved_take_warning(window.label(), message.as_deref())?;
-    state.lock().map_err(|_| "Unsaved take warning is unavailable".to_string())?.0 = message;
+    state.lock().map_err(|_| "Unsaved take warning is unavailable".to_string())?.warning = message;
     Ok(())
 }
 
-fn confirm_unsaved_take(message: &str) -> bool {
-    matches!(
-        rfd::MessageDialog::new()
-            .set_title("Vostavo")
-            .set_description(message)
-            .set_buttons(rfd::MessageButtons::OkCancel)
-            .show(),
-        rfd::MessageDialogResult::Ok
-    )
+#[derive(PartialEq, Eq, Debug)]
+enum QuitDecision { NoWarning, Sent, Pending, Unavailable }
+
+fn request_quit_confirmation(handle: &tauri::AppHandle, intent: QuitIntent) -> QuitDecision {
+    let guard = handle.state::<Mutex<QuitGuard>>();
+    let (id, message) = {
+        let Ok(mut state) = guard.lock() else { return QuitDecision::Unavailable; };
+        let Some(message) = state.warning.clone() else { return QuitDecision::NoWarning; };
+        if state.pending.is_some() { return QuitDecision::Pending; }
+        state.next_id = state.next_id.wrapping_add(1);
+        let id = state.next_id;
+        state.pending = Some(PendingQuit { id, intent });
+        (id, message)
+    };
+    let Some(window) = handle.get_webview_window("main") else {
+        if let Ok(mut state) = guard.lock() { state.pending = None; }
+        return QuitDecision::Unavailable;
+    };
+    let script = format!("window.__VOSTAVO_DESKTOP_QUIT_REQUEST__?.({id}, {});",
+        serde_json::to_string(&message).unwrap_or_default());
+    if window.eval(&script).is_err() {
+        if let Ok(mut state) = guard.lock() { state.pending = None; }
+        return QuitDecision::Unavailable;
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+    QuitDecision::Sent
+}
+
+#[tauri::command]
+fn respond_to_quit(handle: tauri::AppHandle, id: u64, accepted: bool) -> Result<(), String> {
+    let guard = handle.state::<Mutex<QuitGuard>>();
+    let intent = {
+        let mut state = guard.lock().map_err(|_| "Quit confirmation is unavailable")?;
+        state.answer(id, accepted)?
+    };
+    #[cfg(target_os = "macos")]
+    if intent == QuitIntent::Native {
+        handle.run_on_main_thread(move || native_quit::reply(accepted))
+            .map_err(|_| "Quit confirmation is unavailable")?;
+        return Ok(());
+    }
+    if accepted { handle.exit(0); }
+    Ok(())
 }
 
 fn local_provider_app(provider: &str) -> Option<(&'static str, &'static str)> {
@@ -185,7 +237,7 @@ const DRAFT_BRIDGE_JS: &str = r#"({
 })"#;
 
 fn bridge(runtime: &desktop::Runtime) -> String {
-    format!("window.__VOSTAVO_DESKTOP__ = Object.freeze(Object.assign({{}}, {}, {{ confirmDraft: (message) => window.__TAURI_INTERNALS__.invoke(\"confirm_draft_action\", {{ message }}), setUnsavedTake: (message) => window.__TAURI_INTERNALS__.invoke(\"set_unsaved_take\", {{ message }}), localProviderAppAvailable: (provider) => window.__TAURI_INTERNALS__.invoke(\"local_provider_app_available\", {{ provider }}), launchLocalProviderApp: (provider) => window.__TAURI_INTERNALS__.invoke(\"launch_local_provider_app\", {{ provider }}), openLocalProviderDownload: (provider) => window.__TAURI_INTERNALS__.invoke(\"open_local_provider_download\", {{ provider }}), saveLearnerBackup: (backupId) => window.__TAURI_INTERNALS__.invoke(\"save_learner_backup\", {{ backupId }}), draftSupportEmail: (bundleId, recipient) => window.__TAURI_INTERNALS__.invoke(\"draft_support_email\", {{ bundleId, recipient }}), saveSupportBundle: (bundleId) => window.__TAURI_INTERNALS__.invoke(\"save_support_bundle\", {{ bundleId }}), draftStore: Object.freeze({}) }}));", serde_json::json!({
+    format!("window.__VOSTAVO_DESKTOP__ = Object.freeze(Object.assign({{}}, {}, {{ confirmDraft: (message) => window.__TAURI_INTERNALS__.invoke(\"confirm_draft_action\", {{ message }}), setUnsavedTake: (message) => window.__TAURI_INTERNALS__.invoke(\"set_unsaved_take\", {{ message }}), respondToQuit: (id, accepted) => window.__TAURI_INTERNALS__.invoke(\"respond_to_quit\", {{ id, accepted }}), localProviderAppAvailable: (provider) => window.__TAURI_INTERNALS__.invoke(\"local_provider_app_available\", {{ provider }}), launchLocalProviderApp: (provider) => window.__TAURI_INTERNALS__.invoke(\"launch_local_provider_app\", {{ provider }}), openLocalProviderDownload: (provider) => window.__TAURI_INTERNALS__.invoke(\"open_local_provider_download\", {{ provider }}), saveLearnerBackup: (backupId) => window.__TAURI_INTERNALS__.invoke(\"save_learner_backup\", {{ backupId }}), draftSupportEmail: (bundleId, recipient) => window.__TAURI_INTERNALS__.invoke(\"draft_support_email\", {{ bundleId, recipient }}), saveSupportBundle: (bundleId) => window.__TAURI_INTERNALS__.invoke(\"save_support_bundle\", {{ bundleId }}), draftStore: Object.freeze({}) }}));", serde_json::json!({
         "apiBaseUrl": runtime.api_base_url, "sessionToken": runtime.session_token,
         "mediaToken": runtime.media_token,
         "deploymentMode": "local", "launchMode": runtime.launch_mode,
@@ -229,15 +281,17 @@ fn main() {
         }
     }));
     let app = builder
-        .invoke_handler(tauri::generate_handler![confirm_draft_action, set_unsaved_take, local_provider_app_available, launch_local_provider_app, open_local_provider_download, support::save_support_bundle, support::save_learner_backup, support::draft_support_email,
+        .invoke_handler(tauri::generate_handler![confirm_draft_action, set_unsaved_take, respond_to_quit, local_provider_app_available, launch_local_provider_app, open_local_provider_download, support::save_support_bundle, support::save_learner_backup, support::draft_support_email,
             draft_store::draft_list, draft_store::draft_recovery_ids, draft_store::draft_save_setup, draft_store::draft_replace_setup, draft_store::draft_detach_retry, draft_store::draft_import_legacy_brief, draft_store::draft_begin_take,
             draft_store::draft_write_take_chunk, draft_store::draft_abort_take, draft_store::draft_abort_take_for_draft, draft_store::draft_finish_take, draft_store::draft_load_take_chunk,
             draft_store::draft_mark_submission, draft_store::draft_discard, draft_store::draft_expire])
         .manage(Mutex::new(None::<desktop::BackendOwner>))
-        .manage(Mutex::new(UnsavedTakeWarning::default()))
+        .manage(Mutex::new(QuitGuard::default()))
         .manage(MainWindowRevealable::default())
         .manage(draft_store::unopened_store())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            native_quit::install(app.handle().clone())?;
             let (loading_loaded, loading_signal) = mpsc::channel();
             tauri::WebviewWindowBuilder::new(app, "loading", tauri::WebviewUrl::App("loading.html".into()))
                 .title("Vostavo").inner_size(560.0, 300.0).resizable(false).visible(false)
@@ -306,20 +360,10 @@ fn main() {
         .expect("Could not create the Vostavo application");
     app.run(|handle, event| match event {
         tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
-            let warning = handle.state::<Mutex<UnsavedTakeWarning>>().lock().ok().and_then(|state| state.0.clone());
-            if let Some(message) = warning {
-                if confirm_unsaved_take(&message) {
-                    if let Ok(mut state) = handle.state::<Mutex<UnsavedTakeWarning>>().lock() { state.0 = None; }
-                } else { api.prevent_close(); }
-            }
+            if request_quit_confirmation(handle, QuitIntent::Window) != QuitDecision::NoWarning { api.prevent_close(); }
         }
-        tauri::RunEvent::ExitRequested { code, api, .. } => {
-            let warning = warning_for_exit(code, &handle.state::<Mutex<UnsavedTakeWarning>>());
-            if let Some(message) = warning {
-                if confirm_unsaved_take(&message) {
-                    if let Ok(mut state) = handle.state::<Mutex<UnsavedTakeWarning>>().lock() { state.0 = None; }
-                } else { api.prevent_exit(); }
-            }
+        tauri::RunEvent::ExitRequested { api, .. } => {
+            if request_quit_confirmation(handle, QuitIntent::Exit) != QuitDecision::NoWarning { api.prevent_exit(); }
         }
         tauri::RunEvent::Exit => { handle.state::<Mutex<Option<desktop::BackendOwner>>>().lock().unwrap().take(); }
         _ => {}
@@ -356,10 +400,19 @@ mod tests {
     }
 
     #[test]
-    fn native_quit_with_or_without_exit_code_keeps_unsaved_take_warning() {
-        let warning = Mutex::new(UnsavedTakeWarning(Some("Lose selected take?".into())));
-        assert_eq!(warning_for_exit(None, &warning).as_deref(), Some("Lose selected take?"));
-        assert_eq!(warning_for_exit(Some(0), &warning).as_deref(), Some("Lose selected take?"));
+    fn quit_guard_cancels_or_accepts_each_exit_path_once() {
+        for intent in [QuitIntent::Window, QuitIntent::Exit, QuitIntent::Native] {
+            let mut guard = QuitGuard { warning: Some("Lose selected take?".into()),
+                pending: Some(PendingQuit { id: 7, intent }), ..Default::default() };
+            assert!(guard.answer(6, true).is_err());
+            assert!(guard.warning.is_some());
+            assert_eq!(guard.answer(7, false).unwrap(), intent);
+            assert!(guard.warning.is_some());
+            guard.pending = Some(PendingQuit { id: 8, intent });
+            assert_eq!(guard.answer(8, true).unwrap(), intent);
+            assert!(guard.warning.is_none());
+            assert!(guard.answer(8, true).is_err());
+        }
     }
 
     #[test]

@@ -75,7 +75,30 @@ test("stopped Ollama shows recovery actions and automatically rechecks when it s
   await expect(page.getByRole("button", { name: "Continue with upload" })).toBeVisible();
   await page.getByRole("button", { name: "Continue with upload" }).click();
   await expect(page.getByTestId("speak.recording_panel")).toBeVisible();
-  await expect(page.getByTestId("speak.record_start")).toBeDisabled();
+  await expect(page.getByTestId("speak.record_start")).toHaveCount(0);
+  await expect(page.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("speech download explains the zero-byte connection phase and disables both actions", async ({ page }) => {
+  const model = "large-v3-turbo";
+  const startedAt = new Date(Date.now() - 3_000).toISOString();
+  const download = { status: "running", stage: "starting", downloaded_bytes: 0, total_bytes: 1_622_000_000,
+    completed_files: 0, total_files: 4, progress: 0, error: null, started_at: startedAt, updated_at: startedAt };
+  await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+    ui_locale: "en", whisper_model: model, active_connection_id: "", asr_provider: "local", connections: [],
+  } }));
+  await page.route("**/v1/readiness", route => route.fulfill({ json: {
+    ready: false, checks: readyReadiness.checks.map(check => check.key === "speech_recognition"
+      ? { ...check, state: "needs_setup", reason: "model_not_cached", detail_args: { provider: "local", model } } : check),
+  } }));
+  await page.route("**/v1/runtime/whisper-models/large-v3-turbo", route => route.fulfill({ json: {
+    model, repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: false, cached_path: "",
+    recommended: true, recommendation_reason: "", download,
+  } }));
+  await page.goto("/runtime-setup");
+  await expect(page.getByText(/Connecting and preparing speech model files.*elapsed/)).toBeVisible();
+  await expect(page.getByTestId("runtime_setup.download_model")).toBeDisabled();
+  await expect(page.getByTestId("runtime_setup.setup_guide.speech_recognition.action")).toBeDisabled();
 });
 
 test("Ollama Cloud missing its key asks for connection setup, not the local app", async ({ page }) => {

@@ -29,6 +29,8 @@ test("mic permission pending offers upload with honest guidance", async ({ page 
   await expect(page.getByTestId("setup.runtime_callout")).toContainText("allow Vostavo to use the microphone");
   await expect(page.getByTestId("setup.continue")).toHaveText("Continue with upload");
   await page.getByTestId("setup.continue").click();
+  await expect(page.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("speak.input_mode_record").click();
   await expect(page.getByTestId("speak.record_start")).toBeDisabled();
   await expect(page.getByTestId("speak.input_mode_upload")).toBeEnabled();
 });

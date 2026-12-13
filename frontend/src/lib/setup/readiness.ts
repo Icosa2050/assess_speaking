@@ -148,7 +148,7 @@ export const buildSetupReadinessRows = ({
         : status === "unavailable" ? "first_run.readiness_retry_backend" : undefined,
       actionKey: cloudSpeech ? status === "ready"
         ? "first_run.readiness_manage_cloud_speech" : "first_run.readiness_configure_cloud_speech" : meta.action,
-      disabled: status === "loading",
+      disabled: status === "loading" || downloadingSpeech,
     };
   });
   const microphoneReadiness: SetupReadinessStatus = microphoneSetupPassed && microphoneStatus === "ready"
