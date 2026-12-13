@@ -223,10 +223,25 @@ _ONE_ERROR = re.compile(
     r"\bun\s+solo\s+errore\b",
     re.IGNORECASE,
 )
+_EXCLUSIVE_ONE_ERROR = re.compile(
+    r"\b(?:only|just)\s+one\s+(?:[\w-]+\s+){0,4}(?:errors?|mistakes?|fix(?:es)?)\b|"
+    r"\ba\s+single\s+(?:[\w-]+\s+){0,4}(?:errors?|mistakes?|fix(?:es)?)\b|"
+    r"\b(?:un|uno)\s+(?:solo|unico)\s+(?:[\w-]+\s+){0,3}errore\b|"
+    r"\b(?:solo|soltanto)\s+(?:un|uno)\s+(?:[\w-]+\s+){0,3}errore\b",
+    re.IGNORECASE,
+)
 
 
 def summary_claims_one_error(summary: str) -> bool:
     return bool(_ONE_ERROR.search(summary))
+
+
+def _summary_claims_exclusive_error_count(summary: str) -> bool:
+    if not _EXCLUSIVE_ONE_ERROR.search(summary):
+        return False
+    # "Only one tense error and one agreement error" enumerates two findings;
+    # it does not claim the whole answer has a single error.
+    return len(list(_ONE_ERROR.finditer(summary))) == 1
 
 
 _FORBID_WORD = re.compile(
@@ -310,7 +325,7 @@ def validate_compact_generation(report: CompactFeedback, *, transcript: str | No
     seen: set[str] = set()
     issues = (rubric or {}).get("recurring_grammar_errors") or []
     grammar_examples = [q for issue in issues for q in issue.get("examples", [])]
-    if summary_claims_one_error(report.summary) and max(len(report.fixes), len(_distinct_grammar_examples(issues))) > 1:
+    if _summary_claims_exclusive_error_count(report.summary) and max(len(report.fixes), len(_distinct_grammar_examples(issues))) > 1:
         raise SchemaValidationError("summary: understates the grammar findings")
     supported_examples = [example for name in ("recurring_grammar_errors", "coherence_issues", "lexical_gaps")
                           for issue in (rubric or {}).get(name, []) for example in issue.get("examples", [])]

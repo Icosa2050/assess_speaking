@@ -491,12 +491,9 @@ def _validated_local_ollama_compact(report: CompactFeedback, *, transcript: str 
         fix = _complete_local_ollama_fix(fix, transcript)
         if transcript and _ITALIAN_CERA.search(fix.you_said) and _ITALIAN_CERANO.search(fix.better):
             fix = _expand_targeted_fix(fix, transcript)
-        candidate = replace(core, fixes=[*accepted, fix])
-        try:
-            validate_compact_generation(candidate, **kwargs)
-        except SchemaValidationError:
-            continue
-        accepted = candidate.fixes
+        candidate = _append_or_merge_local_fix(replace(core, fixes=accepted), fix, kwargs)
+        if candidate is not None:
+            accepted = candidate.fixes
     return replace(core, fixes=accepted)
 
 
@@ -549,6 +546,56 @@ def _single_form_change(fix: CompactFix, practice_language: str) -> bool:
         return True
     return (practice_language == "it" and said == ["ho", "andato"]
             and better == ["sono", "andata"])
+
+
+def _one_word_replacement(you_said: str, better: str) -> tuple[str, str] | None:
+    said_words = re.findall(r"\w+(?:['’]\w+)?", you_said)
+    better_words = re.findall(r"\w+(?:['’]\w+)?", better)
+    if len(said_words) != len(better_words):
+        return None
+    changed = [(said, new) for said, new in zip(said_words, better_words)
+               if normalize_evidence(said) != normalize_evidence(new)]
+    return changed[0] if len(changed) == 1 else None
+
+
+def _append_or_merge_local_fix(report: CompactFeedback, fix: CompactFix,
+                               validation_kwargs: dict[str, Any]) -> CompactFeedback | None:
+    candidate = replace(report, fixes=[*report.fixes, fix])
+    try:
+        validate_compact_generation(candidate, **validation_kwargs)
+        return candidate
+    except SchemaValidationError as exc:
+        if not str(exc).endswith("duplicate fix"):
+            return None
+
+    # Two distinct grammar errors can occur in the same source sentence.
+    # Each proposed edit is already checked as a single-form change. Combine
+    # only a unique remaining word substitution, then validate the result.
+    delta = _one_word_replacement(fix.you_said, fix.better)
+    if delta is None:
+        return None
+    old_word, new_word = delta
+    for index, previous in enumerate(report.fixes):
+        if normalize_evidence(previous.you_said) != normalize_evidence(fix.you_said):
+            continue
+        matches = list(re.finditer(r"(?<!\w)" + re.escape(old_word) + r"(?!\w)",
+                                  previous.better, re.IGNORECASE))
+        if len(matches) != 1:
+            return None
+        match = matches[0]
+        replacement = new_word.capitalize() if match.group().istitle() else new_word
+        better = previous.better[:match.start()] + replacement + previous.better[match.end():]
+        why = previous.why.rstrip(".!?") + "; " + fix.why[:1].lower() + fix.why[1:]
+        if len(better) > 100 or len(why) > 140:
+            return None
+        merged = replace(previous, better=better, why=why)
+        candidate = replace(report, fixes=[*report.fixes[:index], merged, *report.fixes[index + 1:]])
+        try:
+            validate_compact_generation(candidate, **validation_kwargs)
+        except SchemaValidationError:
+            return None
+        return candidate
+    return None
 
 
 def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactFix:
@@ -624,8 +671,8 @@ def _missing_grammar_examples(report: CompactFeedback, rubric: dict[str, Any],
                     or not contains_example(transcript, example)):
                 continue
             seen.add(quote)
-            if any(contains_example(fix.you_said, example) or contains_example(example, fix.you_said)
-                   for fix in report.fixes):
+            if any((contains_example(fix.you_said, example) or contains_example(example, fix.you_said))
+                   and not contains_example(fix.better, example) for fix in report.fixes):
                 continue
             missing.append(example)
     # A proposed correction may fail validation, so retain a small bounded
@@ -654,8 +701,18 @@ def _expand_targeted_fix(fix: CompactFix, transcript: str) -> CompactFix:
         return fix
     before = transcript[sentence_start:match.start()].lstrip()
     after = transcript[match.end():sentence_end].rstrip()
-    if after.strip(" .!?") and contains_example(replacement, after.strip(" .!?")):
-        return fix
+    normalized_replacement = normalize_evidence(replacement)
+    if before:
+        normalized_before = normalize_evidence(before)
+        if normalized_replacement.startswith(normalized_before + " "):
+            before = ""
+    after_words = after.strip(" .!?")
+    if after_words:
+        normalized_after = normalize_evidence(after_words)
+        if normalized_replacement.endswith(" " + normalized_after):
+            after = ""
+        elif contains_example(replacement, after_words):
+            return fix
     corrected = (before + replacement + after).strip()
     if corrected[-1] not in ".!?":
         corrected += original[-1]
@@ -742,8 +799,9 @@ def _supplement_local_ollama_compact(
                     (len(normalize_evidence(fix.you_said).split()) >= 2
                      and contains_example(example, fix.you_said))):
                 continue
-            candidate = replace(report, fixes=[*report.fixes, fix])
-            validate_compact_generation(candidate, **kwargs)
+            candidate = _append_or_merge_local_fix(report, fix, kwargs)
+            if candidate is None:
+                continue
         except (LLMClientError, SchemaValidationError):
             continue
         report = candidate

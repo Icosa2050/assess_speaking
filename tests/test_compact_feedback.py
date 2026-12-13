@@ -152,12 +152,62 @@ def test_local_ollama_merges_two_targeted_valid_grammar_corrections():
     assert chat.call_args.kwargs["extra_payload"]["response_format"]["json_schema"]["schema"]["properties"]["fixes"]["maxItems"] == 1
 
 
+def test_local_ollama_combines_two_corrections_in_one_source_sentence():
+    transcript = "My sister buyed two cake."
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["buyed two cake"]},
+        {"category": "number_agreement", "examples": ["two cake"]},
+    ]}
+    data = payload()
+    data["fixes"] = []
+    targeted = [
+        {"fixes": [{"you_said": "My sister buyed two cake", "better": "My sister bought two cake.",
+                    "why": "Bought is the irregular past tense of buy."}]},
+        {"fixes": [{"you_said": "two cake", "better": "My sister buyed two cakes.",
+                    "why": "Use cakes after two."}]},
+    ]
+    with mock.patch("assessment_runtime.llm_client._chat_completion",
+                    side_effect=[json.dumps(data), *(json.dumps(item) for item in targeted)]) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert chat.call_count == 3
+    assert len(compact.fixes) == 1
+    assert compact.fixes[0].you_said == transcript
+    assert compact.fixes[0].better == "My sister bought two cakes."
+    assert "bought" in compact.fixes[0].why.lower() and "cakes" in compact.fixes[0].why.lower()
+
+
+def test_missing_example_remains_when_previous_fix_keeps_that_error():
+    report = CompactFeedback.from_dict({**payload(), "fixes": [
+        {"you_said": "My sister buyed two cake.", "better": "My sister bought two cake.",
+         "why": "Bought is the irregular past tense of buy."}]})
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["buyed two cake"]},
+        {"category": "number_agreement", "examples": ["two cake"]},
+    ]}
+    assert llm_client._missing_grammar_examples(report, rubric, "My sister buyed two cake.") == ["two cake"]
+
+
 def test_targeted_fix_does_not_consume_first_character_of_next_sentence():
     fix = CompactFix("My sister buyed a cake", "My sister bought a cake.",
                      "Bought is the irregular past tense of buy.")
     expanded = llm_client._expand_targeted_fix(fix, "My sister buyed a cake.She ordered tea.")
     assert expanded.you_said == "My sister buyed a cake."
     assert expanded.better == "My sister bought a cake."
+
+
+@pytest.mark.parametrize("transcript,quote,better,expected", [
+    ("Yesterday I goes to Rome.", "I goes to Rome", "Yesterday I go to Rome.",
+     "Yesterday I go to Rome."),
+    ("I goes to Rome with my sister.", "I goes to Rome", "I go to Rome with my sister.",
+     "I go to Rome with my sister."),
+])
+def test_targeted_fix_does_not_duplicate_context_already_in_replacement(transcript, quote, better, expected):
+    fix = CompactFix(quote, better, "Use go with I.")
+    expanded = llm_client._expand_targeted_fix(fix, transcript)
+    assert expanded.you_said == transcript
+    assert expanded.better == expected
 
 
 def test_local_ollama_repairs_targeted_false_italian_rule():
@@ -534,12 +584,44 @@ def test_summary_cannot_contradict_retained_grammar_finding():
 
 def test_summary_cannot_claim_one_error_when_rubric_quotes_two():
     data = payload()
-    data["summary"] = "Your answer has one key grammatical error."
+    data["summary"] = "Your answer has only one key grammatical error."
     rubric = {"recurring_grammar_errors": [{"examples": ["I goes to Rome", "I visit a museum"]}]}
     with pytest.raises(SchemaValidationError, match="understates the grammar findings"):
         validate_compact_generation(CompactFeedback.from_dict(data), transcript=TRANSCRIPT,
                                     feedback_language="en", practice_language="en",
                                     target_duration_sec=90, rubric=rubric)
+
+
+@pytest.mark.parametrize("summary,feedback_language,next_step,transcript", [
+    ("There is one tense error and one agreement error.", "en",
+     "Record a 90 seconds retry and use one clear opening sentence.", TRANSCRIPT),
+    ("There is only one tense error and one agreement error.", "en",
+     "Record a 90 seconds retry and use one clear opening sentence.", TRANSCRIPT),
+    ("Focus on one grammar error at a time.", "en",
+     "Record a 90 seconds retry and use one clear opening sentence.", TRANSCRIPT),
+    ("C'è un errore di accordo e un errore con l'ausiliare.", "it",
+     "Registra una nuova risposta di 90 secondi con un verbo corretto.", "Io ho prenduto un libro."),
+])
+def test_cloud_summary_may_name_multiple_errors_or_one_practice_focus(summary, feedback_language,
+                                                                        next_step, transcript):
+    data = payload()
+    data.update(summary=summary, next_step=next_step, feedback_language=feedback_language,
+                practice_language="it" if feedback_language == "it" else "en",
+                fixes=[])
+    rubric = {"recurring_grammar_errors": [{"examples": ["Io ho prenduto", "un libro"]}
+                                           if feedback_language == "it" else
+                                           {"examples": ["I goes to Rome", "I visit a museum"]}]}
+    validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
+                                feedback_language=feedback_language,
+                                practice_language=data["practice_language"],
+                                target_duration_sec=90, rubric=rubric)
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("openrouter", "fixture", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language=feedback_language,
+                                               practice_language=data["practice_language"])
+    assert compact.summary == summary
+    assert chat.call_count == 1
 
 
 def test_italian_fix_rejects_explanation_that_drops_retained_auxiliary():
