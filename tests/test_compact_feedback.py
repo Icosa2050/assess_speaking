@@ -327,6 +327,36 @@ def test_local_ollama_repairs_false_due_agreement_rule():
     assert compact.fixes[0].why == "Use the plural form 'gelati' after the plural cue."
 
 
+def test_local_ollama_does_not_hide_false_avere_object_agreement():
+    transcript = "Ho mangiato la pizza."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "Ho mangiato la pizza", "better": "Ho mangiata la pizza.",
+         "why": "The past participle must agree with the direct object 'pizza'."}])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["Ho mangiato la pizza"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes == []
+
+
+def test_local_ollama_keeps_preceding_clitic_participle_agreement():
+    transcript = "Le ho visto."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "Le ho visto", "better": "Le ho viste.",
+         "why": "The participle agrees with the preceding direct object pronoun 'le'."}])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "gender_agreement", "examples": ["Le ho visto"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["Le ho viste."]
+
+
 def test_local_ollama_rejects_extra_style_edit_inside_plural_fix():
     fix = CompactFix("nella piazza c'era tante persone",
                      "in quella piazza c'erano tante persone.", "Use the plural form.")
@@ -426,6 +456,50 @@ def test_local_ollama_supplements_mood_fix_missing_from_first_pass():
                                                feedback_language="en", practice_language="it")
     assert chat.call_count == 2
     assert [fix.better for fix in compact.fixes] == ["Penso che lui sia stanco."]
+
+
+@pytest.mark.parametrize("said,better,category,why,language", [
+    ("I bought book", "I bought a book.", "article_usage", "Add a before the singular noun book.", "en"),
+    ("The life is hard", "Life is hard.", "article_usage", "Omit the article for life in general.", "en"),
+    ("I went to home", "I went home.", "preposition_choice", "Home does not take to here.", "en"),
+    ("Ho comprato libro", "Ho comprato un libro.", "article_usage", "Use un before libro.", "it"),
+])
+def test_local_ollama_keeps_bounded_function_word_insertion_or_deletion(
+        said, better, category, why, language):
+    data = payload()
+    data.update(practice_language=language, fixes=[
+        {"you_said": said, "better": better, "why": why}])
+    rubric = {"recurring_grammar_errors": [{"category": category, "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language=language)
+    assert [fix.better for fix in compact.fixes] == [better]
+
+
+def test_local_ollama_rejects_content_word_insertion_as_article_fix():
+    fix = CompactFix("I bought book", "I bought interesting book.", "Use a richer phrase.")
+    rubric = {"recurring_grammar_errors": [
+        {"category": "article_usage", "examples": [fix.you_said]}]}
+    assert not llm_client._locally_supported_grammar_fix(fix, rubric, "en")
+
+
+@pytest.mark.parametrize("said,better,category,why", [
+    ("I bought book", "I bought a book.", "article_usage", "Add a before book."),
+    ("I went to home", "I went home.", "preposition_choice", "Omit to before home."),
+])
+def test_local_ollama_supplements_function_word_fix(said, better, category, why):
+    data = payload()
+    data["fixes"] = []
+    rubric = {"recurring_grammar_errors": [{"category": category, "examples": [said]}]}
+    targeted = {"fixes": [{"you_said": said, "better": better, "why": why}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion",
+                    side_effect=[json.dumps(data), json.dumps(targeted)]) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert chat.call_count == 2
+    assert [fix.better for fix in compact.fixes] == [better]
 
 
 def test_local_ollama_rejects_plural_auxiliary_with_singular_participle():

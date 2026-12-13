@@ -564,6 +564,20 @@ _ITALIAN_NOUN_PLURAL_CUES = frozenset({
     "molti", "molte", "tanti", "tante", "diversi", "diverse", "alcuni", "alcune",
     "vari", "varie", "due", "tre", "quattro", "cinque", "sette", "otto", "nove", "dieci",
 })
+_ARTICLE_WORDS = {
+    "en": frozenset({"a", "an", "the"}),
+    "it": frozenset({"il", "lo", "la", "i", "gli", "le", "un", "uno", "una", "l"}),
+    "de": frozenset({"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer"}),
+    "fr": frozenset({"le", "la", "les", "un", "une", "des", "l"}),
+    "es": frozenset({"el", "la", "los", "las", "un", "una", "unos", "unas"}),
+}
+_PREPOSITION_WORDS = {
+    "en": frozenset({"to", "in", "on", "at", "for", "from", "of", "with", "by", "into", "onto"}),
+    "it": frozenset({"a", "in", "di", "da", "su", "con", "per", "tra", "fra"}),
+    "de": frozenset({"in", "an", "auf", "zu", "nach", "aus", "von", "mit", "bei", "für", "durch"}),
+    "fr": frozenset({"à", "de", "dans", "en", "sur", "sous", "avec", "pour", "par", "chez", "sans"}),
+    "es": frozenset({"a", "de", "en", "con", "por", "para", "sin", "sobre", "entre", "desde"}),
+}
 _ENGLISH_IRREGULAR_PAST_BY_BASE = {
     "become": "became", "begin": "began", "bring": "brought", "build": "built",
     "buy": "bought", "catch": "caught", "choose": "chose", "come": "came",
@@ -666,9 +680,13 @@ def _locally_supported_grammar_fix(fix: CompactFix, rubric: dict[str, Any],
             if _italian_essere_auxiliary_change(fix):
                 return True
             continue
-        if category in GRAMMAR_ERROR_CATEGORIES and _single_form_change(fix, practice_language):
+        if category in GRAMMAR_ERROR_CATEGORIES and (
+                _single_form_change(fix, practice_language)
+                or _single_function_word_edit(fix, practice_language, category)):
             return True
         if practice_language == "it":
+            if category == "verb_conjugation_past" and _italian_essere_auxiliary_change(fix):
+                return True
             if category == "article_usage" and _italian_plural_existential_change(fix):
                 return True
             context = (_source_sentence_for_example(transcript, fix.you_said) if transcript
@@ -680,9 +698,20 @@ def _locally_supported_grammar_fix(fix: CompactFix, rubric: dict[str, Any],
 
 def _single_form_change(fix: CompactFix, practice_language: str) -> bool:
     said, better = _changed_forms(fix, practice_language)
-    if len(said) == len(better) == 1:
-        return True
-    return practice_language == "it" and _italian_essere_auxiliary_change(fix) is not None
+    return len(said) == len(better) == 1
+
+
+def _single_function_word_edit(fix: CompactFix, practice_language: str, category: str) -> bool:
+    allowed = (_ARTICLE_WORDS.get(practice_language) if category == "article_usage"
+               else _PREPOSITION_WORDS.get(practice_language) if category == "preposition_choice"
+               else None)
+    if not allowed:
+        return False
+    said, better = _changed_forms(fix, practice_language)
+    # One article or preposition may be missing or redundant; content-word
+    # additions and larger rewrites remain model proposals to discard.
+    return (not said and len(better) == 1 and better[0] in allowed
+            or not better and len(said) == 1 and said[0] in allowed)
 
 
 def _changed_forms(fix: CompactFix, practice_language: str) -> tuple[list[str], list[str]]:
@@ -797,6 +826,7 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str,
             and len(said) == len(better) and len(changed) == 1 and changed[0] > 0
             and said[changed[0] - 1] in _ITALIAN_AVERE_TO_ESSERE
             and said[changed[0]].endswith(("ato", "uto", "ito"))
+            and said[changed[0]][:-1] != better[changed[0]][:-1]
             and better[changed[0]].endswith(("o", "a", "i", "e"))):
         aux, form = said[changed[0] - 1], better[changed[0]]
         why = {
