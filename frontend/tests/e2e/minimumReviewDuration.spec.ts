@@ -1,7 +1,7 @@
 import { stubReadyReadiness } from "../readinessStub";
 import { expect, test } from "../fixtures";
 
-test.use({ browserName: "webkit" });
+test.use({ browserName: "webkit", launchOptions: {} });
 
 const syntheticWav = (seconds: number) => {
   const rate = 16000;

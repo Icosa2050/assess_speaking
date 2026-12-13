@@ -96,7 +96,27 @@
     [
       "e2e/minimumReviewDuration.spec.ts",
       "",
-      "short upload is rejected by the real local worker without a review or history entry"
+      "short upload stays incomplete before Submit in WebKit"
+    ],
+    [
+      "e2e/p3RcWebkit.spec.ts",
+      "",
+      "mic permission pending offers upload with honest guidance"
+    ],
+    [
+      "e2e/p3RcWebkit.spec.ts",
+      "",
+      "saved take restores its label and submits it after relaunch"
+    ],
+    [
+      "e2e/p3RcWebkit.spec.ts",
+      "",
+      "leaving with an attached take asks before discarding it"
+    ],
+    [
+      "e2e/p3RcWebkit.spec.ts",
+      "",
+      "interrupted Ollama coaching keeps the estimate and gives a Resume instruction"
     ],
     [
       "e2e/readinessContract.spec.ts",
