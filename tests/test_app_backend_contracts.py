@@ -1,6 +1,7 @@
 import unittest
 
 from app_backend.contracts import AssessmentCreateRequest, ErrorCode, JobStatus
+from app_backend.jobs import _error_code_from_detail
 
 
 class BackendContractTests(unittest.TestCase):
@@ -23,6 +24,11 @@ class BackendContractTests(unittest.TestCase):
     def test_error_codes_include_backend_and_local_provider_failures(self):
         self.assertEqual(ErrorCode.BACKEND_UNAVAILABLE.value, "backend_unavailable")
         self.assertEqual(ErrorCode.LOCAL_PROVIDER_NOT_RUNNING.value, "local_provider_not_running")
+
+    def test_interrupted_ollama_connection_has_a_local_provider_code(self):
+        for provider in ("ollama", "ollama_local"):
+            for detail in ("[Errno 61] Connection refused", "Network is unreachable", "No route to host"):
+                self.assertEqual(_error_code_from_detail(detail, provider=provider), ErrorCode.LOCAL_PROVIDER_NOT_RUNNING)
 
     def test_job_statuses_cover_full_lifecycle(self):
         statuses = {item.value for item in JobStatus}

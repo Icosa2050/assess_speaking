@@ -217,7 +217,7 @@ describe("Review route", () => {
       error: null, payload: null, report_path: null, summary: null,
     }).mockResolvedValue({
       assessment_id: "asmt-coaching", status: "failed", phase: "failed", progress: 1,
-      error: { code: "runtime_error", detail: "Coaching retry failed" },
+      error: { code: "local_provider_not_running", detail: "[Errno 61] Connection refused" },
       payload: reviewPayload, report_path: "/tmp/saved-report.json", summary: null,
     });
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
@@ -230,7 +230,8 @@ describe("Review route", () => {
     await waitFor(() => expect(store.getState().recording.job.assessmentId).toBe("asmt-coaching"));
     expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
     await waitFor(() => expect(store.getState().recording.job.status).toBe("running"));
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Coaching retry failed"), { timeout: 10000 });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Open Ollama, then Resume"), { timeout: 10000 });
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Errno 61");
     expect(mockedGetAssessmentStatus).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
     expect(screen.queryByText("No estimate")).not.toBeInTheDocument();

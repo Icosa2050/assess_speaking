@@ -12,7 +12,7 @@ describe("app store recording jobs", () => {
         promptText: "Describe a trip",
         retryOfSessionId: "prior-attempt",
       },
-      recording: { audioPath: "/tmp/take.wav", inputMethod: "upload" },
+      recording: { audioPath: "/tmp/take.wav", durationSec: 40, inputMethod: "upload" },
       review: { reportId: "/tmp/report.json" },
     });
     const oldSessionId = store.getState().draft.sessionId;
@@ -72,7 +72,7 @@ describe("app store recording jobs", () => {
   it.each(["upload", "assessment"])("allows retry after an %s failure without losing the recording", (phase) => {
     const store = createAppStore({
       draft: { speakerId: "learner", themeId: "travel", promptText: "Describe a trip", cefrLevel: "B1" },
-      recording: { audioPath: "/tmp/take.wav", inputMethod: "upload" },
+      recording: { audioPath: "/tmp/take.wav", durationSec: 40, inputMethod: "upload" },
     });
     expect(selectCanSubmitAssessment(store.getState())).toBe(true);
 

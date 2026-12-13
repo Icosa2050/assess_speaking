@@ -14,6 +14,13 @@ import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 
+vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/setup/audioCapture")>();
+  return { ...original, capturedAudioSeconds: async (file: Blob, fallback?: boolean) =>
+    file instanceof File && ["attempt.wav", "retry.wav", "saved.wav"].includes(file.name)
+      ? 40 : original.capturedAudioSeconds(file, fallback) };
+});
+
 vi.mock("@/lib/api/client", () => ({
   ApiClientError: class ApiClientError extends Error {
     code = "runtime_error";
@@ -134,6 +141,31 @@ const cancelDraftConfirmation = async () => {
 
 describe("Speak route", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("rejects a 2.93-second selected upload before Submit and keeps Record incomplete", async () => {
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 2.93 }); });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "short.m4a", { type: "audio/mp4" })] } });
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
+    expect(store.getState().recording.status).toBe("idle");
+    expect(screen.getByTestId("speak.status_rail_step_record")).not.toHaveAttribute("data-step-state", "complete");
+    expect(screen.getByTestId("speak.submit")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+  });
+
+  it("restores a saved take label and persists edits to its encrypted setup", async () => {
+    const saved = savedDraftFixture();
+    saved.setup.labelInput = "Verona P3";
+    const adapter = draftAdapterFixture([saved]);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    expect(await screen.findByTestId("speak.label")).toHaveValue("Verona P3");
+    fireEvent.change(screen.getByTestId("speak.label"), { target: { value: "Verona P3 revised" } });
+    await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledWith(expect.objectContaining({ labelInput: "Verona P3 revised" }), expect.objectContaining({ draftId: saved.draftId })));
+  });
 
   it("retains a saved take when changing mode and cancelling replacement", async () => {
     const saved = savedDraftFixture();
