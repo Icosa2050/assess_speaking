@@ -38,6 +38,21 @@ def test_valid_compact_feedback_and_provider_schema():
     assert schema["properties"]["summary"]["maxLength"] == 160
 
 
+def test_openrouter_gemini_retained_coaching_uses_json_mode():
+    response = {"choices": [{"message": {"content": json.dumps(payload())}}]}
+    with mock.patch.object(llm_client, "_post_json", return_value=response) as post:
+        coaching, _ = generate_coaching_summary(
+            "openrouter", "google/gemini-3.8-flash", "prompt",
+            openrouter_api_key="test-placeholder", target_duration_sec=90,
+            rubric=RUBRIC, transcript=TRANSCRIPT,
+            feedback_language="en", practice_language="en",
+        )
+    assert len(coaching.fixes) == 1
+    request_payload = post.call_args.args[1]
+    assert request_payload["response_format"] == {"type": "json_object"}
+    assert "provider" not in request_payload
+
+
 def test_local_ollama_keeps_grounded_fix_and_drops_unsupported_extra():
     data = payload()
     transcript = "I goes to Rome. I visit a museum."

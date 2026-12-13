@@ -341,9 +341,9 @@ def _generation_payload(provider: str, kind: str, *, target_duration_sec: float 
                         feedback_language: str | None = None,
                         practice_language: str | None = None) -> dict[str, Any] | None:
     normalized_provider = normalize_provider(provider)
-    if kind == "tutor" and normalized_provider == "openrouter":
-        # Gemini 3.8 Flash has no strict-schema endpoint on OpenRouter. The
-        # authoritative contract is checked locally after generation.
+    if kind in {"tutor", "coaching"} and normalized_provider == "openrouter":
+        # Gemini 3.8 Flash has no strict-schema endpoint on OpenRouter. Check
+        # Tutor and retained-coaching contracts locally after generation.
         return None
     if normalized_provider not in {"openrouter", "ollama", "chatgpt", "xai", "groq"}:
         return None
