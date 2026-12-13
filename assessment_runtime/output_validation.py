@@ -265,6 +265,14 @@ _FALSE_AVERE_AGREEMENT_TARGET = re.compile(
 _ITALIAN_IF_NONPAST = re.compile(r"\bse\s+(?:avrei|avrai)\b", re.IGNORECASE)
 _ITALIAN_IF_PAST_PERFECT = re.compile(r"\bse\s+avessi\s+avut[oaie]\b", re.IGNORECASE)
 _ITALIAN_PRESENT_CONDITIONAL = re.compile(r"\b\w+rei\b", re.IGNORECASE)
+_INSTEAD_OF_QUOTED_SOURCE = re.compile(
+    r"\binstead\s+of\b[^;,.!?\n]{0,50}?['‘\"“`]([\wÀ-ÿ]+)['’\"”`]", re.IGNORECASE,
+)
+_PAST_HISTORIC_QUOTED_FORM = re.compile(
+    r"\b(?:past\s+historic|passato\s+remoto)\b[^;,.!?\n]{0,40}?['‘\"“`]([\wÀ-ÿ]+)['’\"”`]",
+    re.IGNORECASE,
+)
+_ITALIAN_CONDITIONAL_ENDING = re.compile(r"(?:rei|resti|rebbe|remmo|reste|rebbero)$", re.IGNORECASE)
 
 
 def _avere_edited_form(fix) -> str | None:
@@ -315,6 +323,14 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
             and _ITALIAN_IF_PAST_PERFECT.search(fix.better)
             and _ITALIAN_PRESENT_CONDITIONAL.search(fix.better)):
         raise SchemaValidationError(f"fixes[{index}].better: changes the conditional time frame")
+    for match in _INSTEAD_OF_QUOTED_SOURCE.finditer(fix.why):
+        quoted = match.group(1)
+        if not re.search(r"(?<!\w)" + re.escape(quoted) + r"(?!\w)", fix.you_said, re.IGNORECASE):
+            raise SchemaValidationError(f"fixes[{index}].why: names a source form not spoken")
+    if practice_language == "it":
+        for match in _PAST_HISTORIC_QUOTED_FORM.finditer(fix.why):
+            if _ITALIAN_CONDITIONAL_ENDING.search(match.group(1)):
+                raise SchemaValidationError(f"fixes[{index}].why: mislabels a conditional form")
     for match in (*_FORBID_WORD.finditer(fix.why), *_WITHOUT_PRECEDING_WORD.finditer(fix.why)):
         word = match.group(1)
         token = re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.IGNORECASE)

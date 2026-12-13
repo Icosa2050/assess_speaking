@@ -954,6 +954,31 @@ def test_cloud_filters_conditional_time_shift_but_keeps_other_fix(source):
     assert [fix.better for fix in compact.fixes] == ["C'erano molti turisti."]
 
 
+@pytest.mark.parametrize("source,why", [
+    ("Se avrai più tempo", "Use 'avessi' instead of 'avrei' in the if clause."),
+    ("Se avrei più tempo", "The past historic 'avrei' becomes 'avessi' here."),
+])
+def test_cloud_filters_false_conditional_explanation_but_keeps_other_fix(source, why):
+    transcript = f"{source}, resterei in città. C'era molti turisti."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": f"{source}, resterei in città", "better": "Se avessi più tempo, resterei in città.",
+         "why": why},
+        {"you_said": "C'era molti turisti", "better": "C'erano molti turisti.",
+         "why": "Use c'erano for the plural turisti."},
+    ])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_present", "examples": [source]},
+        {"category": "article_usage", "examples": ["C'era molti turisti"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("openrouter", "fixture", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 1
+    assert [fix.better for fix in compact.fixes] == ["C'erano molti turisti."]
+
+
 def test_supported_lexical_fix_may_follow_a_grammar_fix_for_cloud_generation():
     data = payload()
     data["fixes"].append({"you_said": "I am happy", "better": "I am delighted.",
