@@ -1000,8 +1000,8 @@ describe("Home and Runtime Setup routes", () => {
       model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: true, cached_path: "/tmp/large-v3-turbo",
       recommended: true, recommendation_reason: "Practice tier",
     });
-    mockedPostRuntimeSettingsTestConnection.mockImplementation(async () => {
-      connected = true;
+    mockedPostRuntimeSettingsTestConnection.mockImplementation(async (request) => {
+      if (!request.discover_only) connected = true;
       return {
       provider: "ollama", base_url: "http://localhost:11434/v1", service_base_url: "http://localhost:11434",
       health_endpoint: "http://localhost:11434/api/tags", discovered_models: ["llama3.2:3b"],

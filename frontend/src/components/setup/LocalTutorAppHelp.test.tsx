@@ -67,13 +67,46 @@ describe("LocalTutorAppHelp", () => {
       expect(discover).toHaveBeenCalledTimes(1);
     }
     expect(screen.queryByText("Ollama is running.")).not.toBeInTheDocument();
-    await act(async () => { await vi.advanceTimersByTimeAsync(549); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(650); });
+    expect(discover).toHaveBeenCalledTimes(1);
+    view.rerender(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={{ ...ollamaDraft, base_url: "http://192.168.1.20:11434/v1" }} />
+    </QueryClientProvider>);
+    await act(async () => { await vi.advanceTimersByTimeAsync(649); });
     expect(discover).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(discover).toHaveBeenCalledTimes(2);
     expect(discover.mock.calls[1][0]).toMatchObject({
-      discover_only: true, connection: { base_url: "http://192.168", model: "" },
+      discover_only: true, connection: { base_url: "http://192.168.1.20:11434/v1", model: "" },
     });
+  });
+
+  it("aborts an earlier discovery when the Ollama URL changes", async () => {
+    let finishStale: (value: ReturnType<typeof discovered>) => void = () => undefined;
+    const discover = vi.spyOn(apiClient, "postRuntimeSettingsTestConnection")
+      .mockImplementationOnce(() => new Promise(resolve => { finishStale = resolve; }))
+      .mockResolvedValueOnce(discovered(["qwen3.5:4b"]));
+    const client = new QueryClient();
+    const view = render(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    await waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    const oldSignal = discover.mock.calls[0][1]?.signal;
+
+    vi.useFakeTimers();
+    view.rerender(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={{ ...ollamaDraft, base_url: "http://127.0.0.1:11434/v1" }} />
+    </QueryClientProvider>);
+    await act(async () => { await Promise.resolve(); });
+    expect(oldSignal?.aborted).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(650); });
+    expect(discover).toHaveBeenCalledTimes(2);
+    expect(discover.mock.calls[1][0].connection.base_url).toBe("http://127.0.0.1:11434/v1");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    vi.useRealTimers();
+    await act(async () => finishStale(discovered([])));
+    await waitFor(() => expect(client.getQueryState(["ollama-setup-probe", "http://127.0.0.1:11434/v1"])?.status).toBe("success"));
+    expect(await screen.findByText("Recommended Ollama model qwen3.5:4b is installed.")).toBeVisible();
   });
 
   it("offers Start on an unsaved connection and waits for Ollama to become reachable", async () => {

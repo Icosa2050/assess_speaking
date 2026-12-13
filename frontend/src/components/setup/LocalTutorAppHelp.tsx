@@ -21,6 +21,18 @@ type LocalTutorAppHelpProps = {
 
 const PROBE_DEBOUNCE_MS = 650;
 
+const isProbeableOllamaUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    const rawAuthority = value.match(/^https?:\/\/([^/?#]+)/i)?.[1] ?? "";
+    const explicitPort = /:(\d+)$/.exec(rawAuthority)?.[1];
+    return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname && explicitPort && Number(explicitPort) > 0)
+      && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+};
+
 export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = "", connectionDraft, onOllamaReady }: LocalTutorAppHelpProps) => {
   const queryClient = useQueryClient();
   const [pullStarting, setPullStarting] = useState(false);
@@ -36,15 +48,16 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
   const [probeUrl, setProbeUrl] = useState(draftUrl);
   useEffect(() => {
     if (draftUrl === probeUrl) return;
+    void queryClient.cancelQueries({ queryKey: ["ollama-setup-probe", probeUrl], exact: true });
     const timer = window.setTimeout(() => setProbeUrl(draftUrl), PROBE_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [draftUrl, probeUrl]);
-  const probeSettled = Boolean(ollamaDraft && draftUrl && draftUrl === probeUrl);
+  }, [draftUrl, probeUrl, queryClient]);
+  const probeSettled = Boolean(ollamaDraft && isProbeableOllamaUrl(draftUrl) && draftUrl === probeUrl);
   const probe = useQuery({
     queryKey: ["ollama-setup-probe", probeUrl],
-    queryFn: () => apiClient.postRuntimeSettingsTestConnection({
+    queryFn: ({ signal }) => apiClient.postRuntimeSettingsTestConnection({
       discover_only: true, connection: { ...ollamaDraft!, model: "" },
-    }, { timeoutMs: 5_000 }),
+    }, { signal, timeoutMs: 5_000 }),
     enabled: probeSettled,
     retry: false,
     refetchInterval: startDeadline && Date.now() < startDeadline ? 4_000 : false,
