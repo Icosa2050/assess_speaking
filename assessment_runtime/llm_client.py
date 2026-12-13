@@ -647,7 +647,7 @@ def _expand_targeted_fix(fix: CompactFix, transcript: str) -> CompactFix:
         end_match = re.search(r"[.!?]", transcript[match.end():])
         if end_match is None:
             return fix
-        sentence_end = match.end() + end_match.end() + 1
+        sentence_end = match.end() + end_match.end()
     original = transcript[sentence_start:sentence_end].strip()
     replacement = fix.better.rstrip(".!?").strip()
     if not original or len(original) > 100 or not replacement or re.search(r"[.!?]", replacement):

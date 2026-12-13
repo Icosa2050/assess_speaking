@@ -232,7 +232,7 @@ def summary_claims_one_error(summary: str) -> bool:
 _FORBID_WORD = re.compile(
     r"\b(?:not\s+(?:to\s+)?use|do\s+not\s+use|don't\s+use|avoid|"
     r"non\s+usare|evita(?:re)?|no\s+usar|ne\s+pas\s+utiliser|nicht\s+verwenden)\s+"
-    r"['‘\"“]?([\wÀ-ÿ]+)", re.IGNORECASE,
+    r"['‘\"“`]([\wÀ-ÿ]+)['’\"”`]", re.IGNORECASE,
 )
 _WITHOUT_PRECEDING_WORD = re.compile(
     r"\b(?:without|senza)\s+(?:(?:a|the|un|una)\s+)?(?:preceding|prior|precedente)\s+"
@@ -242,8 +242,11 @@ _AVERE_AUXILIARY = re.compile(r"\b(?:ho|hai|ha|abbiamo|avete|hanno)\s+\w+", re.I
 _PARTICIPLE = re.compile(r"\b(?:particip(?:le|io|e)|partizip|preso)\b", re.IGNORECASE)
 _MUST_AGREE = re.compile(r"\b(?:must|should|has to|deve|doit|muss|debe)\b.{0,30}"
                          r"\b(?:agree|concord\w*|accord\w*|übereinstimm\w*)\b", re.IGNORECASE)
-_AVERE_OBJECT = re.compile(r"\b(?:avere|auxiliar\w*|ausiliar\w*|direct object|oggetto diretto|"
-                           r"objet direct|objeto directo|direkte[srn]? objekt)\b", re.IGNORECASE)
+_FALSE_AVERE_AGREEMENT_TARGET = re.compile(
+    r"\b(?:avere|auxiliar\w*|ausiliar\w*|direct object(?!\s+pronoun)|"
+    r"oggetto diretto(?!\s+pronome)|objet direct(?!\s+pronom)|"
+    r"objeto directo(?!\s+pronombre)|direkte[srn]? objekt(?!\s+pronomen))\b", re.IGNORECASE,
+)
 _PIACERE_PERFECT = re.compile(r"\bmi\s+è\s+piaciut[oaie]\b", re.IGNORECASE)
 _PIACERE_IMPERFECT = re.compile(r"\bmi\s+piacev[ao]\b", re.IGNORECASE)
 
@@ -270,7 +273,7 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
             raise SchemaValidationError(f"fixes[{index}].why: contradicts the corrected wording")
     if (practice_language == "it" and _AVERE_AUXILIARY.search(fix.better)
             and _PARTICIPLE.search(fix.why) and _MUST_AGREE.search(fix.why)
-            and _AVERE_OBJECT.search(fix.why)):
+            and _FALSE_AVERE_AGREEMENT_TARGET.search(fix.why)):
         raise SchemaValidationError(f"fixes[{index}].why: false avere agreement rule")
 
 
@@ -318,12 +321,6 @@ def validate_compact_generation(report: CompactFeedback, *, transcript: str | No
             for example in supported_examples
         ):
             raise SchemaValidationError(f"fixes[{index}].you_said: no supported rubric finding for this fix")
-        if grammar_examples and not any(
-            contains_example(fix.you_said, example) or
-            (len(quote.split()) >= 2 and contains_example(example, fix.you_said))
-            for example in grammar_examples
-        ):
-            raise SchemaValidationError(f"fixes[{index}].you_said: grammar findings take priority")
         if quote in seen:
             raise SchemaValidationError(f"fixes[{index}].you_said: duplicate fix")
         seen.add(quote)

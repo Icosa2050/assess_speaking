@@ -152,6 +152,14 @@ def test_local_ollama_merges_two_targeted_valid_grammar_corrections():
     assert chat.call_args.kwargs["extra_payload"]["response_format"]["json_schema"]["schema"]["properties"]["fixes"]["maxItems"] == 1
 
 
+def test_targeted_fix_does_not_consume_first_character_of_next_sentence():
+    fix = CompactFix("My sister buyed a cake", "My sister bought a cake.",
+                     "Bought is the irregular past tense of buy.")
+    expanded = llm_client._expand_targeted_fix(fix, "My sister buyed a cake.She ordered tea.")
+    assert expanded.you_said == "My sister buyed a cake."
+    assert expanded.better == "My sister bought a cake."
+
+
 def test_local_ollama_repairs_targeted_false_italian_rule():
     data = payload()
     data.update(summary="Review the grammar in your answer.", practice_language="it", fixes=[])
@@ -581,6 +589,17 @@ def test_italian_avere_fix_rejects_false_auxiliary_agreement_rule_in_english():
                                     target_duration_sec=90, rubric=rubric)
 
 
+def test_italian_avere_allows_agreement_with_preceding_object_pronoun():
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "Le ho visto", "better": "Le ho viste.",
+         "why": "The past participle must agree with the preceding direct object pronoun."}])
+    validate_compact_generation(CompactFeedback.from_dict(data), transcript="Le ho visto.",
+                                feedback_language="en", practice_language="it",
+                                target_duration_sec=90,
+                                rubric={"recurring_grammar_errors": [{"examples": ["Le ho visto"]}]})
+
+
 def test_fix_rejects_claim_that_corrected_auxiliary_is_absent():
     data = payload()
     data.update(summary="Your answer has a grammar point to review.", practice_language="it",
@@ -592,6 +611,27 @@ def test_fix_rejects_claim_that_corrected_auxiliary_is_absent():
         validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
                                     feedback_language="en", practice_language="it",
                                     target_duration_sec=90, rubric=rubric)
+
+
+def test_unquoted_grammatical_description_is_not_a_prohibited_word():
+    data = payload()
+    data["fixes"] = [{"you_said": "There was a lot of people", "better": "There were a lot of people.",
+                      "why": "Avoid a singular verb with a plural subject."}]
+    validate_compact_generation(CompactFeedback.from_dict(data), transcript="There was a lot of people.",
+                                feedback_language="en", practice_language="en",
+                                target_duration_sec=90,
+                                rubric={"recurring_grammar_errors": [{"examples": ["There was a lot of people"]}]})
+
+
+def test_supported_lexical_fix_may_follow_a_grammar_fix_for_cloud_generation():
+    data = payload()
+    data["fixes"].append({"you_said": "I am happy", "better": "I am delighted.",
+                          "why": "Delighted expresses strong pleasure."})
+    rubric = {"recurring_grammar_errors": [{"examples": ["I goes to Rome"]}],
+              "lexical_gaps": [{"examples": ["I am happy"]}]}
+    validate_compact_generation(CompactFeedback.from_dict(data),
+                                transcript="I goes to Rome. I am happy.", feedback_language="en",
+                                practice_language="en", target_duration_sec=90, rubric=rubric)
 
 
 def test_compact_fix_cannot_promote_optional_style_to_error():
