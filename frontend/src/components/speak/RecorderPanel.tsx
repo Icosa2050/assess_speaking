@@ -18,6 +18,12 @@ type VisualizerState = "idle" | "requesting" | "recording" | "ready" | "upload" 
 
 const MAX_RECORDING_SECONDS = 5 * 60;
 const MEDIA_PERMISSION_TIMEOUT_MS = 8_000;
+// VPIO can take about three seconds to deliver input on macOS. Probe the
+// encoder after that startup window, then fail before an empty take runs on.
+const FIRST_CHUNK_PROBE_MS = 4_000;
+const FIRST_CHUNK_GRACE_MS = 1_500;
+const INPUT_SIGNAL_TIMEOUT_MS = 10_000;
+const INPUT_MUTED_TIMEOUT_MS = 6_000;
 
 const recordingMimeExtension = (mimeType: string): string => {
   if (mimeType.includes("mp4")) {
@@ -191,6 +197,9 @@ export const RecorderPanel = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const meterContext = useRef<AudioContext | null>(null);
   const meterTimer = useRef<number | null>(null);
+  const firstChunkTimer = useRef<number | null>(null);
+  const signalTimer = useRef<number | null>(null);
+  const detachTrackEnd = useRef<(() => void) | null>(null);
   const signal = useRef<RecordingSignal | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const discardStopRef = useRef(false);
@@ -237,12 +246,22 @@ export const RecorderPanel = ({
     }
   }, []);
 
+  const clearCaptureWatchdogs = useCallback(() => {
+    if (firstChunkTimer.current !== null) window.clearTimeout(firstChunkTimer.current);
+    if (signalTimer.current !== null) window.clearTimeout(signalTimer.current);
+    firstChunkTimer.current = null;
+    signalTimer.current = null;
+  }, []);
+
   const stopStream = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
   }, []);
 
   const cleanupRecorder = useCallback(() => {
+    clearCaptureWatchdogs();
+    detachTrackEnd.current?.();
+    detachTrackEnd.current = null;
     if (meterTimer.current !== null) window.clearInterval(meterTimer.current);
     meterTimer.current = null;
     if (meterContext.current) {
@@ -255,6 +274,7 @@ export const RecorderPanel = ({
     clearStopFallback();
     const hadStream = Boolean(streamRef.current);
     stopStream();
+    if (mountedRef.current) setSignalWarning("");
     if (hadStream) playbackNotBefore.current = Date.now() + 3_500;
     if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
     const generation = ++playbackGeneration.current;
@@ -271,11 +291,12 @@ export const RecorderPanel = ({
     captureReadyRef.current = false;
     startedAtRef.current = 0;
     stoppedAtRef.current = 0;
-  }, [clearStopFallback, clearTimer, stopStream]);
+  }, [clearCaptureWatchdogs, clearStopFallback, clearTimer, stopStream]);
 
   const finalizeRecording = useCallback(
     async (recorder: MediaRecorder) => {
-      if (recorderRef.current !== recorder && chunksRef.current.length === 0) {
+      // A late stop from a failed take must never consume the next take's chunks.
+      if (recorderRef.current !== recorder) {
         return;
       }
 
@@ -286,6 +307,9 @@ export const RecorderPanel = ({
       const recordedSeconds = startedAtRef.current
         ? Math.floor((Date.now() - startedAtRef.current) / 1000)
         : elapsedSecondsRef.current;
+      const inputTrack = streamRef.current?.getAudioTracks?.()[0] ?? streamRef.current?.getTracks()[0];
+      const emptyReason = inputTrack?.readyState === "ended" ? "speak.recording_input_lost"
+        : inputTrack?.muted ? "speak.recording_input_muted" : "speak.recording_no_data";
       const selectedMimeType = normalizeTakeMime(recorder.mimeType) || normalizeTakeMime(recordingMimeTypeRef.current);
       chunksRef.current = [];
       cleanupRecorder();
@@ -308,7 +332,7 @@ export const RecorderPanel = ({
 
       if (chunks.length === 0) {
         setRecorderPhase("error");
-        setRecorderMessage(translate("speak.recording_empty"));
+        setRecorderMessage(translate(emptyReason));
         return;
       }
 
@@ -341,6 +365,8 @@ export const RecorderPanel = ({
 
   const stopRecording = useCallback(
     ({ discard = false } = {}) => {
+      clearCaptureWatchdogs();
+      setSignalWarning("");
       startAttemptRef.current += 1;
       confirmationPendingRef.current = false;
       requestIdRef.current += 1;
@@ -368,7 +394,7 @@ export const RecorderPanel = ({
         setRecorderPhase("idle");
       }
     },
-    [cleanupRecorder, finalizeRecording],
+    [clearCaptureWatchdogs, cleanupRecorder, finalizeRecording],
   );
 
   useEffect(() => {
@@ -549,10 +575,23 @@ export const RecorderPanel = ({
       const mimeType = preferredRecordingMimeType();
       streamRef.current = stream;
       rememberInputSettings(stream);
+      const track = stream.getAudioTracks?.()[0] ?? stream.getTracks()[0];
+      if (!track || track.readyState === "ended") throw new DOMException("Microphone input ended", "NotFoundError");
       captureReadyRef.current = false;
+      let hasInputSignal = false;
+      let hasEncodedData = false;
+      let recorderStartedAt = 0;
+      const fallbackWarmupMs = microphoneVoiceProcessing ? 3_500 : 1_500;
       const markCaptureReady = () => {
-        if (captureReadyRef.current || requestIdRef.current !== requestId || recorderRef.current?.state !== "recording") return;
+        if (captureReadyRef.current || requestIdRef.current !== requestId || recorderRef.current?.state !== "recording" ||
+          !hasEncodedData || track.muted || track.readyState === "ended") return;
+        // A nonempty encoder chunk can contain only VPIO startup silence. When
+        // the meter runs, wait for actual input before cueing the learner.
+        const meterUnavailable = !meterContext.current || meterContext.current.state !== "running";
+        if (!hasInputSignal && !(meterUnavailable && Date.now() - recorderStartedAt >= fallbackWarmupMs)) return;
         captureReadyRef.current = true;
+        if (signalTimer.current !== null) window.clearTimeout(signalTimer.current);
+        signalTimer.current = null;
         startedAtRef.current = Date.now();
         setRecorderPhase("recording");
         setRecorderMessage(translate("speak.recording_speak_now"));
@@ -566,32 +605,60 @@ export const RecorderPanel = ({
           }
         }, 1000);
       };
-      if (meterContext.current) {
-        const meter = connectInputMeter(meterContext.current, stream);
-        const monitor = new RecordingSignal(); signal.current = monitor;
-        meterTimer.current = window.setInterval(() => {
-          if (meterContext.current?.state !== "running") {
-            signal.current = null;
-            setSignalWarning(translate("speak.meter_unavailable"));
-            return;
-          }
-          signal.current = monitor;
-          const { rms, peak } = meter.read();
-          if (rms >= 0.001) markCaptureReady();
-          setLevels(previous => [...previous.slice(1), Math.min(1, rms * 5)]);
-          const warning = monitor.update(rms, peak);
-          setSignalWarning(warning ? translate(`speak.recording_${warning}_warning`) : "");
-        }, 100);
-      }
+      const meter = meterContext.current ? connectInputMeter(meterContext.current, stream) : null;
+      const monitor = meter ? new RecordingSignal() : null;
+      signal.current = monitor;
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       recorderRef.current = recorder;
       recordingMimeTypeRef.current = recorder.mimeType || mimeType;
       discardStopRef.current = false;
       recorderFailedRef.current = false;
+      const failCapture = (message: string, status?: MicrophoneStatus) => {
+        if (requestIdRef.current !== requestId || recorderFailedRef.current) return;
+        recorderFailedRef.current = true;
+        discardStopRef.current = true;
+        setRecorderPhase("error");
+        setRecorderMessage(translate(message));
+        setSignalWarning("");
+        if (status) onMicrophoneStatusChange?.(status);
+        try { if (recorder.state !== "inactive") recorder.stop(); } catch { /* The encoder is already stopped. */ }
+        cleanupRecorder();
+      };
+      const inputEnded = () => failCapture("speak.recording_input_lost", "missing");
+      track.addEventListener?.("ended", inputEnded);
+      detachTrackEnd.current = () => track.removeEventListener?.("ended", inputEnded);
+      if (meter && monitor) {
+        let mutedSince = 0;
+        meterTimer.current = window.setInterval(() => {
+          if (track.readyState === "ended") { inputEnded(); return; }
+          if (track.muted) {
+            if (!mutedSince) mutedSince = Date.now();
+            setSignalWarning(translate("speak.recording_input_muted_warning"));
+            if (Date.now() - mutedSince >= INPUT_MUTED_TIMEOUT_MS) failCapture("speak.recording_input_muted", "silent");
+            return;
+          }
+          mutedSince = 0;
+          if (meterContext.current?.state !== "running") {
+            signal.current = null;
+            setSignalWarning(translate("speak.meter_unavailable"));
+            markCaptureReady();
+            return;
+          }
+          signal.current = monitor;
+          const { rms, peak } = meter.read();
+          if (rms >= 0.001) { hasInputSignal = true; markCaptureReady(); }
+          setLevels(previous => [...previous.slice(1), Math.min(1, rms * 5)]);
+          const warning = monitor.update(rms, peak);
+          setSignalWarning(warning ? translate(`speak.recording_${warning}_warning`) : "");
+        }, 100);
+      }
 
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           chunksRef.current.push(event.data);
+          hasEncodedData = true;
+          if (firstChunkTimer.current !== null) window.clearTimeout(firstChunkTimer.current);
+          firstChunkTimer.current = null;
           markCaptureReady();
         }
       };
@@ -610,6 +677,26 @@ export const RecorderPanel = ({
 
       setRecorderPhase("warming");
       recorder.start(1_000);
+      recorderStartedAt = Date.now();
+      if (recorder.state !== "recording") { failCapture("speak.recording_no_data"); return; }
+      firstChunkTimer.current = window.setTimeout(() => {
+        if (requestIdRef.current !== requestId || hasEncodedData || recorder.state !== "recording") return;
+        try { recorder.requestData(); } catch { /* Wait for the encoder's normal data callback. */ }
+        if (hasEncodedData) return;
+        firstChunkTimer.current = window.setTimeout(() => {
+          if (requestIdRef.current !== requestId || hasEncodedData) return;
+          failCapture(track.readyState === "ended" ? "speak.recording_input_lost"
+            : track.muted ? "speak.recording_input_muted" : "speak.recording_no_data");
+        }, FIRST_CHUNK_GRACE_MS);
+      }, FIRST_CHUNK_PROBE_MS);
+      signalTimer.current = window.setTimeout(() => {
+        markCaptureReady();
+        if (captureReadyRef.current || requestIdRef.current !== requestId) return;
+        signalTimer.current = window.setTimeout(() => {
+          if (captureReadyRef.current || requestIdRef.current !== requestId) return;
+          failCapture(track.muted ? "speak.recording_input_muted" : "speak.recording_no_signal", track.muted ? "silent" : undefined);
+        }, INPUT_SIGNAL_TIMEOUT_MS - fallbackWarmupMs);
+      }, fallbackWarmupMs);
       onRecordingStarted?.();
     } catch (error) {
       if (requestTimeoutId !== null) {

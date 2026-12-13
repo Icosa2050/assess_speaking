@@ -1,4 +1,5 @@
 import { stubReadyReadiness } from "../readinessStub";
+import { backend, injectDraftBridge } from "../draftRecoveryFixture";
 import { expect, test } from "../fixtures";
 
 test.use({ browserName: "webkit", launchOptions: {} });
@@ -73,4 +74,57 @@ test("WebKit captures a five-second sample and waits for teardown before Play", 
   const playback = page.getByTestId("microphone-test-playback");
   await expect(playback).not.toHaveAttribute("controls", "");
   await expect(playback).toHaveAttribute("controls", "", { timeout: 6_000 });
+});
+
+test("WebKit stops a live microphone whose recorder produces no bytes", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("vostavo.microphone-check.v1", JSON.stringify({
+      version: 1, deviceId: "", voiceProcessing: false, passedAt: Date.now(),
+    }));
+    (window as Window & { recorderProbes?: number }).recorderProbes = 0;
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {
+      static isTypeSupported() { return false; }
+      state = "inactive";
+      mimeType = "audio/wav";
+      onstop: (() => void) | null = null;
+      start() { this.state = "recording"; }
+      requestData() {
+        const probeState = window as Window & { recorderProbes?: number };
+        probeState.recorderProbes = (probeState.recorderProbes ?? 0) + 1;
+      }
+      stop() { this.state = "inactive"; this.onstop?.(); }
+    } });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      getUserMedia: async () => {
+        const context = new AudioContext();
+        const oscillator = context.createOscillator();
+        oscillator.frequency.value = 440;
+        const output = context.createMediaStreamDestination();
+        oscillator.connect(output);
+        oscillator.start();
+        await context.resume();
+        const track = output.stream.getAudioTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => { stop(); oscillator.stop(); void context.close(); };
+        return output.stream;
+      },
+      enumerateDevices: async () => [],
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    } });
+  });
+  await injectDraftBridge(page);
+  await backend(page, { uploads: 0, assessments: 0 });
+  await page.goto("/session-setup");
+  await page.getByTestId("setup.speaker_id").fill("WebKit stalled recorder");
+  await page.getByTestId("setup.learning_language").selectOption("it");
+  await page.getByTestId("setup.recommended_start").click();
+  await page.getByTestId("setup.continue").click();
+  await page.getByTestId("speak.record_start").click();
+  await expect(page.getByTestId("speak.record_stop")).toBeVisible();
+  await expect(page.getByTestId("speak.recording_status")).toContainText("recorder received no audio", { timeout: 8_000 });
+  expect(await page.evaluate(() => (window as Window & { recorderProbes?: number }).recorderProbes)).toBe(1);
+  await expect(page.getByTestId("speak.record_stop")).toHaveCount(0);
+  await expect(page.getByTestId("speak.signal_warning")).toHaveCount(0);
+  await expect(page.getByTestId("speak.download_recording")).toHaveCount(0);
 });
