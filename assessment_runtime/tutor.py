@@ -38,7 +38,7 @@ def tutor_json_schema() -> dict[str, Any]:
         "summary": text,
         "priorities": {"type": "array", "minItems": 2, "maxItems": 3,
                        "items": obj({"pattern": text, "explanation": text,
-                                     "practice": {"type": "array", "items": text}})},
+                                     "practice": {"type": "array", "minItems": 1, "items": text}})},
         "retry_task": text, "level_comment": text,
     })
 

@@ -9,7 +9,7 @@ import pytest
 import assess_speaking
 from assess_core.schemas import SchemaValidationError
 from assessment_runtime import llm_client
-from assessment_runtime.tutor import TutorFeedback, recent_recurring_errors, tutor_prompt
+from assessment_runtime.tutor import TutorFeedback, recent_recurring_errors, tutor_json_schema, tutor_prompt
 
 
 TRANSCRIPT = "Last summer I go to Brighton. There was many people. My sister buyed cake. We was happy."
@@ -45,6 +45,16 @@ def test_tutor_keeps_every_error_and_repairs_final_period():
     assert result.errors[-1]["correction"] == "We were happy."
     assert result.to_rubric().overall == 3
     assert assess_speaking._report_grammar_categories({"tutor": result.to_dict()}) == "tense_aspect|number_agreement|verb_form"
+
+
+def test_tutor_practice_schema_matches_validator_minimum():
+    practice_schema = tutor_json_schema()["properties"]["priorities"]["items"]["properties"]["practice"]
+    assert practice_schema["minItems"] == 1
+    assert TutorFeedback.from_dict(payload(), TRANSCRIPT).priorities[0]["practice"]
+    value = payload()
+    value["priorities"][0]["practice"] = []
+    with pytest.raises(SchemaValidationError, match=r"priorities\[0\]"):
+        TutorFeedback.from_dict(value, TRANSCRIPT)
 
 
 def test_uncertain_transcript_errors_do_not_enter_recurring_history(tmp_path):
