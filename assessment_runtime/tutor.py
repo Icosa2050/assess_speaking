@@ -23,7 +23,7 @@ CATEGORIES = (
 
 
 def tutor_json_schema() -> dict[str, Any]:
-    text = {"type": "string", "minLength": 1, "pattern": r"^[\s\S]*\S[\s\S]*$"}
+    text = {"type": "string", "minLength": 1}
     def obj(properties: dict[str, Any]) -> dict[str, Any]:
         return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
     return obj({

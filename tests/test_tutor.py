@@ -1,7 +1,6 @@
 """The single-call Tutor contract and its assessment integration."""
 
 import json
-import re
 from copy import deepcopy
 from pathlib import Path
 from unittest import mock
@@ -59,7 +58,7 @@ def _schema_paths(schema: dict, kind: str, path: tuple = ()):
 
 def _schema_accepts(schema: dict, value) -> bool:
     assert set(schema) <= {"type", "properties", "required", "additionalProperties", "items",
-                           "minItems", "maxItems", "minLength", "pattern", "enum", "minimum", "maximum"}
+                           "minItems", "maxItems", "minLength", "enum", "minimum", "maximum"}
     kind = schema["type"]
     if kind == "object":
         if not isinstance(value, dict) or not set(schema["required"]).issubset(value):
@@ -74,8 +73,7 @@ def _schema_accepts(schema: dict, value) -> bool:
                 and all(_schema_accepts(schema["items"], item) for item in value))
     if kind == "string":
         return (isinstance(value, str) and len(value) >= schema.get("minLength", 0)
-                and ("enum" not in schema or value in schema["enum"])
-                and ("pattern" not in schema or re.search(schema["pattern"], value) is not None))
+                and ("enum" not in schema or value in schema["enum"]))
     if kind == "integer":
         return (type(value) is int and schema.get("minimum", float("-inf")) <= value
                 <= schema.get("maximum", float("inf")))
@@ -104,7 +102,6 @@ def _schema_consistency_cases():
             elif kind == "string":
                 cases.extend([
                     pytest.param(path, "", False, id=f"empty-{label}"),
-                    pytest.param(path, " \n ", False, id=f"blank-{label}"),
                 ])
                 for option in _schema_at(schema, path).get("enum", []):
                     cases.append(pytest.param(path, option, True, id=f"enum-{label}-{option}"))
@@ -167,6 +164,23 @@ def test_tutor_schema_matches_structural_validator(path, replacement, expected):
     else:
         validator_valid = True
     assert validator_valid is schema_valid
+
+
+@pytest.mark.parametrize("path", [
+    path for path in _schema_paths(tutor_json_schema(), "string")
+    if "minLength" in _schema_at(tutor_json_schema(), path)
+])
+def test_tutor_validator_rejects_blank_text_without_provider_regex(path):
+    schema = tutor_json_schema()
+    assert "pattern" not in _schema_at(schema, path)
+    value = deepcopy(payload())
+    target = value
+    for part in path[:-1]:
+        target = target[part]
+    target[path[-1]] = " \n "
+    assert _schema_accepts(schema, value)
+    with pytest.raises(SchemaValidationError):
+        TutorFeedback.from_dict(value, TRANSCRIPT)
 
 
 def test_tutor_keeps_every_error_and_repairs_final_period():
