@@ -175,7 +175,7 @@ export function useWhisperModelDownload(modelSize: string, { enabled = true }: {
       queryClient.setQueryData(whisperModelQueryKey(modelSize), status);
       if (isActiveDownload(status.download)) {
         trackWhisperDownload(modelSize);
-      } else if (status.download?.status === "completed") {
+      } else if (status.cached || status.download?.status === "completed") {
         // Finished before the first poll (for example, the model was already cached).
         await refreshSetupStatus();
       }
