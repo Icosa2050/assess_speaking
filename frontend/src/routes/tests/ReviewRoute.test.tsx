@@ -237,6 +237,23 @@ describe("Review route", () => {
     expect(screen.queryByText("No estimate")).not.toBeInTheDocument();
   }, 15000);
 
+  it("keeps the actionable sharing warning when the Resume route changes", async () => {
+    const originalRoute = await apiClient.getResumeSharingRoute("report-1");
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ ...originalRoute, fingerprint: "b".repeat(64) });
+    fireEvent.click(resume);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(
+      "Sharing destinations changed. Review the updated summary, then submit again.",
+    ));
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
   it("keeps polling a graded result until resumed coaching completes", async () => {
     const completedPayload = { ...reviewPayload, report: { ...reviewPayload.report,
       warnings: [], coaching: { ...reviewPayload.report.coaching, coach_summary: "Use a clear closing example." },

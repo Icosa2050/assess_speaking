@@ -342,7 +342,11 @@ export const ReviewRoute = () => {
           void submit().then(created => {
             resumeSubmission.current = null;
             setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
-          }).catch(error => setResumeError(assessmentRequestError(error, createTranslator(locale), sharingQuery.data?.analysis.provider))).finally(() => setResuming(false));
+          }).catch(error => setResumeError(
+            error instanceof Error && error.message === translate("sharing.changed")
+              ? translate("sharing.changed")
+              : assessmentRequestError(error, translate, sharingQuery.data?.analysis.provider),
+          )).finally(() => setResuming(false));
         }}>{({en: "Resume unfinished analysis", it: "Riprendi l’analisi incompleta", de: "Unvollständige Analyse fortsetzen", es: "Continuar el análisis pendiente", fr: "Reprendre l’analyse inachevée"})[locale]}</button>
         {resumeError && <p role="alert">{resumeError}</p>}
       </section>}

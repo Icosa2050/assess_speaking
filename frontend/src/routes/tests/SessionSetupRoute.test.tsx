@@ -97,12 +97,13 @@ describe("Session Setup route", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^(Start speaking|Continue with upload)$/ }));
     await waitFor(() => expect(seedAdapter.saveSetup).toHaveBeenCalledOnce());
     const retrySetup = buildSessionDraft({ ...seedAdapter.saveSetup.mock.calls[0][0],
-      retryOfSessionId: "parent-attempt", coachingGoal: "Add a clear ending", retryGoalEligible: true });
+      retryOfSessionId: "parent-attempt", coachingGoal: "Add a clear ending", retryGoalEligible: true,
+      labelInput: "Verona P3" });
     first.unmount();
 
     const saved: SavedDraft = { ...savedDraftFixture("Alex", retrySetup.sessionId), setup: retrySetup };
     const adapter = draftAdapterFixture([saved]);
-    renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en",
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en",
       draftAdapter: adapter, appState: { draft: retrySetup,
         preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
@@ -115,12 +116,15 @@ describe("Session Setup route", () => {
     expect(screen.queryByRole("dialog", { name: "Confirm action" })).not.toBeInTheDocument();
     expect(adapter.saveSetup.mock.calls[0][0]).toMatchObject({
       retryOfSessionId: "parent-attempt", coachingGoal: "Add a clear ending", retryGoalEligible: true,
+      labelInput: "Verona P3",
     });
+    expect(store.getState().recording.labelInput).toBe("Verona P3");
   });
 
   it("clears retry goal and parent when a resumed retry changes task", async () => {
     const setup = buildSessionDraft({ ...savedDraftFixture("Alex").setup,
-      retryOfSessionId: "parent-attempt", coachingGoal: "Add a clear ending", retryGoalEligible: true });
+      retryOfSessionId: "parent-attempt", coachingGoal: "Add a clear ending", retryGoalEligible: true,
+      labelInput: "Verona P3" });
     const saved: SavedDraft = { ...savedDraftFixture("Alex", setup.sessionId), setup };
     const adapter = draftAdapterFixture([saved]);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en", draftAdapter: adapter,
@@ -132,7 +136,7 @@ describe("Session Setup route", () => {
     fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     await waitFor(() => expect(adapter.replaceSetup).toHaveBeenCalledOnce());
     expect(adapter.replaceSetup.mock.calls[0][0]).toMatchObject({
-      retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false,
+      retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false, labelInput: "",
     });
     expect(store.getState().draft.retryOfSessionId).toBe("");
     expect(adapter.discard).not.toHaveBeenCalled();

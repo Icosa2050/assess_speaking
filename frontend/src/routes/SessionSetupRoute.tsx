@@ -379,12 +379,13 @@ const SessionSetupContent = () => {
       retryOfSessionId: draft.retryOfSessionId,
       coachingGoal: draft.coachingGoal,
       retryGoalEligible: draft.retryGoalEligible,
+      labelInput: draft.labelInput,
     });
     const taskChanged = normalizedLearner(nextSetup.speakerId) !== normalizedLearner(draft.speakerId) ||
       (["learningLanguage", "cefrLevel", "themeId", "promptId", "promptText", "taskFamily", "durationSec"] as const)
         .some(key => nextSetup[key] !== draft[key]);
     if (taskChanged) {
-      nextSetup = buildSessionDraft({ ...nextSetup, retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false });
+      nextSetup = buildSessionDraft({ ...nextSetup, retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false, labelInput: "" });
     }
     const existing = draftRecovery.findLearner(nextSetup.speakerId);
     const replacement = existing && (!sameDraftAttempt(existing, nextSetup) ||
