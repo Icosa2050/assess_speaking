@@ -1,5 +1,6 @@
 import { stubReadyReadiness } from "../readinessStub";
 import { expect, test, type Page, type Route } from "../fixtures";
+import { testWav } from "../testAudio";
 
 const runtimeSettings = {
   ui_locale: "en",
@@ -131,7 +132,7 @@ const attachAudio = async (page: Page) => {
   await page.getByTestId("speak.upload_input").setInputFiles({
     name: "review-change-task.wav",
     mimeType: "audio/wav",
-    buffer: Buffer.from("fake review change task audio"),
+    buffer: testWav(),
   });
   await expect(page.getByTestId("speak.recording_status")).toHaveText(
     "A recording is attached and ready for assessment.",

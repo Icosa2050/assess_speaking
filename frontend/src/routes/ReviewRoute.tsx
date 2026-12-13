@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { ApiClientError, apiClient } from "@/lib/api/client";
+import { assessmentErrorDetail, assessmentRequestError } from "@/lib/api/assessmentError";
 import { createTranslator } from "@/lib/i18n";
 import { followUpBrief } from "@/lib/retryBrief";
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
@@ -209,7 +210,7 @@ export const ReviewRoute = () => {
     const response = assessmentQuery.data;
     setRecordingJob({
       assessmentId: response.assessment_id,
-      error: response.error?.detail ?? "",
+      error: assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis.provider),
       phase: response.phase,
       progress: response.progress,
       reportPath: response.report_path ?? "",
@@ -222,16 +223,16 @@ export const ReviewRoute = () => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.history });
       }
     }
-    if (response.status === "failed" && response.error?.detail) {
-      setResumeError(response.error.detail);
+    if (response.status === "failed" && response.error) {
+      setResumeError(assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis.provider));
     }
-  }, [assessmentQuery.data, queryClient, setRecordingJob, updateReview]);
+  }, [assessmentQuery.data, locale, queryClient, setRecordingJob, sharingQuery.data?.analysis.provider, updateReview]);
 
   useEffect(() => {
     if (assessmentQuery.error instanceof ApiClientError) {
-      setRecordingError(assessmentQuery.error.detail);
+      setRecordingError(assessmentRequestError(assessmentQuery.error, createTranslator(locale), sharingQuery.data?.analysis.provider));
     }
-  }, [assessmentQuery.error, setRecordingError]);
+  }, [assessmentQuery.error, locale, setRecordingError, sharingQuery.data?.analysis.provider]);
 
   const summary = useMemo(() => selectReviewSummary(review), [review]);
   const [chosenGoal, setChosenGoal] = useState("");
@@ -256,6 +257,7 @@ export const ReviewRoute = () => {
     const nextDraft = buildSessionDraft({
       ...draft,
       sessionId: undefined,
+      labelInput: "",
       retryOfSessionId: continueEarlierGoal ? draft.retryOfSessionId : typeof reportSessionId === "string" ? reportSessionId : "",
       coachingGoal: summary.eligibilityState === "assessable" ? chosenGoal.trim() : continueEarlierGoal ? followUp.goal : "",
       retryGoalEligible: summary.eligibilityState === "assessable" || continueEarlierGoal,
@@ -340,7 +342,11 @@ export const ReviewRoute = () => {
           void submit().then(created => {
             resumeSubmission.current = null;
             setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
-          }).catch(error => setResumeError(error instanceof Error ? error.message : String(error))).finally(() => setResuming(false));
+          }).catch(error => setResumeError(
+            error instanceof Error && error.message === translate("sharing.changed")
+              ? translate("sharing.changed")
+              : assessmentRequestError(error, translate, sharingQuery.data?.analysis.provider),
+          )).finally(() => setResuming(false));
         }}>{({en: "Resume unfinished analysis", it: "Riprendi l’analisi incompleta", de: "Unvollständige Analyse fortsetzen", es: "Continuar el análisis pendiente", fr: "Reprendre l’analyse inachevée"})[locale]}</button>
         {resumeError && <p role="alert">{resumeError}</p>}
       </section>}

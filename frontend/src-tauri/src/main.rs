@@ -10,6 +10,11 @@ use tauri::{webview::PageLoadEvent, Manager};
 #[derive(Default)]
 struct UnsavedTakeWarning(Option<String>);
 
+fn warning_for_exit(_code: Option<i32>, state: &Mutex<UnsavedTakeWarning>) -> Option<String> {
+    // macOS Quit may supply an exit code; the warning applies to either form.
+    state.lock().ok().and_then(|warning| warning.0.clone())
+}
+
 fn validate_unsaved_take_warning(label: &str, message: Option<&str>) -> Result<(), String> {
     if label != "main" || message.is_some_and(|text| validate_draft_confirmation("main", text).is_err()) {
         return Err("Unsaved take warning is unavailable".into());
@@ -308,8 +313,8 @@ fn main() {
                 } else { api.prevent_close(); }
             }
         }
-        tauri::RunEvent::ExitRequested { code: None, api, .. } => {
-            let warning = handle.state::<Mutex<UnsavedTakeWarning>>().lock().ok().and_then(|state| state.0.clone());
+        tauri::RunEvent::ExitRequested { code, api, .. } => {
+            let warning = warning_for_exit(code, &handle.state::<Mutex<UnsavedTakeWarning>>());
             if let Some(message) = warning {
                 if confirm_unsaved_take(&message) {
                     if let Ok(mut state) = handle.state::<Mutex<UnsavedTakeWarning>>().lock() { state.0 = None; }
@@ -348,6 +353,13 @@ mod tests {
         assert!(validate_unsaved_take_warning("loading", Some("Close?")).is_err());
         assert!(validate_unsaved_take_warning("main", Some("")).is_err());
         assert!(validate_unsaved_take_warning("main", Some("bad\0message")).is_err());
+    }
+
+    #[test]
+    fn native_quit_with_or_without_exit_code_keeps_unsaved_take_warning() {
+        let warning = Mutex::new(UnsavedTakeWarning(Some("Lose selected take?".into())));
+        assert_eq!(warning_for_exit(None, &warning).as_deref(), Some("Lose selected take?"));
+        assert_eq!(warning_for_exit(Some(0), &warning).as_deref(), Some("Lose selected take?"));
     }
 
     #[test]

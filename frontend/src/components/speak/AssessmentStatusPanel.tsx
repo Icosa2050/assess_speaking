@@ -33,6 +33,7 @@ const controlStyle = {
 
 export const AssessmentStatusPanel = ({
   canCancel,
+  contextDisabled,
   handoffHint,
   lifecycleState,
   notesValue,
@@ -61,6 +62,7 @@ export const AssessmentStatusPanel = ({
   mediaMessage,
 }: {
   canCancel: boolean;
+  contextDisabled: boolean;
   /** Extra guidance for in-flight or stopped assessments; empty when the status line says it all. */
   handoffHint: string;
   labelValue: string;
@@ -99,6 +101,7 @@ export const AssessmentStatusPanel = ({
           type="text"
           value={labelValue}
           maxLength={500}
+          disabled={contextDisabled}
           onChange={(event) => onLabelChange(event.currentTarget.value)}
           style={controlStyle}
           data-testid="speak.label"
@@ -111,6 +114,7 @@ export const AssessmentStatusPanel = ({
           id="speak-notes"
           value={notesValue}
           maxLength={12000}
+          disabled={contextDisabled}
           onChange={(event) => onNotesChange(event.currentTarget.value)}
           style={{
             ...controlStyle,

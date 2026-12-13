@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field } from "@/components/ui/Field";
 import { apiClient, ApiClientError } from "@/lib/api/client";
+import { assessmentErrorDetail } from "@/lib/api/assessmentError";
 import { readDesktopRuntimeBridge, type DraftSubmission } from "@/lib/runtime/desktopBridge";
 import type {
   AssessmentCreateRequest,
@@ -172,24 +173,15 @@ const toReviewState = (
   };
 };
 
-const assessmentErrorDetail = (error: { code: string } | null | undefined, translate: ReturnType<typeof createTranslator>): string => {
-  if (!error) return "";
-  if (error.code === "recording_too_short") return translate("speak.recording_too_short");
-  if (error.code === "media_decode_error") return translate("speak.media_decode_error");
-  if (error.code === "sharing_changed") return translate("sharing.changed");
-  const code = /^[a-z_]{1,48}$/.test(error.code) ? error.code : "unknown_error";
-  return translate("speak.service_error", { code });
-};
-
 class LocalizedFlowError extends Error {
   constructor(readonly key: string) { super(key); }
 }
 
-const flowErrorText = (error: unknown, translate: ReturnType<typeof createTranslator>, phase: "upload" | "assessment" = "assessment"): string => {
+const flowErrorText = (error: unknown, translate: ReturnType<typeof createTranslator>, phase: "upload" | "assessment" = "assessment", provider = ""): string => {
   if (error instanceof DraftStoreError) return translate(draftStoreErrorKey(error.kind));
   if (error instanceof LocalizedFlowError) return translate(error.key);
   if (error instanceof ApiClientError) return error.code === "sharing_changed"
-    ? translate("sharing.changed") : assessmentErrorDetail(error, translate);
+    ? translate("sharing.changed") : assessmentErrorDetail(error, translate, provider);
   if (error instanceof DOMException) {
     if (error.name === "AbortError") return translate(phase === "upload" ? "speak.upload_cancelled" : "speak.request_timeout_error");
     if (error.name === "NetworkError") return translate(phase === "upload" ? "speak.upload_connection_lost" : "speak.network_error");
@@ -261,6 +253,7 @@ export const SpeakRoute = () => {
   const [inputMode, setInputMode] = useState<RecordingInputMethod>(recording.inputMethod || "record");
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [recordedDurationSec, setRecordedDurationSec] = useState<number | null>(null);
+  const [durationChecking, setDurationChecking] = useState(false);
   const [firstTakeJustRecorded, setFirstTakeJustRecorded] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
   const [recordingActive, setRecordingActive] = useState(false);
@@ -284,6 +277,7 @@ export const SpeakRoute = () => {
   const uploadIdentity = useRef<{ file: File; requestId: string } | null>(null);
   const pendingKeyRef = useRef<string | null>(null);
   const previewUrlRef = useRef("");
+  const selectionIdRef = useRef(0);
   const saveInFlight = useRef(false);
   const activeMatches = sameDraftAttempt(draftRecovery.active, draft);
   const readinessBlocked = !speakingChecksPending && !canEnterSpeak(speakingChecks);
@@ -307,6 +301,7 @@ export const SpeakRoute = () => {
   };
 
   const clearAttachment = () => {
+    selectionIdRef.current += 1;
     draftRecovery.clearError();
     savedUpload.current = null;
     uploadIdentity.current = null;
@@ -319,6 +314,7 @@ export const SpeakRoute = () => {
     setPreviewUrl("");
     setAttachedFile(null);
     setRecordedDurationSec(null);
+    setDurationChecking(false);
     setFirstTakeJustRecorded(false);
     setLocalSaveState("none");
     setReceiptSaveFailed(false);
@@ -399,6 +395,7 @@ export const SpeakRoute = () => {
 
   useEffect(
     () => () => {
+      selectionIdRef.current += 1;
       uploadController.current?.abort();
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
@@ -426,7 +423,7 @@ export const SpeakRoute = () => {
       if (localSaveState === "saving") return;
       const destination = link.getAttribute("href");
       const notice = normalizeTakeMime(unsavedFile.type, unsavedFile.name) === "audio/x-caf"
-        ? "draft.format_caf_error" : "draft.recovery_unavailable_notice";
+        ? "draft.close_unsaved_caf_confirm" : "draft.close_unsaved_confirm";
       void Promise.resolve(confirmLocalDraft(translate(notice))).then(confirmed => {
         if (!confirmed || !destination) return;
         if (destination.startsWith("/")) navigate(destination);
@@ -466,6 +463,7 @@ export const SpeakRoute = () => {
       return;
     }
     clearAttachment();
+    const selectionId = selectionIdRef.current;
     draftRecovery.clearError();
 
     const unsupportedCaf = normalizeTakeMime(file.type, file.name) === "audio/x-caf";
@@ -473,17 +471,17 @@ export const SpeakRoute = () => {
     previewUrlRef.current = nextPreviewUrl;
     setPreviewUrl(nextPreviewUrl);
     setAttachedFile(file);
-    setRecordedDurationSec(durationSec ?? null);
+    setRecordedDurationSec(null);
+    setDurationChecking(durationSec === undefined);
     if (inputMode === "record" && durationSec !== undefined && isReviewableTake(durationSec) && !hasFirstTakeMilestone()) {
       recordFirstTakeMilestone();
       setFirstTakeJustRecorded(hasFirstTakeMilestone());
     }
     updateRecording({
-      status: !unsupportedCaf &&
-        (durationSec === undefined || isReviewableTake(durationSec)) ? "ready" : "idle",
+      status: "idle",
       assessmentState: "idle",
       audioPath: nextPreviewUrl,
-      durationSec: durationSec ?? 0,
+      durationSec: 0,
       inputDigest: `${file.name}:${file.size}:${file.lastModified}`,
       inputMethod: inputMode,
       error: "",
@@ -496,8 +494,15 @@ export const SpeakRoute = () => {
         reportPath: "",
       },
     });
-    if (inputMode === "record" && draftRecovery.supported && durationSec !== undefined && isReviewableTake(durationSec)) {
-      await saveRecordedTake(file, durationSec);
+    const measuredDuration = durationSec ?? await capturedAudioSeconds(file, true);
+    if (selectionId !== selectionIdRef.current) return;
+    setDurationChecking(false);
+    setRecordedDurationSec(measuredDuration ?? null);
+    updateRecording({ durationSec: measuredDuration ?? 0,
+      status: normalizeTakeMime(file.type, file.name) !== "audio/x-caf" &&
+        isReviewableTake(measuredDuration ?? 0) ? "ready" : "idle" });
+    if (inputMode === "record" && draftRecovery.supported && measuredDuration !== undefined && isReviewableTake(measuredDuration)) {
+      await saveRecordedTake(file, measuredDuration);
     }
   };
 
@@ -547,7 +552,7 @@ export const SpeakRoute = () => {
       status: nextStatus.status,
       phase: nextStatus.status === "failed" || nextStatus.status === "cancelled" ? nextStatus.last_phase || nextStatus.phase : nextStatus.phase,
       progress: nextStatus.progress,
-      error: assessmentErrorDetail(nextStatus.error, translate),
+      error: assessmentErrorDetail(nextStatus.error, translate, runtimeQuery.data?.provider),
       reportPath: nextStatus.report_path ?? "",
     });
 
@@ -558,7 +563,7 @@ export const SpeakRoute = () => {
 
   useEffect(() => {
     if (assessmentStatusQuery.error) {
-      setPollError(flowErrorText(assessmentStatusQuery.error, translate));
+      setPollError(flowErrorText(assessmentStatusQuery.error, translate, "assessment", runtimeQuery.data?.provider));
     } else if (!assessmentStatusQuery.error) {
       setPollError("");
     }
@@ -624,12 +629,14 @@ export const SpeakRoute = () => {
   const selectedCaf = attachedFile !== null && normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf";
   const canSubmitLiveAttachment = !readinessBlocked && !recordingActive && !draftRecovery.retryParentCheckPending &&
     canSubmitAssessment && Boolean(attachedFile) && !selectedCaf &&
-    localSaveState !== "saving" && !shortRecording && Boolean(sharingQuery.data?.available);
+    localSaveState !== "saving" && isReviewableTake(recordedDurationSec ?? 0) && Boolean(sharingQuery.data?.available);
   const statusMessage = cancelError ? translate("speak.wait_cancel_failed", { detail: cancelError })
     : retryError ? translate(retryResponseUnknown && !recording.job.assessmentId ? "draft.submit_uncertain"
       : retryResponseUnknown ? "speak.wait_retry_unconfirmed" : "speak.wait_retry_not_ready", { detail: retryError })
     : pollError ? translate("speak.wait_status_failed", { detail: pollError })
     : selectedCaf ? translate("draft.format_caf_error")
+    : durationChecking ? translate("speak.upload_duration_checking")
+    : attachedFile && recordedDurationSec === null ? translate("speak.upload_duration_unknown")
     : attachedFile && draftRecovery.supported && lifecycleState === "idle" && !isSubmitting && localSaveState === "saving" ? translate("draft.save_progress", { percent: localSaveProgress })
     : shortRecording ? translate("speak.recording_too_short")
     : attachedFile && draftRecovery.supported && lifecycleState === "idle" && !isSubmitting && localSaveState === "saved" ? translate("draft.saved_on_mac")
@@ -666,7 +673,7 @@ export const SpeakRoute = () => {
       ? "failed"
       : lifecycleState === "queued" || lifecycleState === "running"
         ? "assess"
-        : hasAttachment
+        : hasAttachment && isReviewableTake(recordedDurationSec ?? 0)
           ? "submit"
           : "record";
   const handoffHint =
@@ -694,7 +701,7 @@ export const SpeakRoute = () => {
         : "";
 
   const handleSubmit = async (resumeAssessmentId?: string) => {
-    if (draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || shortRecording || !sharingQuery.data?.available) {
+    if (draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
       return;
     }
 
@@ -760,7 +767,7 @@ export const SpeakRoute = () => {
         phase: failedStatus?.last_phase || failedStatus?.phase || found.status,
         progress: ["completed", "failed", "cancelled"].includes(found.status) ? 1 : 0,
         error: found.status === "failed"
-          ? assessmentErrorDetail(failedStatus?.error ?? { code: "unknown_error" }, translate) : "",
+          ? assessmentErrorDetail(failedStatus?.error ?? { code: "unknown_error" }, translate, runtimeQuery.data?.provider) : "",
         reportPath: failedStatus?.report_path ?? "" });
     };
     const priorTerminalJob = recording.job.assessmentId && (recording.job.status === "failed" || recording.job.status === "cancelled")
@@ -772,6 +779,11 @@ export const SpeakRoute = () => {
       setRetryResponseUnknown(false);
       setPollError("");
       setIsSubmitting(true);
+      if (draftRecovery.supported && receiptDraft?.status === "take_ready" &&
+          receiptDraft.setup.labelInput !== recording.labelInput) {
+        receiptDraft = await draftRecovery.saveSetup({ ...draft, labelInput: recording.labelInput });
+        receipt = receiptDraft?.submission ?? null;
+      }
       const refreshed = await sharingQuery.refetch();
       if (!refreshed.data?.available || refreshed.data.fingerprint !== sharingQuery.data?.fingerprint) {
         setRecordingError(translate("sharing.changed"));
@@ -1078,7 +1090,7 @@ export const SpeakRoute = () => {
           } catch (lookupError) {
             if (!isAbsentRequest(lookupError)) {
               setRetryResponseUnknown(true);
-              setRetryError(flowErrorText(lookupError, translate));
+              setRetryError(flowErrorText(lookupError, translate, "assessment", runtimeQuery.data?.provider));
               return;
             }
           }
@@ -1089,7 +1101,7 @@ export const SpeakRoute = () => {
             receipt = rejected;
             submission.current = null;
           } catch (receiptError) {
-            setRecordingError(flowErrorText(receiptError, translate));
+            setRecordingError(flowErrorText(receiptError, translate, "assessment", runtimeQuery.data?.provider));
             return;
           }
         }
@@ -1098,7 +1110,7 @@ export const SpeakRoute = () => {
       if (error instanceof ApiClientError && error.responseStatus === 409 && recording.job.assessmentId &&
           (recording.job.status === "failed" || recording.job.status === "cancelled")) {
         if (priorTerminalJob) setRecordingJob(priorTerminalJob);
-        setRetryError(assessmentErrorDetail(error, translate));
+        setRetryError(assessmentErrorDetail(error, translate, runtimeQuery.data?.provider));
         return;
       }
       if (error instanceof ApiClientError && error.responseStatus === 404) savedUpload.current = null;
@@ -1106,10 +1118,10 @@ export const SpeakRoute = () => {
         if (priorTerminalJob) setRecordingJob(priorTerminalJob);
         else updateRecording({ assessmentState: "uncertain" });
         setRetryResponseUnknown(true);
-        setRetryError(flowErrorText(error, translate));
+        setRetryError(flowErrorText(error, translate, "assessment", runtimeQuery.data?.provider));
         return;
       }
-      setRecordingError(flowErrorText(error, translate, uploadPhaseStarted ? "upload" : "assessment"));
+      setRecordingError(flowErrorText(error, translate, uploadPhaseStarted ? "upload" : "assessment", runtimeQuery.data?.provider));
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
@@ -1150,12 +1162,12 @@ export const SpeakRoute = () => {
         status: response.status,
         phase: response.status === "failed" || response.status === "cancelled" ? response.last_phase || response.phase : response.phase,
         progress: response.progress,
-        error: response.status === "failed" ? assessmentErrorDetail(response.error, translate)
+        error: response.status === "failed" ? assessmentErrorDetail(response.error, translate, runtimeQuery.data?.provider)
           : response.status === "cancelled" ? translate("speak.job_status_cancelled") : "",
         reportPath: response.report_path ?? "",
       });
     } catch (error) {
-      setCancelError(flowErrorText(error, translate));
+      setCancelError(flowErrorText(error, translate, "assessment", runtimeQuery.data?.provider));
     }
   };
 
@@ -1328,6 +1340,7 @@ export const SpeakRoute = () => {
           ) : null}
           <AssessmentStatusPanel
             assessmentStatus={lifecycleState === "queued" || lifecycleState === "running" ? assessmentStatusQuery.data : undefined}
+            contextDisabled={isSubmitting || localSaveState === "saving"}
             pollFailed={Boolean(pollError)}
             uploadStartedAt={uploadStartedAt}
             uploadUpdatedAt={uploadUpdatedAt}
@@ -1343,8 +1356,19 @@ export const SpeakRoute = () => {
             notesValue={recording.notesInput}
             onCancel={handleCancel}
             onRetry={handleRetry}
-            onLabelChange={(value) => updateRecordingInputs(value, recording.notesInput)}
-            onNotesChange={(value) => updateRecordingInputs(recording.labelInput, value)}
+            onLabelChange={(value) => {
+              if (submittingRef.current || saveInFlight.current) return;
+              updateRecordingInputs(value, recording.notesInput);
+              updateDraft({ labelInput: value });
+              if (draftRecovery.supported &&
+                  (draftRecovery.active?.status === "setup" || draftRecovery.active?.status === "take_ready")) {
+                void draftRecovery.saveSetup({ ...draft, labelInput: value }).catch(() => undefined);
+              }
+            }}
+            onNotesChange={(value) => {
+              if (submittingRef.current || saveInFlight.current) return;
+              updateRecordingInputs(recording.labelInput, value);
+            }}
             onSubmit={() => void handleSubmit()}
             phaseMessage={phaseMessage(translate, recording.job.phase, lifecycleState)}
             runtimeDetail={runtimeDetail}
