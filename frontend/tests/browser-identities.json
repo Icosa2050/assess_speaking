@@ -124,6 +124,11 @@
       "interrupted Ollama coaching keeps the estimate and gives a Resume instruction"
     ],
     [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
+      "WebKit captures a five-second sample and waits for teardown before Play"
+    ],
+    [
       "e2e/readinessContract.spec.ts",
       "",
       "stopped Ollama shows recovery actions and automatically rechecks when it starts"
