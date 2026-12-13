@@ -760,6 +760,43 @@ it("measures the first-frame delay before starting the visible take timer", asyn
   expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:01");
 });
 
+it("uses encoder length when decoding fails without moving the Speak now timer", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100_000);
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(undefined);
+  microphone();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048,
+      getFloatTimeDomainData: (samples: Float32Array) => samples.fill(Date.now() >= 104_000 ? 0.04 : 0) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first frame"]) }), 100); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["tail"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  const selected = vi.fn();
+  try {
+    render(<RecorderPanel {...props} onFileSelected={selected} goalSeconds={90} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_999); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+    await act(async () => { await vi.advanceTimersByTimeAsync(28_000); });
+    expect(screen.getByRole("timer", { name: "speak.timer_label" })).toHaveTextContent("0:28");
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_stop")); await vi.advanceTimersByTimeAsync(0); });
+    expect(selected).toHaveBeenCalledWith(expect.any(File), 31);
+  } finally { decoded.mockRestore(); }
+});
+
 it.each([
   [false, 1_000],
   [true, 2_900],

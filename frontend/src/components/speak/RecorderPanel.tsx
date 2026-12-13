@@ -221,6 +221,7 @@ export const RecorderPanel = ({
   takeChangesDisabledRef.current = takeChangesDisabled;
   const confirmationPendingRef = useRef(false);
   const startedAtRef = useRef(0);
+  const encoderStartedAtRef = useRef(0);
   const stoppedAtRef = useRef(0);
   const stopFallbackRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -301,6 +302,7 @@ export const RecorderPanel = ({
     captureReadyRef.current = false;
     inputInterruptionRef.current = null;
     startedAtRef.current = 0;
+    encoderStartedAtRef.current = 0;
     stoppedAtRef.current = 0;
     return closed;
   }, [clearCaptureWatchdogs, clearStopFallback, clearTimer, stopStream]);
@@ -316,8 +318,10 @@ export const RecorderPanel = ({
       const chunks = [...chunksRef.current];
       const shouldDiscard = discardStopRef.current;
       const captureEndedAt = stoppedAtRef.current || Date.now();
-      const recordedSeconds = startedAtRef.current
-        ? Math.floor((captureEndedAt - startedAtRef.current) / 1000)
+      // The visible timer starts at Speak now. Encoded audio includes the
+      // warm-up, so use encoder start only when decoding cannot measure it.
+      const recordedSeconds = encoderStartedAtRef.current
+        ? Math.floor((captureEndedAt - encoderStartedAtRef.current) / 1000)
         : elapsedSecondsRef.current;
       const inputTrack = streamRef.current?.getAudioTracks?.()[0] ?? streamRef.current?.getTracks()[0];
       const interruption = inputInterruptionRef.current ?? (!stoppedAtRef.current && captureReadyRef.current && inputTrack?.readyState === "ended" ? "lost"
@@ -786,6 +790,7 @@ export const RecorderPanel = ({
       setRecorderPhase("warming");
       recorder.start(1_000);
       recorderStartedAt = Date.now();
+      encoderStartedAtRef.current = recorderStartedAt;
       if (recorder.state !== "recording") { retryEmptyCapture("speak.recording_no_data"); return; }
       firstChunkTimer.current = window.setTimeout(() => {
         if (requestIdRef.current !== requestId || hasEncodedData || recorder.state !== "recording") return;
