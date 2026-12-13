@@ -12,4 +12,17 @@ it("shows the retained audio length and repairs missing WebM duration metadata",
   expect(audio.currentTime).toBe(1e10);
   fireEvent.seeked(audio);
   expect(audio.currentTime).toBe(0);
+  audio.currentTime = 12;
+  fireEvent.seeked(audio);
+  expect(audio.currentTime).toBe(12);
+});
+
+it("keeps a learner's manual seek when duration metadata is valid", () => {
+  render(<RecordingReplay sessionId="take-2" label="Listen" unavailable="Unavailable" durationSeconds={35} />);
+  const audio = document.querySelector("audio") as HTMLAudioElement;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 35 });
+  fireEvent.loadedMetadata(audio);
+  audio.currentTime = 12;
+  fireEvent.seeked(audio);
+  expect(audio.currentTime).toBe(12);
 });

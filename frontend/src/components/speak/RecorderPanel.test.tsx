@@ -163,9 +163,14 @@ it("shows a microphone error over a previously saved status", async () => {
   Object.defineProperty(navigator, "mediaDevices", { configurable: true,
     value: { getUserMedia: vi.fn().mockRejectedValue(new DOMException("denied", "NotAllowedError")) } });
   vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
-  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onRecordingStarted={started} statusMessage="Saved on this Mac" preferStatusMessage />);
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onRecordingStarted={started}
+    previewUrl="blob:retained-take" statusMessage="Saved on this Mac" preferStatusMessage />);
+  const playback = document.querySelector("audio") as HTMLAudioElement;
+  expect(playback).toHaveAttribute("controls");
   fireEvent.click(screen.getByTestId("speak.record_start"));
   await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_permission_denied"));
+  await waitFor(() => expect(playback).toHaveAttribute("controls"));
+  expect(screen.queryByText("speak.playback_preparing")).not.toBeInTheDocument();
   expect(screen.getByTestId("speak.recording_status")).not.toHaveTextContent("Saved on this Mac");
   expect(started).not.toHaveBeenCalled();
 });

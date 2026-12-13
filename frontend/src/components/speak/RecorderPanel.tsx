@@ -183,6 +183,8 @@ export const RecorderPanel = ({
   const [signalWarning, setSignalWarning] = useState("");
   const [playbackReady, setPlaybackReady] = useState(true);
   const playbackTimer = useRef<number | null>(null);
+  const playbackGeneration = useRef(0);
+  const playbackNotBefore = useRef(0);
   const meterContext = useRef<AudioContext | null>(null);
   const meterTimer = useRef<number | null>(null);
   const signal = useRef<RecordingSignal | null>(null);
@@ -238,17 +240,18 @@ export const RecorderPanel = ({
     clearStopFallback();
     const hadStream = Boolean(streamRef.current);
     stopStream();
-    if (hadStream) {
-      if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
-      // WebKit can reconfigure its voice-processing output about three seconds
-      // after capture stops. Do not expose Play until that window has passed.
-      void closed.then(() => {
-        if (!mountedRef.current) return;
-        playbackTimer.current = window.setTimeout(() => {
-          if (mountedRef.current) setPlaybackReady(true);
-        }, 3_500);
-      });
-    }
+    if (hadStream) playbackNotBefore.current = Date.now() + 3_500;
+    if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
+    const generation = ++playbackGeneration.current;
+    // WebKit can reconfigure voice-processing output after capture stops. A
+    // failed replacement attempt still needs to honor the earlier deadline.
+    void closed.then(() => {
+      if (!mountedRef.current || generation !== playbackGeneration.current) return;
+      const delay = Math.max(0, playbackNotBefore.current - Date.now());
+      playbackTimer.current = window.setTimeout(() => {
+        if (mountedRef.current && generation === playbackGeneration.current) setPlaybackReady(true);
+      }, delay);
+    });
     recorderRef.current = null;
     captureReadyRef.current = false;
     startedAtRef.current = 0;
@@ -479,6 +482,7 @@ export const RecorderPanel = ({
 
     if (!attemptIsCurrent()) { cancelStart(); return; }
 
+    playbackGeneration.current += 1;
     if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
     playbackTimer.current = null;
     setPlaybackReady(false);
