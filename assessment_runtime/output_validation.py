@@ -339,6 +339,17 @@ _EN_COMPLETED_TIME_CUE = re.compile(
     r"autumn|fall|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|"
     r"\bin\s+\d{4}\b", re.IGNORECASE,
 )
+_EN_NEVER_PERFECT_AUXILIARY = re.compile(
+    r"\bnever\s+(?:have|has)\s+([a-z]+)\b", re.IGNORECASE,
+)
+_EN_IRREGULAR_PARTICIPLES = {
+    "been", "begun", "bought", "brought", "built", "caught", "chosen",
+    "come", "done", "driven", "eaten", "fallen", "felt", "found",
+    "given", "gone", "got", "had", "heard", "kept", "known", "left",
+    "lost", "made", "met", "paid", "read", "said", "seen", "sent",
+    "slept", "spoken", "spent", "stood", "taken", "taught", "thought",
+    "told", "understood", "won", "written",
+}
 _FALSE_PASSATO_PROSSIMO_LABEL = re.compile(
     r"\bpassato prossimo\s*\(\s*['‘\"“`]?"
     r"(?:ero|eri|era|eravamo|eravate|erano)\s+\w+(?:at|ut|it)[oaie]\b",
@@ -492,11 +503,25 @@ def _edited_avere_participle(fix) -> bool:
     token = r"\w+(?:['’]\w+)?"
     said = re.findall(token, normalize_evidence(fix.you_said))
     better = re.findall(token, normalize_evidence(fix.better))
+    for index in range(1, min(len(said), len(better))):
+        old, new = said[index], better[index]
+        if (old == new or said[index - 1] not in _ITALIAN_AVERE_FORMS
+                or not (old.endswith(("ato", "uto", "ito"))
+                        or old in _ITALIAN_IRREGULAR_PARTICIPLES)):
+            continue
+        if (better[index - 1] in {"sono", "sei", "è", "siamo", "siete", "ero",
+                                 "eri", "era", "eravamo", "eravate", "erano"}
+                and old[:-1] == new[:-1]):
+            continue  # The corrected essere construction licenses subject agreement.
+        return True
+    return False
+
+
+def _never_have_participle(text: str) -> bool:
     return any(
-        said[index] != better[index] and said[index - 1] in _ITALIAN_AVERE_FORMS
-        and (said[index].endswith(("ato", "uto", "ito"))
-             or said[index] in _ITALIAN_IRREGULAR_PARTICIPLES)
-        for index in range(1, min(len(said), len(better)))
+        (form := match.group(1).casefold()).endswith(("ed", "en"))
+        or form in _EN_IRREGULAR_PARTICIPLES
+        for match in _EN_NEVER_PERFECT_AUXILIARY.finditer(text)
     )
 
 
@@ -572,7 +597,7 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
                for match in _PAST_FORM_CLAIM.finditer(fix.why)):
             raise SchemaValidationError(f"fixes[{index}].why: past-form claim mismatches the edit")
     if (practice_language == "en"
-            and re.search(r"\bnever\s+(?:have|has)\b", fix.you_said, re.IGNORECASE)
+            and _never_have_participle(fix.you_said)
             and not re.search(r"\b(?:have|has)\b", fix.better, re.IGNORECASE)
             and not _EN_COMPLETED_TIME_CUE.search(fix.you_said)):
         raise SchemaValidationError(f"fixes[{index}].better: needless present-perfect shift")

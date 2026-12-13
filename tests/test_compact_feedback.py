@@ -1132,6 +1132,35 @@ def test_explicit_past_cue_allows_simple_past_after_never(provider):
     assert [fix.better for fix in compact.fixes] == ["Yesterday I never saw the courtyard."]
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_possessive_have_is_not_mistaken_for_present_perfect(provider):
+    said = "I never have a car as a child"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "I never had a car as a child.",
+                      "why": "Use had for possession in the past."}]
+    rubric = {"recurring_grammar_errors": [{"category": "tense_consistency", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["I never had a car as a child."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_essere_switch_allows_subject_agreement_explanation(provider):
+    said = "Maria ha andato a casa"
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": "Maria è andata a casa.",
+         "why": "The past participle must agree with the subject when using essere."}])
+    rubric = {"recurring_grammar_errors": [{"category": "auxiliary_choice", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["Maria è andata a casa."]
+
+
 def test_cloud_keeps_quoted_suffix_explanation():
     said = "She buyed milk"
     data = payload()
