@@ -403,6 +403,11 @@
     [
       "e2e/runtimeSetupRecovery.spec.ts",
       "",
+      "typing an Ollama Base URL sends one discovery for the settled address"
+    ],
+    [
+      "e2e/runtimeSetupRecovery.spec.ts",
+      "",
       "LM Studio failure keeps the form editable and a corrected retry succeeds"
     ],
     [
