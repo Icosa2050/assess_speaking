@@ -734,6 +734,52 @@ def test_local_quote_expansion_keeps_decimal_quantity():
         ("I bought 2.5 kilo of rice.", "I bought 2.5 kilos of rice.")]
 
 
+def test_local_quote_expansion_deduplicates_prefix_with_changed_punctuation():
+    transcript = "Yesterday, I goes to Rome."
+    data = payload()
+    data["fixes"] = [{"you_said": "I goes to Rome", "better": "Yesterday I go to Rome.",
+                      "why": "Use go with I."}]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_present",
+                                             "examples": ["I goes to Rome"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert [(fix.you_said, fix.better) for fix in compact.fixes] == [
+        ("Yesterday, I goes to Rome.", "Yesterday I go to Rome.")]
+
+
+def test_local_quote_expansion_leaves_partial_prefix_unspliced():
+    transcript = "Ieri io ho andato al mare."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "ho andato al mare", "better": "Ieri sono andato al mare.",
+         "why": "Andare takes essere in the compound past."}])
+    rubric = {"recurring_grammar_errors": [{"category": "auxiliary_choice",
+                                             "examples": ["ho andato al mare"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert [(fix.you_said, fix.better) for fix in compact.fixes] == [
+        ("ho andato al mare", "Ieri sono andato al mare.")]
+
+
+def test_local_quote_expansion_deduplicates_suffix_with_changed_punctuation():
+    transcript = "I goes to Rome, then I leave."
+    data = payload()
+    data["fixes"] = [{"you_said": "I goes to Rome", "better": "I go to Rome then I leave.",
+                      "why": "Use go with I."}]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_present",
+                                             "examples": ["I goes to Rome"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert [(fix.you_said, fix.better) for fix in compact.fixes] == [
+        ("I goes to Rome, then I leave.", "I go to Rome then I leave.")]
+
+
 @pytest.mark.parametrize("provider", ["ollama", "openrouter"])
 def test_false_avere_object_agreement_drops_only_the_wrong_fix(provider):
     transcript = "Ho mangiato la pizza. Ieri ho uscito con gli amici."

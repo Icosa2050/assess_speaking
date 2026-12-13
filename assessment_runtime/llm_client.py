@@ -709,18 +709,27 @@ def _expand_targeted_fix(fix: CompactFix, transcript: str) -> CompactFix:
         return fix
     before = transcript[sentence_start:match.start()].lstrip()
     after = transcript[match.end():sentence_end].rstrip()
-    normalized_replacement = normalize_evidence(replacement)
+    def words(value: str) -> list[str]:
+        return re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(value))
+
+    replacement_words = words(replacement)
     if before:
-        normalized_before = normalize_evidence(before)
-        if normalized_replacement.startswith(normalized_before + " "):
+        before_words = words(before)
+        if replacement_words[:len(before_words)] == before_words:
             before = ""
+        elif before_words and replacement_words[:1] == before_words[:1]:
+            return fix  # The model included only part of the source prefix.
     after_words = after.strip(" .!?")
     if after_words:
-        normalized_after = normalize_evidence(after_words)
-        if normalized_replacement.endswith(" " + normalized_after):
+        after_tokens = words(after_words)
+        if not after_tokens or replacement_words[-len(after_tokens):] == after_tokens:
             after = ""
-        elif contains_example(replacement, after_words):
+        elif any(replacement_words[i:i + len(after_tokens)] == after_tokens
+                 for i in range(len(replacement_words) - len(after_tokens) + 1)):
             return fix
+        elif any(replacement_words[-count:] == after_tokens[:count]
+                 for count in range(1, min(len(replacement_words), len(after_tokens)) + 1)):
+            return fix  # The model included only part of the source suffix.
     # A clause quoted from mid-sentence may be capitalized by the model as a
     # standalone answer. Restore the source casing when splicing it back.
     if before and fix.you_said.lstrip()[:1].islower() and replacement[:1].isupper():
