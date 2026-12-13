@@ -584,15 +584,15 @@ def _unsupported_coaching_fix(fix: CompactFix, rubric: dict[str, Any],
             and re.search(r"\bsenza\s+\w+", fix.you_said, re.IGNORECASE)
             and re.search(r"\bsenza\s+aver\s+\w+", fix.better, re.IGNORECASE)):
         return True
-    for issue in rubric.get("recurring_grammar_errors") or []:
-        if not any(contains_example(fix.you_said, example) or contains_example(example, fix.you_said)
-                   for example in issue.get("examples") or []):
-            continue
-        category = issue.get("category")
-        if category == "auxiliary_choice" and practice_language == "it":
-            if re.search(r"\b(?:siamo|siete)\s+\w+(?:at|ut|it)[oa]\b",
-                         fix.better, re.IGNORECASE):
-                return True
+    if practice_language == "it":
+        token = r"\w+(?:['’]\w+)?"
+        said = re.findall(token, normalize_evidence(fix.you_said))
+        better = re.findall(token, normalize_evidence(fix.better))
+        if len(said) == len(better):
+            for index, (old, new) in enumerate(zip(said[:-1], better[:-1])):
+                if (old in {"abbiamo", "avete"} and new in {"siamo", "siete"}
+                        and re.fullmatch(r"\w+(?:at|ut|it)[oa]", better[index + 1])):
+                    return True
     return False
 
 

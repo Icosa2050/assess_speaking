@@ -324,6 +324,8 @@ def _false_avere_participle_agreement(fix) -> bool:
             continue
         auxiliary = said[index - 1]
         if auxiliary in auxiliaries:
+            if better[index - 1] in {"sono", "sei", "è", "siamo", "siete"}:
+                continue  # The edit changed avere to essere, which requires agreement.
             if index < 2 or said[index - 2] not in clitics:
                 return True
         elif re.fullmatch(r"l['’](?:ho|hai|ha|abbiamo|avete|hanno)", auxiliary):
