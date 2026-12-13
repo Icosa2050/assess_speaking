@@ -203,6 +203,9 @@ export interface WhisperModelStatusResponse {
   cached_path: string;
   recommended: boolean;
   recommendation_reason: string;
+  disk_available_bytes?: number | null;
+  disk_download_bytes?: number;
+  disk_required_bytes?: number;
   /** Background download job; absent until a download has been started in this backend session. */
   download?: WhisperModelDownloadState | null;
 }

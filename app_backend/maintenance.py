@@ -4,11 +4,13 @@ from datetime import UTC, datetime, timedelta
 from contextlib import nullcontext
 import json
 import logging
+import os
 from pathlib import Path
 import re
 
 from app_backend.config import (
     BACKEND_LOG_FILENAME,
+    BACKEND_LOG_MAX_BYTES,
     DEFAULT_JOB_METADATA_RETENTION_DAYS,
     DEFAULT_SUPPORT_BUNDLE_RETENTION_HOURS,
     BackendRuntimeConfig,
@@ -82,16 +84,42 @@ def expired_support_bundle_candidates(
 
 def prunable_log_files(runtime_config: BackendRuntimeConfig) -> list[Path]:
     active_log = runtime_config.log_file.resolve()
+    # The desktop shell keeps this file open as the backend's stdout/stderr.
+    active_startup_log = runtime_config.app_data.logs_dir / "desktop-startup.log"
     candidates: list[Path] = []
     for path in _iter_files(runtime_config.app_data.logs_dir):
         try:
             resolved = path.resolve()
         except OSError:
             resolved = path
-        if resolved == active_log:
+        if resolved == active_log or (path == active_startup_log and not path.is_symlink()):
             continue
         candidates.append(path)
     return sorted(candidates)
+
+
+def _limit_active_startup_log(runtime_config: BackendRuntimeConfig, *, dry_run: bool) -> tuple[int, list[str]]:
+    startup_log = runtime_config.app_data.logs_dir / "desktop-startup.log"
+    if startup_log.is_symlink():
+        return 0, []
+    try:
+        size_bytes = startup_log.stat().st_size
+    except FileNotFoundError:
+        return 0, []
+    except OSError:
+        logger.warning("Could not inspect desktop startup log.", exc_info=True)
+        return 0, ["Could not inspect desktop startup log."]
+    if size_bytes <= BACKEND_LOG_MAX_BYTES:
+        return 0, []
+    if dry_run:
+        return size_bytes, []
+    try:
+        # Truncation keeps the shell's open append descriptor on the same file.
+        os.truncate(startup_log, 0)
+    except OSError:
+        logger.warning("Could not limit desktop startup log.", exc_info=True)
+        return 0, ["Could not limit desktop startup log."]
+    return size_bytes, []
 
 
 def orphaned_job_staging_candidates(runtime_config: BackendRuntimeConfig, *, now: datetime | None = None) -> list[Path]:
@@ -270,6 +298,10 @@ def execute_cleanup(
     with guard, (locked_file(runtime_config.app_data.uploads_dir / ".upload-requests.lock") if prune_jobs else nullcontext()):
         candidates = cleanup_candidates(runtime_config, target, now=now)
         deleted_file_count, freed_bytes, warnings = _delete_candidates(candidates, dry_run=dry_run)
+        if target in {CleanupTarget.LOGS, CleanupTarget.ALL_SAFE}:
+            limited_bytes, limit_warnings = _limit_active_startup_log(runtime_config, dry_run=dry_run)
+            freed_bytes += limited_bytes
+            warnings.extend(limit_warnings)
         if prune_jobs:
             # Re-read after successful deletion: failed metadata deletes must
             # still protect their checkpoints. Preview excludes planned deletes.

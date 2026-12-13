@@ -325,6 +325,7 @@
     "whisper_download_failed": "Le téléchargement du modèle vocal a échoué. Vérifie ta connexion et réessaie.",
     "whisper_disk_space_error": "Espace disque insuffisant pour le modèle vocal. Libère de l’espace, puis réessaie.",
     "whisper_download_progress": "Téléchargement : {percent} % ({downloaded} sur {total}).",
+    "whisper_disk_preflight": "Espace disque : {available} libres ; le téléchargement de {download} nécessite {required} libres avec réserve.",
     "whisper_download_preparing": "Préparation du téléchargement…",
     "whisper_downloading": "Téléchargement du modèle vocal en cours…",
     "whisper_download_progress_label": "Progression du téléchargement du modèle Whisper",

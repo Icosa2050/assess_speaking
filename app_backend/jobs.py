@@ -722,6 +722,7 @@ class JobManager:
                     child.close()
             raise
         self._processes[assessment_id] = process
+        logger.info("Assessment queued: %s", assessment_id)
         if child is not None:
             try:
                 child.close()
@@ -839,6 +840,7 @@ class JobManager:
                 detail=f"Assessment worker exited unexpectedly with code {process.exitcode}.",
             ).model_dump()
             _write_json(_job_file(self._config.jobs_dir, assessment_id), payload)
+        logger.info("Assessment finished: %s status=%s", assessment_id, payload.get("status"))
         self._processes.pop(assessment_id, None)
         return payload
 

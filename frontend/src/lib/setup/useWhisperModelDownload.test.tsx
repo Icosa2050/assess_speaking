@@ -8,6 +8,7 @@ import type { WhisperModelDownloadState, WhisperModelStatusResponse } from "@/li
 import { createQueryClient, queryKeys } from "@/lib/query/queryClient";
 import {
   deriveWhisperDownloadView,
+  displayWhisperCachePath,
   formatDownloadBytes,
   resetTrackedWhisperDownloads,
   useWhisperDownloadCompletion,
@@ -127,6 +128,11 @@ describe("formatDownloadBytes", () => {
   });
 });
 
+it("keeps the home directory private in the displayed cache path", () => {
+  expect(displayWhisperCachePath("/Users/private-user/Library/Caches/Vostavo/whisper/snapshot"))
+    .toBe("~/Library/Caches/Vostavo/whisper/snapshot");
+});
+
 describe("useWhisperModelDownload", () => {
   beforeEach(() => {
     mockedGetStatus.mockReset();
@@ -169,6 +175,24 @@ describe("useWhisperModelDownload", () => {
     const pollsAfterCompletion = mockedGetStatus.mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(mockedGetStatus.mock.calls.length).toBe(pollsAfterCompletion);
+  });
+
+  it("refreshes readiness when a cached model returns without a download job", async () => {
+    mockedGetStatus.mockResolvedValue(modelStatus());
+    mockedPostDownload.mockResolvedValue(modelStatus({ cached: true, cached_path: "/cache/large-v3-turbo" }));
+    const { result, invalidateSpy } = renderDownloadHook();
+    await waitFor(() => expect(result.current.statusQuery.isSuccess).toBe(true));
+    await act(() => result.current.start());
+    expect(result.current.view.phase).toBe("ready");
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness });
+  });
+
+  it("refreshes readiness when the first status response is already complete", async () => {
+    mockedGetStatus.mockResolvedValue(modelStatus({ cached: true, cached_path: "/cache/large-v3-turbo",
+      download: download({ status: "completed", progress: 1 }) }));
+    const { result, invalidateSpy } = renderDownloadHook();
+    await waitFor(() => expect(result.current.view.phase).toBe("ready"));
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness }));
   });
 
   it("keeps polling a download that finishes after the old fetch timeout", async () => {

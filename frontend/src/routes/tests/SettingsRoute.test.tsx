@@ -220,7 +220,8 @@ describe("Settings route", () => {
     let attempt = 0;
     let server: "idle" | "running" | "failed" | "done" = "idle";
     let finishRunningJob = false;
-    const base = { model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", recommended: true, recommendation_reason: "" };
+    const base = { model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", recommended: true, recommendation_reason: "",
+      disk_available_bytes: 10_000_000_000, disk_download_bytes: 1_622_000_000, disk_required_bytes: 2_134_000_000 };
     const job = (status: "running" | "failed" | "completed") => ({
       status, stage: status === "running" ? "downloading" : status, downloaded_bytes: 400_000_000, total_bytes: 800_000_000,
       completed_files: 1, total_files: 4, progress: status === "completed" ? 1 : 0.5,
@@ -229,7 +230,7 @@ describe("Settings route", () => {
     });
     const currentStatus = () => {
       if (server === "running" && finishRunningJob) server = attempt === 1 ? "failed" : "done";
-      if (server === "done") return { ...base, cached: true, cached_path: "/tmp/whisper/large-v3-turbo", download: job("completed") };
+      if (server === "done") return { ...base, cached: true, cached_path: "/Users/tester/Library/Caches/Vostavo/whisper/snapshot", download: job("completed") };
       if (server === "running") return { ...base, cached: true, cached_path: "/tmp/whisper/partial", download: job("running") };
       return { ...base, cached: false, cached_path: "", download: server === "idle" ? null : job(server) };
     };
@@ -243,6 +244,7 @@ describe("Settings route", () => {
 
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     expect(await screen.findByText("The speech model needs a one-time 1.6 GB download.")).toBeVisible();
+    expect(await screen.findByText(/Disk space: 10 GB free; 1.6 GB download needs 2.1 GB free/)).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "Whisper model" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Download speech model (1.6 GB)" }));
 
@@ -261,8 +263,9 @@ describe("Settings route", () => {
     fireEvent.click(retry);
     await screen.findByRole("progressbar", { name: "Whisper model download progress" });
     finishRunningJob = true;
-    expect(await screen.findByText("Whisper model is ready at /tmp/whisper/large-v3-turbo.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Download speech model (1.6 GB)" })).toBeEnabled();
+    expect(await screen.findByText("Whisper model is ready at ~/Library/Caches/Vostavo/whisper/snapshot.")).toBeVisible();
+    expect(screen.queryByText(/tester/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download speech model (1.6 GB)" })).toBeDisabled();
     expect(mockedPostWhisperModelDownload).toHaveBeenCalledTimes(2);
     expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("large-v3-turbo");
   });

@@ -325,6 +325,7 @@
     "whisper_download_failed": "Der Download des Sprachmodells ist fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
     "whisper_disk_space_error": "Nicht genug freier Speicherplatz für das Sprachmodell. Gib Speicherplatz frei und versuche es erneut.",
     "whisper_download_progress": "Download läuft: {percent} % ({downloaded} von {total}).",
+    "whisper_disk_preflight": "Speicherplatz: {available} frei; für den Download von {download} werden mit Reserve {required} benötigt.",
     "whisper_download_preparing": "Download wird vorbereitet …",
     "whisper_downloading": "Sprachmodell wird heruntergeladen …",
     "whisper_download_progress_label": "Fortschritt des Whisper-Modell-Downloads",

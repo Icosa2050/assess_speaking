@@ -325,6 +325,7 @@
     "whisper_download_failed": "No se pudo descargar el modelo de voz. Comprueba la conexión y vuelve a intentarlo.",
     "whisper_disk_space_error": "No hay suficiente espacio libre para el modelo de voz. Libera espacio y vuelve a intentarlo.",
     "whisper_download_progress": "Descargando: {percent} % ({downloaded} de {total}).",
+    "whisper_disk_preflight": "Espacio en disco: {available} libres; la descarga de {download} necesita {required} libres con reserva.",
     "whisper_download_preparing": "Preparando la descarga…",
     "whisper_downloading": "Descarga del modelo de voz en curso…",
     "whisper_download_progress_label": "Progreso de la descarga del modelo Whisper",
