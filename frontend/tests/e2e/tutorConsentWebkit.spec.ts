@@ -1,13 +1,25 @@
-import { backend, injectDraftBridge } from "../draftRecoveryFixture";
+import { backend, injectDraftBridge, type Requests } from "../draftRecoveryFixture";
 import { expect, test } from "../fixtures";
 import { testWav } from "../testAudio";
 
 test.use({ browserName: "webkit", launchOptions: {} });
 
-test("WebKit asks before the first cloud Tutor upload and shows both model choices", async ({ page }) => {
-  const requests = { uploads: 0, assessments: 0, assessmentBodies: [] as Record<string, unknown>[] };
+test("WebKit asks before cloud Tutor upload and preserves consented retry", async ({ page }) => {
+  const requests: Requests & { assessmentBodies: Record<string, unknown>[] } = {
+    uploads: 0, assessments: 0, assessmentBodies: [],
+  };
   await injectDraftBridge(page);
   await backend(page, requests);
+  await page.route("**/v1/assessments/assessment-1/cancel", route => {
+    requests.assessmentStatus = "cancelled";
+    return route.fulfill({ json: { assessment_id: "assessment-1", status: "cancelled", phase: "cancelled",
+      progress: 0, error: null, report_path: null, payload: null, summary: null } });
+  });
+  await page.route("**/v1/assessments/assessment-1", route => route.fulfill({ json: {
+    assessment_id: "assessment-1", status: requests.assessmentStatus || "queued",
+    phase: requests.assessmentStatus || "queued", progress: 0,
+    error: null, report_path: null, payload: null, summary: null,
+  } }));
   await page.route("**/v1/runtime", route => route.fulfill({ json: {
     configured: true, provider: "openrouter", model: "google/gemini-3.8-flash",
     base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: true,
@@ -57,4 +69,15 @@ test("WebKit asks before the first cloud Tutor upload and shows both model choic
   await expect.poll(() => requests.assessments).toBe(1);
   expect(requests.uploads).toBe(1);
   expect(requests.assessmentBodies[0]).toMatchObject({ cloud_feedback_consent: true });
+
+  await page.getByTestId("speak.cancel_assessment").click();
+  await expect(page.getByTestId("speak.retry_assessment")).toBeEnabled();
+  await page.evaluate(() => localStorage.removeItem(`vostavo.tutor.cloud-consent.v1:${"a".repeat(64)}`));
+  await page.getByTestId("speak.retry_assessment").click();
+  await expect(consent).toBeVisible();
+  expect(requests.assessments).toBe(1);
+  await consent.getByRole("button", { name: "Agree and get Tutor feedback" }).click();
+  await expect.poll(() => requests.assessments).toBe(2);
+  expect(requests.assessmentBodies[1]).toMatchObject({ resume_assessment_id: "assessment-1", cloud_feedback_consent: true });
+  expect(requests.uploads).toBe(1);
 });

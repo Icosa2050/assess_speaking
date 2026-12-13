@@ -52,6 +52,35 @@ def extract_json(text):
     return json.loads(m.group(0))
 
 
+def validate_scores(scores, labels, case):
+    if not isinstance(scores, dict) or set(scores) != set(labels):
+        raise ValueError("Judge response must score every anonymous output")
+    error_ids = {error["id"] for error in case["key"]}
+    for label in labels:
+        score = scores[label]
+        if not isinstance(score, dict) or not {
+            "errors", "wrong_claims", "needless_edits", "extra_valid", "asr_artifact_blamed",
+            "actionability", "level_fit", "verbatim",
+        } <= set(score):
+            raise ValueError(f"Incomplete judge score for {label}")
+        if not isinstance(score["errors"], dict) or set(score["errors"]) != error_ids:
+            raise ValueError(f"Missing keyed error scores for {label}")
+        for error_score in score["errors"].values():
+            if not isinstance(error_score, dict) or not {"found", "correction_ok", "explanation"} <= set(error_score):
+                raise ValueError(f"Incomplete keyed error score for {label}")
+            if type(error_score["found"]) is not bool or type(error_score["correction_ok"]) is not bool or error_score["explanation"] not in {"right", "vague", "wrong", "none"}:
+                raise ValueError(f"Invalid keyed error score for {label}")
+        if not isinstance(score["wrong_claims"], list) or not all(isinstance(claim, str) for claim in score["wrong_claims"]):
+            raise ValueError(f"Invalid false claims for {label}")
+        if any(type(score[field]) is not int or score[field] < 0 for field in ("needless_edits", "extra_valid")):
+            raise ValueError(f"Invalid edit counts for {label}")
+        if type(score["asr_artifact_blamed"]) is not bool or score["actionability"] not in (0, 1, 2) or score["level_fit"] not in (0, 1, 2):
+            raise ValueError(f"Invalid overall judge score for {label}")
+        verbatim = score["verbatim"]
+        if verbatim is not None and (not isinstance(verbatim, dict) or set(verbatim) != error_ids or not all(type(value) is bool for value in verbatim.values())):
+            raise ValueError(f"Invalid verbatim scores for {label}")
+
+
 def main():
     judge, out_path, runs_dir, *corpora = sys.argv[1:]
     backend, model = judge.split(":", 1)
@@ -100,6 +129,7 @@ def main():
             try:
                 text, usage = chat(backend, model, prompt)
                 scores = extract_json(text)["scores"]
+                validate_scores(scores, labels, c)
                 return {"case": cid, "run": run, "judge": judge,
                         "labels": {lab: r["arm"] for lab, r in labels.items()}, "scores": scores, "usage": usage,
                         "input_hash": input_hash}

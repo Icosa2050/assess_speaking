@@ -9,6 +9,13 @@ from benchmarks.feedback_quality import judge
 from benchmarks.feedback_quality.identity import judge_input_hash
 
 
+def complete_score(found=True):
+    return {"errors": {"e1": {"found": found, "correction_ok": found,
+                                 "explanation": "right" if found else "none"}},
+            "wrong_claims": [], "needless_edits": 0, "extra_valid": 0,
+            "asr_artifact_blamed": False, "actionability": 2, "level_fit": 2, "verbatim": None}
+
+
 def test_judge_retries_failed_record_and_uses_latest_harness_attempt(tmp_path, monkeypatch):
     arm = "vostavo:tutor:openrouter:google/gemini-3.8-flash"
     corpus = tmp_path / "corpus.json"
@@ -28,9 +35,7 @@ def test_judge_retries_failed_record_and_uses_latest_harness_attempt(tmp_path, m
 
     def fake_chat(_backend, _model, prompt):
         prompts.append(prompt)
-        return json.dumps({"scores": {"S01": {"errors": {"e1": {
-            "found": True, "correction_ok": True, "explanation": "right",
-        }}}}}), {}
+        return json.dumps({"scores": {"S01": complete_score()}}), {}
 
     monkeypatch.setattr(judge, "chat", fake_chat)
     monkeypatch.setattr(sys, "argv", ["judge.py", "claude:opus", str(judged), str(runs), str(corpus)])
@@ -61,10 +66,8 @@ def test_changed_harness_output_invalidates_old_judgment_and_score(tmp_path, mon
     old = {"arm": arm, "case": "case", "run": 1, "output": "[No AI feedback]", "latency_s": 0}
     new = {**old, "output": "I goes -> I go: with I, use go."}
     output_path.write_text(json.dumps(old) + "\n" + json.dumps(new) + "\n")
-    old_score = {"errors": {"e1": {"found": False, "correction_ok": False, "explanation": "none"}},
-                 "wrong_claims": ["stale claim"], "asr_artifact_blamed": False}
-    new_score = {"errors": {"e1": {"found": True, "correction_ok": True, "explanation": "right"}},
-                 "wrong_claims": [], "asr_artifact_blamed": False}
+    old_score = {**complete_score(False), "wrong_claims": ["stale claim"]}
+    new_score = complete_score()
     judged = tmp_path / "judge.jsonl"
     stale = {"case": "case", "run": 1, "judge": "claude:opus", "labels": {"S01": arm},
              "scores": {"S01": old_score}, "input_hash": judge_input_hash(case, [old])}
@@ -98,3 +101,41 @@ def test_changed_harness_output_invalidates_old_judgment_and_score(tmp_path, mon
     assert gate["fully_correct_of_found"] == 1
     assert gate["false_claims_per_session"] == 0
     assert gate["checks"]["all sessions have two blind judges"] is False  # only one run in this fixture
+
+
+def test_judge_retries_when_an_anonymous_label_is_missing(tmp_path, monkeypatch):
+    case = {"id": "case", "language": "en", "transcript": "I goes home.", "traps": [],
+            "key": [{"id": "e1", "spoken": "I goes", "expected": "I go", "rule": "I takes go",
+                     "in_transcript": True, "note": ""}]}
+    corpus = tmp_path / "corpus.json"
+    corpus.write_text(json.dumps([case]))
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    (runs / "arms.jsonl").write_text("\n".join(json.dumps({
+        "arm": arm, "case": "case", "run": 1, "output": arm,
+    }) for arm in ("arm:a", "arm:b")) + "\n")
+    judged = tmp_path / "judge.jsonl"
+    incomplete = {"scores": {"S01": complete_score()}}
+    replies = iter([incomplete, incomplete, incomplete,
+                    {"scores": {"S01": complete_score(), "S02": complete_score()}}])
+    calls = []
+
+    def fake_chat(_backend, _model, prompt):
+        calls.append(prompt)
+        return json.dumps(next(replies)), {}
+
+    monkeypatch.setattr(judge, "chat", fake_chat)
+    monkeypatch.setattr(sys, "argv", ["judge.py", "claude:opus", str(judged), str(runs), str(corpus)])
+    monkeypatch.delenv("ARM_INCLUDE", raising=False)
+    monkeypatch.delenv("ARM_EXCLUDE", raising=False)
+    judge.main()
+    records = [json.loads(line) for line in judged.read_text().splitlines()]
+    assert len(calls) == 3
+    assert len(records) == 1
+    assert "error" in records[0] and "scores" not in records[0]
+    judge.main()
+    records = [json.loads(line) for line in judged.read_text().splitlines()]
+    assert len(calls) == 4
+    assert set(records[1]["scores"]) == {"S01", "S02"}
+    judge.main()
+    assert len(calls) == 4

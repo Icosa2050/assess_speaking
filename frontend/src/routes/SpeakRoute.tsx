@@ -268,6 +268,7 @@ export const SpeakRoute = () => {
   const [cancelError, setCancelError] = useState("");
   const [retryError, setRetryError] = useState("");
   const [cloudConsentPending, setCloudConsentPending] = useState(false);
+  const cloudConsentResumeId = useRef<string | undefined>(undefined);
   const [retryResponseUnknown, setRetryResponseUnknown] = useState(false);
   const [pollError, setPollError] = useState("");
   const uploadController = useRef<AbortController | null>(null);
@@ -719,9 +720,11 @@ export const SpeakRoute = () => {
     let rememberedConsent = false;
     try { rememberedConsent = window.localStorage.getItem(consentKey) === "yes"; } catch { /* private storage may be unavailable */ }
     if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
+      cloudConsentResumeId.current = resumeAssessmentId;
       setCloudConsentPending(true);
       return;
     }
+    cloudConsentResumeId.current = undefined;
     setCloudConsentPending(false);
 
     let uploadAttempted = false;
@@ -1368,9 +1371,9 @@ export const SpeakRoute = () => {
                   if (!route?.available) return;
                   const key = cloudConsentKey(route);
                   try { window.localStorage.setItem(key, "yes"); } catch { /* consent still applies to this submission */ }
-                  void handleSubmit(undefined, true);
+                  void handleSubmit(cloudConsentResumeId.current, true);
                 }}>{translate("tutor.consent_confirm")}</Button>
-                <Button onClick={() => setCloudConsentPending(false)}>{translate("tutor.consent_cancel")}</Button>
+                <Button onClick={() => { cloudConsentResumeId.current = undefined; setCloudConsentPending(false); }}>{translate("tutor.consent_cancel")}</Button>
               </div>
             </Card>
           )}

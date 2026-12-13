@@ -13,6 +13,7 @@ import { DraftStoreError } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
+import { cloudConsentKey } from "@/lib/setup/sharing";
 
 vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/setup/audioCapture")>();
@@ -1451,6 +1452,40 @@ describe("Speak route", () => {
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(2));
     expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({ resume_assessment_id: "asmt-1", audio_id: "audio-1" });
     expect(mockedCreateAssessment.mock.calls[1][0].request_id).not.toBe(mockedCreateAssessment.mock.calls[0][0].request_id);
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a saved assessment retry target through fresh cloud consent", async () => {
+    const route = { version: 1, available: true, fingerprint: "f".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "cloud",
+        host: "openrouter.ai", local: false, mode: "paid" }, fallback: null } as const;
+    window.localStorage.removeItem(cloudConsentKey(route));
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
+    mockedCreateAssessment.mockResolvedValueOnce({ assessment_id: "asmt-1", status: "queued" })
+      .mockResolvedValueOnce({ assessment_id: "asmt-2", status: "queued" });
+    const saved = savedDraftFixture("bern");
+    const adapter = draftAdapterFixture([saved]);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    fireEvent.click(await screen.findByRole("button", { name: "Agree and get Tutor feedback" }));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(adapter.markSubmission).toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId("speak.cancel_assessment"));
+    await screen.findByTestId("speak.retry_assessment");
+    window.localStorage.removeItem(cloudConsentKey(route));
+    vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-1", status: "cancelled", report_id: null });
+
+    fireEvent.click(screen.getByTestId("speak.retry_assessment"));
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toBeVisible();
+    expect(mockedCreateAssessment).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(2));
+    expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({
+      resume_assessment_id: "asmt-1", cloud_feedback_consent: true,
+    });
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
   });
 
