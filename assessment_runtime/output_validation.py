@@ -330,6 +330,8 @@ def _introduced_infinitive_clitic(fix) -> bool:
     replacement = Counter(match.group().casefold()
                           for match in _ITALIAN_INFINITIVE_WITH_CLITIC.finditer(fix.better))
     return any(count > source[token] for token, count in replacement.items())
+
+
 _ITALIAN_IN_OVER_NELLA_CLAIM = re.compile(
     r"\buses?\s+['‘\"“]?in['’\"”]?\s+instead\s+of\s+['‘\"“]?nella\b|"
     r"\b(?:place names?|locations?)\b[^.!?]{0,55}\b(?:omit|drop|avoid)\s+(?:the\s+)?articles?\b",
@@ -361,6 +363,9 @@ _EN_COMPLETED_TIME_CUE = re.compile(
 )
 _EN_NEVER_PERFECT_AUXILIARY = re.compile(
     r"\bnever\s+(?:have|has)\s+([a-z]+)\b", re.IGNORECASE,
+)
+_EN_PAST_PERFECT_AUXILIARY = re.compile(
+    r"\bhad\s+(?:never\s+)?([a-z]+)\b", re.IGNORECASE,
 )
 _EN_IRREGULAR_PARTICIPLES = {
     "been", "begun", "bought", "brought", "built", "caught", "chosen",
@@ -537,12 +542,10 @@ def _edited_avere_participle(fix) -> bool:
     return False
 
 
-def _never_have_participle(text: str) -> bool:
-    return any(
-        (form := match.group(1).casefold()).endswith(("ed", "en"))
-        or form in _EN_IRREGULAR_PARTICIPLES
-        for match in _EN_NEVER_PERFECT_AUXILIARY.finditer(text)
-    )
+def _perfect_participles(text: str, pattern: re.Pattern[str]) -> set[str]:
+    forms = (match.group(1).casefold() for match in pattern.finditer(text))
+    return {form for form in forms
+            if form.endswith(("ed", "en")) or form in _EN_IRREGULAR_PARTICIPLES}
 
 
 def _false_italian_rule_claim(fix) -> bool:
@@ -635,9 +638,12 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         if any(match.group(1).casefold() not in new_forms
                for match in _PAST_FORM_CLAIM.finditer(fix.why)):
             raise SchemaValidationError(f"fixes[{index}].why: past-form claim mismatches the edit")
-    if (practice_language == "en"
-            and _never_have_participle(fix.you_said)
+    source_perfect = (_perfect_participles(fix.you_said, _EN_NEVER_PERFECT_AUXILIARY)
+                      if practice_language == "en" else set())
+    if (source_perfect
             and not re.search(r"\b(?:have|has)\b", fix.better, re.IGNORECASE)
+            and not (source_perfect & _perfect_participles(
+                fix.better, _EN_PAST_PERFECT_AUXILIARY))
             and not _EN_COMPLETED_TIME_CUE.search(fix.you_said)):
         raise SchemaValidationError(f"fixes[{index}].better: needless present-perfect shift")
     if (practice_language == "it" and re.search(

@@ -1150,6 +1150,36 @@ def test_never_present_perfect_keeps_its_aspect_without_past_time_cue(provider):
 
 
 @pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_past_perfect_repair_retains_perfect_aspect(provider):
+    said = "Until I moved there, I never have seen snow"
+    better = "Until I moved there, I had never seen snow."
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": better,
+                      "why": "Use the past perfect for an experience before the move."}]
+    rubric = {"recurring_grammar_errors": [{"category": "tense_consistency", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == [better]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_unrelated_past_perfect_does_not_excuse_aspect_shift(provider):
+    said = "I never have seen snow, but she had written about it"
+    data = payload()
+    data["fixes"] = [{"you_said": said,
+                      "better": "I never saw snow, but she had written about it.",
+                      "why": "Use simple past for the experience."}]
+    rubric = {"recurring_grammar_errors": [{"category": "tense_consistency", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert compact.fixes == []
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
 def test_explicit_past_cue_allows_simple_past_after_never(provider):
     said = "Yesterday I never have seen the courtyard"
     data = payload()
