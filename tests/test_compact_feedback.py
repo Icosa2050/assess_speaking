@@ -1175,6 +1175,11 @@ def test_essere_switch_allows_subject_agreement_explanation(provider):
     ("La storia che avevo dimenticato", "La storia che ero stato a dimenticare.",
      "The auxiliary avere requires the past participle to agree with the subject.",
      "tense_consistency"),
+    ("Nella piazza c'era tante persone", "In quella piazza c'erano tante persone.",
+     "In replaces nella for location inside, and c'erano agrees with persone.",
+     "number_agreement"),
+    ("Abbiamo comprato due gelato", "Abbiamo comprato due gelati.",
+     "The adjective 'gelati' must agree in number with due.", "number_agreement"),
 ])
 def test_real_model_false_italian_rule_is_filtered(provider, said, better, why, category):
     data = payload()

@@ -330,6 +330,12 @@ _ITALIAN_PIACERE_WITH_INFINITIVE = re.compile(
     r"\b(è|sono|sei|siamo|siete)\s+(piaciut[oaie])\s+"
     r"[a-zà-ÿ]+(?:are|ere|ire)\b", re.IGNORECASE,
 )
+_ITALIAN_NELLA_TO_DEMONSTRATIVE = re.compile(
+    r"\b(nel|nello|nella|nei|negli|nelle)\s+([a-zà-ÿ]\w*)\b", re.IGNORECASE,
+)
+_ITALIAN_ADJECTIVE_LABEL = re.compile(
+    r"\badjective\s+['‘\"“`]([a-zà-ÿ]+)['’\"”`]", re.IGNORECASE,
+)
 _ITALIAN_AVERE_FORMS = {
     "ho", "hai", "ha", "abbiamo", "avete", "hanno", "avevo", "avevi",
     "aveva", "avevamo", "avevate", "avevano",
@@ -553,6 +559,25 @@ def _false_italian_rule_claim(fix) -> bool:
             if re.search(r"\bin\s+" + re.escape(match.group(1)) + r"\b",
                          fix.better, re.IGNORECASE):
                 return True  # Both forms can be valid before a common place noun.
+
+
+def _false_italian_word_class_or_article_edit(fix) -> bool:
+    for match in _ITALIAN_NELLA_TO_DEMONSTRATIVE.finditer(fix.you_said):
+        noun = match.group(2)
+        if re.search(r"\bin\s+(?:quel|quello|quella|quei|quegli|quelle)\s+"
+                     + re.escape(noun) + r"\b", fix.better, re.IGNORECASE):
+            return True  # Adding a demonstrative changes the learner's meaning.
+    for match in _ITALIAN_ADJECTIVE_LABEL.finditer(fix.why):
+        form = match.group(1)
+        # A numeral followed by this changed word alone forms a noun phrase;
+        # it is not an adjective modifying a later noun.
+        phrase = re.search(r"\b(?:due|tre|quattro|cinque|sei|sette|otto|nove|dieci|"
+                           r"venti|trenta|cento|mille)\s+" + re.escape(form)
+                           + r"\b(?=\s*(?:$|[.,;!?]|e\b|ma\b|poi\b))",
+                           fix.better, re.IGNORECASE)
+        if phrase:
+            return True
+    return False
     return False
 
 
@@ -612,6 +637,8 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         raise SchemaValidationError(f"fixes[{index}].why: applies an English suffix rule to Italian")
     if practice_language == "it" and _false_avere_participle_agreement(fix):
         raise SchemaValidationError(f"fixes[{index}].better: false avere participle agreement")
+    if practice_language == "it" and _false_italian_word_class_or_article_edit(fix):
+        raise SchemaValidationError(f"fixes[{index}].why: unsupported Italian article or word-class claim")
     if practice_language == "it" and any(
             (match.group(1).casefold(), match.group(2).casefold()) != ("è", "piaciuto")
             for match in _ITALIAN_PIACERE_WITH_INFINITIVE.finditer(fix.better)):
