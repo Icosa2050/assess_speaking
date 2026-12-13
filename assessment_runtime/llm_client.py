@@ -850,6 +850,10 @@ def _expand_targeted_fix(fix: CompactFix, transcript: str) -> CompactFix:
             after = ""
         elif contains_example(replacement, after_words):
             return fix
+    # A clause quoted from mid-sentence may be capitalized by the model as a
+    # standalone answer. Restore the source casing when splicing it back.
+    if before and fix.you_said.lstrip()[:1].islower() and replacement[:1].isupper():
+        replacement = replacement[0].lower() + replacement[1:]
     corrected = (before + replacement + after).strip()
     if corrected[-1] not in ".!?":
         corrected += original[-1]

@@ -197,6 +197,15 @@ def test_targeted_fix_does_not_consume_first_character_of_next_sentence():
     assert expanded.better == "My sister bought a cake."
 
 
+def test_targeted_fix_restores_lowercase_when_spliced_after_comma():
+    fix = CompactFix("there was many people", "There were many people.",
+                     "Use were with plural people.")
+    expanded = llm_client._expand_targeted_fix(
+        fix, "When we arrived, there was many people on the beach.")
+    assert expanded.you_said == "When we arrived, there was many people on the beach."
+    assert expanded.better == "When we arrived, there were many people on the beach."
+
+
 @pytest.mark.parametrize("transcript,quote,better,expected", [
     ("Yesterday I goes to Rome.", "I goes to Rome", "Yesterday I go to Rome.",
      "Yesterday I go to Rome."),
