@@ -260,10 +260,12 @@ class BackendConfigTests(unittest.TestCase):
             active_log = config.log_file
             rotated_log = config.app_data.logs_dir / "backend.log.1"
             custom_log = config.app_data.logs_dir / "unexpected.log"
+            startup_log = config.app_data.logs_dir / "desktop-startup.log"
             active_log.parent.mkdir(parents=True, exist_ok=True)
             active_log.write_text("active", encoding="utf-8")
             rotated_log.write_text("rotated", encoding="utf-8")
             custom_log.write_text("custom", encoding="utf-8")
+            startup_log.write_text("active startup", encoding="utf-8")
 
             stale_job = config.jobs_dir / "stale.json"
             recent_job = config.jobs_dir / "recent.json"
@@ -308,6 +310,7 @@ class BackendConfigTests(unittest.TestCase):
             self.assertTrue(active_log.exists())
             self.assertFalse(rotated_log.exists())
             self.assertFalse(custom_log.exists())
+            self.assertEqual(startup_log.read_text(encoding="utf-8"), "active startup")
             self.assertTrue(report_file.exists())
             self.assertTrue(recording_file.exists())
             self.assertTrue(upload_file.exists())

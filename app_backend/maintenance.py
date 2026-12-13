@@ -82,13 +82,15 @@ def expired_support_bundle_candidates(
 
 def prunable_log_files(runtime_config: BackendRuntimeConfig) -> list[Path]:
     active_log = runtime_config.log_file.resolve()
+    # The desktop shell keeps this file open as the backend's stdout/stderr.
+    active_startup_log = (runtime_config.app_data.logs_dir / "desktop-startup.log").resolve()
     candidates: list[Path] = []
     for path in _iter_files(runtime_config.app_data.logs_dir):
         try:
             resolved = path.resolve()
         except OSError:
             resolved = path
-        if resolved == active_log:
+        if resolved in (active_log, active_startup_log):
             continue
         candidates.append(path)
     return sorted(candidates)
