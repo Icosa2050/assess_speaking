@@ -122,6 +122,7 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
     try {
       await bridge.launchLocalProviderApp("ollama");
       if (generation !== launchGeneration.current) return;
+      reportedProbe.current = null;
       setStartDeadline(Date.now() + 60_000);
       void probe.refetch();
     } catch {

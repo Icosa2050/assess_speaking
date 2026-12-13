@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
+import { queryKeys } from "@/lib/query/queryClient";
 import { LocalTutorAppHelp } from "./LocalTutorAppHelp";
 
 const translate = createTranslator("en");
@@ -130,6 +131,37 @@ describe("LocalTutorAppHelp", () => {
     await act(async () => finish(discovered(["qwen3.5:4b"])));
     expect(await screen.findByText("Ollama is running.")).toBeVisible();
     expect(onReady).toHaveBeenCalledWith(["qwen3.5:4b"], true);
+  });
+
+  it("completes launch recovery when discovery returns the same models as before the outage", async () => {
+    const sameDiscovery = discovered(["qwen3.5:4b"]);
+    let finishRestartedProbe: (value: ReturnType<typeof discovered>) => void = () => undefined;
+    const discover = vi.spyOn(apiClient, "postRuntimeSettingsTestConnection")
+      .mockResolvedValueOnce(sameDiscovery)
+      .mockRejectedValueOnce(new Error("Connection refused"))
+      .mockImplementationOnce(() => new Promise(resolve => { finishRestartedProbe = resolve; }));
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {
+      localProviderAppAvailable: vi.fn().mockResolvedValue(true),
+      launchLocalProviderApp: vi.fn().mockResolvedValue(undefined),
+    } });
+    const onReady = vi.fn();
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} onOllamaReady={onReady} />
+    </QueryClientProvider>);
+    expect(await screen.findByText("Ollama is running.")).toBeVisible();
+    expect(onReady).toHaveBeenCalledWith(["qwen3.5:4b"], false);
+
+    await act(async () => { await client.invalidateQueries({ queryKey: ["ollama-setup-probe", ollamaDraft.base_url] }); });
+    fireEvent.click(await screen.findByRole("button", { name: "Start Ollama" }));
+    expect(await screen.findByText("Starting Ollama…")).toBeVisible();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await act(async () => finishRestartedProbe(sameDiscovery));
+
+    expect(await screen.findByText("Ollama is running.")).toBeVisible();
+    expect(onReady).toHaveBeenLastCalledWith(["qwen3.5:4b"], true);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.readiness });
+    expect(discover).toHaveBeenCalledTimes(3);
   });
 
   it("holds download links while the installed-app check is pending", async () => {
