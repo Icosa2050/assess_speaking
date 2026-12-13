@@ -719,6 +719,21 @@ def test_local_ollama_expands_partial_phrase_into_supported_sentence():
     assert [fix.better for fix in compact.fixes] == ["I go to Rome and I visit a museum."]
 
 
+def test_local_quote_expansion_keeps_decimal_quantity():
+    transcript = "I bought 2.5 kilo of rice. Then I left."
+    data = payload()
+    data["fixes"] = [{"you_said": "kilo of rice", "better": "kilos of rice.",
+                      "why": "Use plural kilos after the amount 2.5."}]
+    rubric = {"recurring_grammar_errors": [{"category": "number_agreement",
+                                             "examples": ["kilo of rice"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert [(fix.you_said, fix.better) for fix in compact.fixes] == [
+        ("I bought 2.5 kilo of rice.", "I bought 2.5 kilos of rice.")]
+
+
 @pytest.mark.parametrize("provider", ["ollama", "openrouter"])
 def test_false_avere_object_agreement_drops_only_the_wrong_fix(provider):
     transcript = "Ho mangiato la pizza. Ieri ho uscito con gli amici."

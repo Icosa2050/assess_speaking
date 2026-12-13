@@ -692,14 +692,17 @@ def _expand_targeted_fix(fix: CompactFix, transcript: str) -> CompactFix:
     if len(matches) != 1:
         return fix
     match = matches[0]
-    sentence_start = max(transcript.rfind(mark, 0, match.start()) for mark in ".!?") + 1
+    # A decimal point is not a sentence boundary: splitting after "2." in
+    # "2.5 kilos" would silently change the learner's quantity.
+    boundaries = list(re.finditer(r"[!?]|(?<!\d)\.|\.(?!\d)", transcript))
+    sentence_start = max((mark.end() for mark in boundaries if mark.end() <= match.start()),
+                         default=0)
     if transcript[match.end() - 1] in ".!?":
         sentence_end = match.end()
     else:
-        end_match = re.search(r"[.!?]", transcript[match.end():])
-        if end_match is None:
+        sentence_end = next((mark.end() for mark in boundaries if mark.start() >= match.end()), None)
+        if sentence_end is None:
             return fix
-        sentence_end = match.end() + end_match.end()
     original = transcript[sentence_start:sentence_end].strip()
     replacement = fix.better.rstrip(".!?").strip()
     if not original or len(original) > 100 or not replacement or re.search(r"[.!?]", replacement):
