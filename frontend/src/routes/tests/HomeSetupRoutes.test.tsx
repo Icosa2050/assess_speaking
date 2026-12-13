@@ -1048,10 +1048,13 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
     fireEvent.change(screen.getByLabelText("Which language do you want to practise?"), { target: { value: "it" } });
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
-    expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Continue to the recording step");
-    fireEvent.click(screen.getByRole("button", { name: "Start speaking" }));
+    expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Upload is available now");
+    expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("allow Vostavo to use the microphone");
+    expect(screen.queryByRole("button", { name: "Start speaking" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue with upload" }));
     expect(await screen.findByTestId("speak.recording_panel")).toBeVisible();
     expect(screen.getByTestId("speak.record_start")).toBeDisabled();
+    expect(screen.getByTestId("speak.input_mode_upload")).toBeEnabled();
   });
 
   it("keeps a successful test on a new connection after saving and activating it", async () => {

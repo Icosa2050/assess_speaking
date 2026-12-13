@@ -72,8 +72,8 @@ test("stopped Ollama shows recovery actions and automatically rechecks when it s
   await page.getByTestId("setup.speaker_id").fill("readiness-journey");
   await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
-  await expect(page.getByRole("button", { name: "Start speaking" })).toBeVisible();
-  await page.getByRole("button", { name: "Start speaking" }).click();
+  await expect(page.getByRole("button", { name: "Continue with upload" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue with upload" }).click();
   await expect(page.getByTestId("speak.recording_panel")).toBeVisible();
   await expect(page.getByTestId("speak.record_start")).toBeDisabled();
 });

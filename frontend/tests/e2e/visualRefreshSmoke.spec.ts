@@ -334,11 +334,19 @@ const installVisualBackend = async (page: Page, locale = "en") => {
 };
 
 const attachAudio = async (page: Page) => {
+  const sampleRate = 8000;
+  const samples = sampleRate * 32;
+  const buffer = Buffer.alloc(44 + samples * 2);
+  buffer.write("RIFF", 0); buffer.writeUInt32LE(buffer.length - 8, 4); buffer.write("WAVEfmt ", 8);
+  buffer.writeUInt32LE(16, 16); buffer.writeUInt16LE(1, 20); buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24); buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32); buffer.writeUInt16LE(16, 34); buffer.write("data", 36);
+  buffer.writeUInt32LE(samples * 2, 40);
   await page.getByTestId("speak.input_mode_upload").click();
   await page.getByTestId("speak.upload_input").setInputFiles({
     name: "visual-smoke.wav",
     mimeType: "audio/wav",
-    buffer: Buffer.from("visual smoke audio"),
+    buffer,
   });
   await expect(page.getByTestId("speak.recording_status")).toHaveAttribute("data-tone", "success");
 };
@@ -636,8 +644,8 @@ test("renders primary visual-refresh artifacts without serif typography", async 
   await page.getByTestId("setup.speaker_id").fill(speakerId);
   await page.getByTestId("setup.learning_language").selectOption("it");
   await page.getByTestId("setup.recommended_start").click();
-  await expect(page.getByTestId("setup.runtime_callout")).toContainText("Continue to the recording step");
-  await expect(page.getByTestId("setup.continue")).toHaveText("Start speaking");
+  await expect(page.getByTestId("setup.runtime_callout")).toContainText("Upload is available now");
+  await expect(page.getByTestId("setup.continue")).toHaveText("Continue with upload");
   await page.getByTestId("setup.continue").click();
 
   await expect(page).toHaveURL(/\/speak$/);
