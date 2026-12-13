@@ -64,6 +64,15 @@ def test_quote_must_be_in_transcript():
         TutorFeedback.from_dict(value, TRANSCRIPT)
 
 
+@pytest.mark.parametrize("duration", [60, 120, 180])
+def test_tutor_retry_task_uses_selected_duration(duration):
+    prompt = tutor_prompt(TRANSCRIPT, language="en", feedback_language="en",
+                          target_cefr="B1", theme="A trip", target_duration_sec=duration)
+    assert f"Target speaking duration: {duration} seconds" in prompt
+    assert f"{duration}-second retry task" in prompt
+    assert "90-second retry task" not in prompt
+
+
 def test_recent_errors_include_saved_legacy_rubric_examples(tmp_path):
     report_path = tmp_path / "prior.json"
     report_path.write_text(json.dumps({"report": {"rubric": {"recurring_grammar_errors": [

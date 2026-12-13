@@ -74,7 +74,8 @@ def chat(backend: str, model: str, prompt: str, temperature=None):
 
 def run_tutor(backend: str, model: str, case: dict):
     prompt = tutor_prompt(case["transcript"], language=case["language"], feedback_language="en",
-                          target_cefr=case["cefr"], theme=case["theme"])
+                          target_cefr=case["cefr"], theme=case["theme"],
+                          target_duration_sec=case["target_duration_sec"])
     def invoke():
         return generate_tutor("openrouter", model, prompt, transcript=case["transcript"],
                               asr_words=case["asr_words"], timeout_sec=300,

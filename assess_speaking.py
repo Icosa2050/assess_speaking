@@ -1009,7 +1009,7 @@ def run_assessment(
                 _emit_status("scoring_rubric")
                 prompt = tutor_prompt(
                     transcript, language=chosen_language, feedback_language=chosen_feedback_language,
-                    target_cefr=target_cefr, theme=theme,
+                    target_cefr=target_cefr, theme=theme, target_duration_sec=target_duration_sec,
                     recent_errors=recent_recurring_errors(history_path, speaker_id=chosen_speaker_id,
                                                           language=chosen_language),
                 )

@@ -12,7 +12,7 @@ from typing import Any
 from assess_core.schemas import RubricResult, SchemaValidationError
 from assessment_runtime.output_validation import UncertainTranscriptEvidenceError, _asr_quote_guard, normalize_evidence
 
-TUTOR_PROMPT_VERSION = "tutor_single_v1"
+TUTOR_PROMPT_VERSION = "tutor_single_v2"
 CLOUD_TUTOR_MODELS = frozenset({"google/gemini-3.8-flash", "anthropic/claude-sonnet-5.5"})
 SCORE_NAMES = ("fluency", "cohesion", "accuracy", "range", "overall", "topic_relevance_score")
 CATEGORIES = (
@@ -44,19 +44,21 @@ def tutor_json_schema() -> dict[str, Any]:
 
 
 def tutor_prompt(transcript: str, *, language: str, feedback_language: str,
-                 target_cefr: str | None, theme: str, recent_errors: list[str] | None = None) -> str:
+                 target_cefr: str | None, theme: str, target_duration_sec: float,
+                 recent_errors: list[str] | None = None) -> str:
     language_name = {"en": "English", "it": "Italian"}.get(language, language)
     feedback_name = {"en": "English", "it": "Italian", "de": "German", "fr": "French", "es": "Spanish"}.get(feedback_language, feedback_language)
     history = "; ".join(recent_errors or []) or "No earlier errors are available."
+    duration = f"{target_duration_sec:g}"
     return f"""You are an expert {language_name} tutor. Assess this learner's ASR transcript in ONE response.
-Target CEFR: {target_cefr or 'not supplied'}. Task/topic: {theme}. Explain in {feedback_name}; quote and correct in {language_name}.
+Target CEFR: {target_cefr or 'not supplied'}. Task/topic: {theme}. Target speaking duration: {duration} seconds. Explain in {feedback_name}; quote and correct in {language_name}.
 Recent recurring errors from earlier sessions: {history}
 
 The transcript is automatic speech recognition, not audio. ASR may silently repair learner errors, mishear words, or hallucinate short endings. Do not blame the learner for likely ASR artefacts. Mark each likely artefact with asr_artifact=true and certainty=possible_asr_artifact; say to listen and check. Never claim to know pronunciation, pace, or intonation from text.
 
 First inspect EVERY sentence. Inventory EVERY genuine grammar, agreement, verb-form, word-order, preposition, article and wrong-word error visible in the transcript. No caps. Do not omit uncertain criticism: label uncertainty instead. Do not make stylistic preferences into errors. For each error copy the EXACT quote from the transcript, provide a minimal correction that preserves meaning, story tense, number and gender, and a precise true rule that explains this change. Double-check each rule. Categories: {', '.join(CATEGORIES)}. Certainty is sure or possible_asr_artifact. Set asr_artifact=true only for a likely recognition error, never merely because a learner form is unusual.
 
-Then give a short summary, 2 or 3 priorities with a short explanation and personalised spoken drills built from this learner's own sentences, one concrete 90-second retry task using the corrected structures, and a CEFR comment calibrated to the target level. Scores fluency (textual continuity only), cohesion, accuracy, range, overall, and topic_relevance_score are integers 1–5. Include on_topic and language_ok booleans. Return only JSON matching this shape exactly:
+Then give a short summary, 2 or 3 priorities with a short explanation and personalised spoken drills built from this learner's own sentences, one concrete {duration}-second retry task using the corrected structures, and a CEFR comment calibrated to the target level. Scores fluency (textual continuity only), cohesion, accuracy, range, overall, and topic_relevance_score are integers 1–5. Include on_topic and language_ok booleans. Return only JSON matching this shape exactly:
 Before finalising, audit ALL text fields for false generalisations. Scope each rule to the exact verb, construction, or noun in its quote and its correction. Avoid universal claims such as "all", "always", "never", "must" or "only" unless they are true without exceptions. Do not generalise auxiliary choice, preposition use, plural endings, or pronoun order from one example to an entire class. Distinguish subject–verb from noun–adjective agreement and grammatical subject from the actor. Avoid incidental labels for verb aspect or adverb subtypes unless necessary and certain. Priorities should name the patterns already corrected above, and drills should be corrected or minimally varied versions of THIS learner's own sentences. Do not add a new grammar rule in summary, priorities, retry task, or level comment. Never promise that fixing a few errors establishes a CEFR level; describe how this one attempt compares with the target.
 {{"scores":{{"fluency":1,"cohesion":1,"accuracy":1,"range":1,"overall":1,"topic_relevance_score":1}},"on_topic":true,"language_ok":true,"errors":[{{"quote":"...","correction":"...","rule":"...","category":"verb_form","certainty":"sure","asr_artifact":false}}],"summary":"...","priorities":[{{"pattern":"...","explanation":"...","practice":["...","...","..."]}}],"retry_task":"...","level_comment":"..."}}
 
