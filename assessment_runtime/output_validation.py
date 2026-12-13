@@ -310,7 +310,7 @@ def _false_avere_participle_agreement(fix) -> bool:
     if len(said) != len(better):
         return False
     auxiliaries = {"ho", "hai", "ha", "abbiamo", "avete", "hanno"}
-    clitics = {"lo", "la", "li", "le", "l"}
+    clitics = {"lo", "la", "li", "le", "l", "ne"}
     irregular_participles = {
         "acceso", "aperto", "chiuso", "corso", "detto", "fatto", "letto", "messo",
         "morto", "nascosto", "perso", "preso", "reso", "rimasto", "risposto",
@@ -371,11 +371,13 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
             and not re.search(r"\birregular\b", fix.why, re.IGNORECASE)):
         if re.search(r"\bnot\s+-?ed\b", fix.why, re.IGNORECASE):
             raise SchemaValidationError(f"fixes[{index}].why: false regular past rule")
-        old = re.findall(r"\w+", fix.you_said.casefold())
-        new = re.findall(r"\w+", fix.better.casefold())
-        if (len(old) == len(new) and any(a != b and not b.endswith("ed")
-                                         for a, b in zip(old, new))):
-            raise SchemaValidationError(f"fixes[{index}].why: false regular past rule")
+        if re.search(r"\b(?:add|need|take|require|form)\b[^.!?]{0,45}-ed\b",
+                     fix.why, re.IGNORECASE):
+            old = re.findall(r"\w+", fix.you_said.casefold())
+            new = re.findall(r"\w+", fix.better.casefold())
+            if (len(old) == len(new) and any(a != b and not b.endswith("ed")
+                                             for a, b in zip(old, new))):
+                raise SchemaValidationError(f"fixes[{index}].why: false regular past rule")
     if re.search(r"\bnoun\b.{0,30}\bagree\b.{0,30}\bdirect object\b", fix.why, re.IGNORECASE):
         raise SchemaValidationError(f"fixes[{index}].why: false noun agreement rule")
     if (practice_language == "it"

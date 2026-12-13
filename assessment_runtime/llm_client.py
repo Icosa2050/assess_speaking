@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import difflib
 import http.client
 import json
 import os
@@ -572,13 +571,6 @@ _STYLE_ONLY_REASON = re.compile(
     r"plus (?:descriptif|naturel)|más (?:descriptiv\w*|natural\w*))\b",
     re.IGNORECASE,
 )
-_ARTICLE_WORDS = {
-    "en": {"a", "an", "the"}, "it": {"il", "lo", "la", "i", "gli", "le", "un", "uno", "una"},
-    "de": {"der", "die", "das", "ein", "eine"}, "fr": {"le", "la", "les", "un", "une", "des"},
-    "es": {"el", "la", "los", "las", "un", "una"},
-}
-
-
 def _unsupported_coaching_fix(fix: CompactFix, rubric: dict[str, Any],
                            practice_language: str) -> bool:
     # A local rubric can mislabel a style suggestion as a grammar issue.
@@ -592,20 +584,11 @@ def _unsupported_coaching_fix(fix: CompactFix, rubric: dict[str, Any],
             and re.search(r"\bsenza\s+\w+", fix.you_said, re.IGNORECASE)
             and re.search(r"\bsenza\s+aver\s+\w+", fix.better, re.IGNORECASE)):
         return True
-    said = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.you_said))
-    better = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.better))
-    edits = [(tag, said[i:j], better[k:l]) for tag, i, j, k, l in
-             difflib.SequenceMatcher(a=said, b=better).get_opcodes() if tag != "equal"]
     for issue in rubric.get("recurring_grammar_errors") or []:
         if not any(contains_example(fix.you_said, example) or contains_example(example, fix.you_said)
                    for example in issue.get("examples") or []):
             continue
         category = issue.get("category")
-        if category == "article_usage" and any(
-                tag in {"insert", "delete"} and
-                not set(old or new) <= _ARTICLE_WORDS.get(practice_language, set())
-                for tag, old, new in edits):
-            return True
         if category == "auxiliary_choice" and practice_language == "it":
             if re.search(r"\b(?:siamo|siete)\s+\w+(?:at|ut|it)[oa]\b",
                          fix.better, re.IGNORECASE):

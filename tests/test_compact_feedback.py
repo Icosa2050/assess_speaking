@@ -246,6 +246,52 @@ def test_targeted_fix_does_not_expand_a_fragment_inside_a_source_word():
     assert compact.fixes == []
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_base_form_after_did_is_not_rejected_as_regular_past_rule(provider):
+    said = "I did not walked home"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "I did not walk home.",
+                      "why": "Regular verbs use the base form after did in the simple past."}]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["I did not walk home."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_italian_partitive_ne_allows_participle_agreement(provider):
+    said = "Ne ho comprato due"
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": "Ne ho comprati due.",
+         "why": "The participle agrees with the quantity represented by ne."}])
+    rubric = {"recurring_grammar_errors": [{"category": "number_agreement", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["Ne ho comprati due."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_preposition_fix_survives_other_article_error_in_same_sentence(provider):
+    said = "I bought book and went to home"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "I bought book and went home.",
+                      "why": "Omit to before home."}]
+    rubric = {"recurring_grammar_errors": [
+        {"category": "article_usage", "examples": ["I bought book"]},
+        {"category": "preposition_choice", "examples": ["went to home"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["I bought book and went home."]
+
+
 def test_local_ollama_drops_targeted_false_italian_rule():
     data = payload()
     data.update(summary="Review the grammar in your answer.", practice_language="it", fixes=[])
