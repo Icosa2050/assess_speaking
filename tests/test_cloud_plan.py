@@ -325,6 +325,38 @@ def test_groq_quota_uses_only_explicit_paid_fallback(tmp_path, monkeypatch):
     assert not runtime.fallback
 
 
+@pytest.mark.parametrize('provider', ['groq', 'chatgpt'])
+@pytest.mark.parametrize('kind', ['tutor', 'coaching'])
+def test_paid_openrouter_fallback_uses_destination_json_protocol(tmp_path, monkeypatch, provider, kind):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.llm_client import _generation_payload
+    from assessment_runtime.responses_client import ResponsesError
+
+    primary = ProviderConnection(connection_id='primary', provider_kind=provider, default_model='source-model')
+    paid = connection('google/gemini-3.8-flash', 'paid')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary, paid], active_connection_id='primary'))
+    write_settings(tmp_path, CloudSettings(openrouter_modes={'paid': 'paid'}, fallback_connection_id='paid', paid_fallback_enabled=True))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture')
+    monkeypatch.setattr(runtime, '_key', lambda _: 'fixture')
+    calls = []
+    def reject_primary(**_kwargs):
+        raise ResponsesError('quota', status=429)
+    def accept_fallback(**kwargs):
+        calls.append(kwargs)
+        return {'text': '{}', 'provider': 'openrouter', 'model': paid.default_model}
+    monkeypatch.setattr('assessment_runtime.responses_client.complete', reject_primary)
+    monkeypatch.setattr('app_core.openrouter_cloud.complete', accept_fallback)
+    schema = _generation_payload(provider, kind, target_duration_sec=90,
+                                 feedback_language='en', practice_language='en')['response_format']['json_schema']
+    message = {'operation': 'completion', 'provider': provider, 'model': primary.default_model,
+               'prompt': 'synthetic tutor prompt', 'schema': schema, 'json_object': True, 'timeout': 2}
+
+    assert runtime.handle(message)['fallback_reason'] == 'free_provider_quota_or_service'
+    assert runtime.handle(message)['model'] == paid.default_model  # resumed fallback route
+    assert len(calls) == 2
+    assert all(call['schema'] is None and call['json_object'] is True for call in calls)
+
+
 def test_groq_encodes_with_packaged_pyav_and_reuses_verified_chunks(tmp_path, monkeypatch):
     import io
     import wave

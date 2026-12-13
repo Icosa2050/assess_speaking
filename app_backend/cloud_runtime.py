@@ -78,6 +78,13 @@ class CloudRuntime:
             return {**result, 'fallback_reason': 'free_provider_quota_or_service'}
 
     def _cached_complete(self, connection, message):
+        schema = message.get('schema')
+        if (connection is not None and connection.provider_kind == 'openrouter'
+                and isinstance(schema, dict)
+                and schema.get('name') in {'assess_speaking_tutor', 'assess_speaking_coaching'}):
+            # OpenRouter Tutor and retained coaching use JSON mode regardless of
+            # the source provider; Gemini does not accept their strict schemas.
+            message = {**message, 'schema': None, 'json_object': True}
         if not self.cache_root or connection is None:
             return self._complete(connection, message)
         from assessment_runtime.checkpoints import StageCache
