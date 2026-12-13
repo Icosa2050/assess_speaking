@@ -883,8 +883,6 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
 
     @app.post("/v1/assessments", response_model=AssessmentCreateResponse, tags=[PRODUCT_API_TAG])
     def create_assessment(request: AssessmentCreateRequest) -> AssessmentCreateResponse:
-        if not request.dry_run and normalize_provider(request.provider) not in {"ollama", "lmstudio"} and not request.cloud_feedback_consent:
-            raise _http_error(400, ErrorCode.VALIDATION, "Confirm cloud Tutor sharing before starting the assessment.")
         if normalize_provider(request.provider) in {"chatgpt", "xai", "groq"}:
             request = request.model_copy(update={"provider": normalize_provider(request.provider)})
         try:
@@ -902,6 +900,11 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 route = assessment_route(state, cloud, request.model_dump())
                 if not route['available'] or not request.sharing_fingerprint or request.sharing_fingerprint != route['fingerprint']:
                     raise _http_error(409, ErrorCode.SHARING_CHANGED, "Sharing destinations changed or were not confirmed. Review the current route and submit again.")
+                if not request.dry_run and not request.cloud_feedback_consent and any(
+                    destination and not destination['local'] for destination in
+                    (route['audio'], route['analysis'], route['fallback'])
+                ):
+                    raise _http_error(400, ErrorCode.VALIDATION, "Confirm cloud Tutor sharing before starting the assessment.")
                 if cloud.asr_provider == "groq" or request.provider in {"chatgpt", "xai", "groq"} or cloud.openrouter_modes.get(state.prefs.active_connection_id):
                     from app_backend.cloud_runtime import CloudRuntime
                     selected = active_connection(state.prefs)

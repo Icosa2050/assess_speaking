@@ -70,9 +70,13 @@ class BackendApiTests(unittest.TestCase):
             config = build_backend_runtime_config(app_data_dir=tmpdir, port=8782)
             app = create_app(config)
             client = TestClient(app)
-            with mock.patch.object(app.state.job_manager, "submit") as submit:
+            route = {"available": True, "fingerprint": "a" * 64,
+                     "audio": {"local": True}, "analysis": {"local": False}, "fallback": None}
+            with mock.patch("app_backend.sharing.assessment_route", return_value=route), mock.patch.object(
+                app.state.job_manager, "submit"
+            ) as submit:
                 response = client.post("/v1/assessments", json={
-                    "audio_id": "aud_fixture", "whisper": "small", "provider": "openrouter",
+                    "audio_id": "aud_fixture", "whisper": "small", "provider": "openrouter", "sharing_fingerprint": "a" * 64,
                     "llm_model": "google/gemini-3.8-flash", "expected_language": "en",
                     "feedback_language": "en", "speaker_id": "learner",
                     "task_family": "free_monologue", "theme": "travel",

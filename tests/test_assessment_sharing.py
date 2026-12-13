@@ -122,6 +122,35 @@ def client_with_local_route(tmp_path):
     return app,TestClient(app)
 
 
+@pytest.mark.parametrize('endpoint,needs_consent', [
+    ('http://127.0.0.1:11435/v1', False),
+    ('https://models.example.test/v1', True),
+])
+def test_compatible_endpoint_consent_follows_resolved_route(tmp_path, endpoint, needs_consent):
+    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / 'cache', port=8765)
+    conn = connection('openai_compatible', base_url=endpoint)
+    save_workspace_prefs(config.app_data.reports_dir, {
+        'provider': 'openai_compatible', 'model': conn.default_model, 'active_connection_id': conn.connection_id,
+        'connections': serialize_connections([conn]), 'whisper_model': 'small', 'setup_complete': True,
+    })
+    app = create_app(config)
+    client = TestClient(app)
+    route = client.post('/v1/assessment-route', json={
+        'provider': 'openai_compatible', 'llm_model': conn.default_model, 'llm_base_url': endpoint, 'whisper': 'small',
+    }).json()
+    assert route['available'] and route['analysis']['local'] is not needs_consent
+    body = {**assessment_body(), 'provider': 'openai_compatible', 'llm_base_url': endpoint,
+            'sharing_fingerprint': route['fingerprint']}
+    with patch.object(app.state.job_manager, 'submit', return_value=AssessmentCreateResponse(
+        assessment_id='fixture', status=JobStatus.QUEUED)) as submit:
+        response = client.post('/v1/assessments', json=body)
+        assert response.status_code == (400 if needs_consent else 200), response.text
+        assert submit.call_count == (0 if needs_consent else 1)
+        if needs_consent:
+            accepted = client.post('/v1/assessments', json={**body, 'cloud_feedback_consent': True})
+            assert accepted.status_code == 200, accepted.text
+
+
 def test_api_rejects_missing_and_changed_acceptance_before_publication(tmp_path):
     app,client=client_with_local_route(tmp_path)
     route=client.post('/v1/assessment-route',json={'provider':'ollama','llm_model':'fixture-model','whisper':'small'}).json()
