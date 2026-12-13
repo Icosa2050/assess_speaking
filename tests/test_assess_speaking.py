@@ -256,7 +256,7 @@ class MetricsAndPromptTests(unittest.TestCase):
         self.assertIn("`better` must be a meaning-preserving sentence in Italian", prompt)
         self.assertNotIn('"confidence": "high"', prompt)
         self.assertIn("spoken retry lasting 180 seconds", prompt)
-        self.assertIn("Give zero to three fixes", prompt)
+        self.assertIn("Give up to three distinct, supported grammar corrections", prompt)
         self.assertIn("Never translate either example", prompt)
 
     def test_language_name_falls_back_to_explicit_code_description(self):

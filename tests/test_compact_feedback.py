@@ -3,14 +3,14 @@ from unittest import mock
 
 import pytest
 
-from assess_core.schemas import CompactFeedback, SchemaValidationError
+from assess_core.schemas import CompactFeedback, CompactFix, SchemaValidationError
 from assessment_runtime import llm_client
 from assessment_runtime.llm_client import LLMSchemaError, generate_coaching_summary
 from assessment_runtime.output_validation import generation_json_schema, validate_compact_generation
 
 
 TRANSCRIPT = "I goes to Rome and I visit a museum."
-RUBRIC = {"recurring_grammar_errors": [{"examples": ["I goes to Rome"]}]}
+RUBRIC = {"recurring_grammar_errors": [{"category": "verb_conjugation_present", "examples": ["I goes to Rome"]}]}
 
 
 def payload():
@@ -53,6 +53,280 @@ def test_local_ollama_keeps_grounded_fix_and_drops_unsupported_extra():
     assert [fix.better for fix in compact.fixes] == ["I go to Rome."]
 
 
+def test_local_ollama_selects_grammar_fixes_before_supported_style_rewrite():
+    transcript = ("Last summer I go to Brighton. My sister buyed a cake. "
+                  "We walked along the coast to a small cafe.")
+    rubric = {
+        "recurring_grammar_errors": [{"category": "verb_conjugation_past", "examples": ["Last summer I go to Brighton", "My sister buyed a cake"]}],
+        "lexical_gaps": [{"examples": ["We walked along the coast to a small cafe"]}],
+    }
+    data = payload()
+    data["summary"] = "Your answer has one key grammar error."
+    data["fixes"] = [
+        {"you_said": "We walked along the coast to a small cafe",
+         "better": "We strolled along the coast to a cozy cafe.",
+         "why": "Use more descriptive words."},
+        {"you_said": "Last summer I go to Brighton", "better": "Last summer I went to Brighton.",
+         "why": "Use went for the past tense of go."},
+        {"you_said": "My sister buyed a cake", "better": "My sister bought a cake.",
+         "why": "Bought is the irregular past tense of buy."},
+    ]
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["Last summer I went to Brighton.", "My sister bought a cake."]
+    assert "one" not in compact.summary.lower()
+
+
+def test_local_ollama_avoids_exact_one_error_claim_with_incomplete_rubric():
+    data = payload()
+    data["summary"] = "Your answer has one significant grammar error."
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=RUBRIC, transcript=TRANSCRIPT,
+                                               feedback_language="en", practice_language="en")
+    assert compact.summary == "Review the grammar in your answer."
+    assert len(compact.fixes) == 1
+
+
+def test_local_ollama_summary_describes_only_retained_fix_not_false_rubric_labels():
+    transcript = ("Io ho prenduto un libro. Volevamo visitare il centro senza usare il telefono. "
+                  "Mi è piaciuto camminare.")
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["Io ho prenduto un libro"]},
+        {"category": "article_usage", "examples": ["senza usare il telefono"]},
+        {"category": "tense_consistency", "examples": ["Mi è piaciuto camminare"]},
+    ]}
+    data = payload()
+    data.update(practice_language="it",
+                summary="Your answer has errors in verb conjugation, article usage, and tense consistency.",
+                fixes=[{"you_said": "Io ho prenduto un libro", "better": "Io ho preso un libro.",
+                        "why": "Preso is the irregular past participle of prendere; keep ho."}])
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert compact.summary == "Review the grammar in your answer."
+    assert [fix.better for fix in compact.fixes] == ["Io ho preso un libro."]
+
+
+def test_missing_grammar_examples_deduplicates_and_skips_ambiguous_categories():
+    report = CompactFeedback.from_dict(payload())
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["Last summer I go", "My sister buyed a cake"]},
+        {"category": "verb_conjugation_past", "examples": ["My sister buyed a cake"]},
+        {"category": "tense_consistency", "examples": ["mi è piaciuto camminare"]},
+    ]}
+    transcript = "Last summer I go to Brighton. My sister buyed a cake. mi è piaciuto camminare."
+    assert llm_client._missing_grammar_examples(report, rubric, transcript) == [
+        "Last summer I go", "My sister buyed a cake"]
+
+
+def test_local_ollama_merges_two_targeted_valid_grammar_corrections():
+    transcript = ("Last summer I go to Brighton with my sister. "
+                  "My sister buyed a cake and I ordered tea. There was many people.")
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["Last summer I go to Brighton", "My sister buyed a cake"]},
+        {"category": "number_agreement", "examples": ["There was many people"]},
+    ]}
+    data = payload()
+    data["fixes"] = [{"you_said": "There was many people", "better": "There were many people.",
+                      "why": "People is plural, so use were."}]
+    extras = [
+        {"fixes": [{"you_said": '"Last summer I go to Brighton"', "better": '"Last summer I went to Brighton"',
+                    "why": "Went is the past tense of go."}]},
+        {"fixes": [{"you_said": "My sister buyed a cake", "better": "My sister bought a cake",
+                    "why": "Bought is the irregular past tense of buy."}]},
+    ]
+    with mock.patch("assessment_runtime.llm_client._chat_completion",
+                    side_effect=[json.dumps(data), *(json.dumps(item) for item in extras)]) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == [
+        "There were many people.", "Last summer I went to Brighton with my sister.",
+        "My sister bought a cake and I ordered tea."]
+    assert compact.fixes[1].you_said == "Last summer I go to Brighton with my sister."
+    assert chat.call_count == 3
+    assert chat.call_args.kwargs["extra_payload"]["response_format"]["json_schema"]["schema"]["properties"]["fixes"]["maxItems"] == 1
+
+
+def test_local_ollama_repairs_targeted_false_italian_rule():
+    data = payload()
+    data.update(summary="Review the grammar in your answer.", practice_language="it", fixes=[])
+    transcript = "Io ho prenduto un libro."
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past",
+                                            "examples": ["Io ho prenduto un libro"]}]}
+    false_fix = {"fixes": [{"you_said": "Io ho prenduto un libro", "better": "Io ho preso un libro.",
+                            "why": "The past participle must agree with the auxiliary avere."}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion",
+                    side_effect=[json.dumps(data), json.dumps(false_fix)]) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 2
+    assert len(compact.fixes) == 1
+    assert compact.fixes[0].why == "Preso is the irregular past participle of prendere; keep the auxiliary ho."
+
+
+def test_local_ollama_drops_p3_italian_false_rule_in_english_ui():
+    data = payload()
+    data.update(summary="Your answer has a grammar point to review.", practice_language="it",
+                fixes=[{"you_said": "Io ho prenduto un libro di fotografie per mia madre",
+                        "better": "Ho preso un libro di fotografie per mia madre.",
+                        "why": "The past participle 'preso' must agree with the direct object 'libro', not use 'ho'."}])
+    transcript = "Io ho prenduto un libro di fotografie per mia madre."
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past",
+                                            "examples": ["Io ho prenduto un libro di fotografie per mia madre"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert len(compact.fixes) == 1
+    assert compact.fixes[0].why == "Preso is the irregular past participle of prendere; keep the auxiliary ho."
+
+
+def test_local_ollama_keeps_italian_plural_fix_and_drops_false_auxiliary_diagnosis():
+    transcript = ("Io ho prenduto un libro di fotografie per mia madre. "
+                  "Quando siamo arrivati, nella piazza c'era tante persone e faceva molto caldo. "
+                  "Dopo pranzo siamo entrati in una piccola libreria.")
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["Io ho prenduto un libro di fotografie per mia madre"]},
+        {"category": "article_usage", "examples": ["nella piazza c'era tante persone"]},
+        {"category": "auxiliary_choice", "examples": ["Dopo pranzo siamo entrati in una piccola libreria"]},
+    ]}
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "Io ho prenduto un libro di fotografie per mia madre",
+         "better": "Io ho preso un libro di fotografie per mia madre",
+         "why": "The participle must agree with the auxiliary avere."},
+        {"you_said": "nella piazza c'era tante persone",
+         "better": "nella piazza c'erano tante persone",
+         "why": "Persone is plural, so use c'erano."},
+        {"you_said": "Dopo pranzo siamo entrati in una piccola libreria",
+         "better": "Dopo pranzo siamo andati in una piccola libreria.",
+         "why": "Entrati requires avere instead of essere."},
+    ])
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 1
+    assert [fix.better for fix in compact.fixes] == [
+        "Io ho preso un libro di fotografie per mia madre.",
+        "Quando siamo arrivati, nella piazza c'erano tante persone e faceva molto caldo.",
+    ]
+    assert compact.fixes[0].why == "Preso is the irregular past participle of prendere; keep the auxiliary ho."
+    assert compact.fixes[1].why == "Use c'erano because persone is plural."
+
+
+def test_local_ollama_keeps_italian_andare_auxiliary_correction():
+    transcript = "L'anno scorso ho andato a Verona con mia sorella."
+    rubric = {"recurring_grammar_errors": [{"category": "auxiliary_choice",
+                                            "examples": ["ho andato a Verona"]}]}
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": transcript, "better": "L'anno scorso sono andato a Verona con mia sorella.",
+         "why": "Andare takes essere in the compound past."}])
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes[0].better == "L'anno scorso sono andato a Verona con mia sorella."
+    assert compact.fixes[0].why == "Andare takes essere in the compound past; use sono andato or sono andata."
+
+
+def test_local_ollama_repairs_false_due_agreement_rule():
+    transcript = "Abbiamo comprato due gelato."
+    rubric = {"recurring_grammar_errors": [{"category": "number_agreement",
+                                            "examples": ["Abbiamo comprato due gelato"]}]}
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "Abbiamo comprato due gelato", "better": "Abbiamo comprato due gelati.",
+         "why": "The noun gelati must agree with the direct object due."}])
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes[0].why == "Use gelati, the plural of gelato, after due (two)."
+
+
+def test_local_ollama_rejects_extra_style_edit_inside_plural_fix():
+    fix = CompactFix("nella piazza c'era tante persone",
+                     "in quella piazza c'erano tante persone.", "Use the plural form.")
+    rubric = {"recurring_grammar_errors": [{"category": "article_usage",
+                                            "examples": ["nella piazza c'era tante persone"]}]}
+    assert not llm_client._locally_supported_grammar_fix(fix, rubric, "it")
+    clean = CompactFix(fix.you_said, "nella piazza c'erano tante persone.", fix.why)
+    assert llm_client._locally_supported_grammar_fix(clean, rubric, "it")
+
+
+def test_local_ollama_repairs_false_regular_buy_rule():
+    transcript = "My sister buyed a cake."
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past",
+                                            "examples": ["My sister buyed a cake"]}]}
+    data = payload()
+    data["fixes"] = [{"you_said": "My sister buyed a cake", "better": "My sister bought a cake.",
+                      "why": "Regular verbs like buy form the past tense with -t, not -ed."}]
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert compact.fixes[0].why == "Bought is the irregular past tense of buy."
+
+
+def test_local_ollama_drops_false_italian_tense_rewrite():
+    transcript = "Volevamo passare una giornata insieme e visitare il centro senza usare il telefono."
+    rubric = {"recurring_grammar_errors": [{"category": "tense_consistency", "examples": [transcript]}]}
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": transcript,
+         "better": "Volevamo passare una giornata insieme e visitare il centro senza aver usato il telefono.",
+         "why": "The infinitive must be changed to a past form."}])
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 1
+    assert compact.fixes == []
+
+
+def test_local_ollama_does_not_promote_italian_style_preference_to_fix():
+    data = payload()
+    data.update(summary="La risposta racconta un viaggio.",
+                next_step="Registra un nuovo tentativo di 90 secondi con un dettaglio concreto.",
+                feedback_language="it", practice_language="it",
+                fixes=[{"you_said": "mi è piaciuto camminare senza fretta",
+                        "better": "Mi piaceva camminare senza fretta.",
+                        "why": "Usa una forma più descrittiva."}])
+    transcript = "Alla fine mi è piaciuto camminare senza fretta."
+    rubric = {"style_suggestions": [{"original": "mi è piaciuto camminare senza fretta",
+                                      "suggestion": "mi piaceva camminare senza fretta"}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="it", practice_language="it")
+    assert compact.fixes == []
+
+
+def test_italian_piaceva_style_change_is_rejected_even_if_rubric_mislabels_it():
+    data = payload()
+    data.update(summary="La risposta racconta un viaggio.",
+                next_step="Registra un nuovo tentativo di 90 secondi con un dettaglio concreto.",
+                feedback_language="it", practice_language="it",
+                fixes=[{"you_said": "mi è piaciuto camminare senza fretta",
+                        "better": "Mi piaceva camminare senza fretta.",
+                        "why": "Usa una forma più descrittiva."}])
+    transcript = "Alla fine mi è piaciuto camminare senza fretta."
+    rubric = {"recurring_grammar_errors": [{"examples": ["mi è piaciuto camminare senza fretta"],
+                                            "category": "tense_consistency"}]}
+    with pytest.raises(SchemaValidationError, match="optional tense change"):
+        validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
+                                    feedback_language="it", practice_language="it",
+                                    target_duration_sec=90, rubric=rubric)
+
+
 def test_local_ollama_does_not_turn_partial_phrase_into_sentence():
     data = payload()
     data["fixes"][0]["you_said"] = "goes to Rome"
@@ -73,7 +347,7 @@ def test_local_ollama_does_not_add_punctuation_to_unchanged_fix(you_said):
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=RUBRIC, transcript="I goes to Rome.",
                                                feedback_language="en", practice_language="en")
-    assert chat.call_count == 1
+    assert chat.call_count == 2  # A bounded targeted retry cannot validate the unchanged proposal either.
     assert compact.fixes == []
 
 
@@ -250,6 +524,76 @@ def test_summary_cannot_contradict_retained_grammar_finding():
         validate(data)
 
 
+def test_summary_cannot_claim_one_error_when_rubric_quotes_two():
+    data = payload()
+    data["summary"] = "Your answer has one key grammatical error."
+    rubric = {"recurring_grammar_errors": [{"examples": ["I goes to Rome", "I visit a museum"]}]}
+    with pytest.raises(SchemaValidationError, match="understates the grammar findings"):
+        validate_compact_generation(CompactFeedback.from_dict(data), transcript=TRANSCRIPT,
+                                    feedback_language="en", practice_language="en",
+                                    target_duration_sec=90, rubric=rubric)
+
+
+def test_italian_fix_rejects_explanation_that_drops_retained_auxiliary():
+    data = payload()
+    data.update(summary="La risposta contiene un errore grammaticale.",
+                next_step="Registra un nuovo tentativo di 90 secondi con un verbo corretto.",
+                feedback_language="it", practice_language="it",
+                fixes=[{"you_said": "Io ho prenduto un libro", "better": "Io ho preso un libro.",
+                        "why": "Non usare 'ho': il participio deve concordare con il nome libro."}])
+    transcript = "Io ho prenduto un libro."
+    rubric = {"recurring_grammar_errors": [{"examples": ["Io ho prenduto un libro"]}]}
+    with pytest.raises(SchemaValidationError, match="contradicts the corrected wording"):
+        validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
+                                    feedback_language="it", practice_language="it",
+                                    target_duration_sec=90, rubric=rubric)
+
+
+def test_italian_avere_fix_rejects_false_object_agreement_rule():
+    data = payload()
+    data.update(summary="La risposta contiene un errore grammaticale.",
+                next_step="Registra un nuovo tentativo di 90 secondi con un verbo corretto.",
+                feedback_language="it", practice_language="it",
+                fixes=[{"you_said": "Io ho prenduto un libro", "better": "Io ho preso un libro.",
+                        "why": "Il participio passato 'preso' deve concordare con l'oggetto diretto libro."}])
+    transcript = "Io ho prenduto un libro."
+    rubric = {"recurring_grammar_errors": [{"examples": ["Io ho prenduto un libro"]}]}
+    with pytest.raises(SchemaValidationError, match="false avere agreement rule"):
+        validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
+                                    feedback_language="it", practice_language="it",
+                                    target_duration_sec=90, rubric=rubric)
+    data["fixes"][0]["why"] = "Preso è il participio passato irregolare di prendere; ho resta l'ausiliare."
+    validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
+                                feedback_language="it", practice_language="it",
+                                target_duration_sec=90, rubric=rubric)
+
+
+def test_italian_avere_fix_rejects_false_auxiliary_agreement_rule_in_english():
+    data = payload()
+    data.update(summary="Your answer has a grammar point to review.", practice_language="it",
+                fixes=[{"you_said": "Io ho prenduto un libro", "better": "Io ho preso un libro.",
+                        "why": "The past participle must agree with the auxiliary 'avere' and object pronoun, not use 'prenduto'."}])
+    transcript = "Io ho prenduto un libro."
+    rubric = {"recurring_grammar_errors": [{"examples": ["Io ho prenduto un libro"]}]}
+    with pytest.raises(SchemaValidationError, match="false avere agreement rule"):
+        validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
+                                    feedback_language="en", practice_language="it",
+                                    target_duration_sec=90, rubric=rubric)
+
+
+def test_fix_rejects_claim_that_corrected_auxiliary_is_absent():
+    data = payload()
+    data.update(summary="Your answer has a grammar point to review.", practice_language="it",
+                fixes=[{"you_said": "Io ho prenduto un libro", "better": "Ho preso un libro.",
+                        "why": "Use preso as the participle of prendere without a preceding 'ho'."}])
+    transcript = "Io ho prenduto un libro."
+    rubric = {"recurring_grammar_errors": [{"examples": ["Io ho prenduto un libro"]}]}
+    with pytest.raises(SchemaValidationError, match="contradicts the corrected wording"):
+        validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
+                                    feedback_language="en", practice_language="it",
+                                    target_duration_sec=90, rubric=rubric)
+
+
 def test_compact_fix_cannot_promote_optional_style_to_error():
     data = payload()
     data["fixes"][0]["why"] = "Replace 'I visit' with 'I toured' to correct your style."
@@ -336,7 +680,7 @@ def test_one_repair_only_then_fail_closed():
         report, _ = generate_coaching_summary("ollama", "fixture", "prompt", rubric=RUBRIC,
                                               transcript=TRANSCRIPT, target_duration_sec=90,
                                               feedback_language="en", practice_language="en")
-    assert report.summary == payload()["summary"]
+    assert report.summary == "Review the grammar in your answer."
     assert completion.call_count == 2
     assert "exceeds 160" in completion.call_args.args[2]
     with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(bad)) as completion:
