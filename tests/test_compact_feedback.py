@@ -668,6 +668,35 @@ def test_avere_guard_catches_irregular_participle_agreement(old, new):
         CompactFix(f"Ho {old} la pizza", f"Ho {new} la pizza.", "Use the proposed form."))
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_avere_main_verb_does_not_block_adjective_agreement(provider):
+    said = "Ho molto amici"
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": "Ho molti amici.",
+         "why": "Use molti with the plural noun amici."}])
+    rubric = {"recurring_grammar_errors": [{"category": "number_agreement", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["Ho molti amici."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_present_tense_regular_verb_explanation_is_kept(provider):
+    said = "He walk to school"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "He walks to school.",
+                      "why": "Regular verbs take -s with he in the present tense."}]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_present", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["He walks to school."]
+
+
 def test_cloud_keeps_quoted_suffix_explanation():
     said = "She buyed milk"
     data = payload()

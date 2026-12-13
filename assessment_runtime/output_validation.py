@@ -300,9 +300,15 @@ def _false_avere_participle_agreement(fix) -> bool:
         return False
     auxiliaries = {"ho", "hai", "ha", "abbiamo", "avete", "hanno"}
     clitics = {"lo", "la", "li", "le", "l"}
+    irregular_participles = {
+        "acceso", "aperto", "chiuso", "corso", "detto", "fatto", "letto", "messo",
+        "morto", "nascosto", "perso", "preso", "reso", "rimasto", "risposto",
+        "rotto", "scelto", "scritto", "spento", "visto",
+    }
     for index, (old, new) in enumerate(zip(said, better)):
         if (index == 0 or old == new or len(old) < 4 or old[:-1] != new[:-1]
                 or not old.endswith("o")
+                or not (old.endswith(("ato", "uto", "ito")) or old in irregular_participles)
                 or new[-1:] not in {"a", "i", "e"}):
             continue
         auxiliary = said[index - 1]
@@ -341,7 +347,8 @@ def _asserts_required_agreement(explanation: str) -> bool:
 def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
     if practice_language == "it" and _false_avere_participle_agreement(fix):
         raise SchemaValidationError(f"fixes[{index}].better: false avere participle agreement")
-    if re.search(r"\bregular verbs?\b", fix.why, re.IGNORECASE):
+    if (re.search(r"\bregular verbs?\b", fix.why, re.IGNORECASE)
+            and re.search(r"\b(?:past tense|past form|simple past)\b", fix.why, re.IGNORECASE)):
         if re.search(r"\bnot\s+-?ed\b", fix.why, re.IGNORECASE):
             raise SchemaValidationError(f"fixes[{index}].why: false regular past rule")
         old = re.findall(r"\w+", fix.you_said.casefold())
