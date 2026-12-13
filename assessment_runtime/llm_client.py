@@ -532,6 +532,14 @@ def _locally_supported_grammar_fix(fix: CompactFix, rubric: dict[str, Any],
 
 
 def _single_form_change(fix: CompactFix, practice_language: str) -> bool:
+    said, better = _changed_forms(fix, practice_language)
+    if len(said) == len(better) == 1:
+        return True
+    return (practice_language == "it" and said == ["ho", "andato"]
+            and better == ["sono", "andata"])
+
+
+def _changed_forms(fix: CompactFix, practice_language: str) -> tuple[list[str], list[str]]:
     def words(value: str) -> list[str]:
         return re.findall(r"\w+(?:'\w+)?", normalize_evidence(value))
 
@@ -542,10 +550,7 @@ def _single_form_change(fix: CompactFix, practice_language: str) -> bool:
         said, better = said[1:], better[1:]
     while said and better and said[-1] == better[-1]:
         said, better = said[:-1], better[:-1]
-    if len(said) == len(better) == 1:
-        return True
-    return (practice_language == "it" and said == ["ho", "andato"]
-            and better == ["sono", "andata"])
+    return said, better
 
 
 def _one_word_replacement(you_said: str, better: str) -> tuple[str, str] | None:
@@ -599,7 +604,9 @@ def _append_or_merge_local_fix(report: CompactFeedback, fix: CompactFix,
 
 
 def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactFix:
-    if _ITALIAN_HO_PRENDUTO.search(fix.you_said) and _ITALIAN_HO_PRESO.search(fix.better):
+    italian_change = _changed_forms(fix, "it")
+    if (italian_change == (["prenduto"], ["preso"])
+            and _ITALIAN_HO_PRENDUTO.search(fix.you_said) and _ITALIAN_HO_PRESO.search(fix.better)):
         why = {
             "en": "Preso is the irregular past participle of prendere; keep the auxiliary ho.",
             "it": "Preso è il participio passato irregolare di prendere; conserva l'ausiliare ho.",
@@ -608,7 +615,7 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
             "es": "Preso es el participio irregular de prendere; conserva el auxiliar ho.",
         }[feedback_language]
         return replace(fix, why=why)
-    if re.search(r"\bbuyed\b", fix.you_said, re.IGNORECASE) and re.search(r"\bbought\b", fix.better, re.IGNORECASE):
+    if _changed_forms(fix, "en") == (["buyed"], ["bought"]):
         why = {
             "en": "Bought is the irregular past tense of buy.",
             "it": "Bought è il passato irregolare del verbo inglese buy.",
@@ -617,7 +624,9 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
             "es": "Bought es el pasado irregular del verbo buy.",
         }[feedback_language]
         return replace(fix, why=why)
-    if re.search(r"\bdue\s+gelato\b", fix.you_said, re.IGNORECASE) and re.search(r"\bdue\s+gelati\b", fix.better, re.IGNORECASE):
+    if (italian_change == (["gelato"], ["gelati"])
+            and re.search(r"\bdue\s+gelato\b", fix.you_said, re.IGNORECASE)
+            and re.search(r"\bdue\s+gelati\b", fix.better, re.IGNORECASE)):
         why = {
             "en": "Use gelati, the plural of gelato, after due (two).",
             "it": "Dopo due, usa il plurale gelati.",
@@ -626,7 +635,8 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
             "es": "Después de due (dos), usa el plural gelati.",
         }[feedback_language]
         return replace(fix, why=why)
-    if _ITALIAN_CERA.search(fix.you_said) and _ITALIAN_CERANO.search(fix.better):
+    if (italian_change == (["c'era"], ["c'erano"])
+            and _ITALIAN_CERA.search(fix.you_said) and _ITALIAN_CERANO.search(fix.better)):
         why = {
             "en": "Use c'erano because persone is plural.",
             "it": "Usa c'erano perché persone è plurale.",
@@ -635,7 +645,8 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
             "es": "Con el plural persone, usa c'erano.",
         }[feedback_language]
         return replace(fix, why=why)
-    if _ITALIAN_HO_ANDATO.search(fix.you_said) and _ITALIAN_SONO_ANDATO.search(fix.better):
+    if (italian_change in ((["ho"], ["sono"]), (["ho", "andato"], ["sono", "andata"]))
+            and _ITALIAN_HO_ANDATO.search(fix.you_said) and _ITALIAN_SONO_ANDATO.search(fix.better)):
         why = {
             "en": "Andare takes essere in the compound past; use sono andato or sono andata.",
             "it": "Andare usa essere al passato prossimo: sono andato o sono andata.",

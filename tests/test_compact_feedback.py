@@ -334,6 +334,28 @@ def test_local_ollama_repairs_false_regular_buy_rule():
     assert compact.fixes[0].why == "Bought is the irregular past tense of buy."
 
 
+def test_local_ollama_canned_rule_requires_the_actual_buyed_to_bought_edit():
+    transcript = "I buyed a cake and my sister bought two cake."
+    data = payload()
+    data["fixes"] = [{"you_said": transcript,
+                      "better": "I buyed a cake and my sister bought two cakes.",
+                      "why": "Use cakes after two."}]
+    rubric = {"recurring_grammar_errors": [
+        {"category": "number_agreement", "examples": [transcript]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert compact.fixes[0].why == "Use cakes after two."
+
+
+def test_local_ollama_canned_italian_rule_requires_the_actual_participle_edit():
+    fix = CompactFix("Io ho prenduto un libro e poi ho preso due gelato",
+                     "Io ho prenduto un libro e poi ho preso due gelati.",
+                     "Use gelati after due.")
+    assert llm_client._safe_known_explanation(fix, "en").why == "Use gelati, the plural of gelato, after due (two)."
+
+
 def test_local_ollama_drops_false_italian_tense_rewrite():
     transcript = "Volevamo passare una giornata insieme e visitare il centro senza usare il telefono."
     rubric = {"recurring_grammar_errors": [{"category": "tense_consistency", "examples": [transcript]}]}
@@ -682,6 +704,17 @@ def test_italian_avere_allows_agreement_with_preceding_object_pronoun():
                                 rubric={"recurring_grammar_errors": [{"examples": ["Le ho visto"]}]})
 
 
+def test_italian_essere_agreement_is_not_attributed_to_unrelated_avere_clause():
+    transcript = "Ho detto che Maria è andato."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": transcript, "better": "Ho detto che Maria è andata.",
+         "why": "The past participle must agree with its subject when the auxiliary is essere."}])
+    validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
+                                feedback_language="en", practice_language="it", target_duration_sec=90,
+                                rubric={"recurring_grammar_errors": [{"examples": [transcript]}]})
+
+
 @pytest.mark.parametrize("feedback_language, summary, next_step, why", [
     ("en", "Review the grammar in your answer.",
      "Record a 90 seconds retry and use one clear opening sentence.",
@@ -742,6 +775,20 @@ def test_unquoted_grammatical_description_is_not_a_prohibited_word():
                                 feedback_language="en", practice_language="en",
                                 target_duration_sec=90,
                                 rubric={"recurring_grammar_errors": [{"examples": ["There was a lot of people"]}]})
+
+
+def test_cloud_fix_may_remove_one_article_while_retaining_another():
+    transcript = "The life is hard in the city."
+    data = payload()
+    data["fixes"] = [{"you_said": transcript, "better": "Life is hard in the city.",
+                      "why": "Don't use 'the' with general nouns like life."}]
+    rubric = {"recurring_grammar_errors": [{"examples": [transcript]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("openrouter", "fixture", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert chat.call_count == 1
+    assert compact.fixes[0].better == "Life is hard in the city."
 
 
 def test_supported_lexical_fix_may_follow_a_grammar_fix_for_cloud_generation():
