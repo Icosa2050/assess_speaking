@@ -5,7 +5,7 @@ import type { RuntimeSettingsConnection } from "../../src/lib/api/types";
 const methods = [
   { choice: "groq", provider: "groq", url: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", key: true },
   { choice: "xai", provider: "xai", url: "https://api.x.ai/v1", model: "fixture-grok", key: true },
-  { choice: "openrouter", provider: "openrouter", url: "https://openrouter.ai/api/v1", model: "fixture/model", key: true },
+  { choice: "openrouter", provider: "openrouter", url: "https://openrouter.ai/api/v1", model: "google/gemini-3.8-flash", key: true },
   { choice: "ollama_cloud", provider: "ollama", url: "https://ollama.com/api", model: "fixture-cloud", key: true },
   { choice: "ollama_local", provider: "ollama", url: "http://localhost:11434", model: "fixture-local", key: false },
   { choice: "lmstudio_local", provider: "lmstudio", url: "http://localhost:1234/v1", model: "fixture-local", key: false },
@@ -52,7 +52,7 @@ for (const locale of ["en", "it"]) {
       await page.goto("/settings");
       await page.getByTestId("settings.open_setup").click();
       await page.getByTestId("runtime_connection.provider").selectOption(method.choice);
-      if (method.choice === "groq") await page.getByTestId("runtime_connection.model").selectOption(method.model);
+      if (method.choice === "groq" || method.choice === "openrouter") await page.getByTestId("runtime_connection.model").selectOption(method.model);
       else await page.getByTestId("runtime_connection.model").fill(method.model);
       if (method.choice === "openai_compatible") await page.getByTestId("runtime_connection.base_url").fill(method.url);
       if (method.key) await page.getByTestId("runtime_connection.api_key").fill("fixture-api-key");
