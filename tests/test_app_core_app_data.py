@@ -2,7 +2,7 @@ import ast
 import os
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 import app_core.bootstrap as bootstrap_module
@@ -104,14 +104,14 @@ class AppDataTests(unittest.TestCase):
             self.assertEqual(resolve_cache_root(), Path(data_home).resolve() / "cache")
 
     def test_legacy_windows_cache_home_does_not_append_cache_segment(self):
-        with mock.patch("app_core.app_data.os.name", "nt"), mock.patch.dict(
+        with mock.patch("app_core.app_data.os.name", "nt"), mock.patch("app_core.app_data.Path", PureWindowsPath), mock.patch.dict(
             os.environ,
             {"LOCALAPPDATA": "C:/Users/test/AppData/Local"},
             clear=True,
         ):
             self.assertEqual(
                 app_data._legacy_platform_cache_home(),
-                Path("C:/Users/test/AppData/Local"),
+                PureWindowsPath("C:/Users/test/AppData/Local"),
             )
 
     def test_resolve_app_data_root_prefers_initialized_legacy_root_over_empty_new_root(self):
