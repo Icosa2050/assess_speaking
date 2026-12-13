@@ -1,6 +1,8 @@
 """The single-call Tutor contract and its assessment integration."""
 
 import json
+import re
+from copy import deepcopy
 from pathlib import Path
 from unittest import mock
 
@@ -9,7 +11,7 @@ import pytest
 import assess_speaking
 from assess_core.schemas import SchemaValidationError
 from assessment_runtime import llm_client
-from assessment_runtime.tutor import TutorFeedback, recent_recurring_errors, tutor_json_schema, tutor_prompt
+from assessment_runtime.tutor import CATEGORIES, TutorFeedback, recent_recurring_errors, tutor_json_schema, tutor_prompt
 
 
 TRANSCRIPT = "Last summer I go to Brighton. There was many people. My sister buyed cake. We was happy."
@@ -37,6 +39,134 @@ def payload() -> dict:
         "retry_task": "Retell your Brighton trip for 90 seconds using went, bought, and were.",
         "level_comment": "At B1, a connected trip story is expected. Make past forms more reliable.",
     }
+
+
+def _schema_at(schema: dict, path: tuple) -> dict:
+    for part in path:
+        schema = schema["items"] if isinstance(part, int) else schema["properties"][part]
+    return schema
+
+
+def _schema_paths(schema: dict, kind: str, path: tuple = ()):
+    if schema["type"] == kind:
+        yield path
+    if schema["type"] == "object":
+        for key, child in schema["properties"].items():
+            yield from _schema_paths(child, kind, (*path, key))
+    elif schema["type"] == "array":
+        yield from _schema_paths(schema["items"], kind, (*path, 0))
+
+
+def _schema_accepts(schema: dict, value) -> bool:
+    assert set(schema) <= {"type", "properties", "required", "additionalProperties", "items",
+                           "minItems", "maxItems", "minLength", "pattern", "enum", "minimum", "maximum"}
+    kind = schema["type"]
+    if kind == "object":
+        if not isinstance(value, dict) or not set(schema["required"]).issubset(value):
+            return False
+        properties = schema["properties"]
+        if schema["additionalProperties"] is False and not set(value).issubset(properties):
+            return False
+        return all(_schema_accepts(properties[key], item) for key, item in value.items() if key in properties)
+    if kind == "array":
+        return (isinstance(value, list) and len(value) >= schema.get("minItems", 0)
+                and len(value) <= schema.get("maxItems", float("inf"))
+                and all(_schema_accepts(schema["items"], item) for item in value))
+    if kind == "string":
+        return (isinstance(value, str) and len(value) >= schema.get("minLength", 0)
+                and ("enum" not in schema or value in schema["enum"])
+                and ("pattern" not in schema or re.search(schema["pattern"], value) is not None))
+    if kind == "integer":
+        return (type(value) is int and schema.get("minimum", float("-inf")) <= value
+                <= schema.get("maximum", float("inf")))
+    if kind == "boolean":
+        return type(value) is bool
+    raise AssertionError(f"Unsupported Tutor schema type: {kind}")
+
+
+_UNCHANGED = object()
+_REMOVED = object()
+
+
+def _schema_consistency_cases():
+    schema = tutor_json_schema()
+    cases = [pytest.param((), _UNCHANGED, True, id="baseline")]
+    for kind in ("object", "array", "string", "integer", "boolean"):
+        for path in _schema_paths(schema, kind):
+            label = "-".join(map(str, path)) or "root"
+            cases.append(pytest.param(path, None, False, id=f"null-{label}"))
+            if kind == "object":
+                for key in _schema_at(schema, path)["required"]:
+                    cases.append(pytest.param((*path, key), _REMOVED, False, id=f"missing-{label}-{key}"))
+                cases.append(pytest.param((*path, "unexpected"), "extra", False, id=f"extra-{label}"))
+            elif kind == "array":
+                cases.append(pytest.param(path, {}, False, id=f"not-array-{label}"))
+            elif kind == "string":
+                cases.extend([
+                    pytest.param(path, "", False, id=f"empty-{label}"),
+                    pytest.param(path, " \n ", False, id=f"blank-{label}"),
+                ])
+                for option in _schema_at(schema, path).get("enum", []):
+                    cases.append(pytest.param(path, option, True, id=f"enum-{label}-{option}"))
+                if "enum" in _schema_at(schema, path):
+                    cases.append(pytest.param(path, "unknown_label", False, id=f"bad-enum-{label}"))
+            elif kind == "integer":
+                cases.extend([
+                    pytest.param(path, True, False, id=f"bool-{label}"),
+                    pytest.param(path, 0, False, id=f"below-{label}"),
+                    pytest.param(path, 6, False, id=f"above-{label}"),
+                    pytest.param(path, 5, True, id=f"upper-bound-{label}"),
+                ])
+            elif kind == "boolean":
+                cases.extend([
+                    pytest.param(path, 1, False, id=f"not-bool-{label}"),
+                    pytest.param(path, False, True, id=f"false-{label}"),
+                ])
+    cases.extend([
+        pytest.param(("errors",), [], True, id="empty-errors"),
+        pytest.param(("priorities",), [], False, id="no-priorities"),
+        pytest.param(("priorities",), lambda old: old[:1], False, id="one-priority"),
+        pytest.param(("priorities",), lambda old: old + [old[0]], True, id="three-priorities"),
+        pytest.param(("priorities",), lambda old: old * 2, False, id="four-priorities"),
+        pytest.param(("priorities", 0, "practice"), [], False, id="empty-practice"),
+        pytest.param(("priorities", 0, "practice"), ["First drill.", "Second drill."], True, id="two-drills"),
+    ])
+    return cases
+
+
+@pytest.mark.parametrize("path,replacement,expected", _schema_consistency_cases())
+def test_tutor_schema_matches_structural_validator(path, replacement, expected):
+    schema = tutor_json_schema()
+    assert set(_schema_at(schema, ("errors", 0, "category"))["enum"]) == set(CATEGORIES)
+    assert set(_schema_at(schema, ("errors", 0, "certainty"))["enum"]) == {"sure", "possible_asr_artifact"}
+    for object_path in _schema_paths(schema, "object"):
+        object_schema = _schema_at(schema, object_path)
+        assert set(object_schema["required"]) == set(object_schema["properties"])
+        assert object_schema["additionalProperties"] is False
+
+    value = deepcopy(payload())
+    if replacement is not _UNCHANGED:
+        if not path:
+            value = replacement
+        else:
+            target = value
+            for part in path[:-1]:
+                target = target[part]
+            key = path[-1]
+            if replacement is _REMOVED:
+                target.pop(key)
+            else:
+                old = target.get(key) if isinstance(target, dict) else target[key]
+                target[key] = replacement(old) if callable(replacement) else deepcopy(replacement)
+    schema_valid = _schema_accepts(schema, value)
+    assert schema_valid is expected
+    try:
+        TutorFeedback.from_dict(value, TRANSCRIPT)
+    except SchemaValidationError:
+        validator_valid = False
+    else:
+        validator_valid = True
+    assert validator_valid is schema_valid
 
 
 def test_tutor_keeps_every_error_and_repairs_final_period():
