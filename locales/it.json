@@ -1542,6 +1542,7 @@
     "browser_unsupported": "Il recupero locale non è disponibile. La registrazione andrà persa chiudendo o ricaricando la pagina.",
     "replace_confirm": "Sostituire la registrazione attuale? Quella salvata resta su questo Mac finché la nuova non è stata salvata.",
     "replace_unsaved_confirm": "Sostituire questo file selezionato? Non esiste una copia locale per il recupero. Il file originale non verrà eliminato.",
+    "replace_unsaved_recording_confirm": "Sostituire questa registrazione non salvata? Non esiste una copia locale per il recupero e la registrazione andrà persa se la sostituisci.",
     "replace_unsaved_caf_confirm": "Sostituire questo file CAF selezionato? Non esiste una copia locale per il recupero e qui non può essere valutato. Il file originale non verrà eliminato. Convertilo in WAV o M4A per usarlo in Vostavo.",
     "learner_switch_confirm": "Lasciare la bozza di {learner} e cambiare studente? La registrazione salvata resterà con {learner}.",
     "replace_setup_confirm": "Sostituire le impostazioni salvate di {learner}? La registrazione precedente resta disponibile se le nuove impostazioni non possono essere salvate.",

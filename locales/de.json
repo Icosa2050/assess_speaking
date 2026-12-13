@@ -1542,6 +1542,7 @@
     "browser_unsupported": "Lokale Entwürfe sind nicht verfügbar. Beim Schließen oder Neuladen geht diese Aufnahme verloren.",
     "replace_confirm": "Aktuelle Aufnahme ersetzen? Die gespeicherte Aufnahme bleibt auf diesem Mac, bis die neue vollständig gespeichert ist.",
     "replace_unsaved_confirm": "Diese ausgewählte Datei ersetzen? Es gibt keine lokale Wiederherstellungskopie. Die Originaldatei wird nicht gelöscht.",
+    "replace_unsaved_recording_confirm": "Diese ungespeicherte Aufnahme ersetzen? Es gibt keine lokale Wiederherstellungskopie. Beim Ersetzen geht die Aufnahme verloren.",
     "replace_unsaved_caf_confirm": "Diese ausgewählte CAF-Datei ersetzen? Es gibt keine lokale Wiederherstellungskopie, und sie kann hier nicht bewertet werden. Die Originaldatei wird nicht gelöscht. Wandle sie für Vostavo in WAV oder M4A um.",
     "learner_switch_confirm": "Entwurf von {learner} verlassen und Lernende wechseln? Die gespeicherte Aufnahme bleibt bei {learner}.",
     "replace_setup_confirm": "Gespeicherte Einstellungen für {learner} ersetzen? Falls die neuen nicht gespeichert werden können, bleibt die bisherige Aufnahme erhalten.",

@@ -1542,6 +1542,7 @@
     "browser_unsupported": "La recuperación local no está disponible. La grabación se perderá al cerrar o recargar.",
     "replace_confirm": "¿Reemplazar la grabación actual? La guardada permanece en este Mac hasta que termine de guardarse la nueva.",
     "replace_unsaved_confirm": "¿Reemplazar este archivo seleccionado? No tiene una copia local de recuperación. El archivo original no se borrará.",
+    "replace_unsaved_recording_confirm": "¿Reemplazar esta grabación sin guardar? No tiene una copia local de recuperación y se perderá al reemplazarla.",
     "replace_unsaved_caf_confirm": "¿Reemplazar este archivo CAF seleccionado? No tiene una copia local de recuperación y aquí no se puede evaluar. El archivo original no se borrará. Conviértelo a WAV o M4A para usarlo en Vostavo.",
     "learner_switch_confirm": "¿Dejar el borrador de {learner} y cambiar de estudiante? La grabación guardada seguirá con {learner}.",
     "replace_setup_confirm": "¿Reemplazar la configuración guardada de {learner}? La grabación anterior se conserva si no se puede guardar la nueva.",

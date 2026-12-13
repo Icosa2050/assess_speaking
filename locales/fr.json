@@ -1542,6 +1542,7 @@
     "browser_unsupported": "La récupération locale est indisponible. La prise sera perdue si vous fermez ou rechargez la page.",
     "replace_confirm": "Remplacer la prise actuelle ? La prise enregistrée reste sur ce Mac jusqu’à la fin du nouvel enregistrement.",
     "replace_unsaved_confirm": "Remplacer ce fichier sélectionné ? Il n’a pas de copie locale de récupération. Le fichier d’origine ne sera pas supprimé.",
+    "replace_unsaved_recording_confirm": "Remplacer cette prise non enregistrée ? Elle n’a pas de copie locale de récupération et sera perdue si vous la remplacez.",
     "replace_unsaved_caf_confirm": "Remplacer ce fichier CAF sélectionné ? Il n’a pas de copie locale de récupération et ne peut pas être évalué ici. Le fichier d’origine ne sera pas supprimé. Convertissez-le en WAV ou M4A pour l’utiliser dans Vostavo.",
     "learner_switch_confirm": "Quitter le brouillon de {learner} et changer d’apprenant ? La prise enregistrée restera liée à {learner}.",
     "replace_setup_confirm": "Remplacer la préparation enregistrée de {learner} ? La prise précédente reste disponible si la nouvelle préparation ne peut pas être sauvegardée.",

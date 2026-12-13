@@ -116,6 +116,7 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
     const bridge = readDesktopRuntimeBridge();
     if (!bridge.launchLocalProviderApp) return;
     const generation = ++launchGeneration.current;
+    const retryAfterTimeout = startTimedOut;
     setLaunching(true);
     setLaunchFailed(false);
     setStartTimedOut(false);
@@ -126,7 +127,10 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
       setStartDeadline(Date.now() + 60_000);
       void probe.refetch();
     } catch {
-      if (generation === launchGeneration.current) setLaunchFailed(true);
+      if (generation === launchGeneration.current) {
+        setLaunchFailed(true);
+        if (retryAfterTimeout) setStartTimedOut(true);
+      }
     } finally {
       if (generation === launchGeneration.current) setLaunching(false);
     }

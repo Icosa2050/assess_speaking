@@ -476,6 +476,12 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByTestId("speak.record_stop"));
     const retry = await screen.findByRole("button", { name: "Try saving this recording again" });
     expect(screen.getByTestId("speak.recording_status")).not.toHaveTextContent("Saved on this Mac");
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm action" });
+    expect(dialog).toHaveTextContent("Replace this unsaved recording?");
+    expect(dialog).toHaveTextContent("will be lost when you replace it");
+    expect(dialog).not.toHaveTextContent("original file");
+    fireEvent.click(screen.getByTestId("local-confirm-cancel"));
     fireEvent.click(retry);
     await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac"));
     expect(adapter.saveTake).toHaveBeenCalledTimes(2);

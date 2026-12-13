@@ -363,6 +363,7 @@ export const SpeakRoute = () => {
     if (!draftRecovery.supported || (!attachedFile && !draftRecovery.active?.take)) return true;
     const message = activeMatches && draftRecovery.active?.take
       ? "draft.replace_confirm"
+      : inputMode === "record" ? "draft.replace_unsaved_recording_confirm"
       : attachedFile && normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf"
         ? "draft.replace_unsaved_caf_confirm" : "draft.replace_unsaved_confirm";
     return confirmLocalDraft(translate(message));
