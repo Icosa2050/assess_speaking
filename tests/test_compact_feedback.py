@@ -600,6 +600,39 @@ def test_italian_avere_allows_agreement_with_preceding_object_pronoun():
                                 rubric={"recurring_grammar_errors": [{"examples": ["Le ho visto"]}]})
 
 
+@pytest.mark.parametrize("feedback_language, summary, next_step, why", [
+    ("en", "Review the grammar in your answer.",
+     "Record a 90 seconds retry and use one clear opening sentence.",
+     "The past participle should not agree with the direct object after avere."),
+    ("it", "Rivedi la grammatica della tua risposta.",
+     "Registra una nuova risposta di 90 secondi con un verbo corretto.",
+     "Il participio passato non deve concordare con l'oggetto diretto dopo avere."),
+])
+def test_italian_avere_allows_negated_object_agreement_rule(feedback_language, summary, next_step, why):
+    data = payload()
+    data.update(summary=summary, next_step=next_step, feedback_language=feedback_language,
+                practice_language="it", fixes=[
+                    {"you_said": "Ho mangiata la pizza", "better": "Ho mangiato la pizza.", "why": why}])
+    validate_compact_generation(CompactFeedback.from_dict(data), transcript="Ho mangiata la pizza.",
+                                feedback_language=feedback_language, practice_language="it",
+                                target_duration_sec=90,
+                                rubric={"recurring_grammar_errors": [{"examples": ["Ho mangiata la pizza"]}]})
+
+
+def test_local_ollama_retains_negated_italian_agreement_explanation():
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "Ho mangiata la pizza", "better": "Ho mangiato la pizza.",
+         "why": "The past participle should not agree with the direct object after avere."}])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "gender_agreement", "examples": ["Ho mangiata la pizza"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript="Ho mangiata la pizza.",
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes[0].why == data["fixes"][0]["why"]
+
+
 def test_fix_rejects_claim_that_corrected_auxiliary_is_absent():
     data = payload()
     data.update(summary="Your answer has a grammar point to review.", practice_language="it",

@@ -242,6 +242,7 @@ _AVERE_AUXILIARY = re.compile(r"\b(?:ho|hai|ha|abbiamo|avete|hanno)\s+\w+", re.I
 _PARTICIPLE = re.compile(r"\b(?:particip(?:le|io|e)|partizip|preso)\b", re.IGNORECASE)
 _MUST_AGREE = re.compile(r"\b(?:must|should|has to|deve|doit|muss|debe)\b.{0,30}"
                          r"\b(?:agree|concord\w*|accord\w*|übereinstimm\w*)\b", re.IGNORECASE)
+_AGREEMENT_NEGATION = re.compile(r"\b(?:not|never|non|mai|no|nunca|ne|pas|jamais|nicht|niemals)\b", re.IGNORECASE)
 _FALSE_AVERE_AGREEMENT_TARGET = re.compile(
     r"\b(?:avere|auxiliar\w*|ausiliar\w*|direct object(?!\s+pronoun)|"
     r"oggetto diretto(?!\s+pronome)|objet direct(?!\s+pronom)|"
@@ -263,6 +264,18 @@ def _distinct_grammar_examples(issues: list[dict]) -> list[str]:
     return distinct
 
 
+def _asserts_required_agreement(explanation: str) -> bool:
+    for match in _MUST_AGREE.finditer(explanation):
+        # A negation may sit after the modal ("should not agree") or just
+        # before it ("non deve concordare"). Neither states the false rule.
+        preceding = re.findall(r"\b[\w']+\b", explanation[:match.start()])
+        if (_AGREEMENT_NEGATION.search(match.group()) or
+                preceding and _AGREEMENT_NEGATION.fullmatch(preceding[-1])):
+            continue
+        return True
+    return False
+
+
 def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
     if (practice_language == "it" and _PIACERE_PERFECT.search(fix.you_said)
             and _PIACERE_IMPERFECT.search(fix.better)):
@@ -272,7 +285,7 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         if re.search(r"(?<!\w)" + re.escape(word) + r"(?!\w)", fix.better, re.IGNORECASE):
             raise SchemaValidationError(f"fixes[{index}].why: contradicts the corrected wording")
     if (practice_language == "it" and _AVERE_AUXILIARY.search(fix.better)
-            and _PARTICIPLE.search(fix.why) and _MUST_AGREE.search(fix.why)
+            and _PARTICIPLE.search(fix.why) and _asserts_required_agreement(fix.why)
             and _FALSE_AVERE_AGREEMENT_TARGET.search(fix.why)):
         raise SchemaValidationError(f"fixes[{index}].why: false avere agreement rule")
 
