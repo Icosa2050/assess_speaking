@@ -366,6 +366,8 @@ export const RecorderPanel = ({
   const stopRecording = useCallback(
     ({ discard = false } = {}) => {
       clearCaptureWatchdogs();
+      if (meterTimer.current !== null) window.clearInterval(meterTimer.current);
+      meterTimer.current = null;
       setSignalWarning("");
       startAttemptRef.current += 1;
       confirmationPendingRef.current = false;
@@ -654,6 +656,9 @@ export const RecorderPanel = ({
       }
 
       recorder.ondataavailable = (event) => {
+        // Stop advances the request ID before its final data event, but an old
+        // recorder must not put a late chunk into a replacement take.
+        if (recorderRef.current !== recorder) return;
         if (event.data.size > 0) {
           chunksRef.current.push(event.data);
           hasEncodedData = true;

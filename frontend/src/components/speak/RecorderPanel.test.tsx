@@ -208,6 +208,7 @@ it("does not report silence when the meter remains suspended after confirmation"
 });
 it("clears the no-signal-still-running warning when Stop is pressed", async () => {
   vi.useFakeTimers();
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
   let amplitude = 0.04;
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
   vi.stubGlobal("AudioContext", class {
@@ -226,17 +227,31 @@ it("clears the no-signal-still-running warning when Stop is pressed", async () =
     onstop?: () => void;
     start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["audio"]) }), 100); }
     requestData() { /* The first chunk is already available. */ }
-    stop() { this.state = "inactive"; this.onstop?.(); }
+    stop() {
+      this.state = "inactive";
+      window.setTimeout(() => {
+        this.ondataavailable?.({ data: new Blob(["tail"]) });
+        this.onstop?.();
+      }, 500);
+    }
   });
-  render(<RecorderPanel {...props} onFileSelected={vi.fn()} />);
-  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
-  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
-  amplitude = 0;
-  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-  expect(screen.getByTestId("speak.signal_warning")).toHaveTextContent("speak.recording_silent_warning");
-  fireEvent.click(screen.getByTestId("speak.record_stop"));
-  expect(screen.queryByTestId("speak.signal_warning")).not.toBeInTheDocument();
+  const selected = vi.fn();
+  try {
+    render(<RecorderPanel {...props} onFileSelected={selected} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+    amplitude = 0;
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(screen.getByTestId("speak.signal_warning")).toHaveTextContent("speak.recording_silent_warning");
+    fireEvent.click(screen.getByTestId("speak.record_stop"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(screen.queryByTestId("speak.signal_warning")).not.toBeInTheDocument();
+    expect(selected).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(selected).toHaveBeenCalledOnce();
+    expect((selected.mock.calls[0][0] as File).size).toBe(9); // first chunk plus terminal chunk
+  } finally { decoded.mockRestore(); }
 });
 function microphone() {
   const stop = vi.fn();
@@ -583,6 +598,45 @@ it("stops a live-input recorder that emits no audio bytes before the take timer 
   expect(stop).toHaveBeenCalledOnce();
   expect(stopTrack).toHaveBeenCalledOnce();
   expect(selected).not.toHaveBeenCalled();
+});
+
+it("ignores a failed recorder's late data while retaining a retry's final chunk", async () => {
+  vi.useFakeTimers();
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  vi.stubGlobal("AudioContext", undefined);
+  microphone();
+  const instances: DelayedRecorder[] = [];
+  class DelayedRecorder {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    requestData = vi.fn();
+    constructor() { instances.push(this); }
+    start() { this.state = "recording"; }
+    stop() { this.state = "inactive"; }
+  }
+  vi.stubGlobal("MediaRecorder", DelayedRecorder);
+  const selected = vi.fn();
+  try {
+    render(<RecorderPanel {...props} onFileSelected={selected} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_500); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_no_data");
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    act(() => instances[0].ondataavailable?.({ data: new Blob(["stale-recording"]) }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+    expect(instances[1].requestData).toHaveBeenCalledOnce();
+    act(() => instances[1].ondataavailable?.({ data: new Blob(["fresh"]) }));
+    fireEvent.click(screen.getByTestId("speak.record_stop"));
+    act(() => {
+      instances[1].ondataavailable?.({ data: new Blob(["tail"]) });
+      instances[1].onstop?.();
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(selected).toHaveBeenCalledOnce();
+    expect((selected.mock.calls[0][0] as File).size).toBe(9);
+  } finally { decoded.mockRestore(); }
 });
 
 it("reports a microphone track that ends during capture immediately", async () => {
