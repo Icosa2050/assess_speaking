@@ -59,6 +59,18 @@ class WhisperDownloadManager:
             job = self._jobs.get(model_size)
             return job.model_copy(deep=True) if job is not None else None
 
+    def complete_cached(self, model_size: str) -> WhisperModelDownloadState | None:
+        """A finished snapshot is usable even if a hub worker has not returned yet."""
+        with self._lock:
+            job = self._jobs.get(model_size)
+            if job is not None and job.status in _ACTIVE_STATUSES:
+                job.status = JobStatus.COMPLETED
+                job.stage = "ready"
+                job.progress = 1.0
+                job.updated_at = _now_iso()
+                logger.info("Speech model download ready: %s", model_size)
+            return job.model_copy(deep=True) if job is not None else None
+
     def wait(self, model_size: str, timeout: float | None = None) -> bool:
         """Block until the model's current job thread ends; True when it has ended."""
         with self._lock:
@@ -70,6 +82,8 @@ class WhisperDownloadManager:
 
     def _update(self, job: WhisperModelDownloadState, **changes: Any) -> None:
         with self._lock:
+            if job.status == JobStatus.COMPLETED:
+                return
             for key, value in changes.items():
                 setattr(job, key, value)
             if job.status == JobStatus.COMPLETED:
@@ -92,11 +106,12 @@ class WhisperDownloadManager:
 
     def _run(self, model_size: str, job: WhisperModelDownloadState) -> None:
         self._update(job, status=JobStatus.RUNNING, stage="starting")
+        logger.info("Speech model download started: %s", model_size)
         try:
             self._download(model_size, progress_callback=lambda event: self._on_progress(job, event))
         except Exception as exc:  # quality: allow[broad-except] any failure must end the job, or the client polls forever
             detail = str(exc).strip() or exc.__class__.__name__
-            logger.warning("Whisper model download failed for %s: %s", model_size, detail)
+            logger.warning("Speech model download failed: model=%s error_type=%s", model_size, exc.__class__.__name__)
             self._update(
                 job,
                 status=JobStatus.FAILED,
@@ -104,3 +119,4 @@ class WhisperDownloadManager:
             )
             return
         self._update(job, status=JobStatus.COMPLETED, stage="ready")
+        logger.info("Speech model download completed: %s", model_size)

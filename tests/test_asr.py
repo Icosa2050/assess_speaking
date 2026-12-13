@@ -1,3 +1,4 @@
+import threading
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -261,6 +262,40 @@ class AsrTests(unittest.TestCase):
         self.assertEqual(events[-1]["stage"], "ready")
         downloading_events = [event for event in events if event["stage"] == "downloading"]
         self.assertTrue(any(event.get("current_file") == "model.bin" for event in downloading_events))
+
+    def test_xet_cache_growth_reports_bytes_without_tqdm_callbacks(self):
+        with TemporaryDirectory() as tmpdir:
+            cache_root = Path(tmpdir) / "whisper"
+            observed = threading.Event()
+            events = []
+            def on_progress(event):
+                events.append(event)
+                if event.get("downloaded_bytes", 0) >= 300:
+                    observed.set()
+            def xet_download(_repo_id, filename, revision, tqdm_class=None, cache_dir=None):
+                self.assertIsNotNone(tqdm_class)
+                blob = cache_root / "blobs" / "model.incomplete"
+                blob.parent.mkdir(parents=True)
+                blob.write_bytes(b"x" * 300)
+                self.assertTrue(observed.wait(3), "cache byte probe did not report xet growth")
+                blob.write_bytes(b"x" * 1000)
+                return str(Path(tmpdir) / "snapshot" / filename)
+            planned = [SimpleNamespace(filename="model.bin", file_size=1000, commit_hash="abc123",
+                                       local_path=str(Path(tmpdir) / "snapshot" / "model.bin"), will_download=True)]
+            with (
+                mock.patch.object(asr, "WhisperModel", object()),
+                mock.patch.object(asr, "describe_model_availability", side_effect=[
+                    {"cached": False, "cached_path": None}, {"cached": True, "cached_path": str(Path(tmpdir) / "snapshot")},
+                ]),
+                mock.patch.object(asr, "_plan_snapshot_download", return_value=planned),
+                mock.patch.object(asr, "_whisper_cache_root", return_value=cache_root),
+                mock.patch.object(asr, "_check_download_disk_space"),
+                mock.patch.object(asr, "hf_hub_download", side_effect=xet_download),
+                mock.patch.object(asr, "_initialize_whisper_model", return_value=(object(), "default", False)),
+            ):
+                asr.ensure_model_downloaded("large-v3-turbo", progress_callback=on_progress)
+            self.assertTrue(any(event.get("stage") == "downloading" and event.get("downloaded_bytes", 0) >= 300 for event in events))
+            self.assertEqual(events[-1]["stage"], "ready")
 
     def test_transcribe_rejects_unknown_asr_provider(self):
         with self.assertRaisesRegex(RuntimeError, "Unsupported ASR provider"):

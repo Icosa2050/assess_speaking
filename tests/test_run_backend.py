@@ -19,30 +19,26 @@ def _flush_configured_loggers(*logger_names: str) -> None:
 
 class RunBackendLoggingTests(unittest.TestCase):
     def test_configure_backend_logging_writes_to_rotating_log_file(self):
-        original_stdout = sys.stdout
-        original_stderr = sys.stderr
-        try:
-            with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
-                config = build_backend_runtime_config(
-                    app_data_dir=app_dir,
-                    cache_dir=cache_dir,
-                    port=8764,
-                )
-                run_backend._configure_backend_logging(config.log_file)
-                sys.stdout.write("backend hello\n")
-                sys.stdout.flush()
-                logging.getLogger("uvicorn.error").warning("uvicorn warning")
-                sys.stderr.write("backend error\n")
-                sys.stderr.flush()
-                _flush_configured_loggers("vostavo.stdout", "vostavo.stderr", "uvicorn.error")
-                contents = config.log_file.read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(
+                app_data_dir=app_dir,
+                cache_dir=cache_dir,
+                port=8764,
+            )
+            run_backend._configure_backend_logging(config.log_file)
+            sys.stdout.write("private transcript marker\n")
+            logging.getLogger("uvicorn.error").warning("uvicorn warning")
+            logging.getLogger("vostavo.backend").info("Backend starting, frozen=True")
+            logging.getLogger("app_backend.whisper_downloads").info("Speech model download started: large-v3-turbo")
+            logging.getLogger("httpx").info("secret transcript must not reach backend log")
+            _flush_configured_loggers("uvicorn.error", "vostavo.backend", "app_backend.whisper_downloads")
+            contents = config.log_file.read_text(encoding="utf-8")
 
-            self.assertIn("backend hello", contents)
             self.assertIn("uvicorn warning", contents)
-            self.assertIn("backend error", contents)
-        finally:
-            sys.stdout = original_stdout
-            sys.stderr = original_stderr
+            self.assertIn("Backend starting, frozen=True", contents)
+            self.assertIn("Speech model download started: large-v3-turbo", contents)
+            self.assertNotIn("secret transcript", contents)
+            self.assertNotIn("private transcript marker", contents)
 
     def test_run_startup_cleanup_prunes_safe_targets_and_preserves_active_log(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:

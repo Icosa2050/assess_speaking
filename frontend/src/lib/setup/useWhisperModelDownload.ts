@@ -54,6 +54,9 @@ export const deriveWhisperDownloadView = (
   if (download?.status === "completed" && status?.cached) {
     return { ...base, phase: "ready", percent: 100 };
   }
+  if (status?.cached && !download) {
+    return { ...base, phase: "ready", percent: 100 };
+  }
   return { ...base, phase: "idle" };
 };
 
@@ -63,12 +66,16 @@ export const formatDownloadBytes = (bytes: number, locale?: string): string => {
   return gigabytes >= 1 ? `${formatter.format(gigabytes)} GB` : `${formatter.format(bytes / 1_000_000)} MB`;
 };
 
+export const displayWhisperCachePath = (path: string): string =>
+  path.replace(/^\/(?:Users|home)\/[^/]+(?=\/)/, "~");
+
 const whisperStatusQueryOptions = (modelSize: string, enabled = true) =>
   queryOptions({
     queryKey: whisperModelQueryKey(modelSize),
     queryFn: ({ signal }) => apiClient.getWhisperModelStatus(modelSize, { signal }),
     enabled: Boolean(modelSize) && enabled,
     refetchInterval: (query) => (isActiveDownload(query.state.data?.download) ? pollingIntervals.liveMs : false),
+    refetchIntervalInBackground: true,
   });
 
 // Models with a download in progress. Module-level so tracking outlives the route that started it.

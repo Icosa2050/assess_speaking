@@ -176,7 +176,7 @@ def test_diagnostics_contract_is_unchanged(readiness_env):
     health.assert_not_called()
 
 
-def test_active_local_download_is_not_ready_even_if_snapshot_exists(readiness_env, monkeypatch):
+def test_complete_snapshot_is_ready_even_if_download_worker_is_active(readiness_env, monkeypatch):
     config, client, _, _, _ = readiness_env
     save_selection(config)
     job = WhisperModelDownloadState(status=JobStatus.RUNNING, stage="downloading", progress=0)
@@ -187,13 +187,12 @@ def test_active_local_download_is_not_ready_even_if_snapshot_exists(readiness_en
     })
 
     status = client.get("/v1/runtime/whisper-models/large-v3-turbo").json()
-    assert status["download"]["status"] == "running"
-    assert (status["cached"], status["cached_path"]) == (False, "")
+    assert (status["cached"], status["cached_path"]) == (True, "/private/cache/complete")
     speech = next(check for check in client.get("/v1/readiness").json()["checks"] if check["key"] == "speech_recognition")
-    assert (speech["state"], speech["reason"]) == ("needs_setup", "model_not_cached")
-    assert client.get("/v1/readiness").json()["ready"] is False
+    assert speech["state"] == "available"
+    assert client.get("/v1/readiness").json()["ready"] is True
     diagnostic = next(item for item in client.get("/v1/diagnostics").json()["items"] if item["key"] == "whisper")
-    assert diagnostic["status"] == "warning"
+    assert diagnostic["status"] == "ok"
 
     job.status = JobStatus.COMPLETED
     assert client.get("/v1/runtime/whisper-models/large-v3-turbo").json()["cached"] is True

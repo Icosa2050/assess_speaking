@@ -11,7 +11,6 @@ import json
 import socket
 import threading
 import signal
-import atexit
 import logging
 from logging.handlers import RotatingFileHandler
 import os
@@ -142,32 +141,6 @@ from app_backend.maintenance import execute_cleanup
 from app_core.app_data import APP_CACHE_HOME_ENV_VAR, APP_DATA_HOME_ENV_VAR
 
 
-class _LoggerWriter:
-    def __init__(self, logger: logging.Logger, level: int) -> None:
-        self._logger = logger
-        self._level = level
-        self._buffer = ""
-
-    def write(self, message: str) -> int:
-        if not message:
-            return 0
-        self._buffer += str(message)
-        written = len(message)
-        while "\n" in self._buffer:
-            line, self._buffer = self._buffer.split("\n", 1)
-            if line.strip():
-                self._logger.log(self._level, line)
-        return written
-
-    def flush(self) -> None:
-        if self._buffer.strip():
-            self._logger.log(self._level, self._buffer.strip())
-        self._buffer = ""
-
-    def isatty(self) -> bool:
-        return False
-
-
 def _configure_backend_logging(log_file: Path) -> None:
     log_file.parent.mkdir(parents=True, exist_ok=True)
     handler = RotatingFileHandler(
@@ -182,18 +155,14 @@ def _configure_backend_logging(log_file: Path) -> None:
         ("uvicorn", logging.INFO),
         ("uvicorn.error", logging.INFO),
         ("uvicorn.access", logging.INFO),
-        ("vostavo.stdout", logging.INFO),
-        ("vostavo.stderr", logging.ERROR),
+        ("vostavo.backend", logging.INFO),
+        ("app_backend.whisper_downloads", logging.INFO),
+        ("app_backend.jobs", logging.INFO),
     ):
         logger = logging.getLogger(logger_name)
         logger.handlers = [handler]
         logger.setLevel(level)
         logger.propagate = False
-
-    sys.stdout = _LoggerWriter(logging.getLogger("vostavo.stdout"), logging.INFO)
-    sys.stderr = _LoggerWriter(logging.getLogger("vostavo.stderr"), logging.ERROR)
-    atexit.register(sys.stdout.flush)
-    atexit.register(sys.stderr.flush)
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -247,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     _run_startup_cleanup(config)
     _configure_backend_logging(config.log_file)
+    logging.getLogger("vostavo.backend").info("Backend starting, frozen=%s", bool(getattr(sys, "frozen", False)))
     server = uvicorn.Server(uvicorn.Config(create_app(config), host=config.host, port=config.port, log_level="warning", log_config=None, access_log=False))
     # Uvicorn replays SIGTERM to the original handler after graceful shutdown.
     # The default handler would kill Python before our readiness cleanup runs.
@@ -265,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         server.run(sockets=[bound_socket])
     finally:
+        logging.getLogger("vostavo.backend").info("Backend stopped")
         bound_socket.close()
         if args.ready_file:
             args.ready_file.unlink(missing_ok=True)

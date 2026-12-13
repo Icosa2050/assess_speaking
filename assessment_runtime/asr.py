@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import os
 import shutil
 import tempfile
+import threading
 import time
 import wave
 from collections.abc import Callable
@@ -235,7 +236,7 @@ class _DownloadReporter:
             self._active_file_total = total_bytes
         clamped_current = max(current_bytes, 0)
         self._downloaded_bytes = min(
-            max(self._active_file_start + clamped_current, 0),
+            max(self._downloaded_bytes, self._active_file_start + clamped_current, 0),
             self._total_bytes or max(self._active_file_start + clamped_current, 0),
         )
         self.emit(
@@ -260,6 +261,15 @@ class _DownloadReporter:
             file_downloaded_bytes=max(file_size, 0),
             file_total_bytes=max(file_size, 0),
         )
+
+    def observe_cache_growth(self, bytes_added: int) -> None:
+        # hf_xet does not use Hugging Face's tqdm callback. Its cache files do
+        # grow while it runs, so report their size without reading model data.
+        observed = self._active_file_start + max(bytes_added, 0)
+        upper = max(self._total_bytes - 1, 0)
+        if observed > self._downloaded_bytes:
+            self._downloaded_bytes = min(observed, upper)
+            self.emit("downloading")
 
 
 def _download_progress_tqdm_class(reporter: _DownloadReporter, filename: str) -> type[base_tqdm]:
@@ -350,6 +360,32 @@ def _check_download_disk_space(pending_bytes: int) -> None:
             f"Speech model download needs {required_bytes / 1_000_000_000:.1f} GB free "
             f"on the cache volume; {free_bytes / 1_000_000_000:.1f} GB is available."
         )
+
+
+def model_download_disk_space() -> dict[str, int]:
+    """Cheap conservative preflight for the one-time model download."""
+    existing = _whisper_cache_root()
+    while not existing.exists():
+        existing = existing.parent
+    return {
+        "available_bytes": shutil.disk_usage(existing).free,
+        "download_bytes": MODEL_DOWNLOAD_BYTES,
+        "required_bytes": MODEL_DOWNLOAD_BYTES + MODEL_DOWNLOAD_RESERVE_BYTES,
+    }
+
+
+def _cache_bytes(cache_root: Path) -> int:
+    """Count local files, including xet's growing blob; skip snapshot symlinks."""
+    total = 0
+    for root, _, files in os.walk(cache_root):
+        for name in files:
+            try:
+                path = Path(root) / name
+                if not path.is_symlink():
+                    total += path.stat().st_size
+            except OSError:
+                continue
+    return total
 
 
 def _model_repo_id(model_size: str) -> str:
@@ -597,21 +633,35 @@ def ensure_model_downloaded(
             pending_files=len(pending_files),
             pending_bytes=sum(max(int(getattr(item, "file_size", 0) or 0), 0) for item in pending_files),
         )
-        for item in planned_files:
-            file_name = str(getattr(item, "filename"))
-            file_size = max(int(getattr(item, "file_size", 0) or 0), 0)
-            progress_tqdm = _download_progress_tqdm_class(reporter, file_name) if getattr(item, "will_download", False) else None
-            downloaded_path = hf_hub_download(
-                model_ref,
-                filename=file_name,
-                revision=str(getattr(item, "commit_hash")),
-                tqdm_class=progress_tqdm,
-                cache_dir=str(_whisper_cache_root()),
-            )
-            if planned_snapshot_path is None:
-                planned_snapshot_path = str(Path(downloaded_path).parent)
-            if getattr(item, "will_download", False):
-                reporter.finish_file(file_name, file_size)
+        cache_root = _whisper_cache_root()
+        baseline_bytes = _cache_bytes(cache_root)
+        stop_probe = threading.Event()
+
+        def watch_cache() -> None:
+            while not stop_probe.wait(0.5):
+                reporter.observe_cache_growth(_cache_bytes(cache_root) - baseline_bytes)
+
+        probe = threading.Thread(target=watch_cache, name="whisper-cache-progress", daemon=True)
+        probe.start()
+        try:
+            for item in planned_files:
+                file_name = str(getattr(item, "filename"))
+                file_size = max(int(getattr(item, "file_size", 0) or 0), 0)
+                progress_tqdm = _download_progress_tqdm_class(reporter, file_name) if getattr(item, "will_download", False) else None
+                downloaded_path = hf_hub_download(
+                    model_ref,
+                    filename=file_name,
+                    revision=str(getattr(item, "commit_hash")),
+                    tqdm_class=progress_tqdm,
+                    cache_dir=str(cache_root),
+                )
+                if planned_snapshot_path is None:
+                    planned_snapshot_path = str(Path(downloaded_path).parent)
+                if getattr(item, "will_download", False):
+                    reporter.finish_file(file_name, file_size)
+        finally:
+            stop_probe.set()
+            probe.join(timeout=1)
         if progress_callback is not None:
             progress_callback(
                 {

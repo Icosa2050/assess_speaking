@@ -8,6 +8,7 @@ import type { WhisperModelDownloadState, WhisperModelStatusResponse } from "@/li
 import { createQueryClient, queryKeys } from "@/lib/query/queryClient";
 import {
   deriveWhisperDownloadView,
+  displayWhisperCachePath,
   formatDownloadBytes,
   resetTrackedWhisperDownloads,
   useWhisperDownloadCompletion,
@@ -125,6 +126,11 @@ describe("formatDownloadBytes", () => {
     expect(formatDownloadBytes(250_000_000, "en")).toBe("250 MB");
     expect(formatDownloadBytes(1_550_000_000, "en")).toBe("1.6 GB");
   });
+});
+
+it("keeps the home directory private in the displayed cache path", () => {
+  expect(displayWhisperCachePath("/Users/private-user/Library/Caches/Vostavo/whisper/snapshot"))
+    .toBe("~/Library/Caches/Vostavo/whisper/snapshot");
 });
 
 describe("useWhisperModelDownload", () => {
