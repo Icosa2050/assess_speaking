@@ -43,7 +43,11 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
   const recommendedInstalled = ollamaRunning && probe.data?.discovered_models.includes(RECOMMENDED_LOCAL_TUTOR_MODEL);
 
   useEffect(() => {
-    if (!ollamaDraft) return;
+    setInstalled(null);
+    if (!ollamaDraft) {
+      setStartDeadline(null);
+      return;
+    }
     const bridge = readDesktopRuntimeBridge();
     if (!bridge.localProviderAppAvailable || !bridge.launchLocalProviderApp) return;
     let active = true;
@@ -133,7 +137,7 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
       {startDeadline !== null && !ollamaRunning ? <p role="status">{translate("first_run.ollama_starting")}</p> : null}
       {startTimedOut ? <p role="status">{translate("first_run.ollama_start_timeout")}</p> : null}
       {launchFailed ? <p role="alert">{translate("first_run.provider_launch_failed")}</p> : null}
-      {installed && !ollamaRunning && startDeadline === null && !probe.isPending ? (
+      {ollamaDraft && installed && !ollamaRunning && startDeadline === null && !probe.isPending ? (
         <Button size="small" onClick={() => void launch()} disabled={launching}>{translate("first_run.start_ollama")}</Button>
       ) : null}
       {!ollamaRunning && !installed && startDeadline === null ? <div className={styles.links}>

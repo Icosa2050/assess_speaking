@@ -89,6 +89,23 @@ describe("LocalTutorAppHelp", () => {
     expect(screen.getByRole("button", { name: "Start Ollama" })).toBeEnabled();
   });
 
+  it("clears the Ollama launch action when the draft switches provider", async () => {
+    vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockRejectedValue(new Error("Connection refused"));
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {
+      localProviderAppAvailable: vi.fn().mockResolvedValue(true),
+      launchLocalProviderApp: vi.fn().mockResolvedValue(undefined),
+    } });
+    const client = new QueryClient();
+    const view = render(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    expect(await screen.findByRole("button", { name: "Start Ollama" })).toBeVisible();
+    view.rerender(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={{ ...ollamaDraft, provider_choice: "lmstudio_local" }} />
+    </QueryClientProvider>);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Start Ollama" })).not.toBeInTheDocument());
+  });
+
   it("requires a saved Ollama connection before downloading", () => {
     const post = vi.spyOn(apiClient, "postOllamaModelPull");
     renderHelp(false);
