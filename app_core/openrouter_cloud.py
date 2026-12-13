@@ -103,7 +103,8 @@ def probe_policy(root, connection_id, model, api_key):
     def dispatch(message):
         try:
             return complete(root=root, connection=connection, api_key=api_key, mode=mode, settings=settings,
-                            prompt=message['prompt'], schema=message.get('schema'), timeout=message['timeout'])
+                            prompt=message['prompt'], schema=message.get('schema'), timeout=message['timeout'],
+                            json_object=bool(message.get('json_object')))
         except CloudPolicyError as exc:
             raise LLMClientError(str(exc)) from None
     token = completion.set(dispatch)
