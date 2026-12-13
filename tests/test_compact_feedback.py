@@ -697,6 +697,20 @@ def test_present_tense_regular_verb_explanation_is_kept(provider):
     assert [fix.better for fix in compact.fixes] == ["He walks to school."]
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_valid_regular_vs_irregular_past_contrast_is_kept(provider):
+    said = "She buyed milk"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "She bought milk.",
+                      "why": "Regular verbs add -ed in the past tense, but buy is irregular: use bought."}]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["She bought milk."]
+
+
 def test_cloud_keeps_quoted_suffix_explanation():
     said = "She buyed milk"
     data = payload()

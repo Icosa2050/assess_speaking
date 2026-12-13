@@ -348,7 +348,8 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
     if practice_language == "it" and _false_avere_participle_agreement(fix):
         raise SchemaValidationError(f"fixes[{index}].better: false avere participle agreement")
     if (re.search(r"\bregular verbs?\b", fix.why, re.IGNORECASE)
-            and re.search(r"\b(?:past tense|past form|simple past)\b", fix.why, re.IGNORECASE)):
+            and re.search(r"\b(?:past tense|past form|simple past)\b", fix.why, re.IGNORECASE)
+            and not re.search(r"\birregular\b", fix.why, re.IGNORECASE)):
         if re.search(r"\bnot\s+-?ed\b", fix.why, re.IGNORECASE):
             raise SchemaValidationError(f"fixes[{index}].why: false regular past rule")
         old = re.findall(r"\w+", fix.you_said.casefold())
