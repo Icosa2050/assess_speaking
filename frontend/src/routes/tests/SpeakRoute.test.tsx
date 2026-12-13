@@ -2554,6 +2554,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(typeof finishAssessment).toBe("function"), { timeout: 5_000 });
     await act(async () => finishAssessment(completedStatus));
     expect(await screen.findByText("Your result is ready")).toBeVisible();
+    expect(screen.getByTestId("speak.view_result")).toHaveTextContent("View result");
     expect(screen.queryByTestId("review-summary")).not.toBeInTheDocument();
     expect(player).toHaveAttribute("controls");
     expect(screen.getByTestId("speak.input_mode_record")).toBeDisabled();

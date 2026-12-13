@@ -1361,6 +1361,9 @@ export const SpeakRoute = () => {
           {lifecycleState === "completed" && review.reportId && previewPlaying ? (
             <StatusBanner title={translate("speak.result_ready_title")} tone="success">
               {translate("speak.result_ready_after_playback")}
+              <Button type="button" data-testid="speak.view_result" onClick={() => navigate("/review")}>
+                {translate("speak.view_result")}
+              </Button>
             </StatusBanner>
           ) : null}
           {firstTakeJustRecorded && recordedDurationSec !== null && inputMode === "record" ? (

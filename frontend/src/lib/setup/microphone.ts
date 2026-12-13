@@ -1,6 +1,6 @@
 export type MicrophoneStatus =
   | "unknown" | "ready" | "needs_review" | "clipping" | "quiet" | "distorted" | "denied" | "missing" | "busy"
-  | "timeout" | "silent" | "short" | "unsupported" | "error";
+  | "timeout" | "silent" | "short" | "no_data" | "unsupported" | "error";
 
 export const microphoneErrorStatus = (error: unknown): MicrophoneStatus => {
   const name = error instanceof Error || error instanceof DOMException ? error.name : "";

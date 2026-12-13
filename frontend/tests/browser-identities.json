@@ -111,6 +111,11 @@
     [
       "e2e/p3RcWebkit.spec.ts",
       "",
+      "completed playback locks Submit and offers View result without a duplicate assessment"
+    ],
+    [
+      "e2e/p3RcWebkit.spec.ts",
+      "",
       "leaving with an attached take asks before discarding it"
     ],
     [

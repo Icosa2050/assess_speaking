@@ -15,6 +15,9 @@ const revoke = vi.fn();
 let amplitude = 0;
 let encoderStalled = false;
 let firstChunkDelay = 100;
+let firstChunkDelays: number[] = [];
+let recorderStarts = 0;
+let resumeGate: Promise<void> | undefined;
 const Test = () => <MicrophoneTestPanel test={useMicrophoneTest()} translate={(key, vars) =>
   key === "runtime_setup.microphone_test_countdown" ? String(vars?.seconds) : key} />;
 const click = () => fireEvent.click(screen.getByTestId("microphone-test-start"));
@@ -28,6 +31,7 @@ const confirm = () => {
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); amplitude = 0; encoderStalled = false; firstChunkDelay = 100;
+  firstChunkDelays = []; recorderStarts = 0; resumeGate = undefined;
   close.mockReset().mockResolvedValue(undefined);
   vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(5);
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
@@ -38,7 +42,7 @@ beforeEach(() => {
     state = "running";
     get currentTime() { return Date.now() / 1000; }
     close = close;
-    resume = vi.fn().mockResolvedValue(undefined);
+    resume = vi.fn(() => resumeGate ?? Promise.resolve());
     destination = {};
     createGain = () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() });
     createMediaStreamSource = () => ({ connect: vi.fn(), disconnect: vi.fn() });
@@ -50,7 +54,8 @@ beforeEach(() => {
     onstop?: () => void; onerror?: () => void; ondataavailable?: (event: { data: Blob }) => void;
     start() {
       this.state = "recording";
-      window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first synthetic frame"]) }), firstChunkDelay);
+      const delay = firstChunkDelays[recorderStarts++] ?? firstChunkDelay;
+      window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first synthetic frame"]) }), delay);
     }
     stop() {
       this.state = "inactive";
@@ -95,9 +100,9 @@ it("requires a five-second sample, full playback and explicit confirmation, reta
 });
 
 it("starts the five-second clock at the first audio frame, updates the live meter and retains its peak", async () => {
-  firstChunkDelay = 3_000;
+  firstChunkDelay = 6_000;
   const { store } = renderWithProviders(<Test />);
-  click(); await tick(2_900);
+  click(); await tick(5_900);
   expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("microphone_test_warming");
   expect(screen.queryByTestId("microphone-test-countdown")).not.toBeInTheDocument();
   amplitude = 0.04;
@@ -110,6 +115,43 @@ it("starts the five-second clock at the first audio frame, updates the live mete
   await tick(1_000);
   expect(store.getState().microphoneStatus).toBe("needs_review");
   expect((document.querySelector("#microphone-input-level") as HTMLMeterElement).value).toBe(20);
+});
+
+it("waits for the audio graph to resume before starting the voice-processed recorder", async () => {
+  let resume!: () => void;
+  resumeGate = new Promise(resolve => { resume = resolve; });
+  renderWithProviders(<Test />);
+  click(); await tick(100);
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  expect(recorderStarts).toBe(0);
+  await act(async () => resume());
+  expect(recorderStarts).toBe(1);
+});
+
+it("reopens an empty capture once and accepts frames that arrive after the retry warms up", async () => {
+  firstChunkDelays = [20_000, 3_000];
+  const { store } = renderWithProviders(<Test />);
+  click(); await tick(8_000);
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+  expect(track.stop).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("microphone_test_warming");
+  await tick(3_000);
+  expect(screen.getByTestId("microphone-test-countdown")).toHaveTextContent("5");
+  amplitude = 0.04;
+  await tick(5_000);
+  expect(store.getState().microphoneStatus).toBe("needs_review");
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+});
+
+it("explains voice-processing recovery when both capture attempts produce no data", async () => {
+  firstChunkDelay = 20_000;
+  const { store } = renderWithProviders(<Test />);
+  click(); await tick(16_000);
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+  expect(store.getState().microphoneStatus).toBe("no_data");
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("microphone_test_no_data");
+  expect(startLabel()).toBe("runtime_setup.microphone_test_retry");
 });
 
 it("rejects a decoded sample shorter than 4.5 seconds and holds Play through capture teardown", async () => {

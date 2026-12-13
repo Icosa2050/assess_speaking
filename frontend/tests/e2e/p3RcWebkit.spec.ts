@@ -55,6 +55,43 @@ test("label entered before a take survives keeping it and relaunching", async ({
   await expect.poll(() => requests.assessmentBodies?.[0]?.label).toBe("Verona P3");
 });
 
+test("completed playback locks Submit and offers View result without a duplicate assessment", async ({ page }) => {
+  const requests: Requests = { uploads: 0, assessments: 0 };
+  await injectDraftBridge(page); await backend(page, requests);
+  let completed = false;
+  await page.route("**/v1/assessments/assessment-1", route => route.fulfill({ json: completed ? {
+    assessment_id: "assessment-1", status: "completed", phase: "finalizing_report", progress: 1,
+    error: null, report_path: "/tmp/report-1.json",
+    payload: { metrics: { duration_sec: 32 }, report: { session_id: "report-1",
+      scores: { final: 3.5, band: 4, mode: "hybrid" },
+      checks: { language_pass: true, topic_pass: true, content_validity_pass: true,
+        duration_pass: true, min_words_pass: true },
+      transcript: { text: "A recorded answer." }, coaching: { coach_summary: "Clear structure." },
+    } },
+    summary: { score_overall: 3.5, band: "4", next_focus: "Clear structure." },
+  } : {
+    assessment_id: "assessment-1", status: "queued", phase: "queued", progress: 0,
+    error: null, report_path: null, payload: null, summary: null,
+  } }));
+  await chooseTask(page);
+  await page.getByTestId("setup.continue").click();
+  await page.getByTestId("speak.input_mode_upload").click();
+  await page.getByTestId("speak.upload_input").setInputFiles({ name: "take.wav", mimeType: "audio/wav", buffer: wav() });
+  await expect(page.getByTestId("speak.submit")).toBeEnabled();
+  await page.getByTestId("speak.submit").click();
+  await expect.poll(() => requests.assessments).toBe(1);
+  await page.locator("audio[src]").evaluate(audio => audio.dispatchEvent(new Event("play")));
+  completed = true;
+  await expect(page.getByTestId("speak.view_result")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("speak.submit")).toBeDisabled();
+  await expect(page.getByTestId("speak.input_mode_upload")).toBeDisabled();
+  expect(requests.assessments).toBe(1);
+  await page.getByTestId("speak.view_result").click();
+  await expect(page).toHaveURL(/\/review$/);
+  await expect(page.getByTestId("review-summary")).toBeVisible();
+  expect(requests.assessments).toBe(1);
+});
+
 test("leaving with an attached take asks before discarding it", async ({ page }) => {
   const requests: Requests = { uploads: 0, assessments: 0 };
   await injectDraftBridge(page); await backend(page, requests);

@@ -32,6 +32,7 @@ export const useMicrophoneTest = () => {
   const mounted = useRef(true);
   const previewRef = useRef("");
   const playbackTimer = useRef<number | null>(null);
+  const retryNoDataRef = useRef<() => void>(() => undefined);
   const resources = useRef<{
     stream?: MediaStream; context?: AudioContext; recorder?: MediaRecorder;
     deadline?: number; interval?: number; onVisibility?: () => void;
@@ -68,6 +69,7 @@ export const useMicrophoneTest = () => {
         }, 3_500);
       });
     }
+    return closed;
   }, []);
 
   // Permission-free enumeration can be unavailable; the default input still works.
@@ -109,7 +111,7 @@ export const useMicrophoneTest = () => {
     };
   }, [release, refreshDevices, stop, storeApi]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (retrying = false) => {
     release(); clearPreview();
     const current = generation.current;
     setLevel(0); setPeak(0); setRemaining(5); setPlaybackReady(false); setStatus("unknown"); setPassed(false);
@@ -125,10 +127,15 @@ export const useMicrophoneTest = () => {
     try {
       const context = microphoneContext();
       resources.current.context = context;
-      void context.resume().catch(() => undefined);
+      const resumed = context.resume();
+      void resumed.catch(() => undefined);
       const stream = await navigator.mediaDevices.getUserMedia(microphoneConstraints(deviceId, voiceProcessing));
       if (current !== generation.current) { stream.getTracks().forEach(track => track.stop()); return; }
       resources.current.stream = stream;
+      // WebKit's voice-processing capture can remain empty when its recorder starts
+      // before the audio graph is running. Keep the RC2 start order.
+      await resumed;
+      if (current !== generation.current) return;
       const track = stream.getAudioTracks()[0];
       if (!track) { finish("missing"); return; }
       const actualDeviceId = track.getSettings?.().deviceId;
@@ -192,7 +199,15 @@ export const useMicrophoneTest = () => {
       resources.current.interval = window.setInterval(readMeter, 100);
       resources.current.onVisibility = () => { if (!document.hidden) readMeter(); };
       document.addEventListener("visibilitychange", resources.current.onVisibility);
-      resources.current.deadline = window.setTimeout(() => finish("silent", maxLevel, maxPeak), 8_000);
+      resources.current.deadline = window.setTimeout(() => {
+        if (current !== generation.current) return;
+        if (retrying) { finish("no_data", maxLevel, maxPeak); return; }
+        const closed = release();
+        setPhase("warming");
+        void closed.then(() => {
+          if (mounted.current && generation.current === current + 1) retryNoDataRef.current();
+        });
+      }, 8_000);
     } catch (error) {
       // A remembered input can be gone after a restart: fall back to the system default for the retry.
       if (deviceId && (error as { name?: string } | null)?.name === "OverconstrainedError") {
@@ -202,6 +217,7 @@ export const useMicrophoneTest = () => {
       finish(microphoneErrorStatus(error));
     }
   }, [release, clearPreview, setStatus, setPassed, deviceId, voiceProcessing, setDeviceId, refreshDevices]);
+  retryNoDataRef.current = () => { void start(true); };
 
   const confirm = () => {
     if (status !== "needs_review" || !preview || !listened) return;
@@ -211,10 +227,10 @@ export const useMicrophoneTest = () => {
   const selectDevice = (id: string) => { stop(); setDeviceId(id); };
   const changeProcessing = (enabled: boolean) => { stop(); setVoiceProcessing(enabled); };
   return { status, passed, phase, level, peak, remaining, playbackReady, preview, listened, devices, deviceId, voiceProcessing,
-    start, stop, confirm, reject, selectDevice, changeProcessing, markListened: () => setListened(true) };
+    start: () => { void start(false); }, stop, confirm, reject, selectDevice, changeProcessing, markListened: () => setListened(true) };
 };
 
-const RETRY_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout", "busy", "missing", "short", "error", "unsupported"]);
+const RETRY_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout", "busy", "missing", "short", "no_data", "error", "unsupported"]);
 const PERMISSION_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout"]);
 
 export const MicrophoneTestPanel = ({ test, translate }: {
