@@ -83,9 +83,12 @@ test("completed playback locks Submit and offers View result without a duplicate
   const pendingCount = () => page.evaluate(() => Object.keys(localStorage)
     .filter(key => key.startsWith("vostavo.pending-submission.v1.")).length);
   await expect.poll(pendingCount).toBe(1);
-  await page.locator("audio[src]").evaluate(audio => audio.dispatchEvent(new Event("play")));
+  const player = page.locator("audio[src]");
+  await player.evaluate(async audio => { await (audio as HTMLAudioElement).play(); });
+  const playbackAt = await player.evaluate(audio => (audio as HTMLAudioElement).currentTime);
   completed = true;
   await expect(page.getByTestId("speak.view_result")).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => player.evaluate(audio => (audio as HTMLAudioElement).currentTime)).toBeGreaterThan(playbackAt + 0.1);
   await expect.poll(pendingCount).toBe(0);
   await expect(page.getByTestId("speak.submit")).toBeDisabled();
   await expect(page.getByTestId("speak.input_mode_upload")).toBeDisabled();
