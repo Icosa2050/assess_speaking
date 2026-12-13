@@ -580,10 +580,13 @@ def _unsupported_coaching_fix(fix: CompactFix, rubric: dict[str, Any],
                 r"(?:\bnot|\bnever|n['’]t)\s+$", fix.why[:match.start()], re.IGNORECASE):
             continue
         return True
-    if (practice_language == "it"
-            and re.search(r"\bsenza\s+\w+", fix.you_said, re.IGNORECASE)
-            and re.search(r"\bsenza\s+aver\s+\w+", fix.better, re.IGNORECASE)):
-        return True
+    if practice_language == "it":
+        old_after_senza = re.findall(r"\bsenza\s+(\w+)", fix.you_said, re.IGNORECASE)
+        new_after_senza = re.findall(r"\bsenza\s+(\w+)", fix.better, re.IGNORECASE)
+        if (len(old_after_senza) == len(new_after_senza)
+                and any(old.casefold().endswith(("are", "ere", "ire")) and new.casefold() == "aver"
+                        for old, new in zip(old_after_senza, new_after_senza))):
+            return True
     if practice_language == "it":
         token = r"\w+(?:['’]\w+)?"
         said = re.findall(token, normalize_evidence(fix.you_said))

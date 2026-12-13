@@ -308,6 +308,22 @@ def test_auxiliary_scope_ignores_an_unedited_error_in_another_clause(provider):
     assert [fix.better for fix in compact.fixes] == ["Siamo andati al porto e siamo andato a cena."]
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_senza_missing_auxiliary_accepts_perfect_infinitive_repair(provider):
+    said = "Sono uscito senza mangiato"
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": "Sono uscito senza aver mangiato.",
+         "why": "Use aver before the participle mangiato after senza."}])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["Sono uscito senza aver mangiato."]
+
+
 def test_local_ollama_drops_targeted_false_italian_rule():
     data = payload()
     data.update(summary="Review the grammar in your answer.", practice_language="it", fixes=[])
