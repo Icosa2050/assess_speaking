@@ -19,6 +19,8 @@ type LocalTutorAppHelpProps = {
   onOllamaReady?: (models: string[]) => void;
 };
 
+const PROBE_DEBOUNCE_MS = 650;
+
 export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = "", connectionDraft, onOllamaReady }: LocalTutorAppHelpProps) => {
   const queryClient = useQueryClient();
   const [pullStarting, setPullStarting] = useState(false);
@@ -30,16 +32,24 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
   const [startTimedOut, setStartTimedOut] = useState(false);
   const [downloadPageFailed, setDownloadPageFailed] = useState(false);
   const ollamaDraft = connectionDraft?.provider_choice === "ollama_local" ? connectionDraft : null;
+  const draftUrl = ollamaDraft?.base_url.trim() ?? "";
+  const [probeUrl, setProbeUrl] = useState(draftUrl);
+  useEffect(() => {
+    if (draftUrl === probeUrl) return;
+    const timer = window.setTimeout(() => setProbeUrl(draftUrl), PROBE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [draftUrl, probeUrl]);
+  const probeSettled = Boolean(ollamaDraft && draftUrl && draftUrl === probeUrl);
   const probe = useQuery({
-    queryKey: ["ollama-setup-probe", ollamaDraft?.base_url.trim() ?? ""],
+    queryKey: ["ollama-setup-probe", probeUrl],
     queryFn: () => apiClient.postRuntimeSettingsTestConnection({
       discover_only: true, connection: { ...ollamaDraft!, model: "" },
     }, { timeoutMs: 5_000 }),
-    enabled: Boolean(ollamaDraft?.base_url.trim()),
+    enabled: probeSettled,
     retry: false,
     refetchInterval: startDeadline && Date.now() < startDeadline ? 4_000 : false,
   });
-  const ollamaRunning = Boolean(ollamaDraft && probe.isSuccess);
+  const ollamaRunning = probeSettled && probe.isSuccess;
   const recommendedInstalled = ollamaRunning && probe.data?.discovered_models.includes(RECOMMENDED_LOCAL_TUTOR_MODEL);
 
   useEffect(() => {
@@ -140,10 +150,10 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
       {startDeadline !== null && !ollamaRunning ? <p role="status">{translate("first_run.ollama_starting")}</p> : null}
       {startTimedOut ? <p role="status">{translate("first_run.ollama_start_timeout")}</p> : null}
       {launchFailed ? <p role="alert">{translate("first_run.provider_launch_failed")}</p> : null}
-      {ollamaDraft && installed && !ollamaRunning && startDeadline === null && !probe.isPending ? (
+      {ollamaDraft && installed && !ollamaRunning && startDeadline === null && probeSettled && !probe.isPending ? (
         <Button size="small" onClick={() => void launch()} disabled={launching}>{translate("first_run.start_ollama")}</Button>
       ) : null}
-      {!ollamaRunning && startDeadline === null && (!ollamaDraft || (installed === false && !probe.isPending)) ? <div className={styles.links}>
+      {!ollamaRunning && startDeadline === null && (!ollamaDraft || (installed === false && probeSettled && !probe.isPending)) ? <div className={styles.links}>
         <a className={linkClass} href={OLLAMA_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" onClick={(event) => openDownload("ollama", event)}>
           {translate("first_run.tutor_app_get_ollama")}
         </a>

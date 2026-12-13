@@ -49,6 +49,33 @@ describe("LocalTutorAppHelp", () => {
     expect(screen.queryByRole("button", { name: "Download recommended Ollama model" })).not.toBeInTheDocument();
   });
 
+  it("debounces consecutive Base URL drafts before discovering Ollama models", async () => {
+    const discover = vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockResolvedValue(discovered([]));
+    const client = new QueryClient();
+    const view = render(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    expect(await screen.findByText("Ollama is running.")).toBeVisible();
+    expect(discover).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    for (const base_url of ["http://19", "http://192", "http://192.168"]) {
+      view.rerender(<QueryClientProvider client={client}>
+        <LocalTutorAppHelp translate={translate} connectionDraft={{ ...ollamaDraft, base_url }} />
+      </QueryClientProvider>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(discover).toHaveBeenCalledTimes(1);
+    }
+    expect(screen.queryByText("Ollama is running.")).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(549); });
+    expect(discover).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(discover).toHaveBeenCalledTimes(2);
+    expect(discover.mock.calls[1][0]).toMatchObject({
+      discover_only: true, connection: { base_url: "http://192.168", model: "" },
+    });
+  });
+
   it("offers Start on an unsaved connection and waits for Ollama to become reachable", async () => {
     let finish: (value: ReturnType<typeof discovered>) => void = () => undefined;
     vi.spyOn(apiClient, "postRuntimeSettingsTestConnection")
