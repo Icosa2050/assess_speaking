@@ -295,6 +295,50 @@ _ARTICLE_ENDING_CLAIM = re.compile(
     r"\b(?:article|articolo)\b[^.!?]{0,35}\b(?:ending|ends?|termin\w*)\s+"
     r"(?:in|with|con)\s+['‘\"“]?-?[aioue]\b", re.IGNORECASE,
 )
+_FALSE_Y_TO_OUGHT_RULE = re.compile(
+    r"\bverbs?\s+ending\s+(?:in|with)\s+['‘\"“]?-?y['’\"”]?\s+"
+    r"(?:change|become|turn)\s+to\s+['‘\"“]?-?ought\b", re.IGNORECASE,
+)
+_ITALIAN_PARTICIPLE_PERSON_CLAIM = re.compile(
+    r"\b(?:first|second|third)[- ]person(?:\s+(?:singular|plural))?\s+"
+    r"(?:past\s+)?participle\b|\b(?:past\s+)?participle\b[^.!?]{0,30}"
+    r"\b(?:first|second|third)[- ]person\b", re.IGNORECASE,
+)
+_ITALIAN_PARTICIPLE_SUBJECT_AGREEMENT = re.compile(
+    r"\b(?:past\s+)?participle\b[^;.!?]{0,80}"
+    r"\b(?:must|should|needs?(?:\s+to)?|has\s+to)\s+agree\b"
+    r"[^;.!?]{0,55}\b(?:subject|soggetto)\b", re.IGNORECASE,
+)
+_ITALIAN_PAST_HISTORIC_COMPOUND = re.compile(
+    r"\b(?:past historic|passato remoto)\b[^.!?]{0,45}"
+    r"\b(?:ero|eri|era|eravamo|eravate|erano|ho|hai|ha|abbiamo|avete|hanno|"
+    r"sono|sei|è|siamo|siete)\s+\w+(?:at|ut|it)[oaie]\b", re.IGNORECASE,
+)
+_ITALIAN_PROCLITIC_CLAIM = re.compile(
+    r"\bpronoun\b[^.!?]{0,45}\b(?:must|should|needs?(?:\s+to)?)\b"
+    r"[^.!?]{0,25}\bprecede\b[^.!?]{0,20}\bverb\b", re.IGNORECASE,
+)
+_ITALIAN_INFINITIVE_WITH_CLITIC = re.compile(
+    r"\b\w+(?:ar|er|ir)(?:lo|la|li|le|mi|ti|ci|vi|ne)\b", re.IGNORECASE,
+)
+_ITALIAN_IN_OVER_NELLA_CLAIM = re.compile(
+    r"\buses?\s+['‘\"“]?in['’\"”]?\s+instead\s+of\s+['‘\"“]?nella\b",
+    re.IGNORECASE,
+)
+_ITALIAN_AVERE_FORMS = {
+    "ho", "hai", "ha", "abbiamo", "avete", "hanno", "avevo", "avevi",
+    "aveva", "avevamo", "avevate", "avevano",
+}
+_ITALIAN_INDEFINITE_ARTICLES = {"un", "uno", "una", "dei", "degli", "delle"}
+_PAST_FORM_CLAIM = re.compile(
+    r"\b(?:past tense|past form|simple past)\s+of\s+['‘\"“]?[a-z]+['’\"”]?\s+"
+    r"(?:is|becomes)\s+['‘\"“]?([a-z]+)\b", re.IGNORECASE,
+)
+_EN_COMPLETED_TIME_CUE = re.compile(
+    r"\b(?:yesterday|ago|last\s+(?:night|week|month|year|summer|winter|spring|"
+    r"autumn|fall|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|"
+    r"\bin\s+\d{4}\b", re.IGNORECASE,
+)
 _FALSE_PASSATO_PROSSIMO_LABEL = re.compile(
     r"\bpassato prossimo\s*\(\s*['‘\"“`]?"
     r"(?:ero|eri|era|eravamo|eravate|erano)\s+\w+(?:at|ut|it)[oaie]\b",
@@ -408,15 +452,77 @@ def _false_italian_article_claim(fix) -> bool:
     better = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.better))
     old_articles = sum(word in _ITALIAN_DEFINITE_ARTICLES for word in said)
     new_articles = sum(word in _ITALIAN_DEFINITE_ARTICLES for word in better)
-    if _REQUIRES_DEFINITE_ARTICLE.search(fix.why) and new_articles < old_articles:
+    if (new_articles < old_articles and any(
+            not _negated_grammar_claim(fix.why, match)
+            for match in _REQUIRES_DEFINITE_ARTICLE.finditer(fix.why))):
         return True
-    if _ARTICLE_ENDING_CLAIM.search(fix.why):
+    if any(not _negated_grammar_claim(fix.why, match)
+           for match in _ARTICLE_ENDING_CLAIM.finditer(fix.why)):
         edited_articles = (len(said) == len(better) and any(
             old != new and (old in _ITALIAN_DEFINITE_ARTICLES or new in _ITALIAN_DEFINITE_ARTICLES)
             for old, new in zip(said, better)
         ))
         if not edited_articles and new_articles <= old_articles:
             return True
+    indefinite_claims = re.finditer(
+        r"\brequires?\b[^;.!?]{0,40}\b(?:the|an?)\s+indefinite article\b",
+        fix.why, re.IGNORECASE,
+    )
+    if any(not _negated_grammar_claim(fix.why, match) for match in indefinite_claims):
+        edited_articles = (len(said) == len(better) and any(
+            old != new and (old in _ITALIAN_INDEFINITE_ARTICLES
+                            or new in _ITALIAN_INDEFINITE_ARTICLES)
+            for old, new in zip(said, better)
+        ))
+        if not edited_articles and len(said) == len(better):
+            return True
+    return False
+
+
+def _negated_grammar_claim(explanation: str, match: re.Match[str]) -> bool:
+    if _AGREEMENT_NEGATION.search(match.group()):
+        return True
+    clause_start = max(explanation.rfind(mark, 0, match.start()) for mark in ",;.!?") + 1
+    prefix = explanation[max(clause_start, match.start() - 24):match.start()]
+    return bool(re.search(r"(?:\b(?:not|never|non|mai)\b|n['’]t\b)[^,;.!?]{0,20}$",
+                          prefix, re.IGNORECASE))
+
+
+def _edited_avere_participle(fix) -> bool:
+    token = r"\w+(?:['’]\w+)?"
+    said = re.findall(token, normalize_evidence(fix.you_said))
+    better = re.findall(token, normalize_evidence(fix.better))
+    return any(
+        said[index] != better[index] and said[index - 1] in _ITALIAN_AVERE_FORMS
+        and (said[index].endswith(("ato", "uto", "ito"))
+             or said[index] in _ITALIAN_IRREGULAR_PARTICIPLES)
+        for index in range(1, min(len(said), len(better)))
+    )
+
+
+def _false_italian_rule_claim(fix) -> bool:
+    if any(not _negated_grammar_claim(fix.why, match)
+           for match in _ITALIAN_PARTICIPLE_PERSON_CLAIM.finditer(fix.why)):
+        return True  # Participles never inflect for grammatical person.
+    if _edited_avere_participle(fix):
+        for match in _ITALIAN_PARTICIPLE_SUBJECT_AGREEMENT.finditer(fix.why):
+            if not _AGREEMENT_NEGATION.search(match.group()):
+                return True  # With avere, the participle does not agree with the subject.
+    if any(not _negated_grammar_claim(fix.why, match)
+           for match in _ITALIAN_PAST_HISTORIC_COMPOUND.finditer(fix.why)):
+        return True  # Passato remoto is not an auxiliary-plus-participle tense.
+    if (re.search(r"\bc['’]era\b", fix.you_said, re.IGNORECASE)
+            and re.search(r"\bci\s+erano\b", fix.better, re.IGNORECASE)):
+        return True  # The existential plural form is c'erano.
+    if (_ITALIAN_INFINITIVE_WITH_CLITIC.search(fix.better)
+            and any(not _negated_grammar_claim(fix.why, match)
+                    for match in _ITALIAN_PROCLITIC_CLAIM.finditer(fix.why))):
+        return True
+    if _ITALIAN_IN_OVER_NELLA_CLAIM.search(fix.why):
+        for match in re.finditer(r"\b[Nn]ella\s+([a-zà-ÿ]\w*)", fix.you_said):
+            if re.search(r"\bin\s+" + re.escape(match.group(1)) + r"\b",
+                         fix.better, re.IGNORECASE):
+                return True  # Both forms can be valid before a common place noun.
     return False
 
 
@@ -458,6 +564,18 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
     better_words = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.better))
     if said_words == better_words:
         raise SchemaValidationError(f"fixes[{index}].better: changes only punctuation or casing")
+    if practice_language == "en" and _FALSE_Y_TO_OUGHT_RULE.search(fix.why):
+        raise SchemaValidationError(f"fixes[{index}].why: false English past-tense rule")
+    if practice_language == "en" and len(said_words) == len(better_words):
+        new_forms = {new for old, new in zip(said_words, better_words) if old != new}
+        if any(match.group(1).casefold() not in new_forms
+               for match in _PAST_FORM_CLAIM.finditer(fix.why)):
+            raise SchemaValidationError(f"fixes[{index}].why: past-form claim mismatches the edit")
+    if (practice_language == "en"
+            and re.search(r"\bnever\s+(?:have|has)\b", fix.you_said, re.IGNORECASE)
+            and not re.search(r"\b(?:have|has)\b", fix.better, re.IGNORECASE)
+            and not _EN_COMPLETED_TIME_CUE.search(fix.you_said)):
+        raise SchemaValidationError(f"fixes[{index}].better: needless present-perfect shift")
     if (practice_language == "it" and re.search(
             r"(?<!\w)-s\s+ending\b|\bthird.person\s+(?:singular\s+)?-s\b",
             fix.why, re.IGNORECASE)):
@@ -470,6 +588,8 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         raise SchemaValidationError(f"fixes[{index}].why: mislabels an imperfect auxiliary")
     if practice_language == "it" and _false_italian_article_claim(fix):
         raise SchemaValidationError(f"fixes[{index}].why: contradicts the article edit")
+    if practice_language == "it" and _false_italian_rule_claim(fix):
+        raise SchemaValidationError(f"fixes[{index}].why: false Italian grammar rule")
     if practice_language == "it":
         for match in _AGREE_WITH_AUXILIARY.finditer(fix.why):
             clause_start = max(fix.why.rfind(mark, 0, match.start()) for mark in ",;.!?") + 1
@@ -484,10 +604,11 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
                      fix.why, re.IGNORECASE):
             old = re.findall(r"\w+", fix.you_said.casefold())
             new = re.findall(r"\w+", fix.better.casefold())
-            if (len(old) == len(new) and any(a != b and not b.endswith("ed")
-                                             for a, b in zip(old, new))):
+            if (len(old) == len(new) and any(a != b for a, b in zip(old, new))
+                    and not any(a != b and b.endswith("ed") for a, b in zip(old, new))):
                 raise SchemaValidationError(f"fixes[{index}].why: false regular past rule")
-    if re.search(r"\bnoun\b.{0,30}\bagree\b.{0,30}\bdirect object\b", fix.why, re.IGNORECASE):
+    if re.search(r"\bnoun\b[^.!?]{0,30}\bagree(?:s)?\b\s+(?:with|to)\s+"
+                 r"(?:the\s+)?direct object\b", fix.why, re.IGNORECASE):
         raise SchemaValidationError(f"fixes[{index}].why: false noun agreement rule")
     if (practice_language == "it"
             and re.search(r"requires? avere instead of essere", fix.why, re.IGNORECASE)

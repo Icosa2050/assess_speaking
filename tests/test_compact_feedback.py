@@ -944,6 +944,69 @@ def test_italian_negated_auxiliary_agreement_explanation_is_kept(provider):
 
 
 @pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+@pytest.mark.parametrize("said,better,why,category", [
+    ("Ho prenduto un libro", "Ho preso un libro.",
+     "The past participle 'prenduto' needs to agree with the subject 'I'.", "verb_conjugation_past"),
+    ("Ho prenduto un libro", "Ho preso un libro.",
+     "Use the first-person singular past participle 'preso', not third-person 'prenduto'.",
+     "verb_conjugation_past"),
+    ("La storia che avevo dimenticato", "La storia che ero stato a dimenticare.",
+     "The past participle 'dimenticato' should agree with subject 'io' as an adjective.",
+     "tense_consistency"),
+    ("La storia che avevo dimenticato", "La storia che ero andato a dimenticare.",
+     "Use past historic 'ero andato' for this completed action.", "tense_consistency"),
+    ("C'era molti turisti", "Ci erano molti turisti.",
+     "Change c'era to ci erano for a plural subject.", "number_agreement"),
+    ("Nella piazza c'era molte persone", "In piazza c'erano molte persone.",
+     "Piazza uses 'in' instead of 'nella', and the verb agrees with persone.", "article_usage"),
+    ("Abbiamo comprato due gelato", "Abbiamo comprato due gelati.",
+     "The plural noun requires the indefinite article or plural form.", "number_agreement"),
+])
+def test_false_italian_grammar_claim_drops_only_that_fix(provider, said, better, why, category):
+    transcript = said + ". Ieri ho uscito con gli amici."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": better, "why": why},
+        {"you_said": "Ieri ho uscito con gli amici", "better": "Ieri sono uscito con gli amici.",
+         "why": "Uscire takes essere in the compound past."},
+    ])
+    rubric = {"recurring_grammar_errors": [
+        {"category": category, "examples": [said]},
+        {"category": "auxiliary_choice", "examples": ["Ieri ho uscito con gli amici"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["Ieri sono uscito con gli amici."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+@pytest.mark.parametrize("said,better,why,category", [
+    ("Vado al Roma", "Vado a Roma.",
+     "Roma does not require the definite article here.", "article_usage"),
+    ("Abbiamo comprato due gelato", "Abbiamo comprato due gelati.",
+     "The plural noun does not require an indefinite article; use gelati after due.",
+     "number_agreement"),
+    ("Ho prenduto un libro", "Ho preso un libro.",
+     "The past participle does not have a first-person form; use preso.",
+     "verb_conjugation_past"),
+    ("Voglio lo vedere", "Voglio vederlo.",
+     "The pronoun should not precede the verb; attach it to the infinitive.",
+     "clitic_placement"),
+])
+def test_negated_italian_grammar_claim_keeps_valid_fix(provider, said, better, why, category):
+    data = payload()
+    data.update(practice_language="it", fixes=[{"you_said": said, "better": better, "why": why}])
+    rubric = {"recurring_grammar_errors": [{"category": category, "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == [better]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
 def test_present_tense_regular_verb_explanation_is_kept(provider):
     said = "He walk to school"
     data = payload()
@@ -969,6 +1032,104 @@ def test_valid_regular_vs_irregular_past_contrast_is_kept(provider):
                                                rubric=rubric, transcript=said + ".",
                                                feedback_language="en", practice_language="en")
     assert [fix.better for fix in compact.fixes] == ["She bought milk."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_false_y_to_ought_rule_drops_only_that_fix(provider):
+    transcript = "She buyed milk. He go home."
+    data = payload()
+    data["fixes"] = [
+        {"you_said": "She buyed milk", "better": "She bought milk.",
+         "why": "Verbs ending in 'y' change to 'ought' when adding '-ed', not just '-ed'."},
+        {"you_said": "He go home", "better": "He went home.",
+         "why": "Went is the irregular past tense of go."},
+    ]
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["She buyed milk"]},
+        {"category": "verb_conjugation_past", "examples": ["He go home"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["He went home."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_number_agreement_within_direct_object_is_kept(provider):
+    said = "I have two cat"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "I have two cats.",
+                      "why": "The noun must agree with two in the direct object."}]
+    rubric = {"recurring_grammar_errors": [{"category": "number_agreement", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["I have two cats."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_regular_past_rule_with_separate_number_edit_is_kept(provider):
+    said = "This boys walk home yesterday"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "These boys walked home yesterday.",
+                      "why": "Use these with plural boys; regular verbs take -ed in the simple past."}]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["These boys walked home yesterday."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_past_form_explanation_must_name_form_in_correction(provider):
+    transcript = "I writed a note. She go home."
+    data = payload()
+    data["fixes"] = [
+        {"you_said": "I writed a note", "better": "I wrote a note.",
+         "why": "The past tense of write is written, not writed."},
+        {"you_said": "She go home", "better": "She went home.",
+         "why": "The past tense of go is went."},
+    ]
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["I writed a note"]},
+        {"category": "verb_conjugation_past", "examples": ["She go home"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["She went home."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_never_present_perfect_keeps_its_aspect_without_past_time_cue(provider):
+    said = "I never have seen the courtyard"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "I never saw the courtyard.",
+                      "why": "Use simple past for a completed experience."}]
+    rubric = {"recurring_grammar_errors": [{"category": "tense_consistency", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert compact.fixes == []
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_explicit_past_cue_allows_simple_past_after_never(provider):
+    said = "Yesterday I never have seen the courtyard"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "Yesterday I never saw the courtyard.",
+                      "why": "Yesterday requires the simple past."}]
+    rubric = {"recurring_grammar_errors": [{"category": "tense_consistency", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["Yesterday I never saw the courtyard."]
 
 
 def test_cloud_keeps_quoted_suffix_explanation():
