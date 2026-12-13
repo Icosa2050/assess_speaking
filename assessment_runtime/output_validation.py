@@ -240,9 +240,9 @@ _WITHOUT_PRECEDING_WORD = re.compile(
 )
 _AVERE_AUXILIARY = re.compile(r"\b(?:ho|hai|ha|abbiamo|avete|hanno)\s+\w+", re.IGNORECASE)
 _PARTICIPLE = re.compile(r"\b(?:particip(?:le|io|e)|partizip|preso)\b", re.IGNORECASE)
-_MUST_AGREE = re.compile(r"\b(?:must|should|has to|deve|doit|muss|debe)\b.{0,30}"
+_MUST_AGREE = re.compile(r"\b(?:must|should|has to|deve|doit|muss|debe)(?:n['’]t)?\b.{0,30}"
                          r"\b(?:agree|concord\w*|accord\w*|übereinstimm\w*)\b", re.IGNORECASE)
-_AGREEMENT_NEGATION = re.compile(r"\b(?:not|never|non|mai|no|nunca|ne|pas|jamais|nicht|niemals)\b", re.IGNORECASE)
+_AGREEMENT_NEGATION = re.compile(r"\b(?:not|never|non|mai|no|nunca|ne|pas|jamais|nicht|niemals)\b|n['’]t\b", re.IGNORECASE)
 _FALSE_AVERE_AGREEMENT_TARGET = re.compile(
     r"\b(?:avere|auxiliar\w*|ausiliar\w*|direct object(?!\s+pronoun)|"
     r"oggetto diretto(?!\s+pronome)|objet direct(?!\s+pronom)|"
