@@ -395,6 +395,7 @@ export const SpeakRoute = () => {
 
   useEffect(
     () => () => {
+      selectionIdRef.current += 1;
       uploadController.current?.abort();
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);

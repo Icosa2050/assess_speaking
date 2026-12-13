@@ -156,6 +156,27 @@ describe("Speak route", () => {
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
   });
 
+  it("ignores a pending duration check after Speak unmounts", async () => {
+    let finishDecode!: (audio: { duration: number }) => void;
+    const decode = vi.fn(() => new Promise<{ duration: number }>(resolve => { finishDecode = resolve; }));
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = decode; });
+    const { store, unmount } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), {
+      target: { files: [new File(["audio"], "slow.m4a", { type: "audio/mp4" })] },
+    });
+    await waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    unmount();
+    act(() => store.getState().updateRecording({ status: "ready", durationSec: 40,
+      audioPath: "blob:new-take", inputDigest: "new-take", inputMethod: "upload" }));
+    await act(async () => {
+      finishDecode({ duration: 2.93 });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(store.getState().recording).toMatchObject({ status: "ready", durationSec: 40,
+      audioPath: "blob:new-take", inputDigest: "new-take" });
+  });
+
   it("restores a saved take label and persists edits to its encrypted setup", async () => {
     const saved = savedDraftFixture();
     saved.setup.labelInput = "Verona P3";
