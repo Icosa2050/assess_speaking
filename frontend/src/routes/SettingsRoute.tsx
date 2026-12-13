@@ -6,14 +6,14 @@ import { SavedConnectionsPanel } from "@/components/settings/SavedConnectionsPan
 import { Button } from "@/components/ui/Button";
 import { JournalPanel } from "@/components/settings/JournalPanel";
 import { SupportPanel } from "@/components/settings/SupportPanel";
-import { WhisperDownloadProgress } from "@/components/setup/WhisperDownloadProgress";
+import { WhisperDiskSpace, WhisperDownloadProgress } from "@/components/setup/WhisperDownloadProgress";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS, uiLocaleNativeName } from "@/lib/i18n";
 import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
-import { LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
+import { displayWhisperCachePath, LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore } from "@/lib/state/appStore";
 import { SUPPORTED_UI_LOCALES, type UiLocale } from "@/lib/state/sessionDraft";
 import tauriConfig from "../../src-tauri/tauri.conf.json";
@@ -214,11 +214,11 @@ export const SettingsRoute = () => {
     whisperDownloadView.phase === "failed"
       ? translate(whisperDownloadView.errorCode === "storage_error" ? "runtime_setup.whisper_disk_space_error" : "settings.whisper_download_failed")
       : whisperDownloadView.phase === "ready"
-        ? translate("settings.whisper_downloaded", { path: whisperStatusQuery.data?.cached_path || selectedWhisperModel })
+        ? translate("settings.whisper_downloaded", { path: displayWhisperCachePath(whisperStatusQuery.data?.cached_path || selectedWhisperModel) })
         : whisperDownload.isBusy
           ? translate("settings.whisper_downloading")
         : whisperStatusQuery.data?.cached
-          ? translate("settings.whisper_cached", { path: whisperStatusQuery.data.cached_path })
+          ? translate("settings.whisper_cached", { path: displayWhisperCachePath(whisperStatusQuery.data.cached_path) })
           : translate("settings.whisper_not_cached");
   const openLicenses = async () => {
     if (licensesOpen) { setLicensesOpen(false); return; }
@@ -347,11 +347,12 @@ export const SettingsRoute = () => {
         >
           {whisperStatusMessage}
         </p>
+        <WhisperDiskSpace status={whisperStatusQuery.data} translate={translate} locale={locale} />
         <WhisperDownloadProgress view={whisperDownloadView} translate={translate} locale={locale} />
 
         <button
           type="button"
-          disabled={isBusy || whisperDownload.isBusy}
+          disabled={isBusy || whisperDownload.isBusy || Boolean(whisperStatusQuery.data?.cached)}
           onClick={() => {
             void whisperDownload.start();
           }}

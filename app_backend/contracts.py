@@ -255,6 +255,9 @@ class WhisperModelStatusResponse(BaseModel):
     cached_path: str = ""
     recommended: bool = False
     recommendation_reason: str = ""
+    disk_available_bytes: int | None = None
+    disk_download_bytes: int = 0
+    disk_required_bytes: int = 0
     download: WhisperModelDownloadState | None = None
 
 

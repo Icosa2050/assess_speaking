@@ -321,6 +321,7 @@
     "whisper_download_failed": "Speech model download failed. Check your connection and retry.",
     "whisper_disk_space_error": "Not enough free disk space for the speech model. Free space and retry.",
     "whisper_download_progress": "Downloading: {percent}% ({downloaded} of {total}).",
+    "whisper_disk_preflight": "Disk space: {available} free; {download} download needs {required} free including reserve.",
     "whisper_download_preparing": "Preparing the download…",
     "whisper_downloading": "Speech model download in progress…",
     "whisper_download_progress_label": "Whisper model download progress",

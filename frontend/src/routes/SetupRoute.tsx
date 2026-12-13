@@ -8,7 +8,7 @@ import { RuntimeConnectionForm } from "@/components/setup/RuntimeConnectionForm"
 import { ConnectionStatusPanel } from "@/components/setup/ConnectionStatusPanel";
 import { MicrophoneTestPanel, useMicrophoneTest } from "@/components/setup/MicrophoneTestPanel";
 import { SetupReadinessPanel } from "@/components/setup/SetupReadinessPanel";
-import { WhisperDownloadProgress } from "@/components/setup/WhisperDownloadProgress";
+import { WhisperDiskSpace, WhisperDownloadProgress } from "@/components/setup/WhisperDownloadProgress";
 import { FirstRunPreview } from "@/components/setup/FirstRunPreview";
 import { Button } from "@/components/ui/Button";
 import { Card, Disclosure } from "@/components/ui/Card";
@@ -34,7 +34,7 @@ import {
   type SetupReadinessKey,
 } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
-import { LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
+import { displayWhisperCachePath, LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore } from "@/lib/state/appStore";
 import styles from "./SetupRoute.module.css";
 
@@ -263,12 +263,12 @@ export const SetupRoute = () => {
       ? translate(whisperDownloadView.errorCode === "storage_error" ? "runtime_setup.whisper_disk_space_error" : "runtime_setup.whisper_download_failed")
       : whisperDownloadView.phase === "ready"
         ? translate("runtime_setup.whisper_ready", {
-            path: whisperStatusQuery.data?.cached_path || selectedWhisperModel,
+            path: displayWhisperCachePath(whisperStatusQuery.data?.cached_path || selectedWhisperModel),
           })
         : whisperDownload.isBusy
           ? translate("runtime_setup.whisper_downloading")
         : whisperStatusQuery.data?.cached
-          ? translate("runtime_setup.cache_ready", { path: whisperStatusQuery.data.cached_path })
+          ? translate("runtime_setup.cache_ready", { path: displayWhisperCachePath(whisperStatusQuery.data.cached_path) })
           : whisperMessageFromDiagnostics;
   const readinessRows = buildSetupReadinessRows({
     readiness: readinessQuery.data,
@@ -372,7 +372,7 @@ export const SetupRoute = () => {
   };
 
   const scrollToSetupSection = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({
+    document.getElementById(id)?.scrollIntoView?.({
       block: "start",
       behavior: "smooth",
     });
@@ -385,6 +385,9 @@ export const SetupRoute = () => {
       return;
     }
     if (key === "speech_recognition" && cloudAsr) { scrollToSetupSection("runtime-setup-cloud"); return; }
+    if (key === "speech_recognition" && !whisperDownload.isBusy && !whisperStatusQuery.data?.cached) {
+      void whisperDownload.start();
+    }
     const target = resolveSetupReadinessAction(key);
     if (target.kind === "refresh") { void readinessQuery.refetch(); return; }
     if (target.kind === "section") {
@@ -611,10 +614,11 @@ export const SetupRoute = () => {
         >
           {whisperStatusMessage}
         </p>
+        <WhisperDiskSpace status={whisperStatusQuery.data} translate={translate} locale={locale} />
         <WhisperDownloadProgress view={whisperDownloadView} translate={translate} locale={locale} />
         <button
           type="button"
-          disabled={isBusy || whisperDownload.isBusy}
+          disabled={isBusy || whisperDownload.isBusy || Boolean(whisperStatusQuery.data?.cached)}
           onClick={() => {
             void whisperDownload.start();
           }}
