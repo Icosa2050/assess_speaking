@@ -71,7 +71,7 @@ describe("backend readiness mapping", () => {
 
   it("does not report local speech ready while its download is active", () => {
     const rows = buildSetupReadinessRows({ readiness: ready, speechDownloadActive: true });
-    expect(rows[0]).toMatchObject({ status: "setup", backendReady: false, detailKey: "runtime_setup.whisper_downloading" });
+    expect(rows[0]).toMatchObject({ status: "setup", backendReady: false, disabled: true, detailKey: "runtime_setup.whisper_downloading" });
     expect(rows.find((row) => row.key === "sample_check")?.disabled).toBe(true);
     expect(canEnterSpeak(rows)).toBe(false);
 

@@ -13,6 +13,8 @@ import { queryKeys } from "@/lib/query/queryClient";
 import { AppStoreProvider, useAppStore } from "@/lib/state/appStore";
 import { DraftRecoveryProvider } from "@/lib/state/DraftRecoveryProvider";
 import { hasSetupDraft } from "@/lib/state/sessionDraft";
+import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
+import { readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
 import { useWhisperDownloadCompletion } from "@/lib/setup/useWhisperModelDownload";
 import { HomeRoute } from "@/routes/HomeRoute";
 
@@ -59,6 +61,13 @@ const routeDefinitions: AppRouteDefinition[] = [
 ];
 
 export const AppFrame = () => {
+  useEffect(() => {
+    const desktopWindow = window as Window & { __VOSTAVO_DESKTOP_QUIT_REQUEST__?: (id: number, message: string) => void };
+    desktopWindow.__VOSTAVO_DESKTOP_QUIT_REQUEST__ = (id, message) => {
+      void confirmLocalDraft(message).then((accepted) => readDesktopRuntimeBridge().respondToQuit?.(id, accepted));
+    };
+    return () => { delete desktopWindow.__VOSTAVO_DESKTOP_QUIT_REQUEST__; };
+  }, []);
   const location = useLocation();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const appearance = useAppStore((state) => state.preferences.appearance);

@@ -62,7 +62,8 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
     }, { signal, timeoutMs: 5_000 }),
     enabled: probeSettled,
     retry: false,
-    refetchInterval: startDeadline && Date.now() < startDeadline ? 4_000 : false,
+    refetchInterval: startDeadline && Date.now() < startDeadline
+      ? Date.now() < startDeadline - 30_000 ? 1_000 : 4_000 : false,
   });
   const ollamaRunning = probeSettled && probe.isSuccess;
   const recommendedInstalled = ollamaRunning && probe.data?.discovered_models.includes(RECOMMENDED_LOCAL_TUTOR_MODEL);

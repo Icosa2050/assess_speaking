@@ -64,7 +64,7 @@ const whisperDownload = (status: "running" | "completed") => ({
 });
 const DOWNLOAD_POLL_WAIT = { timeout: 2_000 };
 
-const SETUP_BUTTON_NAME = /^(get ready to practice|set up local ai|open setup guide)$/i;
+const SETUP_BUTTON_NAME = /^(get ready to practice|set up local ai|open setup guide|test microphone)$/i;
 
 const optionalTutorReadiness = () => {
   const response = readinessWith("ai_tutor", "not_configured");
@@ -74,6 +74,23 @@ const optionalTutorReadiness = () => {
 };
 
 describe("Home and Runtime Setup routes", () => {
+  it("confirms a native quit in the accessible webview dialog", async () => {
+    const respondToQuit = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("__VOSTAVO_DESKTOP__", { respondToQuit });
+    renderWithProviders(<AppFrame />, { locale: "en" });
+    await act(async () => {
+      const request = (window as Window & { __VOSTAVO_DESKTOP_QUIT_REQUEST__?: (id: number, message: string) => void })
+        .__VOSTAVO_DESKTOP_QUIT_REQUEST__;
+      expect(request).toBeTypeOf("function");
+      request?.(42, "This take will be lost. Close anyway?");
+    });
+    const dialog = screen.getByRole("dialog", { name: "Confirm action" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveTextContent("This take will be lost. Close anyway?");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(respondToQuit).toHaveBeenCalledWith(42, false));
+  });
+
   it("keeps unreadable-only drafts manageable after dismissing recovery", async () => {
     const adapter = draftAdapterFixture();
     adapter.list.mockResolvedValue({ drafts: [], unreadableIds: ["a".repeat(32)] });
@@ -180,7 +197,7 @@ describe("Home and Runtime Setup routes", () => {
     ]);
     expect(screen.queryByText("Please review these notices")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: SETUP_BUTTON_NAME })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Set up local AI" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Test microphone" })).toHaveAttribute(
       "data-semantic-id",
       "home.setup_guide_button",
     );
@@ -1059,8 +1076,9 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Start speaking" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continue with upload" }));
     expect(await screen.findByTestId("speak.recording_panel")).toBeVisible();
-    expect(screen.getByTestId("speak.record_start")).toBeDisabled();
+    expect(screen.queryByTestId("speak.record_start")).not.toBeInTheDocument();
     expect(screen.getByTestId("speak.input_mode_upload")).toBeEnabled();
+    expect(screen.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("keeps a successful test on a new connection after saving and activating it", async () => {
@@ -1201,7 +1219,8 @@ describe("Home and Runtime Setup routes", () => {
     const status = await screen.findByTestId("runtime_setup.whisper_status");
     await waitFor(() => expect(status).toHaveTextContent("Speech model download in progress"));
     expect(status).not.toHaveTextContent("ready");
-    expect(screen.getByRole("progressbar", { name: "Whisper model download progress" })).toHaveAttribute("value", "0");
+    expect(screen.getByRole("progressbar", { name: "Whisper model download progress" })).not.toHaveAttribute("value");
+    expect(screen.getByText(/Connecting and preparing speech model files.*elapsed/)).toBeVisible();
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition")).toHaveAttribute("data-status", "setup"));
   });
 

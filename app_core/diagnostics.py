@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import shutil
+import logging
 import errno
 import socket
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from os import stat_result
 from typing import Any, Literal
 from urllib import error as url_error
 from urllib.parse import urlsplit
@@ -29,6 +31,8 @@ from app_core.runtime_resolver import active_connection, resolve_connection_runt
 from app_core.app_data import AppDataPaths
 from app_core.cloud_policy import read_settings
 from app_core.state import DEFAULT_WHISPER_MODEL
+
+logger = logging.getLogger(__name__)
 
 DiagnosticStatus = Literal["ok", "warning", "error", "info"]
 REDACTED_DETAIL_VALUE = "[redacted]"
@@ -356,6 +360,20 @@ def _iter_files(root: Path) -> list[Path]:
     return [path for path in root.rglob("*") if path.is_file()]
 
 
+def _existing_file_stats(paths: list[Path], operation: str) -> list[tuple[Path, stat_result]]:
+    result = []
+    for path in paths:
+        try:
+            result.append((path, path.stat()))
+        except FileNotFoundError:
+            try:
+                display_path = "~/" + str(path.relative_to(Path.home()))
+            except ValueError:
+                display_path = str(path)
+            logger.info("Diagnostics skipped a vanished file: operation=%s path=%s", operation, display_path)
+    return result
+
+
 def _bundle_root(paths) -> Path:
     return paths.temp_dir / SUPPORT_BUNDLE_DIRNAME
 
@@ -378,11 +396,12 @@ def _maintenance_detail_args(**extra: Any) -> dict[str, Any]:
 
 def _maintenance_tmp_diagnostic(paths) -> StartupDiagnostic | None:
     bundle_root = _bundle_root(paths)
-    temp_files = [path for path in _iter_files(paths.temp_dir) if not _is_within(path, bundle_root)]
+    temp_files = _existing_file_stats(
+        [path for path in _iter_files(paths.temp_dir) if not _is_within(path, bundle_root)], "inspect temporary files")
     if not temp_files:
         return None
-    total_size = sum(path.stat().st_size for path in temp_files)
-    oldest_mtime = min(path.stat().st_mtime for path in temp_files)
+    total_size = sum(metadata.st_size for _, metadata in temp_files)
+    oldest_mtime = min(metadata.st_mtime for _, metadata in temp_files)
     oldest_age_hours = int(max(0, (datetime.now(UTC).timestamp() - oldest_mtime) // 3600))
     is_stale = oldest_age_hours >= TMP_WARNING_AGE_HOURS
     is_oversized = total_size >= TMP_WARNING_SIZE_BYTES or len(temp_files) >= TMP_WARNING_FILE_COUNT
@@ -420,14 +439,14 @@ def _maintenance_jobs_diagnostic(paths) -> StartupDiagnostic | None:
 
 
 def _maintenance_logs_diagnostic(paths) -> StartupDiagnostic | None:
-    log_files = _iter_files(paths.logs_dir)
+    log_files = _existing_file_stats(_iter_files(paths.logs_dir), "inspect backend logs")
     if not log_files:
         return None
-    rotated_logs = [path for path in log_files if path.name.startswith(f"{BACKEND_LOG_FILENAME}.")]
+    rotated_logs = [path for path, _ in log_files if path.name.startswith(f"{BACKEND_LOG_FILENAME}.")]
     unexpected_logs = [
-        path for path in log_files if path.name != BACKEND_LOG_FILENAME and not path.name.startswith(f"{BACKEND_LOG_FILENAME}.")
+        path for path, _ in log_files if path.name != BACKEND_LOG_FILENAME and not path.name.startswith(f"{BACKEND_LOG_FILENAME}.")
     ]
-    total_size = sum(path.stat().st_size for path in log_files)
+    total_size = sum(metadata.st_size for _, metadata in log_files)
     exceeds_footprint = (
         total_size > LOG_WARNING_FOOTPRINT_BYTES
         or len(rotated_logs) > BACKEND_LOG_BACKUP_COUNT

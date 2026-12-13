@@ -16,6 +16,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 import sys
+import traceback
 from pathlib import Path
 
 import uvicorn
@@ -176,6 +177,21 @@ class _BackendLogFormatter(logging.Formatter):
         rendered = super().format(safe_record)
         if record.exc_info and record.exc_info[0] is not None:
             rendered += f" exception_type={record.exc_info[0].__name__}"
+            if isinstance(record.exc_info[1], FileNotFoundError):
+                exception = record.exc_info[1]
+                frames = traceback.extract_tb(record.exc_info[2])
+                operation = next((frame.name for frame in reversed(frames) if frame.name not in {"__call__", "run_asgi"}), "unknown")
+                filename = exception.filename
+                if filename:
+                    path = Path(filename)
+                    try:
+                        path = Path("~") / path.relative_to(Path.home())
+                    except ValueError:
+                        pass
+                    safe_path = str(path).replace("\n", "?").replace("\r", "?")
+                else:
+                    safe_path = "unknown"
+                rendered += f" operation={operation} path={safe_path}"
         return rendered
 
 
@@ -198,6 +214,7 @@ def _configure_backend_logging(log_file: Path) -> None:
         ("app_backend.jobs", logging.INFO),
         ("app_backend", logging.WARNING),
         ("app_core", logging.WARNING),
+        ("app_core.diagnostics", logging.INFO),
         ("assessment_runtime", logging.WARNING),
     ):
         logger = logging.getLogger(logger_name)

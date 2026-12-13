@@ -373,6 +373,7 @@ describe("Session Setup route", () => {
     );
     expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("Upload is available now");
     expect(screen.getByTestId("setup.runtime_callout")).toHaveTextContent("allow Vostavo to use the microphone");
+    expect(screen.getByTestId("setup.runtime_callout")).not.toHaveTextContent("permission prompt");
     expect(screen.getByTestId("setup.runtime_callout")).not.toHaveTextContent("Ready to record");
     expect(screen.getByTestId("setup.continue")).toHaveTextContent("Continue with upload");
 
@@ -381,6 +382,7 @@ describe("Session Setup route", () => {
     await waitFor(() => {
       expect(screen.getByTestId("speak.status_panel")).toBeVisible();
     });
+    expect(screen.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
 
     expect(store.getState().draft.speakerId).toBe("maria");
     expect(store.getState().draft.learningLanguage).toBe("en");

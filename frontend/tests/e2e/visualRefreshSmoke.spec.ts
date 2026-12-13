@@ -651,7 +651,7 @@ test("renders primary visual-refresh artifacts without serif typography", async 
   await expect(page).toHaveURL(/\/speak$/);
   await expect(page.getByTestId("speak.recording_visualizer")).toHaveAttribute(
     "data-recording-state",
-    "idle",
+    "upload",
   );
   await expectNoVisibleSerifTypography(page);
   await captureScreenshot(page, "visual-refresh-smoke-speak-desktop.png");
@@ -856,6 +856,8 @@ test("system default and explicit themes keep the journal card usable at desktop
     await page.getByTestId("setup.recommended_start").click();
     await page.getByTestId("setup.continue").click();
     const recordMode = page.getByTestId("speak.input_mode_record");
+    await expect(page.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
+    await recordMode.click();
     await expect(recordMode).toHaveAttribute("aria-pressed", "true");
     await recordMode.focus();
     await expect(recordMode).toHaveCSS("outline-width", "3px");
@@ -1349,7 +1351,7 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
     const contentReachabilityCount = reachability.checkedTargets.filter(target => target.inContent).length;
     expect(contentReachabilityCount, `${locale} ${theme} ${route} 200% route control coverage ${JSON.stringify(reachability.excluded)}`).toBeGreaterThan(0);
     expect(reachability.excluded.filter(item => item.reason === "no visible geometry" ||
-      item.reason === "intentionally hidden" && !(["speak-failed", "speak-cancelled"].includes(route) && item.label === "speak.upload_input")),
+      item.reason === "intentionally hidden" && !(route.startsWith("speak") && item.label === "speak.upload_input")),
     `${locale} ${theme} ${route} unexpected hidden controls`).toEqual([]);
     if (route !== "settings-dialog") {
       expect(reachability.checkedTargets.some(target => target.href === "/settings" && target.inNav), `${locale} ${theme} ${route} preferences navigation coverage`).toBe(true);

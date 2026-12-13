@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { formatDownloadBytes, type WhisperDownloadView } from "@/lib/setup/useWhisperModelDownload";
 import type { WhisperModelStatusResponse } from "@/lib/api/types";
 
@@ -20,22 +21,31 @@ export function WhisperDiskSpace({ status, translate, locale }: { status?: Whisp
 
 /** Progress for a running background Whisper download; renders nothing in other phases. */
 export function WhisperDownloadProgress({ view, translate, locale }: Props) {
+  const [now, setNow] = useState(Date.now);
+  const preparing = view.phase === "starting" || view.phase === "downloading" && view.downloadedBytes === 0;
+  useEffect(() => {
+    if (!preparing) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [preparing]);
   if (view.phase !== "starting" && view.phase !== "downloading") {
     return null;
   }
+  const started = view.startedAt ? Date.parse(view.startedAt) : now;
+  const elapsed = Math.max(0, Math.floor((now - (Number.isFinite(started) ? started : now)) / 1_000));
   const label =
-    view.percent !== null && view.totalBytes > 0
+    !preparing && view.percent !== null && view.totalBytes > 0
       ? translate("runtime_setup.whisper_download_progress", {
           percent: view.percent,
           downloaded: formatDownloadBytes(view.downloadedBytes, locale),
           total: formatDownloadBytes(view.totalBytes, locale),
         })
-      : translate("runtime_setup.whisper_download_preparing");
+      : translate("runtime_setup.whisper_download_connecting", { seconds: elapsed });
   return (
     <div role="status" aria-live="polite" style={{ display: "grid", gap: "0.35rem" }}>
       <progress
         max={100}
-        value={view.percent ?? undefined}
+        value={preparing ? undefined : view.percent ?? undefined}
         aria-label={translate("runtime_setup.whisper_download_progress_label")}
         style={{ width: "100%", maxWidth: "28rem" }}
       />

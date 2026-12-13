@@ -310,7 +310,8 @@ export const HomeRoute = () => {
               {...semanticAttributes(SEMANTIC_IDS.home.setupGuideButton)}
             >
               <Icon name="settings" />
-              {translate("home.runtime_setup_button")}
+              {translate(missingChecks.length === 1 && missingChecks[0].key === "microphone"
+                ? "home.microphone_setup_button" : "home.runtime_setup_button")}
             </button>
           </div>
         ) : null}
