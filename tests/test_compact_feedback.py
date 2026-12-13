@@ -1522,6 +1522,25 @@ def test_cloud_filters_conditional_time_shift_but_keeps_other_fix(source):
     assert [fix.better for fix in compact.fixes] == ["C'erano molti turisti."]
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_past_conditional_result_allows_past_counterfactual_fix(provider):
+    said = "Se avrei più tempo ieri, sarei venuto"
+    better = "Se avessi avuto più tempo ieri, sarei venuto."
+    data = payload()
+    data.update(practice_language="it", fixes=[{
+        "you_said": said, "better": better,
+        "why": "Use the pluperfect subjunctive with the past conditional result.",
+    }])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "mood_selection", "examples": ["Se avrei più tempo ieri"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == [better]
+
+
 @pytest.mark.parametrize("source,why", [
     ("Se avrai più tempo", "Use 'avessi' instead of 'avrei' in the if clause."),
     ("Se avrei più tempo", "The past historic 'avrei' becomes 'avessi' here."),

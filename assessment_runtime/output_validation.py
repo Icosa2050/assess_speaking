@@ -265,6 +265,12 @@ _FALSE_AVERE_AGREEMENT_TARGET = re.compile(
 _ITALIAN_IF_NONPAST = re.compile(r"\bse\s+(?:avrei|avrai)\b", re.IGNORECASE)
 _ITALIAN_IF_PAST_PERFECT = re.compile(r"\bse\s+avessi\s+avut[oaie]\b", re.IGNORECASE)
 _ITALIAN_PRESENT_CONDITIONAL = re.compile(r"\b\w+rei\b", re.IGNORECASE)
+_ITALIAN_CONDITIONAL_PARTICIPLE = re.compile(
+    r"\s+(?:(?:\w+mente|già|mai|sempre)\s+)?"
+    r"(?:\w+(?:at|ut|it)[oaie]|fatt[oaie]|dett[oaie]|lett[oaie]|pres[oaie]|"
+    r"vist[oaie]|scritt[oaie]|chius[oaie]|apert[oaie]|mess[oaie]|scelt[oaie]|"
+    r"rott[oaie]|mort[oaie]|success[oaie])\b", re.IGNORECASE,
+)
 _INSTEAD_OF_QUOTED_SOURCE = re.compile(
     r"\binstead\s+of\s+['‘\"“`]([\wÀ-ÿ]+)['’\"”`]", re.IGNORECASE,
 )
@@ -426,6 +432,15 @@ def _asserts_required_agreement(explanation: str) -> bool:
     return False
 
 
+def _has_present_conditional_result(sentence: str) -> bool:
+    for match in _ITALIAN_PRESENT_CONDITIONAL.finditer(sentence):
+        if (match.group().casefold() in {"avrei", "sarei"}
+                and _ITALIAN_CONDITIONAL_PARTICIPLE.match(sentence, match.end())):
+            continue
+        return True
+    return False
+
+
 def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
     said_words = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.you_said))
     better_words = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.better))
@@ -470,7 +485,7 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
     if (practice_language == "it" and _ITALIAN_IF_NONPAST.search(fix.you_said)
             and not re.search(r"\bse\s+(?:avrei|avrai)\s+avuto\b", fix.you_said, re.IGNORECASE)
             and _ITALIAN_IF_PAST_PERFECT.search(fix.better)
-            and _ITALIAN_PRESENT_CONDITIONAL.search(fix.better)):
+            and _has_present_conditional_result(fix.better)):
         raise SchemaValidationError(f"fixes[{index}].better: changes the conditional time frame")
     for match in _INSTEAD_OF_QUOTED_SOURCE.finditer(fix.why):
         quoted = match.group(1)
