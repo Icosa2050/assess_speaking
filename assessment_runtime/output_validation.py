@@ -345,6 +345,10 @@ def _asserts_required_agreement(explanation: str) -> bool:
 
 
 def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
+    said_words = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.you_said))
+    better_words = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.better))
+    if said_words == better_words:
+        raise SchemaValidationError(f"fixes[{index}].better: changes only punctuation or casing")
     if practice_language == "it" and _false_avere_participle_agreement(fix):
         raise SchemaValidationError(f"fixes[{index}].better: false avere participle agreement")
     if (re.search(r"\bregular verbs?\b", fix.why, re.IGNORECASE)

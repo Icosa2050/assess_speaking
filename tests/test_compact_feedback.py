@@ -790,6 +790,20 @@ def test_optional_lexical_substitution_is_not_shown_as_a_fix(provider):
     assert "one" not in compact.summary.lower()
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_punctuation_only_asr_change_is_not_a_spoken_fix(provider):
+    said = "A quiet afternoon can be special"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": said + ".",
+                      "why": "Add a period to finish the sentence."}]
+    rubric = {"lexical_gaps": [{"examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert compact.fixes == []
+
+
 @pytest.mark.parametrize("you_said", ["I goes to Rome", "I goes to Rome."])
 def test_local_ollama_does_not_add_punctuation_to_unchanged_fix(you_said):
     data = payload()
