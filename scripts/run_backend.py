@@ -7,11 +7,11 @@ import multiprocessing
 if __name__ == "__main__":
     multiprocessing.freeze_support()
 
+import copy
 import json
 import socket
 import threading
 import signal
-import atexit
 import logging
 from logging.handlers import RotatingFileHandler
 import os
@@ -136,36 +136,47 @@ from app_backend.config import (
     BACKEND_LOG_BACKUP_COUNT,
     BACKEND_LOG_MAX_BYTES,
     build_backend_runtime_config,
+    resolve_backend_log_file,
 )
 from app_backend.contracts import CleanupTarget
 from app_backend.maintenance import execute_cleanup
 from app_core.app_data import APP_CACHE_HOME_ENV_VAR, APP_DATA_HOME_ENV_VAR
 
 
-class _LoggerWriter:
-    def __init__(self, logger: logging.Logger, level: int) -> None:
-        self._logger = logger
-        self._level = level
-        self._buffer = ""
+def _log_uncaught_thread(args: threading.ExceptHookArgs) -> None:
+    if issubclass(args.exc_type, SystemExit):
+        return
+    # Keep useful call sites without writing exception values or source lines,
+    # which can contain provider secrets or learner content.
+    frames: list[str] = []
+    traceback_frame = args.exc_traceback
+    while traceback_frame is not None:
+        frame = traceback_frame.tb_frame
+        frames.append(f"{Path(frame.f_code.co_filename).name}:{traceback_frame.tb_lineno}:{frame.f_code.co_name}")
+        traceback_frame = traceback_frame.tb_next
+    logging.getLogger("vostavo.backend").error(
+        "Uncaught thread exception: %s at %s",
+        args.exc_type.__name__,
+        " > ".join(frames[-6:]) or "unknown location",
+    )
 
-    def write(self, message: str) -> int:
-        if not message:
-            return 0
-        self._buffer += str(message)
-        written = len(message)
-        while "\n" in self._buffer:
-            line, self._buffer = self._buffer.split("\n", 1)
-            if line.strip():
-                self._logger.log(self._level, line)
-        return written
 
-    def flush(self) -> None:
-        if self._buffer.strip():
-            self._logger.log(self._level, self._buffer.strip())
-        self._buffer = ""
-
-    def isatty(self) -> bool:
-        return False
+class _BackendLogFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        safe_record = copy.copy(record)
+        if isinstance(record.msg, BaseException):
+            safe_record.msg = type(record.msg).__name__
+        if isinstance(record.args, tuple):
+            safe_record.args = tuple(type(arg).__name__ if isinstance(arg, BaseException) else arg for arg in record.args)
+        elif isinstance(record.args, dict):
+            safe_record.args = {key: type(arg).__name__ if isinstance(arg, BaseException) else arg for key, arg in record.args.items()}
+        safe_record.exc_info = None
+        safe_record.exc_text = None
+        safe_record.stack_info = None
+        rendered = super().format(safe_record)
+        if record.exc_info and record.exc_info[0] is not None:
+            rendered += f" exception_type={record.exc_info[0].__name__}"
+        return rendered
 
 
 def _configure_backend_logging(log_file: Path) -> None:
@@ -176,24 +187,24 @@ def _configure_backend_logging(log_file: Path) -> None:
         backupCount=BACKEND_LOG_BACKUP_COUNT,
         encoding="utf-8",
     )
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    handler.setFormatter(_BackendLogFormatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
 
     for logger_name, level in (
         ("uvicorn", logging.INFO),
         ("uvicorn.error", logging.INFO),
         ("uvicorn.access", logging.INFO),
-        ("vostavo.stdout", logging.INFO),
-        ("vostavo.stderr", logging.ERROR),
+        ("vostavo.backend", logging.INFO),
+        ("app_backend.whisper_downloads", logging.INFO),
+        ("app_backend.jobs", logging.INFO),
+        ("app_backend", logging.WARNING),
+        ("app_core", logging.WARNING),
+        ("assessment_runtime", logging.WARNING),
     ):
         logger = logging.getLogger(logger_name)
         logger.handlers = [handler]
         logger.setLevel(level)
         logger.propagate = False
-
-    sys.stdout = _LoggerWriter(logging.getLogger("vostavo.stdout"), logging.INFO)
-    sys.stderr = _LoggerWriter(logging.getLogger("vostavo.stderr"), logging.ERROR)
-    atexit.register(sys.stdout.flush)
-    atexit.register(sys.stderr.flush)
+    threading.excepthook = _log_uncaught_thread
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -235,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(sys, "frozen", False):
         import certifi
         os.environ["SSL_CERT_FILE"] = certifi.where()
+    _configure_backend_logging(resolve_backend_log_file(args.log_dir or None))
     bound_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     bound_socket.bind((args.host, args.port))
     bound_socket.listen(128)
@@ -246,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         host=args.host,
     )
     _run_startup_cleanup(config)
-    _configure_backend_logging(config.log_file)
+    logging.getLogger("vostavo.backend").info("Backend starting, frozen=%s", bool(getattr(sys, "frozen", False)))
     server = uvicorn.Server(uvicorn.Config(create_app(config), host=config.host, port=config.port, log_level="warning", log_config=None, access_log=False))
     # Uvicorn replays SIGTERM to the original handler after graceful shutdown.
     # The default handler would kill Python before our readiness cleanup runs.
@@ -265,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         server.run(sockets=[bound_socket])
     finally:
+        logging.getLogger("vostavo.backend").info("Backend stopped")
         bound_socket.close()
         if args.ready_file:
             args.ready_file.unlink(missing_ok=True)

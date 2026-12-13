@@ -2,9 +2,11 @@ import logging
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from app_backend.config import build_backend_runtime_config
@@ -19,30 +21,65 @@ def _flush_configured_loggers(*logger_names: str) -> None:
 
 class RunBackendLoggingTests(unittest.TestCase):
     def test_configure_backend_logging_writes_to_rotating_log_file(self):
-        original_stdout = sys.stdout
-        original_stderr = sys.stderr
-        try:
-            with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
-                config = build_backend_runtime_config(
-                    app_data_dir=app_dir,
-                    cache_dir=cache_dir,
-                    port=8764,
-                )
-                run_backend._configure_backend_logging(config.log_file)
-                sys.stdout.write("backend hello\n")
-                sys.stdout.flush()
-                logging.getLogger("uvicorn.error").warning("uvicorn warning")
-                sys.stderr.write("backend error\n")
-                sys.stderr.flush()
-                _flush_configured_loggers("vostavo.stdout", "vostavo.stderr", "uvicorn.error")
-                contents = config.log_file.read_text(encoding="utf-8")
+        logger_names = (
+            "uvicorn", "uvicorn.error", "uvicorn.access", "vostavo.backend",
+            "app_backend.whisper_downloads", "app_backend.jobs", "app_backend",
+            "app_core", "assessment_runtime",
+        )
+        logger_states = {
+            name: (logging.getLogger(name).handlers[:], logging.getLogger(name).level, logging.getLogger(name).propagate)
+            for name in logger_names
+        }
+        original_excepthook = threading.excepthook
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(
+                app_data_dir=app_dir,
+                cache_dir=cache_dir,
+                port=8764,
+            )
+            run_backend._configure_backend_logging(config.log_file)
+            handler = logging.getLogger("vostavo.backend").handlers[0]
+            def restore_logging() -> None:
+                for name, (handlers, level, propagate) in logger_states.items():
+                    logger = logging.getLogger(name)
+                    logger.handlers = handlers
+                    logger.setLevel(level)
+                    logger.propagate = propagate
+                threading.excepthook = original_excepthook
+                handler.close()
+            self.addCleanup(restore_logging)
+            sys.stdout.write("private transcript marker\n")
+            logging.getLogger("uvicorn.error").warning("uvicorn warning")
+            logging.getLogger("vostavo.backend").info("Backend starting, frozen=True")
+            logging.getLogger("app_backend.whisper_downloads").info("Speech model download started: large-v3-turbo")
+            logging.getLogger("app_backend.maintenance").warning("cleanup warning")
+            logging.getLogger("app_backend.maintenance").info("routine maintenance must not reach backend log")
+            logging.getLogger("app_core.secret_store").warning("keychain warning")
+            logging.getLogger("httpx").info("secret transcript must not reach backend log")
+            logging.getLogger("httpx").warning("third party warning must not reach backend log")
+            try:
+                raise RuntimeError("private transcript must not reach backend log")
+            except RuntimeError as exc:
+                logging.getLogger("app_backend.maintenance").warning("cleanup exception", exc_info=True)
+                logging.getLogger("app_backend.maintenance").warning("cleanup value: %s", exc)
+                logging.getLogger("app_backend.maintenance").warning(exc)
+                threading.excepthook(SimpleNamespace(exc_type=type(exc), exc_value=exc, exc_traceback=exc.__traceback__, thread=threading.current_thread()))
+            _flush_configured_loggers("uvicorn.error", "vostavo.backend", "app_backend.whisper_downloads", "app_backend", "app_core")
+            contents = config.log_file.read_text(encoding="utf-8")
 
-            self.assertIn("backend hello", contents)
             self.assertIn("uvicorn warning", contents)
-            self.assertIn("backend error", contents)
-        finally:
-            sys.stdout = original_stdout
-            sys.stderr = original_stderr
+            self.assertIn("Backend starting, frozen=True", contents)
+            self.assertIn("Speech model download started: large-v3-turbo", contents)
+            self.assertIn("cleanup warning", contents)
+            self.assertIn("keychain warning", contents)
+            self.assertIn("cleanup exception exception_type=RuntimeError", contents)
+            self.assertIn("cleanup value: RuntimeError", contents)
+            self.assertIn("Uncaught thread exception: RuntimeError", contents)
+            self.assertNotIn("routine maintenance", contents)
+            self.assertNotIn("secret transcript", contents)
+            self.assertNotIn("private transcript must not reach backend log", contents)
+            self.assertNotIn("third party warning", contents)
+            self.assertNotIn("private transcript marker", contents)
 
     def test_run_startup_cleanup_prunes_safe_targets_and_preserves_active_log(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
@@ -70,6 +107,8 @@ class RunBackendLoggingTests(unittest.TestCase):
             config.log_file.write_text("active", encoding="utf-8")
             rotated_log = config.app_data.logs_dir / "backend.log.1"
             rotated_log.write_text("rotated", encoding="utf-8")
+            startup_log = config.app_data.logs_dir / "desktop-startup.log"
+            startup_log.write_text("active startup", encoding="utf-8")
 
             stale_job = config.jobs_dir / "stale.json"
             stale_job.write_text(
@@ -85,10 +124,11 @@ class RunBackendLoggingTests(unittest.TestCase):
             self.assertTrue(fresh_bundle.exists())
             self.assertFalse(stale_job.exists())
             self.assertTrue(config.log_file.exists())
+            self.assertEqual(startup_log.read_text(encoding="utf-8"), "active startup")
             self.assertFalse(rotated_log.exists())
             mock_cleanup.assert_called_once()
 
-    def test_main_runs_startup_cleanup_before_logging_and_server(self):
+    def test_main_configures_logging_before_startup_cleanup_and_server(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir, mock.patch.dict(
             os.environ,
             {},
@@ -144,7 +184,7 @@ class RunBackendLoggingTests(unittest.TestCase):
                 )
 
         self.assertEqual(result, 0)
-        self.assertEqual(call_order, ["cleanup", "logging", "uvicorn"])
+        self.assertEqual(call_order, ["logging", "cleanup", "uvicorn"])
         mock_build_config.assert_called_once_with(
             log_dir=None,
             app_data_dir=app_dir,
