@@ -316,6 +316,7 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
           ? buildSessionDraft({
               ...state.draft,
               sessionId: undefined,
+              labelInput: "",
               retryOfSessionId:
                 typeof (state.review.payload.report as Record<string, unknown> | undefined)?.session_id === "string"
                   ? String((state.review.payload.report as Record<string, unknown>).session_id)
@@ -330,7 +331,7 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
               learningLanguageLabel: state.draft.learningLanguageLabel,
             }),
         recording: buildRecordingState({
-          labelInput: keepSetup ? state.recording.labelInput : "",
+          labelInput: "",
           notesInput: keepSetup ? state.recording.notesInput : "",
         }),
         review: buildReviewState(),

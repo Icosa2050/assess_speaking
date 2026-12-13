@@ -737,12 +737,14 @@ describe("Review route", () => {
     expect(queryClient.getQueryState(queryKeys.history)?.isInvalidated).toBe(true);
   });
 
-  it("keeps setup details when the learner chooses try again", async () => {
+  it("keeps setup details but clears the previous take label on Try again", async () => {
     const { store } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/review"],
       locale: "en",
       appState: {
         ...validDraftState,
+        draft: { ...validDraftState.draft, labelInput: "Verona P3" },
+        recording: { labelInput: "Verona P3" },
         review: {
           reportId: "report-1",
           transcript: "Full transcript text",
@@ -759,6 +761,9 @@ describe("Review route", () => {
     expect(await screen.findByTestId("speak.status_panel")).toBeVisible();
     expect(store.getState().review.reportId).toBe("");
     expect(store.getState().draft.themeLabel).toBe("The pros and cons of working from home");
+    expect(store.getState().draft.labelInput).toBe("");
+    expect(store.getState().recording.labelInput).toBe("");
+    expect(screen.getByTestId("speak.label")).toHaveValue("");
   });
 
   it("confirms replacement before Try Again clears the prior saved take", async () => {

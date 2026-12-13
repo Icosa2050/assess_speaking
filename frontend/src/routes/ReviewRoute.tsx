@@ -257,6 +257,7 @@ export const ReviewRoute = () => {
     const nextDraft = buildSessionDraft({
       ...draft,
       sessionId: undefined,
+      labelInput: "",
       retryOfSessionId: continueEarlierGoal ? draft.retryOfSessionId : typeof reportSessionId === "string" ? reportSessionId : "",
       coachingGoal: summary.eligibilityState === "assessable" ? chosenGoal.trim() : continueEarlierGoal ? followUp.goal : "",
       retryGoalEligible: summary.eligibilityState === "assessable" || continueEarlierGoal,

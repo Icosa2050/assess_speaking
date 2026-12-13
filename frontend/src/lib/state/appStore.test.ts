@@ -35,7 +35,8 @@ describe("app store recording jobs", () => {
 
   it("links each retry to the saved report session, and clears the link for a new task", () => {
     const store = createAppStore({
-      draft: { promptText: "Explain your choice", cefrLevel: "C1" },
+      draft: { promptText: "Explain your choice", cefrLevel: "C1", labelInput: "Verona P3" },
+      recording: { labelInput: "Verona P3" },
       review: { reportId: "/tmp/report.json", payload: { report: { session_id: "saved-first" } } },
     });
     const originalDraftId = store.getState().draft.sessionId;
@@ -44,6 +45,8 @@ describe("app store recording jobs", () => {
     expect(store.getState().draft.sessionId).not.toBe(originalDraftId);
     expect(store.getState().draft.cefrLevel).toBe("C1");
     expect(store.getState().draft.promptText).toBe("Explain your choice");
+    expect(store.getState().draft.labelInput).toBe("");
+    expect(store.getState().recording.labelInput).toBe("");
     store.getState().updateReview({ payload: { report: { session_id: "saved-second" } } });
     store.getState().clearAttempt({ keepSetup: true });
     expect(store.getState().draft.retryOfSessionId).toBe("saved-second");

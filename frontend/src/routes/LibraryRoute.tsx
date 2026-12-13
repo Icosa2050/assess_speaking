@@ -149,6 +149,7 @@ export const LibraryRoute = () => {
     const nextDraft = buildSessionDraft({
       ...draft,
       sessionId: undefined,
+      labelInput: "",
       retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false,
       learningLanguage: languageCodeValue || draft.learningLanguage,
       learningLanguageLabel:
