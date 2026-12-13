@@ -583,7 +583,10 @@ def _unsupported_coaching_fix(fix: CompactFix, rubric: dict[str, Any],
                            practice_language: str) -> bool:
     # A local rubric can mislabel a style suggestion as a grammar issue.
     # Reject only positively identified non-grammar advice, never whole categories.
-    if _STYLE_ONLY_REASON.search(fix.why):
+    for match in _STYLE_ONLY_REASON.finditer(fix.why):
+        if "acceptable" in match.group().casefold() and re.search(
+                r"(?:\bnot|\bnever|n['’]t)\s+$", fix.why[:match.start()], re.IGNORECASE):
+            continue
         return True
     if (practice_language == "it"
             and re.search(r"\bsenza\s+\w+", fix.you_said, re.IGNORECASE)
@@ -598,8 +601,6 @@ def _unsupported_coaching_fix(fix: CompactFix, rubric: dict[str, Any],
                    for example in issue.get("examples") or []):
             continue
         category = issue.get("category")
-        if category in {"number_agreement", "article_usage"} and len(edits) > 1:
-            return True
         if category == "article_usage" and any(
                 tag in {"insert", "delete"} and
                 not set(old or new) <= _ARTICLE_WORDS.get(practice_language, set())
@@ -612,12 +613,12 @@ def _unsupported_coaching_fix(fix: CompactFix, rubric: dict[str, Any],
     return False
 
 
-def _one_word_replacement(you_said: str, better: str) -> tuple[str, str] | None:
+def _one_word_replacement(you_said: str, better: str) -> tuple[int, str, str] | None:
     said_words = re.findall(r"\w+(?:['’]\w+)?", you_said)
     better_words = re.findall(r"\w+(?:['’]\w+)?", better)
     if len(said_words) != len(better_words):
         return None
-    changed = [(said, new) for said, new in zip(said_words, better_words)
+    changed = [(index, said, new) for index, (said, new) in enumerate(zip(said_words, better_words))
                if normalize_evidence(said) != normalize_evidence(new)]
     return changed[0] if len(changed) == 1 else None
 
@@ -637,15 +638,17 @@ def _append_or_merge_local_fix(report: CompactFeedback, fix: CompactFix,
     delta = _one_word_replacement(fix.you_said, fix.better)
     if delta is None:
         return None
-    old_word, new_word = delta
+    source_index, old_word, new_word = delta
     for index, previous in enumerate(report.fixes):
         if normalize_evidence(previous.you_said) != normalize_evidence(fix.you_said):
             continue
-        matches = list(re.finditer(r"(?<!\w)" + re.escape(old_word) + r"(?!\w)",
-                                  previous.better, re.IGNORECASE))
-        if len(matches) != 1:
+        previous_words = list(re.finditer(r"\w+(?:['’]\w+)?", previous.better))
+        source_words = re.findall(r"\w+(?:['’]\w+)?", previous.you_said)
+        if len(previous_words) != len(source_words) or source_index >= len(previous_words):
             return None
-        match = matches[0]
+        match = previous_words[source_index]
+        if normalize_evidence(match.group()) != normalize_evidence(old_word):
+            return None  # The same source position was already corrected.
         replacement = new_word.capitalize() if match.group().istitle() else new_word
         better = previous.better[:match.start()] + replacement + previous.better[match.end():]
         why = previous.why.rstrip(".!?") + "; " + fix.why[:1].lower() + fix.why[1:]

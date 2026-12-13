@@ -359,11 +359,13 @@ def test_local_ollama_keeps_preceding_clitic_participle_agreement():
 
 def test_local_ollama_rejects_extra_style_edit_inside_plural_fix():
     fix = CompactFix("nella piazza c'era tante persone",
-                     "in quella piazza c'erano tante persone.", "Use the plural form.")
+                     "in quella piazza c'erano tante persone.",
+                     "Use the plural form and a more descriptive place phrase.")
     rubric = {"recurring_grammar_errors": [{"category": "article_usage",
                                             "examples": ["nella piazza c'era tante persone"]}]}
     assert llm_client._unsupported_coaching_fix(fix, rubric, "it")
-    clean = CompactFix(fix.you_said, "nella piazza c'erano tante persone.", fix.why)
+    clean = CompactFix(fix.you_said, "nella piazza c'erano tante persone.",
+                       "Use c'erano for the plural subject.")
     assert not llm_client._unsupported_coaching_fix(clean, rubric, "it")
 
 
@@ -802,6 +804,80 @@ def test_punctuation_only_asr_change_is_not_a_spoken_fix(provider):
                                                rubric=rubric, transcript=said + ".",
                                                feedback_language="en", practice_language="en")
     assert compact.fixes == []
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_coordinated_number_agreement_edits_are_kept(provider):
+    said = "This books is expensive"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "These books are expensive.",
+                      "why": "Use these and are with the plural noun books."}]
+    rubric = {"recurring_grammar_errors": [{"category": "number_agreement", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["These books are expensive."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_corrected_avere_auxiliary_allows_unrelated_essere_clause(provider):
+    said = "Sono andato al negozio e sono comprato il pane"
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": "Sono andato al negozio e ho comprato il pane.",
+         "why": "Comprare requires avere instead of essere."}])
+    rubric = {"recurring_grammar_errors": [{"category": "auxiliary_choice", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["Sono andato al negozio e ho comprato il pane."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_repeated_same_word_edit_does_not_change_other_occurrence(provider):
+    said = "He go and I go"
+    fix = {"you_said": said, "better": "He goes and I go.",
+           "why": "Use goes with he."}
+    data = payload()
+    data["fixes"] = [fix, fix]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_present", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["He goes and I go."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_distinct_same_word_edits_merge_at_their_source_positions(provider):
+    said = "He go and she go"
+    data = payload()
+    data["fixes"] = [
+        {"you_said": said, "better": "He goes and she go.", "why": "Use goes with he."},
+        {"you_said": said, "better": "He go and she goes.", "why": "Use goes with she."},
+    ]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_present", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["He goes and she goes."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_negated_acceptability_does_not_drop_valid_grammar_fix(provider):
+    said = "She buyed milk"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "She bought milk.",
+                      "why": "Use bought because buyed is not acceptable."}]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["She bought milk."]
 
 
 @pytest.mark.parametrize("you_said", ["I goes to Rome", "I goes to Rome."])

@@ -291,6 +291,17 @@ def _avere_edited_form(fix) -> str | None:
     return None
 
 
+def _corrects_essere_to_avere(fix) -> bool:
+    token = r"\w+(?:['’]\w+)?"
+    said = re.findall(token, normalize_evidence(fix.you_said))
+    better = re.findall(token, normalize_evidence(fix.better))
+    if len(said) != len(better):
+        return False
+    essere = {"sono", "sei", "è", "siamo", "siete"}
+    avere = {"ho", "hai", "ha", "abbiamo", "avete", "hanno"}
+    return any(old in essere and new in avere for old, new in zip(said, better))
+
+
 def _false_avere_participle_agreement(fix) -> bool:
     """Reject agreement with a following object, but allow a preceding clitic."""
     token = r"\w+(?:['’]\w+)?"
@@ -365,6 +376,7 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         raise SchemaValidationError(f"fixes[{index}].why: false noun agreement rule")
     if (practice_language == "it"
             and re.search(r"requires? avere instead of essere", fix.why, re.IGNORECASE)
+            and not _corrects_essere_to_avere(fix)
             and re.search(r"\b(?:sono|sei|è|siamo|siete)\b", fix.better, re.IGNORECASE)):
         raise SchemaValidationError(f"fixes[{index}].why: contradicts the corrected auxiliary")
     # Do not silently change a present hypothetical condition into a past
