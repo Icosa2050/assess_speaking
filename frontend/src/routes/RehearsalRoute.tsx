@@ -151,7 +151,15 @@ export const RehearsalRoute = () => {
   });
   const analyse = (consentConfirmed = false) => {
     if (!session) return;
-    const newJobs = session.parts.some(part => !part.reportId && !part.jobId);
+    setCloudConsentPending(false);
+    void operate(async () => {
+    const abort = new AbortController(); controller.current = abort;
+    if (!navigator.locks) throw new Error(t("locking_unavailable"));
+    await withJournalLock(access => navigator.locks.request(`rehearsal:${session.id}`, { ifAvailable: true }, async lock => {
+    if (!lock) throw new Error(t("locked"));
+    let current = await getRehearsal(session.id);
+    if (!current) throw new Error(t("recording_missing"));
+    const newJobs = current.parts.some(part => !part.reportId && !part.jobId);
     const route = sharingQuery.data;
     if (newJobs && !route?.available) return;
     const cloudFeedback = newJobs && requiresCloudConsent(route);
@@ -163,14 +171,6 @@ export const RehearsalRoute = () => {
       setCloudConsentPending(true);
       return;
     }
-    setCloudConsentPending(false);
-    void operate(async () => {
-    const abort = new AbortController(); controller.current = abort;
-    if (!navigator.locks) throw new Error(t("locking_unavailable"));
-    await withJournalLock(access => navigator.locks.request(`rehearsal:${session.id}`, { ifAvailable: true }, async lock => {
-    if (!lock) throw new Error(t("locked"));
-    let current = await getRehearsal(session.id);
-    if (!current) throw new Error(t("recording_missing"));
     for (let i = 0; i < current.parts.length; i++) {
       abort.signal.throwIfAborted();
       const part = current.parts[i];

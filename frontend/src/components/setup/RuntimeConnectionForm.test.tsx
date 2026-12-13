@@ -38,6 +38,21 @@ describe("OpenRouter Tutor model setup", () => {
     expect(onSave).toHaveBeenCalledWith({ clearSavedSecret: false,
       draft: expect.objectContaining({ model: "google/gemini-3.8-flash" }) });
   });
+
+  it("keeps a detected non-Tutor model visible and editable", () => {
+    const onSave = vi.fn();
+    render(<RuntimeConnectionForm locale="en" initialDraft={draft} initialSecretState="present"
+      detectedModels={["vendor/model:free"]} detectedModelsProvider="openrouter"
+      onTest={vi.fn()} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText("Detected local models"), { target: { value: "vendor/model:free" } });
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
+    const custom = screen.getByTestId("runtime_connection.custom_model");
+    expect(custom).toHaveValue("vendor/model:free");
+    fireEvent.change(custom, { target: { value: "vendor/other:free" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    expect(onSave).toHaveBeenCalledWith({ clearSavedSecret: false,
+      draft: expect.objectContaining({ model: "vendor/other:free" }) });
+  });
 });
 
 describe("Groq feedback setup", () => {

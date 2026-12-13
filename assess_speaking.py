@@ -300,7 +300,11 @@ def _report_grammar_categories(report: dict) -> str:
     return _extract_issue_categories(report.get("rubric"), "recurring_grammar_errors")
 
 
-def _analysis_endpoint_local(base_url: str) -> bool:
+def _analysis_endpoint_local(base_url: str, *, provider: str, cloud_broker: bool = False) -> bool:
+    # Managed OpenRouter requests use the official endpoint even if a saved
+    # connection carries a loopback URL from an older/manual setup.
+    if cloud_broker and provider == "openrouter":
+        return False
     host = urlsplit(base_url).hostname
     if not host:
         return False
@@ -871,6 +875,7 @@ def run_assessment(
     cloud_asr: Callable[[], dict] | None = None,
     llm_connection_id: str = "",
     history_path: Path | None = None,
+    cloud_broker: bool = False,
 ) -> dict:
     settings = Settings.from_env()
     chosen_provider = _infer_provider(provider, llm_model, settings)
@@ -1142,7 +1147,8 @@ def run_assessment(
             "input": {
                 "provider": chosen_provider,
                 "llm_model": chosen_model,
-                "analysis_local": _analysis_endpoint_local(chosen_llm_base_url),
+                "analysis_local": _analysis_endpoint_local(
+                    chosen_llm_base_url, provider=chosen_provider, cloud_broker=cloud_broker),
                 "whisper_model": whisper_model,
                 "asr_provider": chosen_asr_provider,
                 "asr_model": asr_result.get("asr_model", whisper_model),

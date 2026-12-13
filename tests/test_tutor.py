@@ -82,10 +82,11 @@ def test_invalid_certainty_is_a_schema_error(invalid):
 
 
 def test_endpoint_locality_uses_the_effective_host():
-    assert assess_speaking._analysis_endpoint_local("http://localhost:11434/v1")
-    assert assess_speaking._analysis_endpoint_local("http://127.0.0.1:1234/v1")
-    assert assess_speaking._analysis_endpoint_local("http://[::1]:1234/v1")
-    assert not assess_speaking._analysis_endpoint_local("https://openrouter.ai/api/v1")
+    assert assess_speaking._analysis_endpoint_local("http://localhost:11434/v1", provider="ollama")
+    assert assess_speaking._analysis_endpoint_local("http://127.0.0.1:1234/v1", provider="openai_compatible", cloud_broker=True)
+    assert assess_speaking._analysis_endpoint_local("http://[::1]:1234/v1", provider="openai_compatible")
+    assert not assess_speaking._analysis_endpoint_local("https://openrouter.ai/api/v1", provider="openrouter")
+    assert not assess_speaking._analysis_endpoint_local("http://localhost:1234/v1", provider="openrouter", cloud_broker=True)
 
 
 @pytest.mark.parametrize("duration", [60, 120, 180])
@@ -155,7 +156,8 @@ def test_runtime_sends_level_and_topic_and_makes_one_tutor_call(word_probability
          mock.patch.object(assess_speaking, "generate_coaching_summary") as old_coaching:
         report = assess_speaking.run_assessment(Path("synthetic.wav"), provider="openrouter",
             llm_model="google/gemini-3.8-flash", expected_language="en", feedback_language="en",
-            target_cefr="B1", theme="A trip abroad", min_word_count=1)["report"]
+            target_cefr="B1", theme="A trip abroad", min_word_count=1,
+            llm_base_url="http://localhost:1234/v1", cloud_broker=True)["report"]
     call.assert_called_once()
     assert "Target CEFR: B1" in call.call_args.kwargs["prompt"]
     assert "A trip abroad" in call.call_args.kwargs["prompt"]

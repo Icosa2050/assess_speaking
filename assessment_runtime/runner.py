@@ -44,6 +44,7 @@ class AssessmentRunRequest:
     stage_cache_dir: Path | None = None
     cloud_asr: Callable[[], dict] | None = None
     llm_connection_id: str = ""
+    cloud_broker: bool = False
     coaching_resume_payload: dict[str, Any] | None = None
 
 
@@ -233,6 +234,7 @@ def _execute_assessment_run(
         **({"stage_cache_dir": request.stage_cache_dir} if request.stage_cache_dir else {}),
         **({"cloud_asr": request.cloud_asr} if request.cloud_asr else {}),
         **({"llm_connection_id": request.llm_connection_id} if request.llm_connection_id else {}),
+        cloud_broker=request.cloud_broker,
     )
 
     from assessment_runtime.eligibility import annotate_report

@@ -292,6 +292,8 @@ export const RuntimeConnectionForm = ({
   const displayedStatusMessage = localValidationMessage || statusMessage;
 
   const providerChoice = normalizedDraft.provider_choice || "ollama_local";
+  const openRouterCustomModel = customOpenRouterModel || (providerChoice === "openrouter" &&
+    Boolean(normalizedDraft.model) && !TUTOR_CLOUD_MODELS.some((model) => model.id === normalizedDraft.model));
   const copyRoot = variant === "settings" ? "settings" : "runtime_setup";
   const providerFieldLabel =
     variant === "settings"
@@ -346,7 +348,7 @@ export const RuntimeConnectionForm = ({
     if (requireModel && !String(candidate.model || "").trim()) {
       setModelMissing(true);
       setLocalValidationMessage(translate("runtime_setup.model_required"));
-      if (candidate.provider_choice === "openrouter" && !customOpenRouterModel) openRouterModelRef.current?.focus();
+      if (candidate.provider_choice === "openrouter" && !openRouterCustomModel) openRouterModelRef.current?.focus();
       else modelInputRef.current?.focus();
       return false;
     }
@@ -516,11 +518,11 @@ export const RuntimeConnectionForm = ({
             </select>
           ) : providerChoice === "openrouter" ? (
             <>
-              <select value={customOpenRouterModel ? "__custom__" : normalizedDraft.model}
+              <select value={openRouterCustomModel ? "__custom__" : normalizedDraft.model}
                 onChange={(event) => {
                   const custom = event.target.value === "__custom__";
                   setCustomOpenRouterModel(custom);
-                  updateDraft({ model: custom ? "" : event.target.value });
+                  updateDraft({ model: custom && openRouterCustomModel ? normalizedDraft.model : custom ? "" : event.target.value });
                 }}
                 ref={openRouterModelRef}
                 aria-invalid={modelMissing || undefined}
@@ -531,8 +533,8 @@ export const RuntimeConnectionForm = ({
                 {TUTOR_CLOUD_MODELS.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
                 <option value="__custom__">{translate("tutor.custom_model")}</option>
               </select>
-              {customOpenRouterModel && <input value={normalizedDraft.model}
-                onChange={(event) => updateDraft({ model: event.target.value })}
+              {openRouterCustomModel && <input value={normalizedDraft.model}
+                onChange={(event) => { setCustomOpenRouterModel(true); updateDraft({ model: event.target.value }); }}
                 ref={modelInputRef} aria-label={translate("tutor.custom_model")}
                 aria-invalid={modelMissing || undefined}
                 aria-describedby={modelMissing ? "runtime-connection-model-error" : undefined}
