@@ -1105,7 +1105,7 @@ def run_assessment(
         checks["asr_speaking_time_sec"] = asr_speaking_time_sec
         checks["speaking_time_delta_sec"] = speaking_time_delta_sec
         checks["asr_pause_consistent"] = asr_pause_consistent
-        baseline = evaluate_baseline(target_cefr, metrics, checks=checks) if target_cefr else None
+        baseline = evaluate_baseline(target_cefr, metrics, checks=checks) if target_cefr and not transcript_uncertain else None
         scores = final_scores(
             deterministic=det_score,
             llm=llm_score,
