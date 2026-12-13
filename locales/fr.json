@@ -582,7 +582,7 @@
     "playback_preparing": "Préparation de la lecture pendant la fermeture du microphone…",
     "recording_live": "Enregistrement… {seconds} s",
     "result_ready_title": "Votre résultat est prêt",
-    "result_ready_after_playback": "Terminez l’écoute de votre enregistrement ; le résultat s’ouvrira ensuite.",
+    "result_ready_after_playback": "Mettez la lecture en pause ou laissez-la se terminer pour ouvrir le résultat.",
     "recording_saved": "Enregistrement sauvegardé. Tu peux le réécouter ou l’envoyer pour obtenir ton bilan.",
     "recording_ready_checkpoint_title": "Prise prête",
     "recording_ready_checkpoint_body": "Réécoute ton enregistrement si tu souhaites le vérifier avant l’envoi.",

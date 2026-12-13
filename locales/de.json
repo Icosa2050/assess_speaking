@@ -582,7 +582,7 @@
     "playback_preparing": "Die Wiedergabe wird vorbereitet, während das Mikrofon schließt…",
     "recording_live": "Aufnahme läuft... {seconds} s",
     "result_ready_title": "Dein Ergebnis ist bereit",
-    "result_ready_after_playback": "Höre die Aufnahme zu Ende an; danach öffnet sich das Ergebnis.",
+    "result_ready_after_playback": "Pausiere die Wiedergabe oder höre die Aufnahme zu Ende an; dann öffnet sich das Ergebnis.",
     "recording_saved": "Aufnahme gespeichert. Du kannst sie abspielen oder zur Auswertung senden.",
     "recording_ready_checkpoint_title": "Aufnahme bereit",
     "recording_ready_checkpoint_body": "Höre kurz hinein, wenn du die Aufnahme vor dem Senden prüfen möchtest.",

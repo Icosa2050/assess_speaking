@@ -2555,6 +2555,11 @@ describe("Speak route", () => {
     await act(async () => finishAssessment(completedStatus));
     expect(await screen.findByText("Your result is ready")).toBeVisible();
     expect(screen.queryByTestId("review-summary")).not.toBeInTheDocument();
+    expect(player).toHaveAttribute("controls");
+    expect(screen.getByTestId("speak.input_mode_record")).toBeDisabled();
+    expect(screen.getByTestId("speak.input_mode_upload")).toBeDisabled();
+    expect(screen.getByTestId("speak.upload_input")).toBeDisabled();
+    expect(screen.getByTestId("speak.remove_recording")).toBeDisabled();
     fireEvent.ended(player);
 
     expect(await screen.findByTestId("review-summary")).toBeVisible();

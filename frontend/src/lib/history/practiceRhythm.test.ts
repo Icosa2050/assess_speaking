@@ -19,6 +19,8 @@ describe("weekly practice rhythm", () => {
     expect(result.attempts).toBe(0);
     expect(result.days).toBe(0);
     expect(result.completed).toBe(0);
+    expect(practiceRhythm([row(first.timestamp, { word_count: 0 })], "alex", "it", now).attempts).toBe(0);
+    expect(practiceRhythm([row(first.timestamp, { word_count: 1 })], "alex", "it", now).attempts).toBe(1);
   });
   it("counts local practice days, not repeat submissions; isolates learner, language and real attempts", () => {
     const now = new Date(2026, 9, 7, 14);

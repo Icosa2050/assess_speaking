@@ -28,6 +28,7 @@ const confirm = () => {
 
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); amplitude = 0; encoderStalled = false; firstChunkDelay = 100;
+  close.mockReset().mockResolvedValue(undefined);
   vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(5);
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:test-sample") });
@@ -124,6 +125,24 @@ it("rejects a decoded sample shorter than 4.5 seconds and holds Play through cap
   await tick(3_499);
   expect(screen.getByTestId("microphone-test-playback")).not.toHaveAttribute("controls");
   await tick(1);
+  expect(screen.getByTestId("microphone-test-playback")).toHaveAttribute("controls");
+});
+
+it("does not enable the next sample from the previous close callback", async () => {
+  const finishClose: Array<() => void> = [];
+  close.mockImplementation(() => new Promise<void>(resolve => { finishClose.push(resolve); }));
+  amplitude = 0.04;
+  renderWithProviders(<Test />);
+  click(); await tick(5_100);
+  expect(finishClose).toHaveLength(1);
+  click();
+  await act(async () => finishClose[0]());
+  await tick(3_500);
+  await tick(1_600);
+  expect(finishClose).toHaveLength(2);
+  expect(screen.getByTestId("microphone-test-playback")).not.toHaveAttribute("controls");
+  await act(async () => finishClose[1]());
+  await tick(3_500);
   expect(screen.getByTestId("microphone-test-playback")).toHaveAttribute("controls");
 });
 

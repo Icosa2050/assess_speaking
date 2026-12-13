@@ -116,6 +116,7 @@ const RecordingTimer = ({ elapsedSeconds, goalSeconds, recording, translate }: {
 
 export const RecorderPanel = ({
   canRemove,
+  takeChangesDisabled = false,
   maxSeconds = MAX_RECORDING_SECONDS,
   goalSeconds,
   takeSeconds = null,
@@ -145,6 +146,7 @@ export const RecorderPanel = ({
   translate,
 }: {
   canRemove: boolean;
+  takeChangesDisabled?: boolean;
   onMicrophoneStatusChange?: (status: MicrophoneStatus) => void;
   microphoneSetupPassed?: boolean;
   microphoneDeviceId?: string;
@@ -185,6 +187,8 @@ export const RecorderPanel = ({
   const playbackTimer = useRef<number | null>(null);
   const playbackGeneration = useRef(0);
   const playbackNotBefore = useRef(0);
+  const pendingClose = useRef<Promise<void>>(Promise.resolve());
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const meterContext = useRef<AudioContext | null>(null);
   const meterTimer = useRef<number | null>(null);
   const signal = useRef<RecordingSignal | null>(null);
@@ -198,8 +202,10 @@ export const RecorderPanel = ({
   const requestIdRef = useRef(0);
   const startAttemptRef = useRef(0);
   const inputModeRef = useRef(inputMode);
+  const takeChangesDisabledRef = useRef(takeChangesDisabled);
   const previousInputModeRef = useRef(inputMode);
   inputModeRef.current = inputMode;
+  takeChangesDisabledRef.current = takeChangesDisabled;
   const confirmationPendingRef = useRef(false);
   const startedAtRef = useRef(0);
   const stoppedAtRef = useRef(0);
@@ -211,6 +217,11 @@ export const RecorderPanel = ({
   useEffect(() => {
     onRecordingActiveChange?.(recorderPhase === "requesting" || recorderPhase === "warming" || recorderPhase === "recording" || recorderPhase === "finalizing");
   }, [onRecordingActiveChange, recorderPhase]);
+
+  useEffect(() => {
+    onPlaybackChange?.(false);
+    return () => onPlaybackChange?.(false);
+  }, [onPlaybackChange, previewUrl]);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -234,7 +245,11 @@ export const RecorderPanel = ({
   const cleanupRecorder = useCallback(() => {
     if (meterTimer.current !== null) window.clearInterval(meterTimer.current);
     meterTimer.current = null;
-    const closed = meterContext.current?.close().catch(() => undefined) ?? Promise.resolve();
+    if (meterContext.current) {
+      const closing = meterContext.current.close().catch(() => undefined);
+      pendingClose.current = Promise.all([pendingClose.current, closing]).then(() => undefined);
+    }
+    const closed = pendingClose.current;
     meterContext.current = null;
     clearTimer();
     clearStopFallback();
@@ -395,15 +410,17 @@ export const RecorderPanel = ({
   }, [previewUrl, goalSeconds]);
 
   const afterConfirmation = (confirm: (() => boolean | Promise<boolean>) | undefined, accepted: () => void, denied?: () => void) => {
+    const acceptIfUnlocked = () => { if (!takeChangesDisabledRef.current) accepted(); else denied?.(); };
     const decision = confirm?.() ?? true;
     if (typeof decision === "boolean") {
-      if (decision) accepted(); else denied?.();
+      if (decision) acceptIfUnlocked(); else denied?.();
       return;
     }
-    void decision.then(allowed => { if (allowed) accepted(); else denied?.(); }).catch(() => denied?.());
+    void decision.then(allowed => { if (allowed) acceptIfUnlocked(); else denied?.(); }).catch(() => denied?.());
   };
 
   const handleModeChange = (mode: RecordingInputMethod) => {
+    if (takeChangesDisabledRef.current) return;
     afterConfirmation(mode !== inputMode ? onBeforeReplace : undefined, () => {
       if (mode !== inputMode) {
         stopRecording({ discard: true });
@@ -417,6 +434,7 @@ export const RecorderPanel = ({
 
   const handleStartRecording = async () => {
     if (confirmationPendingRef.current) return;
+    if (takeChangesDisabledRef.current) return;
     if (inputModeRef.current !== "record" || !mountedRef.current) return;
     if (!microphoneSetupPassed) {
       setRecorderMessage(translate("speak.microphone_setup_required"));
@@ -449,7 +467,7 @@ export const RecorderPanel = ({
       catch { setSignalWarning(translate("speak.meter_unavailable")); }
     }
     const armedMeter = meterContext.current;
-    const attemptIsCurrent = () => mountedRef.current && startAttemptRef.current === attempt && inputModeRef.current === "record";
+    const attemptIsCurrent = () => mountedRef.current && startAttemptRef.current === attempt && inputModeRef.current === "record" && !takeChangesDisabledRef.current;
     const cancelStart = () => {
       if (startAttemptRef.current === attempt) {
         startAttemptRef.current += 1;
@@ -482,6 +500,10 @@ export const RecorderPanel = ({
 
     if (!attemptIsCurrent()) { cancelStart(); return; }
 
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+      onPlaybackChange?.(false);
+    }
     playbackGeneration.current += 1;
     if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
     playbackTimer.current = null;
@@ -693,6 +715,7 @@ export const RecorderPanel = ({
         <Button
           type="button"
           onClick={() => handleModeChange("record")}
+          disabled={takeChangesDisabled}
           className={`${styles.controlButton} ${inputMode === "record" ? styles.modeSelected : ""}`}
           aria-pressed={inputMode === "record"}
           data-testid="speak.input_mode_record"
@@ -704,6 +727,7 @@ export const RecorderPanel = ({
         {allowUpload && <Button
           type="button"
           onClick={() => handleModeChange("upload")}
+          disabled={takeChangesDisabled}
           className={`${styles.controlButton} ${inputMode === "upload" ? styles.modeSelected : ""}`}
           aria-pressed={inputMode === "upload"}
           data-testid="speak.input_mode_upload"
@@ -722,7 +746,7 @@ export const RecorderPanel = ({
         >
           {!microphoneSetupPassed ? <div data-testid="speak.microphone_setup_required">
             <p>{translate("speak.microphone_setup_required")}</p>
-            {onSetupMicrophone ? <Button type="button" data-testid="speak.microphone_setup" onClick={onSetupMicrophone}>
+            {onSetupMicrophone ? <Button type="button" data-testid="speak.microphone_setup" onClick={onSetupMicrophone} disabled={takeChangesDisabled}>
               {translate("runtime_setup.setup_guide_check_microphone")}
             </Button> : null}
           </div> : null}
@@ -731,7 +755,7 @@ export const RecorderPanel = ({
             variant="primary"
             size="large"
             onClick={handleStartRecording}
-            disabled={!microphoneSetupPassed || recorderPhase === "requesting" || recorderPhase === "warming" || recorderPhase === "recording" || recorderPhase === "finalizing"}
+            disabled={takeChangesDisabled || !microphoneSetupPassed || recorderPhase === "requesting" || recorderPhase === "warming" || recorderPhase === "recording" || recorderPhase === "finalizing"}
             aria-pressed={recorderPhase === "recording"}
             className={styles.controlButton}
             data-testid="speak.record_start"
@@ -768,10 +792,12 @@ export const RecorderPanel = ({
           <input
             id="speak-upload-input"
             type="file"
+            disabled={takeChangesDisabled}
             accept="audio/*,video/mp4,.mp4"
             aria-label={translate("speak.upload")}
             onChange={(event) => {
               const input = event.currentTarget;
+              if (takeChangesDisabledRef.current) { input.value = ""; return; }
               const file = input.files?.[0] ?? null;
               afterConfirmation(onBeforeReplace, () => { void onFileSelected(file); }, () => { input.value = ""; });
             }}
@@ -805,6 +831,7 @@ export const RecorderPanel = ({
       {previewUrl ? (
         <>
         <audio
+          ref={audioRef}
           controls={playbackReady}
           aria-disabled={!playbackReady}
           src={previewUrl}
@@ -839,6 +866,7 @@ export const RecorderPanel = ({
       {canRemove ? (
         <Button
           type="button"
+          disabled={takeChangesDisabled}
           onClick={() => afterConfirmation(onBeforeRemove ?? onBeforeReplace, onRemove)}
           {...{
             "data-testid": "speak.remove_recording",

@@ -60,10 +60,11 @@ export const useMicrophoneTest = () => {
     stream?.getTracks().forEach(track => track.stop());
     const closed = context && context.state !== "closed" ? context.close().catch(() => undefined) : Promise.resolve();
     if (stream && preparePlayback) {
+      const prepared = generation.current;
       void closed.then(() => {
-        if (!mounted.current) return;
+        if (!mounted.current || prepared !== generation.current) return;
         playbackTimer.current = window.setTimeout(() => {
-          if (mounted.current) setPlaybackReady(true);
+          if (mounted.current && prepared === generation.current) setPlaybackReady(true);
         }, 3_500);
       });
     }

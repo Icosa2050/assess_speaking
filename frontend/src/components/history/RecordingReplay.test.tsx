@@ -26,3 +26,14 @@ it("keeps a learner's manual seek when duration metadata is valid", () => {
   fireEvent.seeked(audio);
   expect(audio.currentTime).toBe(12);
 });
+
+it("rewinds metadata recovery when Play has already started", () => {
+  render(<RecordingReplay sessionId="take-3" label="Listen" unavailable="Unavailable" />);
+  const audio = document.querySelector("audio") as HTMLAudioElement;
+  Object.defineProperty(audio, "duration", { configurable: true, value: 0 });
+  Object.defineProperty(audio, "paused", { configurable: true, value: false });
+  fireEvent.loadedMetadata(audio);
+  expect(audio.currentTime).toBe(1e10);
+  fireEvent.seeked(audio);
+  expect(audio.currentTime).toBe(0);
+});

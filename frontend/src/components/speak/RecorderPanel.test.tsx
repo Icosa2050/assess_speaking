@@ -15,6 +15,69 @@ it("shows a finalized short take as ready in memory while retaining its warning"
   expect(screen.getByTestId("speak.recording_visualizer")).toHaveAttribute("data-recording-state", "ready");
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Too short to submit");
 });
+it("clears playing state when a preview source changes", () => {
+  const onPlaybackChange = vi.fn();
+  const selected = vi.fn();
+  const { rerender } = render(<RecorderPanel {...props} onFileSelected={selected} onPlaybackChange={onPlaybackChange} previewUrl="blob:first" />);
+  fireEvent.play(document.querySelector("audio") as HTMLAudioElement);
+  onPlaybackChange.mockClear();
+  rerender(<RecorderPanel {...props} onFileSelected={selected} onPlaybackChange={onPlaybackChange} previewUrl="blob:second" />);
+  expect(onPlaybackChange).toHaveBeenCalledWith(false);
+});
+it("pauses an attached preview before replacement capture hides its controls", async () => {
+  microphone();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    start() { this.state = "recording"; }
+    stop() { this.state = "inactive"; }
+  });
+  const onPlaybackChange = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onPlaybackChange={onPlaybackChange} previewUrl="blob:retained" />);
+  const audio = document.querySelector("audio") as HTMLAudioElement;
+  Object.defineProperty(audio, "paused", { configurable: true, value: false });
+  const pause = vi.spyOn(audio, "pause").mockImplementation(() => undefined);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await waitFor(() => expect(pause).toHaveBeenCalledOnce());
+  expect(onPlaybackChange).toHaveBeenCalledWith(false);
+  expect(audio).not.toHaveAttribute("controls");
+});
+it("keeps playback locked through repeated cleanup until the original context closes", async () => {
+  vi.useFakeTimers();
+  const probe = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  let finishClose: () => void = () => undefined;
+  const close = vi.fn(() => new Promise<void>(resolve => { finishClose = resolve; }));
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = close;
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: vi.fn() }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  microphone();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    onstop?: () => void; ondataavailable?: (event: { data: Blob }) => void;
+    start() { this.state = "recording"; }
+    requestData() { this.ondataavailable?.({ data: new Blob(["audio"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  try {
+    const selected = vi.fn();
+    const { rerender } = render(<RecorderPanel {...props} previewUrl="blob:retained" onFileSelected={selected} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    fireEvent.click(screen.getByTestId("speak.record_stop"));
+    expect(close).toHaveBeenCalledOnce();
+    rerender(<RecorderPanel {...props} inputMode="upload" previewUrl="blob:retained" onFileSelected={selected} />);
+    const audio = document.querySelector("audio") as HTMLAudioElement;
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_500); });
+    expect(audio).not.toHaveAttribute("controls");
+    await act(async () => { finishClose(); await Promise.resolve(); await vi.advanceTimersByTimeAsync(0); });
+    expect(audio).toHaveAttribute("controls");
+  } finally { probe.mockRestore(); }
+});
 it("waits for native replacement confirmation before switching input modes", async () => {
   let finish: (approved: boolean) => void = () => undefined;
   const onMode = vi.fn();
@@ -78,6 +141,23 @@ it("does not request the microphone after switching to Upload during native conf
   rerender(<RecorderPanel {...props} inputMode="upload" onFileSelected={vi.fn()} onInputModeChange={onMode} />);
   await act(async () => finish(true));
   expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
+it("cancels a pending capture when result handoff locks take changes", async () => {
+  const close = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = close; });
+  microphone();
+  vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
+  let finish: (allowed: boolean) => void = () => undefined;
+  const beforeReplace = () => new Promise<boolean>(resolve => { finish = resolve; });
+  const selected = vi.fn();
+  const { rerender } = render(<RecorderPanel {...props} previewUrl="blob:retained" onFileSelected={selected} onBeforeReplace={beforeReplace} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  rerender(<RecorderPanel {...props} previewUrl="blob:retained" onFileSelected={selected}
+    onBeforeReplace={beforeReplace} takeChangesDisabled />);
+  await act(async () => finish(true));
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  expect(screen.getByTestId("speak.record_start")).toBeDisabled();
   expect(close).toHaveBeenCalledOnce();
 });
 it("does not request the microphone after unmounting during preparation", async () => {

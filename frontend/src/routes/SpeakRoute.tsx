@@ -258,6 +258,7 @@ export const SpeakRoute = () => {
   const [previewUrl, setPreviewUrl] = useState("");
   const [recordingActive, setRecordingActive] = useState(false);
   const [previewPlaying, setPreviewPlaying] = useState(false);
+  const handoffWaitingForPlayback = lifecycleState === "completed" && previewPlaying;
   const [localSaveState, setLocalSaveState] = useState<"none" | "saving" | "saved" | "failed">(draftRecovery.recoveredFile ? "saved" : "none");
   const [receiptSaveFailed, setReceiptSaveFailed] = useState(false);
   const [localSaveProgress, setLocalSaveProgress] = useState(0);
@@ -362,7 +363,7 @@ export const SpeakRoute = () => {
   }, [draftRecovery.active?.draftId, activeMatches]);
 
   const confirmReplace = () => {
-    if (assessmentLocksTake || saveInFlight.current) return false;
+    if (assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return false;
     if (!draftRecovery.supported || (!attachedFile && !draftRecovery.active?.take)) return true;
     const message = activeMatches && draftRecovery.active?.take
       ? "draft.replace_confirm"
@@ -372,7 +373,7 @@ export const SpeakRoute = () => {
     return confirmLocalDraft(translate(message));
   };
   const prepareRecording = async () => {
-    if (assessmentLocksTake || saveInFlight.current) return false;
+    if (assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return false;
     // A failed setup recreation after Remove leaves no native manifest. Create
     // it before capture so the native store accepts the real recording end time.
     if (draftRecovery.supported && !activeMatches) {
@@ -381,7 +382,7 @@ export const SpeakRoute = () => {
     }
     return true;
   };
-  const confirmRemove = () => !assessmentLocksTake && !saveInFlight.current && (localSaveState !== "saved" || !draftRecovery.active?.take ||
+  const confirmRemove = () => !assessmentLocksTake && !handoffWaitingForPlayback && !saveInFlight.current && (localSaveState !== "saved" || !draftRecovery.active?.take ||
     confirmLocalDraft(translate("draft.discard_saved_confirm", {
       learner: draftRecovery.active.setup.speakerId,
       task: draftRecovery.active.setup.themeLabel || draftRecovery.active.setup.promptText,
@@ -389,7 +390,7 @@ export const SpeakRoute = () => {
     })));
 
   const handleRemove = async (): Promise<boolean> => {
-    if (assessmentLocksTake || saveInFlight.current) return false;
+    if (assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return false;
     try {
       if (draftRecovery.active?.take && activeMatches && localSaveState === "saved") {
         await draftRecovery.discardActive();
@@ -452,7 +453,7 @@ export const SpeakRoute = () => {
   }, [attachedFile, localSaveState, recording.job.assessmentId, navigate, translate]);
 
   const handleInputModeChange = (nextMode: RecordingInputMethod) => {
-    if (nextMode === inputMode || assessmentLocksTake || saveInFlight.current) return;
+    if (nextMode === inputMode || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
     if (!draftRecovery.active?.take) clearAttachment();
     setInputMode(nextMode);
   };
@@ -469,7 +470,7 @@ export const SpeakRoute = () => {
   };
 
   const handleFileSelected = async (file: File | null, durationSec?: number) => {
-    if (!file || assessmentLocksTake || saveInFlight.current) return;
+    if (!file || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
     if (file.size > 100 * 1024 * 1024 || file.size === 0) {
       setRecordingError(translate("speak.upload_size_error"));
       return;
@@ -1308,6 +1309,7 @@ export const SpeakRoute = () => {
           <fieldset disabled={isSubmitting || localSaveState === "saving" || assessmentLocksTake} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <RecorderPanel onMicrophoneStatusChange={setMicrophoneStatus}
             onRecordingActiveChange={setRecordingActive}
+            takeChangesDisabled={handoffWaitingForPlayback}
             microphoneSetupPassed={microphoneSetupPassed}
             microphoneDeviceId={microphoneDeviceId}
             microphoneVoiceProcessing={microphoneVoiceProcessing}

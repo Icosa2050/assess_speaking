@@ -20,7 +20,7 @@ export function RecordingReplay({ sessionId, label, unavailable, durationSeconds
       onSeeked={event => {
         if (!recoveringDuration.current) return;
         recoveringDuration.current = false;
-        if (event.currentTarget.paused) event.currentTarget.currentTime = 0;
+        event.currentTarget.currentTime = 0;
       }}
       onError={() => setFailed(true)} style={{ width: "100%", minWidth: 0 }}
     />}

@@ -582,7 +582,7 @@
     "playback_preparing": "Preparando la reproducción mientras se cierra el micrófono…",
     "recording_live": "Grabando… {seconds} s",
     "result_ready_title": "Tu resultado está listo",
-    "result_ready_after_playback": "Termina de escuchar la grabación; después se abrirá el resultado.",
+    "result_ready_after_playback": "Pausa la reproducción o deja que termine para abrir el resultado.",
     "recording_saved": "Grabación guardada. Puedes escucharla o enviarla para recibir una evaluación.",
     "recording_ready_checkpoint_title": "Grabación lista",
     "recording_ready_checkpoint_body": "Escúchala si quieres revisarla antes de enviarla.",

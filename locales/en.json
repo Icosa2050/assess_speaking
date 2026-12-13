@@ -582,7 +582,7 @@
     "playback_preparing": "Preparing playback while the microphone closes…",
     "recording_live": "Recording... {seconds} s",
     "result_ready_title": "Your result is ready",
-    "result_ready_after_playback": "Finish listening to your take; the result will open when playback ends.",
+    "result_ready_after_playback": "Pause playback or let it finish to open your result.",
     "recording_saved": "Recording saved. You can play it back or submit it for review.",
     "recording_ready_checkpoint_title": "Take ready",
     "recording_ready_checkpoint_body": "Listen back if you want to check the take before sending it.",
