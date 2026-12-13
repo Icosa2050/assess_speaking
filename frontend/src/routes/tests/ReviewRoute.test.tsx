@@ -217,7 +217,7 @@ describe("Review route", () => {
       error: null, payload: null, report_path: null, summary: null,
     }).mockResolvedValue({
       assessment_id: "asmt-coaching", status: "failed", phase: "failed", progress: 1,
-      error: { code: "runtime_error", detail: "Coaching retry failed" },
+      error: { code: "local_provider_not_running", detail: "[Errno 61] Connection refused" },
       payload: reviewPayload, report_path: "/tmp/saved-report.json", summary: null,
     });
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
@@ -230,11 +230,29 @@ describe("Review route", () => {
     await waitFor(() => expect(store.getState().recording.job.assessmentId).toBe("asmt-coaching"));
     expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
     await waitFor(() => expect(store.getState().recording.job.status).toBe("running"));
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Coaching retry failed"), { timeout: 10000 });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Open Ollama, then Resume"), { timeout: 10000 });
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Errno 61");
     expect(mockedGetAssessmentStatus).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
     expect(screen.queryByText("No estimate")).not.toBeInTheDocument();
   }, 15000);
+
+  it("keeps the actionable sharing warning when the Resume route changes", async () => {
+    const originalRoute = await apiClient.getResumeSharingRoute("report-1");
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ ...originalRoute, fingerprint: "b".repeat(64) });
+    fireEvent.click(resume);
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(
+      "Sharing destinations changed. Review the updated summary, then submit again.",
+    ));
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
 
   it("keeps polling a graded result until resumed coaching completes", async () => {
     const completedPayload = { ...reviewPayload, report: { ...reviewPayload.report,
@@ -736,12 +754,14 @@ describe("Review route", () => {
     expect(queryClient.getQueryState(queryKeys.history)?.isInvalidated).toBe(true);
   });
 
-  it("keeps setup details when the learner chooses try again", async () => {
+  it("keeps setup details but clears the previous take label on Try again", async () => {
     const { store } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/review"],
       locale: "en",
       appState: {
         ...validDraftState,
+        draft: { ...validDraftState.draft, labelInput: "Verona P3" },
+        recording: { labelInput: "Verona P3" },
         review: {
           reportId: "report-1",
           transcript: "Full transcript text",
@@ -758,6 +778,9 @@ describe("Review route", () => {
     expect(await screen.findByTestId("speak.status_panel")).toBeVisible();
     expect(store.getState().review.reportId).toBe("");
     expect(store.getState().draft.themeLabel).toBe("The pros and cons of working from home");
+    expect(store.getState().draft.labelInput).toBe("");
+    expect(store.getState().recording.labelInput).toBe("");
+    expect(screen.getByTestId("speak.label")).toHaveValue("");
   });
 
   it("confirms replacement before Try Again clears the prior saved take", async () => {

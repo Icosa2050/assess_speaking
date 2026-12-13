@@ -68,6 +68,7 @@ export interface SessionDraft {
   retryOfSessionId: string;
   coachingGoal: string;
   retryGoalEligible: boolean;
+  labelInput: string;
 }
 
 export interface AssessmentJobState {
@@ -142,6 +143,7 @@ export const buildSessionDraft = (
   retryOfSessionId: overrides.retryOfSessionId ?? "",
   coachingGoal: String(overrides.coachingGoal ?? "").slice(0, 12000),
   retryGoalEligible: overrides.retryGoalEligible ?? false,
+  labelInput: String(overrides.labelInput ?? "").slice(0, 500),
 });
 
 export const buildAssessmentJobState = (

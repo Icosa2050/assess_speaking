@@ -121,7 +121,7 @@ const retryContextChanged = (draft: SessionDraft, updates: Partial<SessionDraft>
 
 const hasReviewableAttachment = (recording: RecordingState): boolean =>
   hasRecordingAttachment(recording) &&
-  (recording.durationSec <= 0 || isReviewableTake(recording.durationSec));
+  isReviewableTake(recording.durationSec);
 
 export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
   const initialState = buildAppStoreState(seed);
@@ -214,7 +214,7 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
             ...nextDraft,
             promptId,
           },
-          recording: buildRecordingState(),
+          recording: buildRecordingState({ labelInput: nextDraft.labelInput }),
           review: buildReviewState(),
           retryRestorePending: false,
         };
@@ -316,6 +316,7 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
           ? buildSessionDraft({
               ...state.draft,
               sessionId: undefined,
+              labelInput: "",
               retryOfSessionId:
                 typeof (state.review.payload.report as Record<string, unknown> | undefined)?.session_id === "string"
                   ? String((state.review.payload.report as Record<string, unknown>).session_id)
@@ -330,7 +331,7 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
               learningLanguageLabel: state.draft.learningLanguageLabel,
             }),
         recording: buildRecordingState({
-          labelInput: keepSetup ? state.recording.labelInput : "",
+          labelInput: "",
           notesInput: keepSetup ? state.recording.notesInput : "",
         }),
         review: buildReviewState(),

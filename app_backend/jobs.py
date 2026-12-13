@@ -193,8 +193,8 @@ def _error_code_from_detail(detail: str, *, provider: str = "") -> ErrorCode:
         return ErrorCode.MEDIA_DECODE_ERROR
     if "whisper" in lowered and ("missing" in lowered or "cache" in lowered or "download" in lowered):
         return ErrorCode.MISSING_WHISPER_MODEL
-    if provider in {"ollama", "lmstudio"}:
-        if any(token in lowered for token in ("connection refused", "not reachable", "not running", "failed to connect")):
+    if provider.lower().removesuffix("_local") in {"ollama", "lmstudio"}:
+        if any(token in lowered for token in ("connection refused", "not reachable", "unreachable", "no route to host", "not running", "failed to connect")):
             return ErrorCode.LOCAL_PROVIDER_NOT_RUNNING
         if any(token in lowered for token in ("command not found", "no such file", "not installed")):
             return ErrorCode.LOCAL_PROVIDER_NOT_INSTALLED

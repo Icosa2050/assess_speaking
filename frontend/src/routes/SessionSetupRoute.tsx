@@ -247,14 +247,14 @@ const SessionSetupContent = () => {
   const canContinueToSpeak = canEnterSpeak(requiredChecks);
   const blockedTutor = requiredChecks.find((row) => row.key === "ai_tutor" && row.status !== "ready");
   const primaryActionLabel = canContinueToSpeak
-    ? translate("setup.start_speaking")
+    ? translate(readyToRecord ? "setup.start_speaking" : "setup.continue_with_upload")
     : translate("setup.save_and_setup_device");
   const runtimeCalloutTitle = translate(readyToRecord
     ? "setup.runtime_ready_title"
-    : canContinueToSpeak ? "first_run.continue_to_speak_title" : "setup.runtime_setup_needed_title");
+    : canContinueToSpeak ? "setup.upload_without_microphone_title" : "setup.runtime_setup_needed_title");
   const runtimeCalloutBody = blockedTutor?.localProvider ? readinessRowDetail(blockedTutor, translate) : translate(readyToRecord
     ? "setup.runtime_ready_body"
-    : canContinueToSpeak ? "first_run.continue_to_speak_body" : "setup.runtime_setup_needed_body");
+    : canContinueToSpeak ? "setup.upload_without_microphone_body" : "setup.runtime_setup_needed_body");
   const navigateToProviderSetup = async (target: string) => {
     if (selectionEditedRef.current && !await confirmLocalDraft(translate("setup.leave_brief_confirm"))) return;
     navigate(target);
@@ -379,12 +379,13 @@ const SessionSetupContent = () => {
       retryOfSessionId: draft.retryOfSessionId,
       coachingGoal: draft.coachingGoal,
       retryGoalEligible: draft.retryGoalEligible,
+      labelInput: draft.labelInput,
     });
     const taskChanged = normalizedLearner(nextSetup.speakerId) !== normalizedLearner(draft.speakerId) ||
       (["learningLanguage", "cefrLevel", "themeId", "promptId", "promptText", "taskFamily", "durationSec"] as const)
         .some(key => nextSetup[key] !== draft[key]);
     if (taskChanged) {
-      nextSetup = buildSessionDraft({ ...nextSetup, retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false });
+      nextSetup = buildSessionDraft({ ...nextSetup, retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false, labelInput: "" });
     }
     const existing = draftRecovery.findLearner(nextSetup.speakerId);
     const replacement = existing && (!sameDraftAttempt(existing, nextSetup) ||

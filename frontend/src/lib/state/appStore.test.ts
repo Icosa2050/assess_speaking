@@ -12,7 +12,7 @@ describe("app store recording jobs", () => {
         promptText: "Describe a trip",
         retryOfSessionId: "prior-attempt",
       },
-      recording: { audioPath: "/tmp/take.wav", inputMethod: "upload" },
+      recording: { audioPath: "/tmp/take.wav", durationSec: 40, inputMethod: "upload" },
       review: { reportId: "/tmp/report.json" },
     });
     const oldSessionId = store.getState().draft.sessionId;
@@ -35,7 +35,8 @@ describe("app store recording jobs", () => {
 
   it("links each retry to the saved report session, and clears the link for a new task", () => {
     const store = createAppStore({
-      draft: { promptText: "Explain your choice", cefrLevel: "C1" },
+      draft: { promptText: "Explain your choice", cefrLevel: "C1", labelInput: "Verona P3" },
+      recording: { labelInput: "Verona P3" },
       review: { reportId: "/tmp/report.json", payload: { report: { session_id: "saved-first" } } },
     });
     const originalDraftId = store.getState().draft.sessionId;
@@ -44,6 +45,8 @@ describe("app store recording jobs", () => {
     expect(store.getState().draft.sessionId).not.toBe(originalDraftId);
     expect(store.getState().draft.cefrLevel).toBe("C1");
     expect(store.getState().draft.promptText).toBe("Explain your choice");
+    expect(store.getState().draft.labelInput).toBe("");
+    expect(store.getState().recording.labelInput).toBe("");
     store.getState().updateReview({ payload: { report: { session_id: "saved-second" } } });
     store.getState().clearAttempt({ keepSetup: true });
     expect(store.getState().draft.retryOfSessionId).toBe("saved-second");
@@ -72,7 +75,7 @@ describe("app store recording jobs", () => {
   it.each(["upload", "assessment"])("allows retry after an %s failure without losing the recording", (phase) => {
     const store = createAppStore({
       draft: { speakerId: "learner", themeId: "travel", promptText: "Describe a trip", cefrLevel: "B1" },
-      recording: { audioPath: "/tmp/take.wav", inputMethod: "upload" },
+      recording: { audioPath: "/tmp/take.wav", durationSec: 40, inputMethod: "upload" },
     });
     expect(selectCanSubmitAssessment(store.getState())).toBe(true);
 

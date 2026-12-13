@@ -14,6 +14,13 @@ import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 
+vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/setup/audioCapture")>();
+  return { ...original, capturedAudioSeconds: async (file: Blob, fallback?: boolean) =>
+    file instanceof File && ["attempt.wav", "retry.wav", "saved.wav"].includes(file.name)
+      ? 40 : original.capturedAudioSeconds(file, fallback) };
+});
+
 vi.mock("@/lib/api/client", () => ({
   ApiClientError: class ApiClientError extends Error {
     code = "runtime_error";
@@ -134,6 +141,52 @@ const cancelDraftConfirmation = async () => {
 
 describe("Speak route", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("rejects a 2.93-second selected upload before Submit and keeps Record incomplete", async () => {
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 2.93 }); });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "short.m4a", { type: "audio/mp4" })] } });
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
+    expect(store.getState().recording.status).toBe("idle");
+    expect(screen.getByTestId("speak.status_rail_step_record")).not.toHaveAttribute("data-step-state", "complete");
+    expect(screen.getByTestId("speak.submit")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+  });
+
+  it("ignores a pending duration check after Speak unmounts", async () => {
+    let finishDecode!: (audio: { duration: number }) => void;
+    const decode = vi.fn(() => new Promise<{ duration: number }>(resolve => { finishDecode = resolve; }));
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = decode; });
+    const { store, unmount } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), {
+      target: { files: [new File(["audio"], "slow.m4a", { type: "audio/mp4" })] },
+    });
+    await waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    unmount();
+    act(() => store.getState().updateRecording({ status: "ready", durationSec: 40,
+      audioPath: "blob:new-take", inputDigest: "new-take", inputMethod: "upload" }));
+    await act(async () => {
+      finishDecode({ duration: 2.93 });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(store.getState().recording).toMatchObject({ status: "ready", durationSec: 40,
+      audioPath: "blob:new-take", inputDigest: "new-take" });
+  });
+
+  it("restores a saved take label and persists edits to its encrypted setup", async () => {
+    const saved = savedDraftFixture();
+    saved.setup.labelInput = "Verona P3";
+    const adapter = draftAdapterFixture([saved]);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    expect(await screen.findByTestId("speak.label")).toHaveValue("Verona P3");
+    fireEvent.change(screen.getByTestId("speak.label"), { target: { value: "Verona P3 revised" } });
+    await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledWith(expect.objectContaining({ labelInput: "Verona P3 revised" }), expect.objectContaining({ draftId: saved.draftId })));
+  });
 
   it("retains a saved take when changing mode and cancelling replacement", async () => {
     const saved = savedDraftFixture();
@@ -1128,11 +1181,17 @@ describe("Speak route", () => {
     const adapter = draftAdapterFixture([saved]);
     let releaseLimits: (value: { max_bytes: number; available_bytes: number }) => void = () => undefined;
     vi.mocked(apiClient.getUploadLimits).mockImplementation(() => new Promise(resolve => { releaseLimits = resolve; }));
-    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(apiClient.getUploadLimits).toHaveBeenCalledOnce());
+    expect(screen.getByTestId("speak.label")).toBeDisabled();
+    expect(screen.getByTestId("speak.notes")).toBeDisabled();
+    const setupSaves = adapter.saveSetup.mock.calls.length;
+    fireEvent.change(screen.getByTestId("speak.label"), { target: { value: "late label" } });
+    expect(store.getState().recording.labelInput).toBe("");
+    expect(adapter.saveSetup).toHaveBeenCalledTimes(setupSaves);
     fireEvent.click(screen.getByRole("link", { name: "Practice" }));
     fireEvent.click(await screen.findByTestId("home.start_new"));
     await acceptDraftConfirmation();

@@ -1,6 +1,8 @@
 import { stubReadyReadiness } from "../readinessStub";
 import { expect, test } from "../fixtures";
 
+test.use({ browserName: "webkit", launchOptions: {} });
+
 const syntheticWav = (seconds: number) => {
   const rate = 16000;
   const samples = rate * seconds;
@@ -14,7 +16,7 @@ const syntheticWav = (seconds: number) => {
   return wav;
 };
 
-test("short upload is rejected by the real local worker without a review or history entry", async ({ page }) => {
+test("short upload stays incomplete before Submit in WebKit", async ({ page }) => {
   await stubReadyReadiness(page);
   await page.route("**/v1/runtime", (route) => route.fulfill({ json: {
     configured: true, provider: "ollama", model: "synthetic-no-model-needed",
@@ -31,11 +33,10 @@ test("short upload is rejected by the real local worker without a review or hist
   await page.getByTestId("setup.continue").click();
   await page.getByTestId("speak.input_mode_upload").click();
   await page.getByTestId("speak.upload_input").setInputFiles({ name: "synthetic-12s.wav", mimeType: "audio/wav", buffer: syntheticWav(12) });
-  await page.getByTestId("speak.submit").click();
-  await expect(page.getByTestId("speak.status_panel")).toContainText("Record at least 30 seconds", { timeout: 30000 });
+  await expect(page.getByTestId("speak.recording_status")).toContainText("Record at least 30 seconds", { timeout: 30000 });
+  await expect(page.getByTestId("speak.status_rail_step_record")).not.toHaveAttribute("data-step-state", "complete");
+  await expect(page.getByTestId("speak.submit")).toBeDisabled();
   await expect(page).toHaveURL(/\/speak$/);
   await expect(page.getByRole("button", { name: "Remove recording" })).toBeVisible();
   await expect(page.getByTestId("review-summary")).toHaveCount(0);
-  await page.getByRole("link", { name: "Progress", exact: true }).click();
-  await expect(page.getByTestId("history-empty")).toBeVisible();
 });

@@ -381,6 +381,8 @@ pub struct Setup {
     retry_of_session_id: String,
     coaching_goal: String,
     retry_goal_eligible: bool,
+    #[serde(default)]
+    label_input: String,
 }
 impl Setup {
     fn same_attempt(&self, other: &Self) -> bool {
@@ -411,6 +413,10 @@ impl Setup {
             if !text_ok(text, max) {
                 return Err(err("Draft setup exceeds text limits"));
             }
+        }
+        // HTML maxLength and the frontend draft cap both count UTF-16 units.
+        if self.label_input.contains('\0') || self.label_input.encode_utf16().count() > 500 {
+            return Err(err("Draft setup exceeds text limits"));
         }
         let speaker = normalized_speaker(&self.speaker_id);
         if speaker.is_empty()
@@ -2089,6 +2095,7 @@ mod tests {
             retry_of_session_id: "".into(),
             coaching_goal: "".into(),
             retry_goal_eligible: false,
+            label_input: "".into(),
         }
     }
     fn take(bytes: &[u8]) -> Take {
@@ -2167,6 +2174,36 @@ mod tests {
             store.list_with_issues().unwrap().unreadable_ids,
             vec![ready.draft_id.clone()]
         );
+    }
+    #[test]
+    fn saved_take_label_survives_reopen_without_losing_audio() {
+        let root = TestRoot::new();
+        let mut first = store(&root);
+        let draft = first.save_setup(setup("Alex"), None, None).unwrap();
+        let bytes = b"saved take for Verona";
+        let transfer = first.begin_take(draft.draft_id.clone(), draft.revision, take(bytes)).unwrap();
+        first.write_take_chunk(&transfer, bytes.to_vec()).unwrap();
+        let ready = first.finish_take(&transfer).unwrap();
+        let mut labeled = setup("Alex");
+        labeled.label_input = "Verona P3".into();
+        let saved = first.save_setup(labeled, Some(ready.draft_id.clone()), Some(ready.revision)).unwrap();
+        drop(first);
+        let mut reopened = store(&root);
+        let restored = reopened.list().unwrap().remove(0);
+        assert_eq!(restored.setup.label_input, "Verona P3");
+        assert_eq!(restored.revision, saved.revision);
+        let media_id = restored.take.as_ref().unwrap().media_id.clone();
+        assert_eq!(reopened.load_take_chunk(&restored.draft_id, &media_id, 0).unwrap(), bytes);
+    }
+    #[test]
+    fn label_limit_matches_frontend_utf16_units() {
+        let mut candidate = setup("Alex");
+        candidate.label_input = "é".repeat(500);
+        assert!(candidate.validate().is_ok());
+        candidate.label_input = "😀".repeat(250);
+        assert!(candidate.validate().is_ok());
+        candidate.label_input.push('😀');
+        assert!(candidate.validate().is_err());
     }
     #[test]
     fn atomic_setup_replacement_preserves_old_take_until_publish() {
