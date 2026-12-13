@@ -309,6 +309,7 @@
     ["e2e/draftRecovery.spec.ts", "", "restore warns about an imported retry parent and keeps the unsent take"],
     ["e2e/draftRecovery.spec.ts", "", "Italian draft confirmation keeps focus and cancels with Escape"],
     ["e2e/tutorConsentWebkit.spec.ts", "", "WebKit asks before cloud Tutor upload and preserves consented retry"],
+    ["e2e/tutorConsentWebkit.spec.ts", "", "WebKit asks before sending a saved Rehearsal take to cloud Tutor"],
     ["e2e/p3RcWebkit.spec.ts", "", "WebKit asks for current cloud consent before resuming a local assessment"]
   ],
   "connections": [
