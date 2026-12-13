@@ -1093,6 +1093,7 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["discovered_models"], ["qwen3.5:4b"])
         mock_test_connection.assert_not_called()
+        self.assertEqual(mock_health_check.call_args.kwargs["timeout_sec"], 3.0)
 
     @mock.patch("app_backend.sharing.assessment_route", return_value={"available": True, "fingerprint": "a" * 64})
     def test_assessment_routes_delegate_to_job_manager(self, _route):

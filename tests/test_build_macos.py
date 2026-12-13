@@ -75,7 +75,7 @@ def test_corresponding_source_archive_is_byte_reproducible(tmp_path: Path) -> No
     contents = {
         'sources/ffmpeg-7.1.1.tar.xz': b'ffmpeg source fixture',
         'sources/av-14.2.0.tar.gz': b'pyav source fixture',
-        'configure-flags.txt': b'--prefix=<FFMPEG_INSTALL_PREFIX>\n--disable-everything\n',
+        'configure-flags.txt': b'--prefix=/opt/vostavo-ffmpeg\n--disable-everything\n',
         'ffmpeg-7.1.1/COPYING.LGPLv2.1': b'LGPL fixture',
         'av-14.2.0/LICENSE.txt': b'PyAV fixture',
     }
@@ -104,8 +104,67 @@ def test_corresponding_source_archive_is_byte_reproducible(tmp_path: Path) -> No
 
 def test_ffmpeg_recipe_records_stable_prefix() -> None:
     script = (build_macos.ROOT / 'scripts/build_lgpl_pyav.sh').read_text()
-    assert '"--prefix=<FFMPEG_INSTALL_PREFIX>" "${FLAGS[@]:1}"' in script
+    assert 'CONFIG_PREFIX=/opt/vostavo-ffmpeg' in script
+    assert 'make install DESTDIR="$WORK/ffmpeg-stage"' in script
+    assert 'printf \'%s\\n\' "${FLAGS[@]}"' in script
     assert './configure "${FLAGS[@]}"' in script
+
+
+def test_bundle_rejects_embedded_mac_user_paths(tmp_path: Path) -> None:
+    bundle = tmp_path / 'Vostavo.app'
+    bundle.mkdir()
+    (bundle / 'neutral.txt').write_text('/opt/vostavo-ffmpeg\nC:/Users/Barney')
+    build_macos.assert_no_user_paths(bundle)
+    (bundle / 'ffmpeg.dylib').write_bytes(b'prefix=/Users/build-user/.build-macos/ffmpeg-install\x00')
+    with pytest.raises(RuntimeError, match='ffmpeg.dylib'):
+        build_macos.assert_no_user_paths(bundle)
+    (bundle / 'ffmpeg.dylib').unlink()
+    (bundle / 'origin.txt').write_text('file:/Users/build-user/wheel.whl')
+    with pytest.raises(RuntimeError, match='origin.txt'):
+        build_macos.assert_no_user_paths(bundle)
+    (bundle / 'origin.txt').unlink()
+    (bundle / 'user-link').symlink_to('/Users/build-user/private.dylib')
+    with pytest.raises(RuntimeError, match='user-link'):
+        build_macos.assert_no_user_paths(bundle)
+
+
+def test_bundle_redacts_native_and_metadata_paths_without_changing_binary_length(tmp_path: Path) -> None:
+    bundle = tmp_path / 'Vostavo.app'
+    binary = bundle / 'Contents/Frameworks/vendor.so'
+    metadata = bundle / 'Contents/Resources/vendor-1.0.dist-info/METADATA'
+    binary.parent.mkdir(parents=True)
+    metadata.parent.mkdir(parents=True)
+    binary.write_bytes(b'\xcf\xfa\xed\xfeprefix=/Users/builder/private\x00')
+    metadata.write_text('Source: file:///Users/runner/work/vendor\n')
+    original_size = binary.stat().st_size
+    build_macos.redact_bundled_user_paths(bundle)
+    assert binary.stat().st_size == original_size
+    assert b'/build/' in binary.read_bytes()
+    assert '/build/' in metadata.read_text()
+    executable = bundle / 'Contents/MacOS/vostavo-desktop'
+    executable.parent.mkdir(parents=True)
+    executable.write_bytes(b'\xcf\xfa\xed\xfepath=/Users/builder/checkout\x00')
+    build_macos.redact_bundled_user_paths(bundle)
+    assert b'/build/' in executable.read_bytes()
+    build_macos.assert_no_user_paths(bundle)
+
+
+def test_local_pyav_wheel_origin_is_removed(tmp_path: Path) -> None:
+    origin = tmp_path / 'av-14.2.0.dist-info/direct_url.json'
+    origin.parent.mkdir()
+    origin.write_text('{"url":"file:///Users/build-user/wheel.whl"}')
+    with patch.object(build_macos, 'output', return_value=str(tmp_path)):
+        build_macos.strip_local_wheel_origin(tmp_path / 'python')
+    assert not origin.exists()
+
+
+def test_pyav_build_symbols_are_stripped_before_freezing(tmp_path: Path) -> None:
+    extension = tmp_path / 'av/_core.cpython-312-darwin.so'
+    extension.parent.mkdir()
+    extension.write_bytes(b'compiled extension')
+    with patch.object(build_macos, 'output', return_value=str(tmp_path)), patch.object(build_macos, 'run') as run:
+        build_macos.strip_pyav_build_symbols(tmp_path / 'python')
+    run.assert_called_once_with(['strip', '-S', '-x', extension])
 
 
 def test_packaging_lock_never_installs_upstream_av() -> None:

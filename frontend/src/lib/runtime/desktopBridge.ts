@@ -67,6 +67,7 @@ export interface DesktopRuntimeBridge {
   launchMode: DesktopLaunchMode;
   packagingSafe: boolean;
   authMode: DesktopAuthMode;
+  draftStorageMode?: "device-only" | "development-fallback";
   confirmDraft?: (message: string) => Promise<boolean>;
   setUnsavedTake?: (message: string | null) => Promise<void>;
   localProviderAppAvailable?: (provider: "ollama" | "lmstudio") => Promise<boolean>;
@@ -140,6 +141,8 @@ export const readDesktopRuntimeBridge = (): DesktopRuntimeBridge => {
     draftSupportEmail: typeof candidate?.draftSupportEmail === "function" ? candidate.draftSupportEmail : undefined,
     saveSupportBundle: typeof candidate?.saveSupportBundle === "function" ? candidate.saveSupportBundle : undefined,
     draftStore: isDraftStore(candidate?.draftStore) ? candidate.draftStore : undefined,
+    draftStorageMode: candidate?.draftStorageMode === "device-only" || candidate?.draftStorageMode === "development-fallback"
+      ? candidate.draftStorageMode : undefined,
     deploymentMode: "local",
     launchMode: isLaunchMode(String(candidate?.launchMode || ""))
       ? candidate!.launchMode!

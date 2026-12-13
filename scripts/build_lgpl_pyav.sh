@@ -26,14 +26,15 @@ fetch() {
 }
 fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$WORK/sources/ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
 fetch "https://files.pythonhosted.org/packages/source/a/av/av-$PYAV_VERSION.tar.gz" "$WORK/sources/av-$PYAV_VERSION.tar.gz" "$PYAV_SHA256"
-rm -rf -- "$WORK/ffmpeg-$FFMPEG_VERSION" "$WORK/av-$PYAV_VERSION" "$WORK/ffmpeg-install" "$WORK/wheels"
+rm -rf -- "$WORK/ffmpeg-$FFMPEG_VERSION" "$WORK/av-$PYAV_VERSION" "$WORK/ffmpeg-stage" "$WORK/wheels"
 mkdir -p "$WORK/wheels"
 tar -xf "$WORK/sources/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$WORK"
 tar -xf "$WORK/sources/av-$PYAV_VERSION.tar.gz" -C "$WORK"
 
-PREFIX="$WORK/ffmpeg-install"
+CONFIG_PREFIX=/opt/vostavo-ffmpeg
+PREFIX="$WORK/ffmpeg-stage$CONFIG_PREFIX"
 FLAGS=(
-  "--prefix=$PREFIX" '--install-name-dir=@rpath' '--arch=arm64'
+  "--prefix=$CONFIG_PREFIX" '--install-name-dir=@rpath' '--arch=arm64'
   '--enable-shared' '--disable-static' '--disable-programs' '--disable-doc'
   '--disable-network' '--disable-autodetect' '--disable-everything'
   '--enable-avcodec' '--enable-avformat' '--enable-avdevice' '--enable-avfilter'
@@ -45,13 +46,16 @@ FLAGS=(
   '--enable-encoder=flac' '--enable-muxer=flac'
   '--enable-filter=abuffer,abuffersink,aformat,aresample'
 )
-# Keep the recorded recipe independent of the checkout path. The actual build
-# still configures FFmpeg with the writable installation directory above.
-printf '%s\n' "--prefix=<FFMPEG_INSTALL_PREFIX>" "${FLAGS[@]:1}" > "$WORK/configure-flags.txt"
+# The configure prefix is embedded in the dylibs. Stage installation under the
+# worktree and adjust only the build-time pkg-config files for PyAV.
+printf '%s\n' "${FLAGS[@]}" > "$WORK/configure-flags.txt"
 cd "$WORK/ffmpeg-$FFMPEG_VERSION"
 ./configure "${FLAGS[@]}"
 make -j "$(sysctl -n hw.ncpu)"
-make install
+make install DESTDIR="$WORK/ffmpeg-stage"
+for pc in "$PREFIX"/lib/pkgconfig/*.pc; do
+  sed -i '' "s|^prefix=$CONFIG_PREFIX$|prefix=$PREFIX|" "$pc"
+done
 test "$(cat "$PREFIX/include/libavutil/ffversion.h" | grep -c 'FFMPEG_VERSION')" -gt 0
 if grep -E -- '--enable-(gpl|nonfree|version3|libx26[45])' ffbuild/config.mak; then
   echo 'Forbidden FFmpeg configure flag' >&2; exit 1
@@ -60,7 +64,7 @@ fi
 uv venv --clear --python "$PYTHON" "$WORK/build-venv"
 uv pip install --python "$WORK/build-venv/bin/python" --require-hashes --no-deps -r "$ROOT/packaging/requirements-lgpl-build.txt"
 cd "$WORK/av-$PYAV_VERSION"
-MACOSX_DEPLOYMENT_TARGET=14.0 ARCHFLAGS='-arch arm64' \
+MACOSX_DEPLOYMENT_TARGET=14.0 ARCHFLAGS='-arch arm64' PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" \
   "$WORK/build-venv/bin/python" setup.py "--ffmpeg-dir=$PREFIX" bdist_wheel --dist-dir "$WORK/wheels"
 
 # The wheel and corresponding FFmpeg dylibs remain separate and replaceable.

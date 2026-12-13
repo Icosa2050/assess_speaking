@@ -189,7 +189,8 @@ fn bridge(runtime: &desktop::Runtime) -> String {
         "apiBaseUrl": runtime.api_base_url, "sessionToken": runtime.session_token,
         "mediaToken": runtime.media_token,
         "deploymentMode": "local", "launchMode": runtime.launch_mode,
-        "packagingSafe": true, "authMode": "guest"
+        "packagingSafe": true, "authMode": "guest",
+        "draftStorageMode": if cfg!(feature = "device-only-drafts") { "device-only" } else { "development-fallback" }
     }), DRAFT_BRIDGE_JS)
 }
 

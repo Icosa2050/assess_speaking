@@ -33,7 +33,13 @@ for (const locale of ["en", "it"]) {
         await r.fulfill({json:state()});
       });
       await page.route("**/v1/runtime/settings/test-connection", async r => {
-        const draft = r.request().postDataJSON().connection;
+        const request = r.request().postDataJSON();
+        const draft = request.connection;
+        if (request.discover_only) {
+          await r.fulfill({json:{provider:"ollama",base_url:draft.base_url,service_base_url:draft.base_url,
+            health_endpoint:draft.base_url+"/models",discovered_models:[],tested_at:"2026-10-04",content_preview:""}});
+          return;
+        }
         probes.push(draft);
         await r.fulfill({json:{provider:method.provider,base_url:method.url,service_base_url:method.url,
           health_endpoint:method.url+"/models",discovered_models:[method.model],tested_at:"2026-10-04",
