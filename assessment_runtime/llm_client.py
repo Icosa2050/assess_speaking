@@ -429,6 +429,21 @@ def _complete_local_ollama_fix(fix: CompactFix, transcript: str | None) -> Compa
     return replace(fix, better=fix.better + ".")
 
 
+def _preserve_unchanged_word_case(fix: CompactFix) -> CompactFix:
+    """Keep source casing for context words when a grammar form is edited."""
+    token = re.compile(r"\w+(?:['’]\w+)?")
+    source_words = list(token.finditer(fix.you_said))
+    better_words = list(token.finditer(fix.better))
+    if len(source_words) != len(better_words):
+        return fix
+    better = fix.better
+    for source, corrected in reversed(list(zip(source_words, better_words))):
+        if (normalize_evidence(source.group()) == normalize_evidence(corrected.group())
+                and source.group() != corrected.group()):
+            better = better[:corrected.start()] + source.group() + better[corrected.end():]
+    return replace(fix, better=better)
+
+
 def _safe_spoken_next_step(language: str, duration_sec: float) -> str:
     duration = f"{duration_sec:g}"
     return {
@@ -491,6 +506,7 @@ def _validated_local_ollama_compact(report: CompactFeedback, *, transcript: str 
         fix = _complete_local_ollama_fix(fix, transcript)
         if transcript:
             fix = _expand_targeted_fix(fix, transcript)
+        fix = _preserve_unchanged_word_case(fix)
         fix = _safe_known_explanation(fix, feedback_language)
         candidate = _append_or_merge_local_fix(replace(core, fixes=accepted), fix, kwargs)
         if candidate is not None:
@@ -933,6 +949,7 @@ def _supplement_local_ollama_compact(
             fix = _unquote_targeted_fix(CompactFix.from_dict(payload["fixes"][0], 0), transcript)
             fix = _complete_local_ollama_fix(fix, transcript)
             fix = _expand_targeted_fix(fix, transcript)
+            fix = _preserve_unchanged_word_case(fix)
             if not _locally_supported_grammar_fix(fix, rubric, practice_language, transcript):
                 continue
             fix = _safe_known_explanation(fix, feedback_language)

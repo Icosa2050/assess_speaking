@@ -206,6 +206,14 @@ def test_targeted_fix_restores_lowercase_when_spliced_after_comma():
     assert expanded.better == "When we arrived, there were many people on the beach."
 
 
+def test_local_ollama_preserves_source_case_in_full_sentence_fix():
+    fix = CompactFix("When we arrived, there was many people on the beach.",
+                     "When we arrived, There were many people on the beach.",
+                     "Use were with plural people.")
+    assert llm_client._preserve_unchanged_word_case(fix).better == (
+        "When we arrived, there were many people on the beach.")
+
+
 @pytest.mark.parametrize("transcript,quote,better,expected", [
     ("Yesterday I goes to Rome.", "I goes to Rome", "Yesterday I go to Rome.",
      "Yesterday I go to Rome."),
