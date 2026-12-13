@@ -123,7 +123,8 @@ test(`${entry}-started recording requires the setup sample and playback confirma
   await expect(page.getByTestId("setup.speaker_id")).toHaveCount(0);
   await page.getByTestId("speak.record_start").click();
   await expect(page.getByTestId("speak.record_stop")).toBeVisible();
-  await page.waitForTimeout(1200); // Produce a real MediaRecorder chunk from synthetic browser audio.
+  await expect(page.getByTestId("speak.recording_timer")).toHaveAttribute("data-recording", "true", { timeout: 8_000 });
+  await page.waitForTimeout(1200); // Keep a short answer after the live-capture cue.
   await page.getByTestId("speak.record_stop").click();
   await expect(page.getByTestId("speak.recording_visualizer")).toHaveAttribute("data-recording-state", "ready");
   await expect(page.getByTestId("speak.submit")).toBeDisabled();

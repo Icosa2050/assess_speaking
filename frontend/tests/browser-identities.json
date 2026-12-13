@@ -116,6 +116,11 @@
     [
       "e2e/p3RcWebkit.spec.ts",
       "",
+      "completed playback opens Review at the end even without WebKit pause or ended events"
+    ],
+    [
+      "e2e/p3RcWebkit.spec.ts",
+      "",
       "leaving with an attached take asks before discarding it"
     ],
     [
@@ -137,6 +142,16 @@
       "e2e/recordingPipelineWebkit.spec.ts",
       "",
       "WebKit stops a live microphone whose recorder produces no bytes"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
+      "WebKit cues after live encoded frames and excludes quiet warm-up from the take"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
+      "WebKit cues after live encoded frames and excludes spoken warm-up from the take"
     ],
     [
       "e2e/readinessContract.spec.ts",
