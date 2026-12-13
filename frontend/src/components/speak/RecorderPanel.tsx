@@ -18,6 +18,7 @@ type VisualizerState = "idle" | "requesting" | "recording" | "ready" | "upload" 
 
 const MAX_RECORDING_SECONDS = 5 * 60;
 const MEDIA_PERMISSION_TIMEOUT_MS = 8_000;
+const AUDIO_GRAPH_RESUME_TIMEOUT_MS = 8_000;
 // VPIO can take about three seconds to deliver input on macOS. Probe the
 // encoder after that startup window, then fail before an empty take runs on.
 const FIRST_CHUNK_PROBE_MS = 4_000;
@@ -212,6 +213,7 @@ export const RecorderPanel = ({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const requestIdRef = useRef(0);
   const startAttemptRef = useRef(0);
+  const recordingStartNotifiedRef = useRef(false);
   const inputModeRef = useRef(inputMode);
   const takeChangesDisabledRef = useRef(takeChangesDisabled);
   const previousInputModeRef = useRef(inputMode);
@@ -298,6 +300,7 @@ export const RecorderPanel = ({
     inputInterruptionRef.current = null;
     startedAtRef.current = 0;
     stoppedAtRef.current = 0;
+    return closed;
   }, [clearCaptureWatchdogs, clearStopFallback, clearTimer, stopStream]);
 
   const finalizeRecording = useCallback(
@@ -482,7 +485,7 @@ export const RecorderPanel = ({
     });
   };
 
-  const handleStartRecording = async () => {
+  const handleStartRecording = async (retrying = false) => {
     if (confirmationPendingRef.current) return;
     if (takeChangesDisabledRef.current) return;
     if (inputModeRef.current !== "record" || !mountedRef.current) return;
@@ -508,12 +511,18 @@ export const RecorderPanel = ({
       return;
     }
 
+    if (!retrying) recordingStartNotifiedRef.current = false;
     setSignalWarning("");
     const attempt = ++startAttemptRef.current;
     // Start the meter in the Record gesture. A native replacement dialog can
     // consume transient activation before microphone permission is requested.
+    let resumedMeter: Promise<void> | null = null;
     if (typeof AudioContext !== "undefined") {
-      try { meterContext.current = microphoneContext(); void meterContext.current.resume().catch(() => undefined); }
+      try {
+        meterContext.current = microphoneContext();
+        resumedMeter = meterContext.current.resume();
+        void resumedMeter.catch(() => undefined);
+      }
       catch { setSignalWarning(translate("speak.meter_unavailable")); }
     }
     const armedMeter = meterContext.current;
@@ -528,7 +537,7 @@ export const RecorderPanel = ({
         if (mountedRef.current) setSignalWarning("");
       }
     };
-    if (onBeforeReplace) {
+    if (!retrying && onBeforeReplace) {
       confirmationPendingRef.current = true;
       let allowed = false;
       try {
@@ -538,7 +547,7 @@ export const RecorderPanel = ({
       if (!allowed || !attemptIsCurrent()) { cancelStart(); return; }
       confirmationPendingRef.current = false;
     }
-    if (onPrepareRecording) {
+    if (!retrying && onPrepareRecording) {
       confirmationPendingRef.current = true;
       let prepared = false;
       try {
@@ -602,6 +611,26 @@ export const RecorderPanel = ({
       rememberInputSettings(stream);
       const track = stream.getAudioTracks?.()[0] ?? stream.getTracks()[0];
       if (!track || track.readyState === "ended") throw new DOMException("Microphone input ended", "NotFoundError");
+      // WebKit's VPIO recorder can receive no bytes when it starts before the
+      // graph has resumed. Keep the same startup barrier as the mic test.
+      if (resumedMeter) {
+        let resumeTimeoutId: number | null = null;
+        try {
+          await Promise.race([
+            resumedMeter,
+            new Promise<never>((_, reject) => {
+              resumeTimeoutId = window.setTimeout(() => reject(new Error("Audio graph did not resume")), AUDIO_GRAPH_RESUME_TIMEOUT_MS);
+            }),
+          ]);
+        } catch {
+          const error = new Error("Audio graph did not resume");
+          error.name = "AudioGraphError";
+          throw error;
+        } finally {
+          if (resumeTimeoutId !== null) window.clearTimeout(resumeTimeoutId);
+        }
+      }
+      if (requestIdRef.current !== requestId) { cleanupRecorder(); return; }
       captureReadyRef.current = false;
       let hasInputSignal = false;
       let hasEncodedData = false;
@@ -612,7 +641,7 @@ export const RecorderPanel = ({
           !hasEncodedData || track.muted || track.readyState === "ended") return;
         // A nonempty encoder chunk can contain only VPIO startup silence. When
         // the meter runs, wait for actual input before cueing the learner.
-        const meterUnavailable = !meterContext.current || meterContext.current.state !== "running";
+        const meterUnavailable = !meterContext.current;
         if (!hasInputSignal && !(meterUnavailable && Date.now() - recorderStartedAt >= fallbackWarmupMs)) return;
         captureReadyRef.current = true;
         if (signalTimer.current !== null) window.clearTimeout(signalTimer.current);
@@ -649,6 +678,22 @@ export const RecorderPanel = ({
         if (status) onMicrophoneStatusChange?.(status);
         try { if (recorder.state !== "inactive") recorder.stop(); } catch { /* The encoder is already stopped. */ }
         cleanupRecorder();
+      };
+      const retryEmptyCapture = (message: string) => {
+        if (requestIdRef.current !== requestId || captureReadyRef.current) return;
+        if (retrying) { failCapture(message); return; }
+        // This attempt never reached Speak now, so discard it and reopen the
+        // input once after VPIO and the audio graph have fully closed.
+        recorderFailedRef.current = true;
+        discardStopRef.current = true;
+        try { if (recorder.state !== "inactive") recorder.stop(); } catch { /* Already stopped. */ }
+        const closed = cleanupRecorder();
+        setRecorderPhase("warming");
+        setRecorderMessage("");
+        void closed.then(() => {
+          if (mountedRef.current && startAttemptRef.current === attempt && inputModeRef.current === "record" &&
+            !takeChangesDisabledRef.current) void handleStartRecording(true);
+        });
       };
       const inputInterrupted = (reason: "lost" | "muted") => {
         if (requestIdRef.current !== requestId || recorderRef.current !== recorder) return;
@@ -722,15 +767,16 @@ export const RecorderPanel = ({
       setRecorderPhase("warming");
       recorder.start(1_000);
       recorderStartedAt = Date.now();
-      if (recorder.state !== "recording") { failCapture("speak.recording_no_data"); return; }
+      if (recorder.state !== "recording") { retryEmptyCapture("speak.recording_no_data"); return; }
       firstChunkTimer.current = window.setTimeout(() => {
         if (requestIdRef.current !== requestId || hasEncodedData || recorder.state !== "recording") return;
         try { recorder.requestData(); } catch { /* Wait for the encoder's normal data callback. */ }
         if (hasEncodedData) return;
         firstChunkTimer.current = window.setTimeout(() => {
           if (requestIdRef.current !== requestId || hasEncodedData) return;
-          failCapture(track.readyState === "ended" ? "speak.recording_input_lost"
-            : track.muted ? "speak.recording_input_muted" : "speak.recording_no_data");
+          if (track.readyState === "ended" || track.muted) {
+            failCapture(track.readyState === "ended" ? "speak.recording_input_lost" : "speak.recording_input_muted");
+          } else retryEmptyCapture("speak.recording_no_data");
         }, FIRST_CHUNK_GRACE_MS);
       }, FIRST_CHUNK_PROBE_MS);
       signalTimer.current = window.setTimeout(() => {
@@ -738,10 +784,14 @@ export const RecorderPanel = ({
         if (captureReadyRef.current || requestIdRef.current !== requestId) return;
         signalTimer.current = window.setTimeout(() => {
           if (captureReadyRef.current || requestIdRef.current !== requestId) return;
-          failCapture(track.muted ? "speak.recording_input_muted" : "speak.recording_no_signal", track.muted ? "silent" : undefined);
+          if (track.muted) failCapture("speak.recording_input_muted", "silent");
+          else retryEmptyCapture("speak.recording_no_signal");
         }, INPUT_SIGNAL_TIMEOUT_MS - fallbackWarmupMs);
       }, fallbackWarmupMs);
-      onRecordingStarted?.();
+      if (!recordingStartNotifiedRef.current) {
+        recordingStartNotifiedRef.current = true;
+        onRecordingStarted?.();
+      }
     } catch (error) {
       if (requestTimeoutId !== null) {
         window.clearTimeout(requestTimeoutId);
@@ -750,14 +800,23 @@ export const RecorderPanel = ({
         cleanupRecorder();
         return;
       }
+      const graphFailed = error instanceof Error && error.name === "AudioGraphError";
       requestIdRef.current += 1;
-      cleanupRecorder();
+      const closed = cleanupRecorder();
+      if (graphFailed && !retrying) {
+        setRecorderPhase("warming");
+        void closed.then(() => {
+          if (mountedRef.current && startAttemptRef.current === attempt && inputModeRef.current === "record" &&
+            !takeChangesDisabledRef.current) void handleStartRecording(true);
+        });
+        return;
+      }
       if (!mountedRef.current) {
         return;
       }
       setRecorderPhase("error");
       onMicrophoneStatusChange?.(error instanceof Error && error.name === "TimeoutError" ? "timeout" : microphoneErrorStatus(error));
-      setRecorderMessage(recordingErrorMessage(translate, error));
+      setRecorderMessage(graphFailed ? translate("speak.recording_no_signal") : recordingErrorMessage(translate, error));
     }
   };
 
@@ -890,7 +949,7 @@ export const RecorderPanel = ({
             type="button"
             variant="primary"
             size="large"
-            onClick={handleStartRecording}
+            onClick={() => { void handleStartRecording(false); }}
             disabled={takeChangesDisabled || !microphoneSetupPassed || recorderPhase === "requesting" || recorderPhase === "warming" || recorderPhase === "recording" || recorderPhase === "finalizing"}
             aria-pressed={recorderPhase === "recording"}
             className={styles.controlButton}

@@ -82,15 +82,20 @@ test("WebKit captures a five-second sample and waits for teardown before Play", 
 test("WebKit stops a live microphone whose recorder produces no bytes", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("vostavo.microphone-check.v1", JSON.stringify({
-      version: 1, deviceId: "", voiceProcessing: false, passedAt: Date.now(),
+      version: 1, deviceId: "", voiceProcessing: true, passedAt: Date.now(),
     }));
     (window as Window & { recorderProbes?: number }).recorderProbes = 0;
+    (window as Window & { captureStarts?: number }).captureStarts = 0;
     Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {
       static isTypeSupported() { return false; }
       state = "inactive";
       mimeType = "audio/wav";
       onstop: (() => void) | null = null;
-      start() { this.state = "recording"; }
+      start() {
+        this.state = "recording";
+        const captureState = window as Window & { captureStarts?: number };
+        captureState.captureStarts = (captureState.captureStarts ?? 0) + 1;
+      }
       requestData() {
         const probeState = window as Window & { recorderProbes?: number };
         probeState.recorderProbes = (probeState.recorderProbes ?? 0) + 1;
@@ -125,8 +130,10 @@ test("WebKit stops a live microphone whose recorder produces no bytes", async ({
   await page.getByTestId("setup.continue").click();
   await page.getByTestId("speak.record_start").click();
   await expect(page.getByTestId("speak.record_stop")).toBeVisible();
-  await expect(page.getByTestId("speak.recording_status")).toContainText("recorder received no audio", { timeout: 8_000 });
-  expect(await page.evaluate(() => (window as Window & { recorderProbes?: number }).recorderProbes)).toBe(1);
+  await expect(page.getByTestId("speak.recording_status")).toContainText("received no audio after reconnecting", { timeout: 16_000 });
+  await expect(page.getByTestId("speak.recording_status")).toContainText("Turn voice processing off");
+  expect(await page.evaluate(() => (window as Window & { recorderProbes?: number }).recorderProbes)).toBe(2);
+  expect(await page.evaluate(() => (window as Window & { captureStarts?: number }).captureStarts)).toBe(2);
   await expect(page.getByTestId("speak.record_stop")).toHaveCount(0);
   await expect(page.getByTestId("speak.signal_warning")).toHaveCount(0);
   await expect(page.getByTestId("speak.download_recording")).toHaveCount(0);
