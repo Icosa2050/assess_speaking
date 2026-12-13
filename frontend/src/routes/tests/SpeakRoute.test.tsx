@@ -93,6 +93,7 @@ class FakeMediaRecorder {
 
   start() {
     this.state = "recording";
+    this.ondataavailable?.({ data: new Blob(["first browser frame"], { type: this.mimeType }) });
   }
 
   stop() {
@@ -2465,6 +2466,7 @@ describe("Speak route", () => {
   });
 
   it("shows explicit failure handling and automatically hands completed work to Review", async () => {
+    let finishAssessment!: (status: Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>) => void;
     mockedCreateAssessment
       .mockResolvedValueOnce({
         assessment_id: "asmt-1",
@@ -2488,7 +2490,8 @@ describe("Speak route", () => {
         payload: null,
         summary: null,
       })
-      .mockResolvedValueOnce({
+      .mockImplementationOnce(() => new Promise(resolve => { finishAssessment = resolve; }));
+    const completedStatus = {
         assessment_id: "asmt-2",
         status: "completed",
         phase: "finalizing_report",
@@ -2514,7 +2517,7 @@ describe("Speak route", () => {
           band: "4",
           next_focus: "Focus on connectors.",
         },
-      });
+      } as Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>;
 
     const { rerender } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
@@ -2544,6 +2547,14 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     rerender(<AppFrame />);
+
+    const player = document.querySelector("audio[src]") as HTMLAudioElement;
+    fireEvent.play(player);
+    await waitFor(() => expect(typeof finishAssessment).toBe("function"), { timeout: 5_000 });
+    await act(async () => finishAssessment(completedStatus));
+    expect(await screen.findByText("Your result is ready")).toBeVisible();
+    expect(screen.queryByTestId("review-summary")).not.toBeInTheDocument();
+    fireEvent.ended(player);
 
     expect(await screen.findByTestId("review-summary")).toBeVisible();
     expect(screen.getByTestId("review-estimate-text")).toHaveTextContent("3.5/5");

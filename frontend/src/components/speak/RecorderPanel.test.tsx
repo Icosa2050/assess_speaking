@@ -1,7 +1,9 @@
 import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { createTranslator } from "@/lib/i18n";
+import * as capture from "@/lib/setup/audioCapture";
 import { RecorderPanel } from "./RecorderPanel";
 
 const props = { microphoneSetupPassed: true, canRemove: false, inputMode: "record" as const, onInputModeChange: vi.fn(), onRemove: vi.fn(),
@@ -315,14 +317,18 @@ it("runs the goal timer live while recording and hides it for uploads", async ()
     class FakeRecorder {
       static isTypeSupported() { return true; }
       state = "inactive"; mimeType = "audio/webm";
+      ondataavailable?: (event: { data: Blob }) => void;
+      constructor() { recorder = this; }
       start() { this.state = "recording"; }
       requestData() {}
       stop() { this.state = "inactive"; }
     }
+    let recorder!: FakeRecorder;
     vi.stubGlobal("MediaRecorder", FakeRecorder);
     const { rerender } = render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} />);
     fireEvent.click(screen.getByTestId("speak.record_start"));
     await screen.findByTestId("speak.record_stop");
+    act(() => recorder.ondataavailable?.({ data: new Blob(["first frame"]) }));
     expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-recording", "true");
     // Live wall-clock time keeps the encoder margin: 0:30 is not yet the minimum.
     now.mockReturnValue(130_000);
@@ -336,4 +342,70 @@ it("runs the goal timer live while recording and hides it for uploads", async ()
     rerender(<RecorderPanel {...props} translate={en} inputMode="upload" onFileSelected={vi.fn()} goalSeconds={90} />);
     expect(screen.queryByTestId("speak.recording_timer")).not.toBeInTheDocument();
   } finally { now.mockRestore(); }
+});
+
+it("measures the first-frame delay before starting the visible take timer", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100_000);
+  microphone();
+  class DelayedRecorder {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first frame"]) }), 2_500); }
+    stop() { this.state = "inactive"; }
+  }
+  vi.stubGlobal("MediaRecorder", DelayedRecorder);
+  render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Connecting the microphone");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_499); });
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:00");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Speak now");
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:00");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:01");
+});
+
+it("keeps take playback disabled until tracks stop, the meter closes and WebKit settles", async () => {
+  vi.useFakeTimers();
+  const stopTrack = microphone();
+  const close = vi.fn().mockResolvedValue(undefined);
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = close;
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  class FakeRecorder {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    onstop?: () => void; ondataavailable?: (event: { data: Blob }) => void;
+    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["first frame"]) }); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["last frame"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  }
+  vi.stubGlobal("MediaRecorder", FakeRecorder);
+  const probe = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(32);
+  try {
+    const WithPreview = () => {
+      const [previewUrl, setPreviewUrl] = useState("");
+      return <RecorderPanel {...props} previewUrl={previewUrl} onFileSelected={() => setPreviewUrl("blob:take-preview")} />;
+    };
+    render(<WithPreview />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    fireEvent.click(screen.getByTestId("speak.record_stop"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(stopTrack).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    const player = document.querySelector("audio[src='blob:take-preview']") as HTMLAudioElement;
+    expect(player).not.toHaveAttribute("controls");
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_499); });
+    expect(player).not.toHaveAttribute("controls");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(player).toHaveAttribute("controls");
+  } finally { probe.mockRestore(); }
 });

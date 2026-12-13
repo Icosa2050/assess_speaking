@@ -257,6 +257,7 @@ export const SpeakRoute = () => {
   const [firstTakeJustRecorded, setFirstTakeJustRecorded] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
   const [recordingActive, setRecordingActive] = useState(false);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
   const [localSaveState, setLocalSaveState] = useState<"none" | "saving" | "saved" | "failed">(draftRecovery.recoveredFile ? "saved" : "none");
   const [receiptSaveFailed, setReceiptSaveFailed] = useState(false);
   const [localSaveProgress, setLocalSaveProgress] = useState(0);
@@ -581,11 +582,11 @@ export const SpeakRoute = () => {
   }, [assessmentStatusQuery.error, translate]);
 
   useEffect(() => {
-    if (lifecycleState === "completed" && review.reportId) {
+    if (lifecycleState === "completed" && review.reportId && !previewPlaying) {
       if (pendingKeyRef.current && !draftRecovery.active?.take) clearPendingSubmission(pendingKeyRef.current);
       navigate("/review");
     }
-  }, [lifecycleState, navigate, review.reportId, draftRecovery.active?.take]);
+  }, [lifecycleState, navigate, previewPlaying, review.reportId, draftRecovery.active?.take]);
 
   useEffect(() => {
     const focusKey = `${draft.sessionId}:${draft.retryOfSessionId}`;
@@ -599,7 +600,7 @@ export const SpeakRoute = () => {
   }, [draft.sessionId, draft.retryOfSessionId, draft.retryGoalEligible, retryRestorePending,
     runtimeQuery.isPending, runtimeSettingsQuery.isPending, speakingChecksPending, guardTarget, lifecycleState]);
 
-  if (lifecycleState === "completed") {
+  if (lifecycleState === "completed" && !previewPlaying) {
     return <Card as="section" role="status" data-testid="speak-completed-no-report">
         <h2>{translate("review.status_done")}</h2>
         {review.reportId ? <p>{translate("journey.loading")}</p> : <Link to="/history">{translate("review.view_history")}</Link>}
@@ -1324,6 +1325,7 @@ export const SpeakRoute = () => {
             onInputModeChange={handleInputModeChange}
             onRemove={() => { void handleRemove(); }}
             previewUrl={previewUrl}
+            onPlaybackChange={setPreviewPlaying}
             preferStatusMessage={draftRecovery.supported && localSaveState === "saved" && lifecycleState === "idle" && !isSubmitting}
             showReadyCheckpoint={false}
             statusMessage={statusMessage}
@@ -1354,6 +1356,11 @@ export const SpeakRoute = () => {
             <Button onClick={() => void saveRecordedTake(attachedFile, recordedDurationSec)}>{translate("draft.retry_save_action")}</Button>
           ) : null}
           </fieldset>
+          {lifecycleState === "completed" && review.reportId && previewPlaying ? (
+            <StatusBanner title={translate("speak.result_ready_title")} tone="success">
+              {translate("speak.result_ready_after_playback")}
+            </StatusBanner>
+          ) : null}
           {firstTakeJustRecorded && recordedDurationSec !== null && inputMode === "record" ? (
             <div data-testid="speak.first_take_milestone">
               <StatusBanner title={translate("first_run.milestone_title")} tone="success">

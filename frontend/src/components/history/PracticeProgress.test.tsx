@@ -69,14 +69,15 @@ describe("PracticeProgress chart alternative", () => {
     expect(screen.getByRole("img", { name: "Overall performance" }).querySelector("desc")).toHaveTextContent(/^3 takes in the data table; 3 plotted points/);
   });
 
-  it("shows an unscored selected take as progress without implying an estimate or comparison", () => {
+  it("shows an unscored silent take without awarding a practice day or estimate", () => {
     const first = row("first", 3, "01");
     const selected = { ...row("selected", 4, "02"), eligibility: {
       version: 1, state: "insufficient_speech" as const, reasons: [], metrics_reliable: false, task_complete: false,
     } };
     render(<PracticeProgress rows={[first, selected]} selected={selected} verifiedPreviousId="first"
       locale="en" onSelect={() => {}} onRetry={() => {}} />);
-    expect(screen.getByTestId("practice-no-estimate")).toHaveTextContent("recording still counts as practice");
+    expect(screen.getByTestId("practice-no-estimate")).toHaveTextContent("does not count as a practice day");
+    expect(screen.queryByText("You made a start")).not.toBeInTheDocument();
     expect(screen.queryByTestId("practice-legacy")).not.toBeInTheDocument();
     const table = within(screen.getByTestId("practice-chart-table")).getByRole("table");
     expect(within(table).getByRole("row", { name: /Task selected/ })).toHaveTextContent("—");

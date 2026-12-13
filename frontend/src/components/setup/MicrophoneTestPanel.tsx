@@ -6,7 +6,7 @@ import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } f
 import { deviceChangeInvalidates, listAudioInputs, MICROPHONE_CHECK_MAX_AGE_DAYS } from "@/lib/setup/microphoneCheck";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
-import { preferredRecordingMimeType } from "@/lib/setup/audioCapture";
+import { capturedAudioSeconds, preferredRecordingMimeType } from "@/lib/setup/audioCapture";
 import styles from "./SetupReadinessPanel.module.css";
 import panelStyles from "./MicrophoneTestPanel.module.css";
 
@@ -20,18 +20,21 @@ export const useMicrophoneTest = () => {
   const setStatus = useAppStore(state => state.setMicrophoneStatus);
   const setPassed = useAppStore(state => state.setMicrophoneSetupPassed);
   const storeApi = useAppStoreApi();
-  const [phase, setPhase] = useState<"idle" | "requesting" | "listening" | "finalizing">("idle");
+  const [phase, setPhase] = useState<"idle" | "requesting" | "warming" | "listening" | "finalizing">("idle");
   const [level, setLevel] = useState(0);
   const [peak, setPeak] = useState(0);
+  const [remaining, setRemaining] = useState(5);
+  const [playbackReady, setPlaybackReady] = useState(true);
   const [preview, setPreview] = useState("");
   const [listened, setListened] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const generation = useRef(0);
   const mounted = useRef(true);
   const previewRef = useRef("");
+  const playbackTimer = useRef<number | null>(null);
   const resources = useRef<{
     stream?: MediaStream; context?: AudioContext; recorder?: MediaRecorder;
-    deadline?: number; interval?: number;
+    deadline?: number; interval?: number; onVisibility?: () => void;
   }>({});
 
   const clearPreview = useCallback(() => {
@@ -41,18 +44,29 @@ export const useMicrophoneTest = () => {
     setListened(false);
   }, []);
 
-  const release = useCallback(() => {
+  const release = useCallback((preparePlayback = false) => {
     generation.current += 1;
-    const { stream, context, recorder, deadline, interval } = resources.current;
+    if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
+    playbackTimer.current = null;
+    const { stream, context, recorder, deadline, interval, onVisibility } = resources.current;
     resources.current = {};
     window.clearTimeout(deadline);
     window.clearInterval(interval);
+    if (onVisibility) document.removeEventListener("visibilitychange", onVisibility);
     if (recorder) {
       recorder.onstop = null; recorder.onerror = null; recorder.ondataavailable = null;
       if (recorder.state !== "inactive") { try { recorder.stop(); } catch { /* Already stopped. */ } }
     }
     stream?.getTracks().forEach(track => track.stop());
-    if (context && context.state !== "closed") void context.close().catch(() => undefined);
+    const closed = context && context.state !== "closed" ? context.close().catch(() => undefined) : Promise.resolve();
+    if (stream && preparePlayback) {
+      void closed.then(() => {
+        if (!mounted.current) return;
+        playbackTimer.current = window.setTimeout(() => {
+          if (mounted.current) setPlaybackReady(true);
+        }, 3_500);
+      });
+    }
   }, []);
 
   // Permission-free enumeration can be unavailable; the default input still works.
@@ -86,6 +100,7 @@ export const useMicrophoneTest = () => {
     navigator.mediaDevices?.addEventListener?.("devicechange", changed);
     return () => {
       mounted.current = false;
+      if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
       navigator.mediaDevices?.removeEventListener?.("devicechange", changed);
       release();
       if (previewRef.current) URL.revokeObjectURL(previewRef.current);
@@ -96,10 +111,10 @@ export const useMicrophoneTest = () => {
   const start = useCallback(async () => {
     release(); clearPreview();
     const current = generation.current;
-    setLevel(0); setPeak(0); setStatus("unknown"); setPassed(false);
-    const finish = (result: MicrophoneStatus) => {
+    setLevel(0); setPeak(0); setRemaining(5); setPlaybackReady(false); setStatus("unknown"); setPassed(false);
+    const finish = (result: MicrophoneStatus, lastLevel = 0, lastPeak = 0) => {
       if (current !== generation.current) return;
-      release(); setPhase("idle"); setLevel(0); setStatus(result);
+      release(true); setPhase("idle"); setLevel(lastLevel); setPeak(lastPeak); setStatus(result);
     };
     if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined" || typeof MediaRecorder === "undefined") {
       finish("unsupported"); return;
@@ -109,13 +124,10 @@ export const useMicrophoneTest = () => {
     try {
       const context = microphoneContext();
       resources.current.context = context;
-      const resumed = context.resume();
-      void resumed.catch(() => undefined);
+      void context.resume().catch(() => undefined);
       const stream = await navigator.mediaDevices.getUserMedia(microphoneConstraints(deviceId, voiceProcessing));
       if (current !== generation.current) { stream.getTracks().forEach(track => track.stop()); return; }
       resources.current.stream = stream;
-      await resumed;
-      if (current !== generation.current) return;
       const track = stream.getAudioTracks()[0];
       if (!track) { finish("missing"); return; }
       const actualDeviceId = track.getSettings?.().deviceId;
@@ -123,41 +135,63 @@ export const useMicrophoneTest = () => {
       void refreshDevices();
       rememberInputSettings(stream);
       const meter = connectInputMeter(context, stream);
-      let signalSamples = 0; let hotSamples = 0; let maxRms = 0; let maxPeak = 0;
-      const startedAt = context.currentTime;
+      let signalSamples = 0; let hotSamples = 0; let maxRms = 0; let maxPeak = 0; let maxLevel = 0;
+      let captureStartedAt = 0; let captureDeadline = 0;
       const mimeType = preferredRecordingMimeType();
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       resources.current.recorder = recorder;
       const chunks: Blob[] = [];
-      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      const finishCapture = () => {
+        if (current !== generation.current || recorder.state === "inactive") return;
+        window.clearInterval(resources.current.interval);
+        setPhase("finalizing");
+        resources.current.deadline = window.setTimeout(() => finish("error"), 2_000);
+        try { recorder.stop(); } catch { finish("error"); }
+      };
+      const captureReady = () => {
+        if (captureStartedAt || current !== generation.current || recorder.state !== "recording") return;
+        captureStartedAt = context.currentTime || 0.000001;
+        captureDeadline = Date.now() + 5_000;
+        setRemaining(5);
+        setPhase("listening");
+        window.clearTimeout(resources.current.deadline);
+        resources.current.deadline = window.setTimeout(finishCapture, 5_000);
+      };
+      recorder.ondataavailable = event => { if (event.data.size) { chunks.push(event.data); captureReady(); } };
       recorder.onerror = () => finish("error");
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         if (current !== generation.current) return;
-        const result = context.currentTime - startedAt < 0.5 ? "error"
+        window.clearTimeout(resources.current.deadline);
+        const result = !captureStartedAt || context.currentTime - captureStartedAt < 0.5 ? "error"
           : hotSamples >= 3 ? "clipping" : signalSamples >= 10 ? "needs_review" : maxRms > 0.001 ? "quiet" : "silent";
         if (!chunks.length) { finish("error"); return; }
-        const url = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType || mimeType || "audio/webm" }));
+        const blob = new File(chunks, "microphone-test.webm", { type: recorder.mimeType || mimeType || "audio/webm" });
+        const decodedSeconds = await capturedAudioSeconds(blob, true);
+        if (current !== generation.current) return;
+        if (decodedSeconds === undefined || decodedSeconds < 4.5) { finish("short", maxLevel, maxPeak); return; }
+        const url = URL.createObjectURL(blob);
         previewRef.current = url; setPreview(url);
-        setPeak(maxPeak); finish(result);
+        finish(result, maxLevel, maxPeak);
       };
       track.addEventListener("ended", () => finish("missing"), { once: true });
       window.clearTimeout(resources.current.deadline);
-      setPhase("listening"); recorder.start(1000);
-      resources.current.interval = window.setInterval(() => {
+      setPhase("warming"); recorder.start(1000);
+      const readMeter = () => {
+        if (context.state !== "running") { void context.resume().catch(() => undefined); return; }
         const { rms, peak: samplePeak } = meter.read();
         maxRms = Math.max(maxRms, rms); maxPeak = Math.max(maxPeak, samplePeak);
-        setLevel(Math.min(100, Math.round(rms * 500))); setPeak(samplePeak);
+        const liveLevel = Math.min(100, Math.round(rms * 500));
+        maxLevel = Math.max(maxLevel, liveLevel);
+        setLevel(liveLevel); setPeak(samplePeak);
         if (rms >= 0.01) signalSamples += 1;
         if (samplePeak >= 0.98) hotSamples += 1;
-      }, 100);
-      resources.current.deadline = window.setTimeout(() => {
-        if (current !== generation.current) return;
-        window.clearInterval(resources.current.interval);
-        setPhase("finalizing");
-        // Bound encoders that never dispatch their final data/stop events.
-        resources.current.deadline = window.setTimeout(() => finish("error"), 2_000);
-        try { recorder.stop(); } catch { finish("error"); }
-      }, 5_000);
+        if (rms >= 0.001) captureReady();
+        if (captureDeadline) setRemaining(Math.max(0, Math.ceil((captureDeadline - Date.now()) / 1000)));
+      };
+      resources.current.interval = window.setInterval(readMeter, 100);
+      resources.current.onVisibility = () => { if (!document.hidden) readMeter(); };
+      document.addEventListener("visibilitychange", resources.current.onVisibility);
+      resources.current.deadline = window.setTimeout(() => finish("silent", maxLevel, maxPeak), 8_000);
     } catch (error) {
       // A remembered input can be gone after a restart: fall back to the system default for the retry.
       if (deviceId && (error as { name?: string } | null)?.name === "OverconstrainedError") {
@@ -175,11 +209,11 @@ export const useMicrophoneTest = () => {
   const reject = () => { setPassed(false); setStatus("distorted"); setListened(false); };
   const selectDevice = (id: string) => { stop(); setDeviceId(id); };
   const changeProcessing = (enabled: boolean) => { stop(); setVoiceProcessing(enabled); };
-  return { status, passed, phase, level, peak, preview, listened, devices, deviceId, voiceProcessing,
+  return { status, passed, phase, level, peak, remaining, playbackReady, preview, listened, devices, deviceId, voiceProcessing,
     start, stop, confirm, reject, selectDevice, changeProcessing, markListened: () => setListened(true) };
 };
 
-const RETRY_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout", "busy", "missing", "error", "unsupported"]);
+const RETRY_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout", "busy", "missing", "short", "error", "unsupported"]);
 const PERMISSION_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout"]);
 
 export const MicrophoneTestPanel = ({ test, translate }: {
@@ -221,12 +255,14 @@ export const MicrophoneTestPanel = ({ test, translate }: {
         <p data-testid="microphone-level-guidance">{translate(test.peak >= 0.98 ? "runtime_setup.microphone_test_clipping" : "runtime_setup.microphone_adjustment")}</p>
         {test.preview ? <div className={panelStyles.playback}>
           <p>{translate("runtime_setup.microphone_listen")}</p>
-          <audio data-testid="microphone-test-playback" controls src={test.preview} onEnded={test.markListened} />
+          <audio data-testid="microphone-test-playback" controls={test.playbackReady} aria-disabled={!test.playbackReady} src={test.preview} onEnded={test.markListened} />
+          {!test.playbackReady ? <p role="status">{translate("runtime_setup.microphone_playback_preparing")}</p> : null}
         </div> : null}
         <div className={panelStyles.result}>
           <p role="status" className={panelStyles.status} data-testid="microphone-test-status">
             {translate(`runtime_setup.microphone_test_${active ? test.phase : test.status}`)}
           </p>
+          {test.phase === "listening" ? <p data-testid="microphone-test-countdown" role="timer">{translate("runtime_setup.microphone_test_countdown", { seconds: test.remaining })}</p> : null}
           {help ? <p className={panelStyles.help} data-testid="microphone-test-help">{help}</p> : null}
           <div className={panelStyles.actions}>
             {reviewable ? <>

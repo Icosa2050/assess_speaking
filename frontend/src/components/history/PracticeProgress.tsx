@@ -8,7 +8,7 @@ import styles from "./PracticeProgress.module.css";
 import { RecordingReplay } from "./RecordingReplay";
 
 import { WeeklyRhythm } from "./WeeklyRhythm";
-import { practiceRhythm } from "@/lib/history/practiceRhythm";
+import { isSpokenPractice, practiceRhythm } from "@/lib/history/practiceRhythm";
 
 type Metric = "final_score" | "elapsed_wpm" | "duration_sec" | "pause_total_sec";
 const metrics: Metric[] = ["final_score", "elapsed_wpm", "duration_sec", "pause_total_sec"];
@@ -64,6 +64,7 @@ export function PracticeProgress({ rows, selected, locale, onSelect, onRetry, ve
     return number === null ? "—" : new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(number);
   };
   const rhythm = selected ? practiceRhythm(rows, selected.speaker_id, selected.learning_language) : null;
+  const noSpeech = selected ? !isSpokenPractice(selected) : false;
   const previousScore = metricValue(previous, "final_score");
   const delta = previousScore !== null && currentScore !== null ? Math.round((currentScore - previousScore) * 10) / 10 : null;
   const priorities = Array.isArray(selected?.top_priorities) ? selected.top_priorities : [];
@@ -80,7 +81,7 @@ export function PracticeProgress({ rows, selected, locale, onSelect, onRetry, ve
             {delta !== null && metric === "final_score" && <span className={styles.delta} data-positive={delta > 0}>{t("history_slice10.since_verified_previous", { delta: `${delta > 0 ? "+" : ""}${format(delta)}` })}</span>}
           </div>
           <p className={styles.score}>{format(metricValue(selected, metric))}<span>{t(`practice.${metric}`)}</span></p>
-          {unscored && <p role="status" data-testid="practice-no-estimate">{t("history_slice10.no_estimate")}</p>}
+          {unscored && <p role="status" data-testid="practice-no-estimate">{t(noSpeech ? "history_slice10.no_speech_no_progress" : "history_slice10.no_estimate")}</p>}
           <strong>{selected.theme}</strong>
           <label className={styles.metric}>{t("practice.measurement")}
             <select value={metric} onChange={(event) => setMetric(event.target.value as Metric)}>
@@ -126,16 +127,16 @@ export function PracticeProgress({ rows, selected, locale, onSelect, onRetry, ve
         <section className={styles.audioPanel}>
           <p className={styles.eyebrow}>{t(previous ? "journey.your_difference" : "journey.voice_today")}</p><h3>{t(previous ? "journey.listen_title" : "journey.listen_title_first")}</h3>
           <div className={styles.replay}>
-            {previous && <RecordingReplay key={previous.session_id} sessionId={previous.session_id} label={t("practice.listen_before")} unavailable={t("practice.audio_unavailable")} />}
-            <RecordingReplay key={selected.session_id} sessionId={selected.session_id} label={t("practice.listen_selected")} unavailable={t("practice.audio_unavailable")} />
+            {previous && <RecordingReplay key={previous.session_id} sessionId={previous.session_id} label={t("practice.listen_before")} unavailable={t("practice.audio_unavailable")} durationSeconds={previous.duration_sec} />}
+            <RecordingReplay key={selected.session_id} sessionId={selected.session_id} label={t("practice.listen_selected")} unavailable={t("practice.audio_unavailable")} durationSeconds={selected.duration_sec} />
           </div>
         </section>
-        <aside className={styles.wins}>
+        {!noSpeech && <aside className={styles.wins}>
           <p className={styles.eyebrow}>{t("journey.worth_noticing")}</p>
           <h3>{t(rhythm && rhythm.days > 1 ? "journey.showed_up" : "journey.first_step")}</h3>
           {rhythm && <p>{t("practice.activity", { attempts: rhythm.attempts, days: rhythm.days })}</p>}
           {rhythm && rhythm.retries > 0 && <><h3>{t("journey.tried_again")}</h3><p>{t("journey.retry_count", { count: rhythm.retries })}</p></>}
-        </aside>
+        </aside>}
       </div>
       {selected.practice?.prompt_text && <details><summary>{t("practice.saved_prompt")}</summary><p className={styles.prompt}>{selected.practice.prompt_text}</p></details>}
       <div className={styles.attempts} role="group" aria-label={t("practice.select_attempt")}>
@@ -161,6 +162,6 @@ export function PracticeProgress({ rows, selected, locale, onSelect, onRetry, ve
       </section>
       {priorities.length > 0 && <aside className={styles.focus}><strong>{t("practice.focus")}</strong><p>{priorities[0]}</p><small>{t("practice.focus_help")}</small></aside>}
     </>}
-    {!selected && <p>{t("practice.activity", { attempts: rows.length, days: new Set(rows.filter(row => Number.isFinite(Date.parse(row.timestamp))).map(row => new Date(row.timestamp).toDateString())).size })}</p>}
+    {!selected && <p>{t("practice.activity", { attempts: rows.filter(isSpokenPractice).length, days: new Set(rows.filter(row => isSpokenPractice(row) && Number.isFinite(Date.parse(row.timestamp))).map(row => new Date(row.timestamp).toDateString())).size })}</p>}
   </section>;
 }

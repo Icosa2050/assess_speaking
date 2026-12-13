@@ -13,7 +13,7 @@ import type { RecordingInputMethod } from "@/lib/state/sessionDraft";
 import styles from "./RecorderPanel.module.css";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
-type RecorderPhase = "idle" | "requesting" | "recording" | "finalizing" | "error";
+type RecorderPhase = "idle" | "requesting" | "warming" | "recording" | "finalizing" | "error";
 type VisualizerState = "idle" | "requesting" | "recording" | "ready" | "upload" | "error";
 
 const MAX_RECORDING_SECONDS = 5 * 60;
@@ -123,6 +123,7 @@ export const RecorderPanel = ({
   allowUpload = true,
   onRecordingActiveChange,
   onRecordingStarted,
+  onPlaybackChange,
   onMicrophoneStatusChange,
   microphoneSetupPassed = false,
   microphoneDeviceId = "",
@@ -159,6 +160,7 @@ export const RecorderPanel = ({
   allowUpload?: boolean;
   onRecordingActiveChange?: (active: boolean) => void;
   onRecordingStarted?: () => void;
+  onPlaybackChange?: (playing: boolean) => void;
   downloadName?: string;
   inputMode: RecordingInputMethod;
   onFileSelected: (file: File | null, durationSec?: number) => void | Promise<void>;
@@ -179,6 +181,8 @@ export const RecorderPanel = ({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [levels, setLevels] = useState(idleLevels);
   const [signalWarning, setSignalWarning] = useState("");
+  const [playbackReady, setPlaybackReady] = useState(true);
+  const playbackTimer = useRef<number | null>(null);
   const meterContext = useRef<AudioContext | null>(null);
   const meterTimer = useRef<number | null>(null);
   const signal = useRef<RecordingSignal | null>(null);
@@ -200,9 +204,10 @@ export const RecorderPanel = ({
   const stopFallbackRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
+  const captureReadyRef = useRef(false);
 
   useEffect(() => {
-    onRecordingActiveChange?.(recorderPhase === "requesting" || recorderPhase === "recording" || recorderPhase === "finalizing");
+    onRecordingActiveChange?.(recorderPhase === "requesting" || recorderPhase === "warming" || recorderPhase === "recording" || recorderPhase === "finalizing");
   }, [onRecordingActiveChange, recorderPhase]);
 
   const clearTimer = useCallback(() => {
@@ -227,12 +232,25 @@ export const RecorderPanel = ({
   const cleanupRecorder = useCallback(() => {
     if (meterTimer.current !== null) window.clearInterval(meterTimer.current);
     meterTimer.current = null;
-    void meterContext.current?.close().catch(() => undefined);
+    const closed = meterContext.current?.close().catch(() => undefined) ?? Promise.resolve();
     meterContext.current = null;
     clearTimer();
     clearStopFallback();
+    const hadStream = Boolean(streamRef.current);
     stopStream();
+    if (hadStream) {
+      if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
+      // WebKit can reconfigure its voice-processing output about three seconds
+      // after capture stops. Do not expose Play until that window has passed.
+      void closed.then(() => {
+        if (!mountedRef.current) return;
+        playbackTimer.current = window.setTimeout(() => {
+          if (mountedRef.current) setPlaybackReady(true);
+        }, 3_500);
+      });
+    }
     recorderRef.current = null;
+    captureReadyRef.current = false;
     startedAtRef.current = 0;
     stoppedAtRef.current = 0;
   }, [clearStopFallback, clearTimer, stopStream]);
@@ -340,6 +358,7 @@ export const RecorderPanel = ({
 
     return () => {
       mountedRef.current = false;
+      if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
       startAttemptRef.current += 1;
       confirmationPendingRef.current = false;
       requestIdRef.current += 1;
@@ -460,6 +479,9 @@ export const RecorderPanel = ({
 
     if (!attemptIsCurrent()) { cancelStart(); return; }
 
+    if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
+    playbackTimer.current = null;
+    setPlaybackReady(false);
     setRecorderPhase("requesting");
     setRecorderMessage("");
     elapsedSecondsRef.current = 0;
@@ -501,6 +523,23 @@ export const RecorderPanel = ({
       const mimeType = preferredRecordingMimeType();
       streamRef.current = stream;
       rememberInputSettings(stream);
+      captureReadyRef.current = false;
+      const markCaptureReady = () => {
+        if (captureReadyRef.current || requestIdRef.current !== requestId || recorderRef.current?.state !== "recording") return;
+        captureReadyRef.current = true;
+        startedAtRef.current = Date.now();
+        setRecorderPhase("recording");
+        setRecorderMessage(translate("speak.recording_speak_now"));
+        timerRef.current = window.setInterval(() => {
+          const nextElapsed = Math.floor((Date.now() - startedAtRef.current) / 1000);
+          elapsedSecondsRef.current = nextElapsed;
+          setElapsedSeconds(nextElapsed);
+          if (nextElapsed >= maxSeconds && recorderRef.current?.state === "recording") {
+            stoppedAtRef.current = Date.now();
+            recorderRef.current.stop();
+          }
+        }, 1000);
+      };
       if (meterContext.current) {
         const meter = connectInputMeter(meterContext.current, stream);
         const monitor = new RecordingSignal(); signal.current = monitor;
@@ -512,6 +551,7 @@ export const RecorderPanel = ({
           }
           signal.current = monitor;
           const { rms, peak } = meter.read();
+          if (rms >= 0.001) markCaptureReady();
           setLevels(previous => [...previous.slice(1), Math.min(1, rms * 5)]);
           const warning = monitor.update(rms, peak);
           setSignalWarning(warning ? translate(`speak.recording_${warning}_warning`) : "");
@@ -526,6 +566,7 @@ export const RecorderPanel = ({
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           chunksRef.current.push(event.data);
+          markCaptureReady();
         }
       };
       recorder.onerror = (event) => {
@@ -541,19 +582,9 @@ export const RecorderPanel = ({
       };
       recorder.onstop = () => { void finalizeRecording(recorder); };
 
+      setRecorderPhase("warming");
       recorder.start(1_000);
       onRecordingStarted?.();
-      startedAtRef.current = Date.now();
-      setRecorderPhase("recording");
-      timerRef.current = window.setInterval(() => {
-        const nextElapsed = Math.floor((Date.now() - startedAtRef.current) / 1000);
-        elapsedSecondsRef.current = nextElapsed;
-        setElapsedSeconds(nextElapsed);
-        if (nextElapsed >= maxSeconds && recorderRef.current?.state === "recording") {
-          stoppedAtRef.current = Date.now();
-          recorderRef.current.stop();
-        }
-      }, 1000);
     } catch (error) {
       if (requestTimeoutId !== null) {
         window.clearTimeout(requestTimeoutId);
@@ -580,8 +611,10 @@ export const RecorderPanel = ({
       ? translate("speak.recording_checking")
       : recorderPhase === "requesting"
       ? translate("speak.recording_requesting")
+      : recorderPhase === "warming"
+      ? translate("speak.recording_warming")
       : recorderPhase === "recording"
-        ? translate("speak.recording_live", { seconds: elapsedSeconds })
+        ? elapsedSeconds === 0 ? translate("speak.recording_speak_now") : translate("speak.recording_live", { seconds: elapsedSeconds })
         : preferStatusMessage && recorderPhase === "idle" ? statusMessage : recorderMessage || statusMessage;
   const visibleStatusTone =
     inputMode === "upload"
@@ -596,7 +629,7 @@ export const RecorderPanel = ({
       ? "upload"
       : recorderPhase === "recording"
         ? "recording"
-        : recorderPhase === "requesting"
+        : recorderPhase === "requesting" || recorderPhase === "warming"
           ? "requesting"
           : recorderPhase === "error" || visibleStatusTone === "error"
             ? "error"
@@ -694,7 +727,7 @@ export const RecorderPanel = ({
             variant="primary"
             size="large"
             onClick={handleStartRecording}
-            disabled={!microphoneSetupPassed || recorderPhase === "requesting" || recorderPhase === "recording" || recorderPhase === "finalizing"}
+            disabled={!microphoneSetupPassed || recorderPhase === "requesting" || recorderPhase === "warming" || recorderPhase === "recording" || recorderPhase === "finalizing"}
             aria-pressed={recorderPhase === "recording"}
             className={styles.controlButton}
             data-testid="speak.record_start"
@@ -703,7 +736,7 @@ export const RecorderPanel = ({
             <Icon className={styles.controlIcon} name="microphone" size={18} />
             {translate("speak.recording_start")}
           </Button>
-          {recorderPhase === "recording" ? (
+          {recorderPhase === "recording" || recorderPhase === "warming" ? (
             <Button
               type="button"
               variant="primary"
@@ -768,12 +801,17 @@ export const RecorderPanel = ({
       {previewUrl ? (
         <>
         <audio
-          controls
+          controls={playbackReady}
+          aria-disabled={!playbackReady}
           src={previewUrl}
+          onPlay={() => onPlaybackChange?.(true)}
+          onPause={() => onPlaybackChange?.(false)}
+          onEnded={() => onPlaybackChange?.(false)}
           style={{
             width: "100%",
           }}
         />
+        {!playbackReady ? <p role="status">{translate("speak.playback_preparing")}</p> : null}
         <a href={previewUrl} download={downloadName || "practice-recording.webm"} data-testid="speak.download_recording">
           {translate("speak.download_recording")}
         </a>
