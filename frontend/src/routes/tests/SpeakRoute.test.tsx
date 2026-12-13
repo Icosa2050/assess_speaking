@@ -1160,11 +1160,17 @@ describe("Speak route", () => {
     const adapter = draftAdapterFixture([saved]);
     let releaseLimits: (value: { max_bytes: number; available_bytes: number }) => void = () => undefined;
     vi.mocked(apiClient.getUploadLimits).mockImplementation(() => new Promise(resolve => { releaseLimits = resolve; }));
-    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(apiClient.getUploadLimits).toHaveBeenCalledOnce());
+    expect(screen.getByTestId("speak.label")).toBeDisabled();
+    expect(screen.getByTestId("speak.notes")).toBeDisabled();
+    const setupSaves = adapter.saveSetup.mock.calls.length;
+    fireEvent.change(screen.getByTestId("speak.label"), { target: { value: "late label" } });
+    expect(store.getState().recording.labelInput).toBe("");
+    expect(adapter.saveSetup).toHaveBeenCalledTimes(setupSaves);
     fireEvent.click(screen.getByRole("link", { name: "Practice" }));
     fireEvent.click(await screen.findByTestId("home.start_new"));
     await acceptDraftConfirmation();

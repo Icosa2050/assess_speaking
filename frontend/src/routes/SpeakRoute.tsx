@@ -1331,6 +1331,7 @@ export const SpeakRoute = () => {
           ) : null}
           <AssessmentStatusPanel
             assessmentStatus={lifecycleState === "queued" || lifecycleState === "running" ? assessmentStatusQuery.data : undefined}
+            contextDisabled={isSubmitting || localSaveState === "saving"}
             pollFailed={Boolean(pollError)}
             uploadStartedAt={uploadStartedAt}
             uploadUpdatedAt={uploadUpdatedAt}
@@ -1347,13 +1348,17 @@ export const SpeakRoute = () => {
             onCancel={handleCancel}
             onRetry={handleRetry}
             onLabelChange={(value) => {
+              if (submittingRef.current || saveInFlight.current) return;
               updateRecordingInputs(value, recording.notesInput);
               updateDraft({ labelInput: value });
               if (draftRecovery.supported && draftRecovery.active?.status === "take_ready") {
                 void draftRecovery.saveSetup({ ...draft, labelInput: value }).catch(() => undefined);
               }
             }}
-            onNotesChange={(value) => updateRecordingInputs(recording.labelInput, value)}
+            onNotesChange={(value) => {
+              if (submittingRef.current || saveInFlight.current) return;
+              updateRecordingInputs(recording.labelInput, value);
+            }}
             onSubmit={() => void handleSubmit()}
             phaseMessage={phaseMessage(translate, recording.job.phase, lifecycleState)}
             runtimeDetail={runtimeDetail}
