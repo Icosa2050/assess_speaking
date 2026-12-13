@@ -10,6 +10,7 @@ export const assessmentErrorDetail = (error: ServiceError | null | undefined, tr
   if (error.code === "media_decode_error") return translate("speak.media_decode_error");
   if (error.code === "sharing_changed") return translate("sharing.changed");
   if (error.code === "local_provider_not_running" ||
+      (error.code === "runtime_error" || error.code === "unknown_error") &&
       /ollama|lmstudio|lm studio/i.test(provider) &&
       /(?:connection refused|failed to connect|not reachable|unreachable|no route to host)/i.test(error.detail || "")) {
     const name = /lmstudio|lm studio/i.test(provider) ? "LM Studio" : "Ollama";

@@ -409,11 +409,14 @@ impl Setup {
             (&self.prompt_text, 12000),
             (&self.retry_of_session_id, 128),
             (&self.coaching_goal, 12000),
-            (&self.label_input, 500),
         ] {
             if !text_ok(text, max) {
                 return Err(err("Draft setup exceeds text limits"));
             }
+        }
+        // HTML maxLength and the frontend draft cap both count UTF-16 units.
+        if self.label_input.contains('\0') || self.label_input.encode_utf16().count() > 500 {
+            return Err(err("Draft setup exceeds text limits"));
         }
         let speaker = normalized_speaker(&self.speaker_id);
         if speaker.is_empty()
@@ -2191,6 +2194,16 @@ mod tests {
         assert_eq!(restored.revision, saved.revision);
         let media_id = restored.take.as_ref().unwrap().media_id.clone();
         assert_eq!(reopened.load_take_chunk(&restored.draft_id, &media_id, 0).unwrap(), bytes);
+    }
+    #[test]
+    fn label_limit_matches_frontend_utf16_units() {
+        let mut candidate = setup("Alex");
+        candidate.label_input = "é".repeat(500);
+        assert!(candidate.validate().is_ok());
+        candidate.label_input = "😀".repeat(250);
+        assert!(candidate.validate().is_ok());
+        candidate.label_input.push('😀');
+        assert!(candidate.validate().is_err());
     }
     #[test]
     fn atomic_setup_replacement_preserves_old_take_until_publish() {
