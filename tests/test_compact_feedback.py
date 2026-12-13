@@ -880,6 +880,21 @@ def test_negated_acceptability_does_not_drop_valid_grammar_fix(provider):
     assert [fix.better for fix in compact.fixes] == ["She bought milk."]
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_english_s_suffix_rule_is_not_applied_to_italian_clitic_fix(provider):
+    said = "Voglio lo vedere domani"
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": "Voglio vederlo domani.",
+         "why": "The infinitive must remain in base form after volere, not take an -s ending."}])
+    rubric = {"recurring_grammar_errors": [{"category": "clitic_placement", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes == []
+
+
 @pytest.mark.parametrize("you_said", ["I goes to Rome", "I goes to Rome."])
 def test_local_ollama_does_not_add_punctuation_to_unchanged_fix(you_said):
     data = payload()
