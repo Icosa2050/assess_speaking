@@ -7,6 +7,7 @@ does not remove punctuation or use fuzzy matching.
 
 from __future__ import annotations
 
+from collections import Counter
 import math
 import re
 import unicodedata
@@ -321,6 +322,14 @@ _ITALIAN_PROCLITIC_CLAIM = re.compile(
 _ITALIAN_INFINITIVE_WITH_CLITIC = re.compile(
     r"\b\w+(?:ar|er|ir)(?:lo|la|li|le|mi|ti|ci|vi|ne)\b", re.IGNORECASE,
 )
+
+
+def _introduced_infinitive_clitic(fix) -> bool:
+    source = Counter(match.group().casefold()
+                     for match in _ITALIAN_INFINITIVE_WITH_CLITIC.finditer(fix.you_said))
+    replacement = Counter(match.group().casefold()
+                          for match in _ITALIAN_INFINITIVE_WITH_CLITIC.finditer(fix.better))
+    return any(count > source[token] for token, count in replacement.items())
 _ITALIAN_IN_OVER_NELLA_CLAIM = re.compile(
     r"\buses?\s+['‘\"“]?in['’\"”]?\s+instead\s+of\s+['‘\"“]?nella\b|"
     r"\b(?:place names?|locations?)\b[^.!?]{0,55}\b(?:omit|drop|avoid)\s+(?:the\s+)?articles?\b",
@@ -550,7 +559,7 @@ def _false_italian_rule_claim(fix) -> bool:
     if (re.search(r"\bc['’]era\b", fix.you_said, re.IGNORECASE)
             and re.search(r"\bci\s+erano\b", fix.better, re.IGNORECASE)):
         return True  # The existential plural form is c'erano.
-    if (_ITALIAN_INFINITIVE_WITH_CLITIC.search(fix.better)
+    if (_introduced_infinitive_clitic(fix)
             and any(not _negated_grammar_claim(fix.why, match)
                     for match in _ITALIAN_PROCLITIC_CLAIM.finditer(fix.why))):
         return True

@@ -1007,6 +1007,37 @@ def test_negated_italian_grammar_claim_keeps_valid_fix(provider, said, better, w
 
 
 @pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_unchanged_word_resembling_infinitive_clitic_does_not_reject_proclisis(provider):
+    said = "Mia madre parla e io ascolto la"
+    better = "Mia madre parla e io la ascolto."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": better,
+         "why": "The object pronoun must precede the conjugated verb."}])
+    rubric = {"recurring_grammar_errors": [{"category": "clitic_placement", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == [better]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_new_infinitive_clitic_still_rejects_false_proclisis_rule(provider):
+    said = "Voglio lo vedere"
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": "Voglio vederlo.",
+         "why": "The object pronoun must precede the conjugated verb."}])
+    rubric = {"recurring_grammar_errors": [{"category": "clitic_placement", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes == []
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
 def test_present_tense_regular_verb_explanation_is_kept(provider):
     said = "He walk to school"
     data = payload()
