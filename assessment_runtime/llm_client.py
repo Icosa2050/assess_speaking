@@ -23,6 +23,7 @@ from assessment_runtime.output_validation import (
     validate_rubric_generation,
 )
 from assessment_runtime.feedback_claims import contains_example
+from assessment_runtime.tutor import TutorFeedback, tutor_json_schema
 
 DEFAULT_OPENROUTER_HTTP_REFERER = "http://localhost:8503"
 DEFAULT_OPENROUTER_APP_TITLE = "Vostavo"
@@ -217,7 +218,8 @@ def _ollama_native_payload(model: str, prompt: str, extra_payload: dict[str, Any
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
         "think": False,
-        "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 2048},
+        "options": {"temperature": 0.2, "num_ctx": 8192,
+                    "num_predict": 6144 if (extra_payload or {}).get("response_format", {}).get("json_schema", {}).get("name") == "assess_speaking_tutor" else 2048},
     }
     response_format = (extra_payload or {}).get("response_format") or {}
     if response_format.get("type") == "json_schema":
@@ -258,7 +260,9 @@ def _chat_completion(
     transport = completion.get()
     if transport is not None:
         return transport({"operation": "completion", "provider": normalized_provider, "model": model, "prompt": prompt,
-                          "timeout": timeout_sec, "schema": (extra_payload or {}).get("response_format", {}).get("json_schema")})["text"]
+                          "timeout": timeout_sec, "schema": (extra_payload or {}).get("response_format", {}).get("json_schema"),
+                          "max_output_tokens": (extra_payload or {}).get("max_tokens"),
+                          "json_object": require_json_object})["text"]
     if normalized_provider in {"chatgpt", "xai", "groq"}:
         from assessment_runtime.responses_client import complete, ResponsesError
         schema = (extra_payload or {}).get("response_format", {}).get("json_schema")
@@ -337,14 +341,19 @@ def _generation_payload(provider: str, kind: str, *, target_duration_sec: float 
                         feedback_language: str | None = None,
                         practice_language: str | None = None) -> dict[str, Any] | None:
     normalized_provider = normalize_provider(provider)
+    if kind == "tutor" and normalized_provider == "openrouter":
+        # Gemini 3.8 Flash has no strict-schema endpoint on OpenRouter. The
+        # authoritative contract is checked locally after generation.
+        return None
     if normalized_provider not in {"openrouter", "ollama", "chatgpt", "xai", "groq"}:
         return None
     payload = {
         "response_format": {"type": "json_schema", "json_schema": {
             "name": f"assess_speaking_{kind}", "strict": True,
-            "schema": generation_json_schema(kind, target_duration_sec=target_duration_sec,
+            "schema": (tutor_json_schema() if kind == "tutor" else
+                       generation_json_schema(kind, target_duration_sec=target_duration_sec,
                                               feedback_language=feedback_language,
-                                              practice_language=practice_language),
+                                              practice_language=practice_language)),
         }},
     }
     if normalized_provider == "openrouter":
@@ -532,6 +541,43 @@ def generate_rubric(
             f"Failed to produce trustworthy transcript-grounded rubric output: {uncertainty_error}; final validation: {last_error}"
         )
     raise LLMSchemaError(f"Failed to produce valid rubric output: {last_error}")
+
+
+def generate_tutor(
+    provider: str, model: str, prompt: str, *, transcript: str,
+    asr_words: list[dict[str, Any]] | None = None, timeout_sec: float = 30.0,
+    openrouter_api_key: str | None = None, base_url: str | None = None,
+    api_key: str | Callable[[], str] | None = None,
+    openrouter_http_referer: str | None = None,
+    openrouter_app_title: str | None = None,
+    max_validation_retries: int = 1,
+) -> tuple[TutorFeedback, str]:
+    """One provider call per attempt; validate only JSON structure and quote grounding."""
+    last_error: Exception | None = None
+    attempt_prompt = prompt
+    for attempt in range(max_validation_retries + 1):
+        try:
+            raw = _chat_completion(
+                provider, model, attempt_prompt, timeout_sec, openrouter_api_key,
+                base_url=base_url, api_key=api_key,
+                openrouter_http_referer=openrouter_http_referer,
+                openrouter_app_title=openrouter_app_title,
+                require_json_object=True,
+                extra_payload={**(_generation_payload(provider, "tutor") or {}), "max_tokens": 8192},
+            )
+        except LLMClientError as exc:
+            if attempt >= max_validation_retries or "truncated" not in str(exc).lower():
+                raise
+            last_error = exc
+            continue
+        try:
+            return TutorFeedback.from_dict(extract_json_object(raw), transcript, asr_words), raw
+        except SchemaValidationError as exc:
+            _reject_cloud_reply()
+            last_error = exc
+            if attempt < max_validation_retries:
+                attempt_prompt = prompt + f"\nYour previous JSON failed structural validation: {exc}. Return the complete Tutor JSON; copy quotes exactly from the transcript."
+    raise LLMSchemaError(f"Failed to produce valid Tutor output: {last_error}")
 
 
 def generate_coaching_summary(

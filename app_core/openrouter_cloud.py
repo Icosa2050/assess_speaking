@@ -33,7 +33,8 @@ def request_json(client, method, url, **kwargs):
         raise OpenRouterError('OpenRouter request failed; its remote outcome may be unknown.') from None
 
 
-def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float) -> dict:
+def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
+             json_object: bool = False) -> dict:
     model = connection.default_model
     if not model or not api_key or mode not in {'free', 'paid'}:
         raise OpenRouterError('Select an explicit OpenRouter access mode, model and saved key.')
@@ -47,7 +48,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
         prices = item['pricing']
         if mode == 'free' and any(money(value) != 0 for value in prices.values()):
             raise OpenRouterError('The selected route is no longer free.')
-        if 'response_format' not in item.get('supported_parameters', []) and schema:
+        if 'response_format' not in item.get('supported_parameters', []) and (schema or json_object):
             raise OpenRouterError('The selected model does not advertise structured-output support.')
         payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': settings.max_output_tokens,
                    'provider': {'allow_fallbacks': False, 'require_parameters': True}, 'usage': {'include': True}}
@@ -56,6 +57,8 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                                              'request': float(money(prices.get('request', 0))), 'image': 0}
         if schema:
             payload['response_format'] = {'type': 'json_schema', 'json_schema': schema}
+        elif json_object:
+            payload['response_format'] = {'type': 'json_object'}
         reservation = None
         ledger = SpendingLedger(root)
         if mode == 'paid':

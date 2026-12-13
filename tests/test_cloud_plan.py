@@ -414,6 +414,39 @@ def test_backend_reply_cache_retains_paid_success_after_worker_disappears(tmp_pa
     assert result['cost_usd'] == 0 and result['original_cost_usd'] == .01
 
 
+def test_managed_openrouter_tutor_receives_full_output_budget(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    primary = connection('google/gemini-3.8-flash')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id=primary.connection_id))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key',
+                           settings=CloudSettings(openrouter_modes={'source': 'paid'}))
+    sent = []
+    monkeypatch.setattr('app_core.openrouter_cloud.complete', lambda **kwargs:
+                        (sent.append(kwargs) or {'text': 'complete'}))
+    result = runtime.handle({'operation': 'completion', 'provider': 'openrouter',
+                             'model': primary.default_model, 'prompt': 'Tutor response',
+                             'timeout': 30, 'max_output_tokens': 8192, 'json_object': True})
+    assert result['text'] == 'complete'
+    assert sent[0]['settings'].max_output_tokens == 8192
+    assert sent[0]['json_object'] is True
+
+
+def test_managed_openrouter_tutor_requests_json_object_mode(tmp_path, monkeypatch):
+    seen = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog('vendor/model:free'))
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={'choices': [{'message': {'content': '{}'}, 'finish_reason': 'stop'}]})
+    transport(monkeypatch, handler)
+    result = complete(root=tmp_path, connection=connection(), api_key='fixture-key', mode='free',
+                      settings=CloudSettings(max_output_tokens=8192), prompt='Tutor response', schema=None,
+                      timeout=2, json_object=True)
+    assert result['text'] == '{}'
+    assert seen[0]['response_format'] == {'type': 'json_object'}
+    assert seen[0]['max_tokens'] == 8192
+
+
 def test_cloud_asr_with_keyed_compatible_analysis_uses_backend_secret(tmp_path, monkeypatch):
     from app_backend.cloud_runtime import CloudRuntime
     primary = ProviderConnection(connection_id='compatible', provider_kind='openai_compatible', default_model='chosen', base_url='https://example.invalid/v1', auth_mode='bearer')
@@ -478,27 +511,24 @@ def test_pre_checkpoint_take_retains_identity_and_practice_date(tmp_path):
     assert cache.attempt_id() == 'old-take'
 
 
-def test_recovery_reuses_validated_rubric_but_retries_failed_coaching(tmp_path, monkeypatch):
+def test_recovery_retries_failed_tutor_and_reuses_transcript(tmp_path, monkeypatch):
     import assess_speaking
-    from assess_core.schemas import RubricResult, CoachingSummary
     from assessment_runtime.llm_client import LLMClientError
-    from test_assess_speaking import _sample_report
+    from test_assess_speaking import _sample_tutor
     source = tmp_path/'synthetic.wav'; source.write_bytes(b'fixture')
-    payload = _sample_report()
     audio = Mock(return_value={'duration_sec':30.,'pauses':[]})
     speech = Mock(return_value={'detected_language':'it','language_probability':.99,'text':'ciao mondo','words':[{'text':'ciao','t0':0.,'t1':.5},{'text':'mondo','t0':.6,'t1':1.}]})
-    rubric = Mock(return_value=(RubricResult.from_dict(payload['rubric']), json.dumps(payload['rubric'])))
-    coaching = Mock(side_effect=[LLMClientError('quota'), (CoachingSummary.from_dict(payload['coaching']), json.dumps(payload['coaching']))])
+    tutor = Mock(side_effect=[LLMClientError('quota'), (_sample_tutor(), '{}')])
     monkeypatch.setattr(assess_speaking, 'load_audio_features', audio)
     monkeypatch.setattr(assess_speaking, 'transcribe', speech)
-    monkeypatch.setattr(assess_speaking, 'generate_rubric', rubric)
-    monkeypatch.setattr(assess_speaking, 'generate_coaching_summary', coaching)
+    monkeypatch.setattr(assess_speaking, 'generate_tutor', tutor)
     args = dict(provider='ollama',llm_model='chosen',expected_language='it',min_word_count=1,stage_cache_dir=tmp_path/'stages')
     first = assess_speaking.run_assessment(source, **args)
-    assert 'coaching_unavailable' in first['report']['warnings']
+    assert 'llm_unavailable' in first['report']['warnings']
     second = assess_speaking.run_assessment(source, **args)
-    assert 'coaching_unavailable' not in second['report']['warnings']
-    assert audio.call_count == speech.call_count == rubric.call_count == 1 and coaching.call_count == 2
+    assert 'llm_unavailable' not in second['report']['warnings']
+    assert second['report']['tutor'] is not None
+    assert audio.call_count == speech.call_count == 1 and tutor.call_count == 2
 
 
 def test_cloud_language_detection_never_fabricates_confidence():

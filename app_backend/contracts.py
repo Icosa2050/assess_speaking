@@ -350,6 +350,7 @@ class AssessmentCreateRequest(BaseModel):
     theme: str
     target_duration_sec: int
     target_cefr: str | None = None
+    cloud_feedback_consent: bool = False
     prompt_id: str = Field(default="", max_length=500)
     prompt_text: str = Field(default="", max_length=12000)
     retry_of_session_id: str = Field(default="", max_length=128)

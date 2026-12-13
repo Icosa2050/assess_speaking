@@ -213,6 +213,7 @@ def _execute_assessment_run(
         feedback_enabled=request.feedback_enabled,
         train_dir=request.train_dir,
         target_cefr=request.target_cefr,
+        history_path=Path(request.log_dir) / "history.csv",
         theme=request.theme,
         task_family=request.task_family,
         speaker_id=request.speaker_id,

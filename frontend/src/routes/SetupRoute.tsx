@@ -95,10 +95,10 @@ const renderDiagnosticText = (
 const buildDefaultDraft = (
   translate: ReturnType<typeof createTranslator>,
 ): RuntimeConnectionDraft => ({
-  provider_choice: "ollama_local",
-  label: translate("runtime_setup.provider_options.ollama_local.label"),
-  model: defaultModelForProvider("ollama_local"),
-  base_url: "http://localhost:11434",
+  provider_choice: "openrouter",
+  label: translate("runtime_setup.provider_options.openrouter.label"),
+  model: defaultModelForProvider("openrouter"),
+  base_url: "https://openrouter.ai/api/v1",
   api_key: "",
   openrouter_http_referer: "",
   openrouter_app_title: "",
@@ -289,8 +289,8 @@ export const SetupRoute = () => {
   useEffect(() => {
     if (cloudDisclosureOpen) setCloudPanelOpened(true);
   }, [cloudDisclosureOpen]);
-  const recommendedLocalPath = !cloudAsr && (!runtime?.configured ||
-    ["ollama", "ollama_local"].includes(activeConnection?.provider_choice ?? runtime.provider));
+  const recommendedLocalPath = !cloudAsr &&
+    ["ollama", "ollama_local"].includes(activeConnection?.provider_choice ?? runtime?.provider ?? "");
   const canPullRecommendedModel = Boolean(activeConnection && connectionDraft &&
     editingConnection?.connection_id === activeConnection.connection_id &&
     connectionDraft.connection_id === activeConnection.connection_id &&

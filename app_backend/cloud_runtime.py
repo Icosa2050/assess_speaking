@@ -85,7 +85,8 @@ class CloudRuntime:
                     'model': connection.default_model, 'base_url': connection.base_url,
                     'mode': self.settings.openrouter_modes.get(connection.connection_id),
                     'prompt': message['prompt'], 'schema': message.get('schema'),
-                    'max_output_tokens': self.settings.max_output_tokens, 'version': 1}
+                    'max_output_tokens': max(self.settings.max_output_tokens, int(message.get('max_output_tokens') or 0)),
+                    'json_object': bool(message.get('json_object')), 'version': 1}
         name = 'reply-' + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         produced = False
         def dispatch():
@@ -110,7 +111,9 @@ class CloudRuntime:
             key = self.key_reader(connection)
             if connection.auth_mode == 'bearer' and not key:
                 raise CloudPolicyError('Reconnect the selected analysis connection.')
-            extra = {'response_format': {'type': 'json_schema', 'json_schema': message['schema']}} if message.get('schema') else None
+            extra = {'response_format': {'type': 'json_schema', 'json_schema': message['schema']}} if message.get('schema') else {}
+            if message.get('max_output_tokens'):
+                extra['max_tokens'] = message['max_output_tokens']
             return {'text': _chat_completion(connection.provider_kind, connection.default_model, message['prompt'], message['timeout'], None,
                                              api_key=key, base_url=connection.base_url, extra_payload=extra, require_json_object=True),
                     'provider': connection.provider_kind, 'model': connection.default_model, 'cost_usd': None}
@@ -119,14 +122,21 @@ class CloudRuntime:
             if connection.connection_id not in self.settings.openrouter_modes:
                 # Existing manual connections retain their explicit selected route. They never enable managed fallback.
                 from assessment_runtime.llm_client import _chat_completion
-                extra = {'response_format': {'type': 'json_schema', 'json_schema': message['schema']}} if message.get('schema') else None
+                extra = {'response_format': {'type': 'json_schema', 'json_schema': message['schema']}} if message.get('schema') else {}
+                if message.get('max_output_tokens'):
+                    extra['max_tokens'] = message['max_output_tokens']
                 return {'text': _chat_completion('openrouter', connection.default_model, message['prompt'], message['timeout'], key,
-                                                api_key=key, base_url='https://openrouter.ai/api/v1', extra_payload=extra),
+                                                api_key=key, base_url='https://openrouter.ai/api/v1', extra_payload=extra,
+                                                require_json_object=bool(message.get('json_object'))),
                         'provider': 'openrouter', 'model': connection.default_model, 'cost_usd': None}
             from app_core.openrouter_cloud import complete
+            effective_settings = self.settings.model_copy(update={
+                'max_output_tokens': max(self.settings.max_output_tokens, int(message.get('max_output_tokens') or 0))
+            })
             return complete(root=self.root, connection=connection, api_key=key,
-                            mode=self.settings.openrouter_modes.get(connection.connection_id, 'free'), settings=self.settings,
-                            prompt=message['prompt'], schema=message.get('schema'), timeout=message['timeout'])
+                            mode=self.settings.openrouter_modes.get(connection.connection_id, 'free'), settings=effective_settings,
+                            prompt=message['prompt'], schema=message.get('schema'), timeout=message['timeout'],
+                            json_object=bool(message.get('json_object')))
         from assessment_runtime.responses_client import complete
         return {'text': complete(provider=connection.provider_kind, model=connection.default_model, prompt=message['prompt'],
                                  api_key=key, timeout_sec=message['timeout'], schema=message.get('schema')),

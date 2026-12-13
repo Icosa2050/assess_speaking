@@ -18,6 +18,7 @@ const LOCAL_APP_NAMES: Record<string, string> = {
  * Ollama starts with the recommended model, LM Studio waits for detection.
  */
 export const defaultModelForProvider = (providerChoice: string): string => {
+  if (providerChoice === "openrouter") return "google/gemini-3.8-flash";
   if (providerChoice === "ollama_local") return RECOMMENDED_LOCAL_TUTOR_MODEL;
   if (providerChoice === "groq") return "openai/gpt-oss-120b";
   return "";

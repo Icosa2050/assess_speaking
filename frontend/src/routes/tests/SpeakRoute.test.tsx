@@ -2306,6 +2306,11 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toHaveTextContent("through OpenRouter to Google");
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));
+
     expect(
       await within(statusPanel).findByText(
         "Your assessment is running via OpenRouter with model google/gemini-3.1-pro-preview.",

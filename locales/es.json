@@ -19,6 +19,26 @@
     "settings": "Ajustes",
     "reload_page": "Recarga esta página para continuar"
   },
+  "tutor": {
+    "setup_intro": "El Tutor en la nube usa el modelo OpenRouter elegido tras tu consentimiento para compartir la transcripción. Elige Ollama local para correcciones sin conexión y sin reglas escritas por el modelo.",
+    "consent_title": "Tutor en la nube: confirma el envío",
+    "consent_body": "Tu transcripción automática, la tarea/tema, el nivel MCER objetivo y los errores recurrentes recientes se enviarán mediante OpenRouter a {provider} para recibir comentarios del Tutor. Puede haber un coste.",
+    "consent_audio_local": "La grabación y el audio permanecen en este dispositivo. La transcripción es local.",
+    "consent_audio_groq": "El audio también se enviará a Groq para transcripción en la nube según tu ajuste de voz.",
+    "consent_confirm": "Acepto y quiero comentarios",
+    "consent_cancel": "Ahora no",
+    "mode_cloud": "Tutor en la nube",
+    "mode_offline": "Correcciones sin conexión · qwen3.5:4b (reglas ocultas)",
+    "errors_title": "Todas las correcciones",
+    "correction_label": "Corrección",
+    "rule_label": "Regla",
+    "possible_asr": "Posible artefacto ASR",
+    "listen_to_check": "Incierto: escucha para comprobar",
+    "priorities_title": "Prioridades de práctica",
+    "retry_title": "Tarea de repetición",
+    "level_title": "Comentario MCER",
+    "no_errors": "No se encontraron errores en esta transcripción."
+  },
   "shell": {
     "helper_unreachable_title": "No se puede conectar con el asistente local",
     "helper_unreachable_body": "El asistente de Vostavo en este Mac no responde, así que no se pueden cargar la configuración, la práctica ni los resultados guardados. Si cerraste Vostavo o su ventana de Terminal, ábrelo de nuevo y elige «Reintentar».",

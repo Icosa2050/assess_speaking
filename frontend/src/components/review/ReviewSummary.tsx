@@ -14,6 +14,9 @@ type ProgressItem = {
 };
 
 export type ReviewDisplaySummary = {
+  tutorReport: { summary: string; errors: { quote: string; correction: string; rule: string; category: string; certainty: string; asrArtifact: boolean; listenToCheck: boolean }[];
+    priorities: { pattern: string; explanation: string; practice: string[] }[]; retryTask: string; levelComment: string; offline: boolean } | null;
+  tutorAnnotations: { original: string; suggestion: string; explanation: string; listenToCheck?: boolean }[];
   band: string;
   cefrLevel: string;
   dimensions: { key: string; score: number; confidence: string; method: string }[];
@@ -234,6 +237,19 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     why: trimReportText(item.why, 140),
   })).filter(item => item.youSaid && item.better && item.why) : [];
   const rubric = toRecord(report.rubric);
+  const tutor = toRecord(report.tutor);
+  const tutorErrors = Array.isArray(tutor.errors) ? tutor.errors.map(toRecord).map(item => ({
+    quote: String(item.quote || ""), correction: String(item.correction || ""), rule: String(item.rule || ""),
+    category: String(item.category || ""), certainty: String(item.certainty || ""),
+    asrArtifact: item.asr_artifact === true, listenToCheck: item.listen_to_check === true,
+  })).filter(item => item.quote && item.correction) : [];
+  const tutorOffline = ["ollama", "lmstudio"].includes(String(reportInput.provider || ""));
+  const tutorReport = typeof tutor.summary === "string" && typeof tutor.retry_task === "string" &&
+    typeof tutor.level_comment === "string" && Array.isArray(tutor.priorities)
+    ? { summary: tutor.summary, errors: tutorErrors, priorities: tutor.priorities.map(toRecord).map(item => ({
+        pattern: String(item.pattern || ""), explanation: String(item.explanation || ""),
+        practice: Array.isArray(item.practice) ? item.practice.map(String) : [],
+      })), retryTask: tutor.retry_task, levelComment: tutor.level_comment, offline: tutorOffline } : null;
   const progressDelta = toRecord(report.progress_delta);
   const baseline = toRecord(payload.baseline_comparison);
   const payloadMetrics = toRecord(payload.metrics);
@@ -290,6 +306,9 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const hasAssessableScore = !notAssessable && scoreOverall !== null;
 
   return {
+    tutorReport,
+    tutorAnnotations: tutorReport ? tutorErrors.map(item => ({ original: item.quote, suggestion: item.correction,
+      explanation: tutorOffline ? "" : item.rule, listenToCheck: item.listenToCheck })) : [],
     eligibilityState,
     band: notAssessable ? "" : review.band || String(scores.band || ""),
     cefrLevel: hasAssessableScore && /^(A1|A2|B1|B2|C1|C2)$/.test(cefrLevel) ? cefrLevel : "",
@@ -654,8 +673,36 @@ export const ReviewSummary = ({
         {translate("review.coaching_tab")}
       </p>
       <h2 style={{ margin: 0, fontSize: "1.35rem", color: "var(--color-text)" }}>
-        {translate(summary.compactReport ? "review.compact_details_title" : "review.summary_title")}
+        {summary.tutorReport ? "Tutor" : translate(summary.compactReport ? "review.compact_details_title" : "review.summary_title")}
       </h2>
+      {summary.tutorReport && <div data-testid="review-tutor" style={{ display: "grid", gap: "0.875rem" }}>
+        <strong>{translate(summary.tutorReport.offline ? "tutor.mode_offline" : "tutor.mode_cloud")}</strong>
+        <p style={{ margin: 0 }}>{summary.tutorReport.summary}</p>
+        <section>
+          <h3>{translate("tutor.errors_title")}</h3>
+          {summary.tutorReport.errors.length === 0 ? <p>{translate("tutor.no_errors")}</p> :
+            <ol data-testid="review-tutor-errors" style={{ display: "grid", gap: "0.75rem", paddingInlineStart: "1.5rem" }}>
+              {summary.tutorReport.errors.map((item, index) => <li key={`${index}-${item.quote}`} data-testid={`review-tutor-error-${index}`}>
+                <q lang={summary.learningLanguage}>{item.quote}</q> → <span lang={summary.learningLanguage}>{item.correction}</span>
+                {!summary.tutorReport?.offline && <p style={{ margin: "0.25rem 0" }}><strong>{translate("tutor.rule_label")}:</strong> {item.rule}</p>}
+                {item.asrArtifact && <p style={{ margin: "0.25rem 0" }}>{translate("tutor.possible_asr")}</p>}
+                {item.listenToCheck && <p style={{ margin: "0.25rem 0" }}>{translate("tutor.listen_to_check")}</p>}
+              </li>)}
+            </ol>}
+        </section>
+        <section>
+          <h3>{translate("tutor.priorities_title")}</h3>
+          <ol style={{ display: "grid", gap: "0.75rem", paddingInlineStart: "1.5rem" }}>
+            {summary.tutorReport.priorities.map((item, index) => <li key={`${index}-${item.pattern}`}>
+              <strong>{item.pattern}</strong>{!summary.tutorReport?.offline && <> — {item.explanation}</>}
+              <ul>{item.practice.map((sentence, drillIndex) => <li key={drillIndex} lang={summary.learningLanguage}>{sentence}</li>)}</ul>
+            </li>)}
+          </ol>
+        </section>
+        <p style={{ margin: 0 }}><strong>{translate("tutor.retry_title")}:</strong> {summary.tutorReport.retryTask}</p>
+        <p style={{ margin: 0 }}><strong>{translate("tutor.level_title")}:</strong> {summary.tutorReport.levelComment}</p>
+      </div>}
+      {!summary.tutorReport && <>
       {summary.generalPracticeTips && (
         <p role="status" data-testid="review-general-practice-tips" style={{ margin: 0, color: "var(--color-warning)", fontWeight: 700 }}>
           {translate(summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null
@@ -773,6 +820,7 @@ export const ReviewSummary = ({
           {translate("review.next_attempt_instruction", { value: summary.nextAttemptInstruction })}
         </p>
       )}
+      </>}
       </>}
       <details open={!summary.compactReport} data-testid="review-supporting-details">
         <summary style={disclosureSummaryStyle}>{translate("review.compact_supporting_details")}</summary>
@@ -943,7 +991,7 @@ export const ReviewSummary = ({
               data-semantic-id="review-transcript"
             />
           </label>
-          <TranscriptFeedback transcript={summary.transcript} suggestions={summary.styleSuggestions} translate={translate} />
+          <TranscriptFeedback transcript={summary.transcript} suggestions={summary.tutorReport ? summary.tutorAnnotations : summary.styleSuggestions} translate={translate} />
           <details data-testid="review-raw-payload" data-semantic-id="review-raw-payload">
             <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--color-text)" }}>
               {translate("review.raw_payload")}

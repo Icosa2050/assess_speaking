@@ -30,19 +30,19 @@ def test_real_cloud_pipeline(tmp_path, mode):
         assert len(history['items']) == 1
         assert Path(job['report_path']).is_file()
         assert 'fixture-analysis' not in json.dumps(job)
-        generations = [c for c in calls if c['phase'] in ('rubric', 'coaching')]
-        if mode in ('disabled', 'auth', 'schema', 'unknown'):
+        generations = [c for c in calls if c['phase'] == 'tutor']
+        if mode in ('disabled', 'auth', 'schema', 'unknown', 'resume'):
             assert all(c['route'] == 'free' for c in generations)
-            assert not report['report'].get('rubric') or report['report']['scores']['llm'] is None
+            assert report['report'].get('tutor') is None
+            assert report['report']['scores']['llm'] is None
         else:
-            assert report['report'].get('rubric'), report['report'].get('warnings')
-            if mode != 'resume':
-                assert report['report'].get('coaching')
+            assert report['report'].get('tutor'), report['report'].get('warnings')
+            assert report['report'].get('coaching')
         if mode == 'paid-fallback':
-            assert [(c['phase'], c['route']) for c in generations] == [('rubric', 'free'), ('rubric', 'paid'), ('coaching', 'paid')]
+            assert [(c['phase'], c['route']) for c in generations] == [('tutor', 'free'), ('tutor', 'paid')]
             assert all(c.get('reserved_before_post') for c in generations if c['route'] == 'paid')
             spending = app.request('GET', '/v1/runtime/cloud')['spending']
-            assert spending['spent_usd'] == .02 and spending['reserved_usd'] == 0
+            assert spending['spent_usd'] == .01 and spending['reserved_usd'] == 0
         if mode == 'resume':
             old_path = Path(job['report_path'])
             old_timestamp = report['meta']['timestamp']
@@ -54,9 +54,9 @@ def test_real_cloud_pipeline(tmp_path, mode):
             final = json.loads((tmp_path / 'app/jobs' / (new['assessment_id'] + '.json')).read_text())['payload']
             assert final['report']['session_id'] == sid
             assert final['meta']['timestamp'] == old_timestamp
-            assert final['report'].get('coaching')
+            assert final['report'].get('tutor')
             after = app.dispatches()[len(before):]
-            assert [(c['phase'], c['route']) for c in after if c['phase'] != 'other'] == [('coaching', 'free')]
+            assert [(c['phase'], c['route']) for c in after if c['phase'] != 'other'] == [('tutor', 'free')]
             assert old_path.is_file()
             assert len(app.request('GET', '/v1/history')['items']) == 1
 

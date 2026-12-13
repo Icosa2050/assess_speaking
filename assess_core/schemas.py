@@ -356,6 +356,7 @@ class AssessmentReport:
     errors: list[str]
     rubric: dict[str, Any] | None = None
     coaching: dict[str, Any] | None = None
+    tutor: dict[str, Any] | None = None
     progress_delta: dict[str, Any] | None = None
     suggested_training: list[dict[str, Any]] | None = None
     timings_ms: dict[str, Any] | None = None
@@ -427,10 +428,16 @@ class AssessmentReport:
         if suggestions is not None and not isinstance(suggestions, list):
             raise SchemaValidationError("suggested_training: must be list when present")
         coaching = data.get("coaching")
+        tutor = data.get("tutor")
+        if tutor is not None and (not isinstance(tutor, dict) or not isinstance(tutor.get("errors"), list)):
+            raise SchemaValidationError("tutor: must contain an errors list when present")
         if coaching is not None:
             if not isinstance(coaching, dict):
                 raise SchemaValidationError("coaching: must be object when present")
-            if "fixes" in coaching:
+            if tutor is not None:
+                # The single-call Tutor payload was validated before it was saved.
+                pass
+            elif "fixes" in coaching:
                 CompactFeedback.from_dict(coaching)
             else:
                 CoachingSummary.from_dict(coaching)
@@ -455,6 +462,7 @@ class AssessmentReport:
             errors=[str(value) for value in data["errors"]],
             rubric=rubric_dict,
             coaching=coaching,
+            tutor=tutor,
             progress_delta=progress_delta,
             suggested_training=suggestions,
             timings_ms=timings_ms,

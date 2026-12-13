@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 import assess_speaking
 from app_core import diagnostics as startup_diagnostics
-from assess_core.schemas import CoachingSummary, RubricResult
+from assessment_runtime.tutor import TutorFeedback
 
 _original_assessment = assess_speaking.run_assessment
 
@@ -40,25 +40,16 @@ def fixture_assessment(audio, whisper_model, llm_model, **kwargs):
             "words": [{"text": token, "t0": i * step, "t1": (i + .8) * step} for i, token in enumerate(tokens)],
         }
 
-    rubric = RubricResult.from_dict({
-        **{key: 4 for key in ("fluency", "cohesion", "accuracy", "range", "overall", "topic_relevance_score")},
-        **{key: "Fixture feedback" for key in ("comments_fluency", "comments_cohesion", "comments_accuracy", "comments_range", "overall_comment")},
-        "on_topic": True, "language_ok": True,
-        "recurring_grammar_errors": [], "coherence_issues": [], "lexical_gaps": [],
-        "evidence_quotes": [transcript], "confidence": "medium",
-        "style_suggestions": [{
-            "original": "I visited a library" if language == "en" else "vorrei tornarci con un amico",
-            "suggestion": "I went to a library" if language == "en" else "mi piacerebbe tornarci con un amico",
-            "explanation": "Optional alternative; the original is grammatical." if language == "en" else "Alternativa facoltativa; la frase originale è grammaticalmente corretta.",
-        }],
-    })
-    coaching = CoachingSummary.from_dict({
-        "strengths": ["Fixture strength"], "top_3_priorities": ["Fixture detail", "Fixture ending", "Fixture structure"],
-        "next_focus": "Fixture next focus", "next_exercise": "Fixture next exercise", "coach_summary": "Fixture coaching",
-    })
+    tutor = TutorFeedback(
+        scores={key: 4 for key in ("fluency", "cohesion", "accuracy", "range", "overall", "topic_relevance_score")},
+        on_topic=True, language_ok=True, errors=[], summary="Fixture Tutor feedback",
+        priorities=[{"pattern": pattern, "explanation": "Practise with your own sentence.", "practice": [transcript]}
+                    for pattern in ("Detail", "Sequence")],
+        retry_task="Retell the answer with a clear closing sentence.",
+        level_comment="This connected answer approaches the B1 target.",
+    )
     with patch.object(assess_speaking, "transcribe", transcribe_fixture), \
-         patch.object(assess_speaking, "generate_rubric", return_value=(rubric, json.dumps(rubric.to_dict()))), \
-         patch.object(assess_speaking, "generate_coaching_summary", return_value=(coaching, "fixture")):
+         patch.object(assess_speaking, "generate_tutor", return_value=(tutor, json.dumps(tutor.to_dict()))):
         result = _original_assessment(audio, whisper_model, llm_model, **kwargs)
     report = result["report"]
     report["input"]["scoring_model_version"] = "journey-fixture-v1"

@@ -49,6 +49,11 @@ const GROQ_FEEDBACK_MODELS = [
   { id: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B", hint: "preview" },
 ] as const;
 
+const TUTOR_CLOUD_MODELS = [
+  { id: "google/gemini-3.8-flash", label: "Tutor · Gemini 3.8 Flash (about 1¢/session)" },
+  { id: "anthropic/claude-sonnet-5.5", label: "Tutor · Claude Sonnet 5.5 (about 3¢/session)" },
+] as const;
+
 const DEFAULT_OPENROUTER_HTTP_REFERER = "http://localhost:8503";
 const DEFAULT_OPENROUTER_APP_TITLE = "Vostavo";
 
@@ -273,7 +278,7 @@ export const RuntimeConnectionForm = ({
   const effectiveState: RuntimeConnectionFormState =
     localValidationMessage
       ? "save-failed"
-      : status === "testing" || status === "saving"
+      : status === "testing" || status === "saving" || isErrorState(status)
       ? status
       : isDirty
         ? "editing"
@@ -363,7 +368,7 @@ export const RuntimeConnectionForm = ({
         provider_choice: nextProviderChoice,
         label: keepAutoLabel ? nextLabel : current.label,
         model: currentProviderChanged ? nextDefaultModel : current.model,
-        base_url: (nextProviderChoice === "groq" || nextProviderChoice === "xai" || nextProviderChoice === "chatgpt" || keepAutoBaseUrl) ? providerDefaultBaseUrl(nextProviderChoice) : current.base_url,
+        base_url: (nextProviderChoice === "groq" || nextProviderChoice === "xai" || nextProviderChoice === "chatgpt" || (currentProviderChanged && LOCAL_PROVIDER_CHOICES.has(nextProviderChoice)) || keepAutoBaseUrl) ? providerDefaultBaseUrl(nextProviderChoice) : current.base_url,
         api_key:
           currentProviderChanged || (variant === "runtime-setup" && !nextProviderCanUseApiKey) ? "" : current.api_key,
       };
@@ -397,7 +402,7 @@ export const RuntimeConnectionForm = ({
               {translate("runtime_setup.section_provider")}
             </h2>
             <p style={{ margin: 0, lineHeight: 1.6, color: "var(--color-text-muted)" }}>
-              {translate("runtime_setup.local_first_intro")}
+              {translate("tutor.setup_intro")}
             </p>
           </>
         ) : null}
@@ -500,6 +505,13 @@ export const RuntimeConnectionForm = ({
                   {model.label} — {translate(`runtime_setup.groq_models.${model.hint}`)}
                 </option>
               ))}
+            </select>
+          ) : providerChoice === "openrouter" ? (
+            <select value={normalizedDraft.model} onChange={(event) => updateDraft({ model: event.target.value })}
+              style={inputStyle} {...semanticAttributes(SEMANTIC_IDS.runtimeConnection.model)}>
+              {!TUTOR_CLOUD_MODELS.some((model) => model.id === normalizedDraft.model) && normalizedDraft.model ?
+                <option value={normalizedDraft.model}>{normalizedDraft.model}</option> : null}
+              {TUTOR_CLOUD_MODELS.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
             </select>
           ) : (
             <input

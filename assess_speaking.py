@@ -51,7 +51,9 @@ from assessment_runtime.llm_client import (
     extract_json_object as _extract_json_object,
     generate_coaching_summary,
     generate_rubric,
+    generate_tutor,
 )
+from assessment_runtime.tutor import TutorFeedback, TUTOR_PROMPT_VERSION, recent_recurring_errors, tutor_prompt
 from assessment_runtime.lms import (
     build_canvas_submission_data,
     build_moodle_submission_data,
@@ -769,7 +771,7 @@ def _dry_run_assessment(
             "target_duration_sec": target_duration_sec,
             "prompt_version": PROMPT_VERSION,
             "rubric_prompt_version": RUBRIC_PROMPT_VERSION,
-            "coaching_prompt_version": COACHING_PROMPT_VERSION,
+            "coaching_prompt_version": TUTOR_PROMPT_VERSION,
             "feedback_claim_policy": FEEDBACK_CLAIM_POLICY,
             "transcription_basis": TRANSCRIPTION_BASIS,
             "transcription_caveat": TRANSCRIPTION_CAVEAT,
@@ -843,6 +845,7 @@ def run_assessment(
     stage_cache_dir: Path | None = None,
     cloud_asr: Callable[[], dict] | None = None,
     llm_connection_id: str = "",
+    history_path: Path | None = None,
 ) -> dict:
     settings = Settings.from_env()
     chosen_provider = _infer_provider(provider, llm_model, settings)
@@ -917,6 +920,8 @@ def run_assessment(
         routes = provenance.get()
         if routes is not None and saved.get("cloud_route") and (not routes or routes[-1] != saved["cloud_route"]):
             routes.append(saved["cloud_route"])
+        if name == "tutor":
+            return TutorFeedback(**saved["value"]), saved["raw"]
         cls = (RubricResult if name == "rubric" else
                CompactFeedback if "fixes" in saved["value"] else CoachingSummary)
         return cls.from_dict(saved["value"]), saved["raw"]
@@ -932,6 +937,7 @@ def run_assessment(
         warnings: list[str] = []
         errors: list[str] = []
         rubric_obj: RubricResult | None = None
+        tutor_obj: TutorFeedback | None = None
         coaching_obj = None
         llm_raw = ""
 
@@ -971,7 +977,7 @@ def run_assessment(
         asr_quality = transcript_quality(asr_result)
         transcript_uncertain = asr_quality["status"] == "uncertain"
         if transcript_uncertain:
-            warnings.extend(["transcript_uncertain", "llm_skipped_transcript_uncertain"])
+            warnings.append("transcript_uncertain")
         detected_language = str(asr_result.get("detected_language") or chosen_language)
         language_probability = _language_probability(asr_result.get("language_probability"))
         asr_language_pass = _language_codes_match(detected_language, chosen_language)
@@ -982,49 +988,37 @@ def run_assessment(
         )
         if hard_language_mismatch:
             warnings.extend(["language_mismatch", "llm_skipped_language_mismatch"])
-            errors.append(
-                f"Detected language '{detected_language}' does not match expected '{chosen_language}'."
-            )
+            errors.append(f"Detected language '{detected_language}' does not match expected '{chosen_language}'.")
             timings_ms["llm"] = 0.0
         else:
             if not asr_language_pass:
                 warnings.append("language_detection_uncertain")
-            if transcript_uncertain:
-                timings_ms["llm"] = 0.0
-            elif metrics["word_count"] < chosen_min_words:
+            if metrics["word_count"] < chosen_min_words:
                 warnings.append("llm_skipped_low_word_count")
                 timings_ms["llm"] = 0.0
             else:
                 _emit_status("scoring_rubric")
-                prompt = rubric_prompt(
-                    transcript,
-                    metrics,
-                    theme,
-                    expected_language=chosen_language,
-                    feedback_language=chosen_feedback_language,
+                prompt = tutor_prompt(
+                    transcript, language=chosen_language, feedback_language=chosen_feedback_language,
+                    target_cefr=target_cefr, theme=theme,
+                    recent_errors=recent_recurring_errors(history_path, speaker_id=chosen_speaker_id,
+                                                          language=chosen_language),
                 )
                 stage_start = time.perf_counter()
                 try:
-                    rubric_obj, llm_raw = cached_generation("rubric", prompt, lambda: generate_rubric(
-                        provider=chosen_provider,
-                        model=chosen_model,
-                        prompt=prompt,
+                    tutor_obj, llm_raw = cached_generation("tutor", prompt, lambda: generate_tutor(
+                        provider=chosen_provider, model=chosen_model, prompt=prompt,
+                        transcript=transcript, asr_words=asr_result["words"],
                         timeout_sec=chosen_llm_timeout,
                         openrouter_api_key=os.getenv("OPENROUTER_API_KEY"),
-                        base_url=chosen_llm_base_url,
-                        api_key=chosen_llm_api_key,
+                        base_url=chosen_llm_base_url, api_key=chosen_llm_api_key,
                         openrouter_http_referer=os.getenv("OPENROUTER_HTTP_REFERER"),
                         openrouter_app_title=os.getenv("OPENROUTER_APP_TITLE"),
                         max_validation_retries=1,
-                        transcript=transcript,
-                        asr_words=asr_result["words"],
                     ))
-                except LLMTranscriptUncertaintyError as exc:
-                    transcript_uncertain = True
-                    warnings.extend(["transcript_uncertain", "llm_invalid_schema"])
-                    asr_quality.update(status="uncertain", trigger="quoted_asr_evidence_uncertain")
-                    errors.append(str(exc))
-                    llm_raw = json.dumps({"error": "quoted_asr_evidence_uncertain", "detail": str(exc)})
+                    rubric_obj = tutor_obj.to_rubric()
+                    coaching_obj = tutor_obj.to_coaching(
+                        feedback_language=chosen_feedback_language, practice_language=chosen_language)
                 except LLMSchemaError as exc:
                     warnings.append("llm_invalid_schema")
                     errors.append(str(exc))
@@ -1048,56 +1042,12 @@ def run_assessment(
         if rubric_obj is not None and rubric_obj.language_ok is False:
             language_pass = False
         checks = compute_checks(
-            metrics=metrics,
-            rubric=rubric_obj,
-            target_duration_sec=target_duration_sec,
-            min_word_count=chosen_min_words,
-            duration_pass_ratio=settings.duration_pass_ratio,
+            metrics=metrics, rubric=rubric_obj, target_duration_sec=target_duration_sec,
+            min_word_count=chosen_min_words, duration_pass_ratio=settings.duration_pass_ratio,
             language_pass=language_pass,
         )
         checks["language_detection_confident"] = language_detection_confident
-
-        if rubric_obj is not None and language_detection_confident and chosen_language in PRACTICE_LANGUAGES:
-            _emit_status("generating_coaching")
-            coaching_prompt_text = coaching_prompt(
-                metrics=metrics,
-                rubric=rubric_obj.to_dict(),
-                theme=theme,
-                target_duration_sec=target_duration_sec,
-                expected_language=chosen_language,
-                feedback_language=chosen_feedback_language,
-                checks=checks,
-                transcript=transcript,
-            )
-            stage_start = time.perf_counter()
-            try:
-                coaching_obj, _coaching_raw = cached_generation("coaching", coaching_prompt_text, lambda: generate_coaching_summary(
-                    provider=chosen_provider,
-                    model=chosen_model,
-                    prompt=coaching_prompt_text,
-                    timeout_sec=chosen_llm_timeout,
-                    openrouter_api_key=os.getenv("OPENROUTER_API_KEY"),
-                    base_url=chosen_llm_base_url,
-                    api_key=chosen_llm_api_key,
-                    openrouter_http_referer=os.getenv("OPENROUTER_HTTP_REFERER"),
-                    openrouter_app_title=os.getenv("OPENROUTER_APP_TITLE"),
-                    max_validation_retries=1,
-                    target_duration_sec=target_duration_sec,
-                    rubric=rubric_obj.to_dict(),
-                    transcript=transcript,
-                    feedback_language=chosen_feedback_language,
-                    practice_language=chosen_language,
-                ))
-            except LLMClientError as exc:
-                warnings.append("coaching_unavailable")
-                errors.append(str(exc))
-                coaching_obj = None
-            timings_ms["coaching"] = _elapsed_ms(stage_start)
-        else:
-            if rubric_obj is not None and language_detection_confident and chosen_language not in PRACTICE_LANGUAGES:
-                warnings.append("coaching_unavailable")
-                errors.append(f"compact coaching is unavailable for practice language {chosen_language}")
-            timings_ms["coaching"] = 0.0
+        timings_ms["coaching"] = 0.0
 
         _emit_status("finalizing_report")
         det_score = deterministic_score(metrics)
@@ -1170,7 +1120,7 @@ def run_assessment(
                 "target_duration_sec": target_duration_sec,
                 "prompt_version": PROMPT_VERSION,
                 "rubric_prompt_version": RUBRIC_PROMPT_VERSION,
-                "coaching_prompt_version": COACHING_PROMPT_VERSION,
+                "coaching_prompt_version": TUTOR_PROMPT_VERSION,
             "feedback_claim_policy": FEEDBACK_CLAIM_POLICY,
                 "transcription_basis": TRANSCRIPTION_BASIS,
                 "transcription_caveat": TRANSCRIPTION_CAVEAT,
@@ -1194,6 +1144,7 @@ def run_assessment(
             "errors": errors,
             "rubric": rubric_obj.to_dict() if rubric_obj else None,
             "coaching": coaching_obj.to_dict() if hasattr(coaching_obj, "to_dict") else coaching_obj,
+            "tutor": tutor_obj.to_dict() if tutor_obj else None,
             "timings_ms": timings_ms,
         }
 

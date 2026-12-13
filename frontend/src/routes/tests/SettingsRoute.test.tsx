@@ -212,7 +212,7 @@ describe("Settings route", () => {
     fireEvent.click(screen.getByTestId("settings.open_setup"));
     expect(screen.queryByTestId("runtime_connection.provider")).not.toBeInTheDocument();
     await act(async () => pending.resolve(runtimeSettings()));
-    expect(await screen.findByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
+    expect(await screen.findByTestId("runtime_connection.provider")).toHaveValue("openrouter");
     await waitFor(() => expect(screen.getByRole("heading", { name: "Set up a provider" })).toHaveFocus());
   });
 
@@ -298,7 +298,7 @@ describe("Settings route", () => {
     mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections: [], active_connection_id: ""}));
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     fireEvent.click(await screen.findByTestId("settings.open_setup"));
-    expect(await screen.findByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
+    expect(await screen.findByTestId("runtime_connection.provider")).toHaveValue("openrouter");
     fireEvent.click(screen.getByTestId("runtime_setup.back_home"));
     expect(await screen.findByTestId("settings.open_setup")).toBeVisible();
     expect(screen.queryByTestId("runtime_connection.provider")).not.toBeInTheDocument();
@@ -456,7 +456,7 @@ describe("Settings route", () => {
     mockedPutRuntimeSettings.mockResolvedValue(saved);
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     fireEvent.click((await screen.findAllByTestId("settings.connection_row_edit"))[1]);
-    fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "different-model" } });
+    fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "google/gemini-3.8-flash" } });
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
       last_test_status: "", last_tested_at: "",

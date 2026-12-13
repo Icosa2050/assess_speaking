@@ -851,7 +851,7 @@ describe("Home and Runtime Setup routes", () => {
     });
 
     expect(await screen.findByTestId("runtime_setup.setup_guide")).toBeVisible();
-    expect(screen.getByTestId("runtime_setup.local_path")).toHaveTextContent("Recommended local path");
+    expect(screen.getByTestId("runtime_setup.local_path")).toHaveTextContent("Your current setup");
     expect(screen.getByRole("heading", { name: "Setup Guide" })).toBeVisible();
     expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition")).toHaveTextContent(
       "Speech recognition",
@@ -861,13 +861,9 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Start a session" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
-    expect(await screen.findByText("Ollama is running.")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Get Ollama" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Get LM Studio" })).not.toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Download recommended Ollama model" })).toBeVisible();
-    expect(screen.getByTestId("runtime_setup.tutor_app")).not.toHaveTextContent("Terminal");
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
-    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
+    expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("google/gemini-3.8-flash");
   });
 
   it("does not call cloud transcription ready without its selected Groq account", async () => {
@@ -1312,9 +1308,10 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
     const providerField = screen.getByTestId("runtime_connection.provider");
     expect(within(providerField).getByRole("option", { name: "Ollama local" })).toBeInTheDocument();
-    expect(within(providerField).queryByRole("option", { name: "LM Studio local" })).not.toBeInTheDocument();
-    expect(within(providerField).queryByRole("option", { name: "OpenRouter" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show cloud and advanced providers" })).toBeVisible();
+    expect(within(providerField).getByRole("option", { name: "LM Studio local" })).toBeInTheDocument();
+    expect(within(providerField).getByRole("option", { name: "OpenRouter" })).toBeInTheDocument();
+    expect(providerField).toHaveValue("openrouter");
+    fireEvent.change(providerField, { target: { value: "ollama_local" } });
     const otherRoutes = screen.getByText("Choose another route: cloud or expert setup").closest("details");
     expect(otherRoutes).not.toHaveAttribute("open");
     expect(screen.queryByRole("region", { name: "Cloud services" })).not.toBeInTheDocument();
@@ -1378,7 +1375,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
   });
 
-  it("keeps cloud providers behind the advanced toggle on runtime setup", async () => {
+  it("offers cloud Tutor and offline providers on runtime setup", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: false,
       provider: "",
@@ -1400,10 +1397,7 @@ describe("Home and Runtime Setup routes", () => {
     });
 
     const providerField = await screen.findByTestId("runtime_connection.provider");
-    expect(within(providerField).queryByRole("option", { name: "OpenRouter" })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Show cloud and advanced providers" }));
-
+    expect(providerField).toHaveValue("openrouter");
     expect(within(providerField).getByRole("option", { name: "LM Studio local" })).toBeInTheDocument();
     expect(within(providerField).getByRole("option", { name: "OpenRouter" })).toBeInTheDocument();
     expect(within(providerField).getByRole("option", { name: "Generic OpenAI-compatible" })).toBeInTheDocument();
@@ -1749,10 +1743,6 @@ describe("Home and Runtime Setup routes", () => {
     });
 
     expect(await screen.findByTestId("runtime_connection.form")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Show cloud and advanced providers" }));
-    fireEvent.change(screen.getByTestId("runtime_connection.provider"), {
-      target: { value: "openrouter" },
-    });
     fireEvent.change(screen.getByLabelText("OpenRouter HTTP-Referer"), {
       target: { value: "test-referer" },
     });
@@ -1787,6 +1777,8 @@ describe("Home and Runtime Setup routes", () => {
 
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
     const plain = "Ollama is not running. Open the Ollama app, then try again.";
+
+    fireEvent.change(await screen.findByTestId("runtime_connection.provider"), { target: { value: "ollama_local" } });
 
     fireEvent.click(await screen.findByTestId("runtime_setup.detect_local_models"));
     const detection = await screen.findByTestId("runtime_connection.detected_models_status");
@@ -1831,6 +1823,7 @@ describe("Home and Runtime Setup routes", () => {
       });
     });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    fireEvent.change(await screen.findByTestId("runtime_connection.provider"), { target: { value: "ollama_local" } });
     fireEvent.click(await screen.findByTestId("runtime_setup.detect_local_models"));
     const detection = await screen.findByTestId("runtime_connection.detected_models_status");
     await waitFor(() => expect(detection).toHaveAttribute("role", "alert"));
@@ -1887,10 +1880,10 @@ describe("Home and Runtime Setup routes", () => {
       tested_at: "", content_preview: "",
     });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await act(async () => finishSettings(savedSettings));
     await screen.findByRole("button", { name: "Download recommended Ollama model" });
     await waitFor(() => expect(mockedPostRuntimeSettingsTestConnection.mock.calls.some(([request]) => request.discover_only)).toBe(true));
     expect(await screen.findByText("Ollama is running.")).toBeVisible();
-    await act(async () => finishSettings(savedSettings));
     expect(await screen.findByRole("combobox", { name: "Detected local models" })).toBeVisible();
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("qwen3.5:4b");
     await waitFor(() => expect(screen.getByTestId("runtime_connection.base_url")).toHaveValue("http://127.0.0.1:11555/v1"));
@@ -1945,7 +1938,7 @@ describe("Home and Runtime Setup routes", () => {
     });
 
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
-    fireEvent.click(await screen.findByRole("button", { name: "Show cloud and advanced providers" }));
+    await screen.findByTestId("runtime_connection.provider");
     fireEvent.change(screen.getByTestId("runtime_connection.provider"), { target: { value: "lmstudio_local" } });
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("");
 

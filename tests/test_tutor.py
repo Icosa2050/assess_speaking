@@ -1,0 +1,129 @@
+"""The single-call Tutor contract and its assessment integration."""
+
+import json
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+import assess_speaking
+from assess_core.schemas import SchemaValidationError
+from assessment_runtime import llm_client
+from assessment_runtime.tutor import TutorFeedback, recent_recurring_errors, tutor_prompt
+
+
+TRANSCRIPT = "Last summer I go to Brighton. There was many people. My sister buyed cake. We was happy."
+
+
+def payload() -> dict:
+    return {
+        "scores": {"fluency": 4, "cohesion": 4, "accuracy": 2, "range": 3, "overall": 3, "topic_relevance_score": 5},
+        "on_topic": True, "language_ok": True,
+        "errors": [
+            {"quote": quote, "correction": correction, "rule": rule, "category": category,
+             "certainty": "sure", "asr_artifact": False}
+            for quote, correction, rule, category in (
+                ("I go", "I went", "A finished past trip takes the simple past.", "tense_aspect"),
+                ("There was many people", "There were many people", "Existential be agrees with plural people.", "number_agreement"),
+                ("buyed cake", "bought cake", "Buy has the irregular past form bought.", "verb_form"),
+                ("We was happy.", "We were happy", "We takes were in the past.", "verb_form"),
+            )
+        ],
+        "summary": "The trip has a clear sequence. Past tense and agreement need practice.",
+        "priorities": [
+            {"pattern": "Past forms", "explanation": "Retell the trip in the past.", "practice": ["Last summer I went to Brighton."]},
+            {"pattern": "Agreement", "explanation": "Match the verb to the plural subject.", "practice": ["There were many people."]},
+        ],
+        "retry_task": "Retell your Brighton trip for 90 seconds using went, bought, and were.",
+        "level_comment": "At B1, a connected trip story is expected. Make past forms more reliable.",
+    }
+
+
+def test_tutor_keeps_every_error_and_repairs_final_period():
+    result = TutorFeedback.from_dict(payload(), TRANSCRIPT)
+    assert len(result.errors) == 4
+    assert result.errors[-1]["correction"] == "We were happy."
+    assert result.to_rubric().overall == 3
+
+
+def test_low_confidence_quote_is_flagged_instead_of_rejected():
+    words = [{"text": word, "probability": 0.49 if word == "was" else 0.99}
+             for word in TRANSCRIPT.split()]
+    result = TutorFeedback.from_dict(payload(), TRANSCRIPT, words)
+    assert len(result.errors) == 4
+    assert result.errors[-1]["listen_to_check"] is True
+    assert result.errors[-1]["certainty"] == "possible_asr_artifact"
+    assert result.errors[0]["listen_to_check"] is False
+
+
+def test_quote_must_be_in_transcript():
+    value = payload()
+    value["errors"][0]["quote"] = "I goed"
+    with pytest.raises(SchemaValidationError, match="not in the transcript"):
+        TutorFeedback.from_dict(value, TRANSCRIPT)
+
+
+def test_recent_errors_include_saved_legacy_rubric_examples(tmp_path):
+    report_path = tmp_path / "prior.json"
+    report_path.write_text(json.dumps({"report": {"rubric": {"recurring_grammar_errors": [
+        {"category": "preposition_choice", "explanation": "old model rule", "examples": ["a Spagna"]},
+    ]}}}), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text("speaker_id,learning_language,report_path\nlearner,it,prior.json\n", encoding="utf-8")
+    assert recent_recurring_errors(history, speaker_id="learner", language="it") == ["preposition_choice: a Spagna"]
+
+
+def test_cloud_tutor_uses_one_validated_completion_without_grammar_regexes():
+    with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(payload())) as complete:
+        result, _ = llm_client.generate_tutor("openrouter", "google/gemini-3.8-flash", "prompt",
+                                               transcript=TRANSCRIPT, asr_words=None)
+    assert len(result.errors) == 4
+    complete.assert_called_once()
+    assert complete.call_args.kwargs["extra_payload"] == {"max_tokens": 8192}
+
+
+def test_truncated_cloud_tutor_retries_the_same_single_stage_response():
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=[
+        llm_client.LLMClientError("Chat completion was truncated before a final answer"),
+        json.dumps(payload()),
+    ]) as complete:
+        result, _ = llm_client.generate_tutor("openrouter", "google/gemini-3.8-flash", "prompt",
+                                               transcript=TRANSCRIPT)
+    assert len(result.errors) == 4
+    assert complete.call_count == 2
+
+
+def test_tutor_budget_reaches_cloud_transport():
+    from assessment_runtime.cloud_transport import completion
+    messages = []
+    token = completion.set(lambda message: (messages.append(message) or {"text": json.dumps(payload())}))
+    try:
+        llm_client.generate_tutor("openrouter", "google/gemini-3.8-flash", "prompt", transcript=TRANSCRIPT)
+    finally:
+        completion.reset(token)
+    assert len(messages) == 1
+    assert messages[0]["max_output_tokens"] == 8192
+    assert messages[0]["json_object"] is True
+
+
+def test_runtime_sends_level_and_topic_and_makes_one_tutor_call():
+    value = TutorFeedback.from_dict(payload(), TRANSCRIPT)
+    words = [{"t0": i * 1.0, "t1": (i + 1) * 1.0, "text": word, "probability": 0.99}
+             for i, word in enumerate(TRANSCRIPT.split())]
+    asr = {"text": TRANSCRIPT, "words": words, "detected_language": "en", "language_probability": 0.99,
+           "compute_type_used": "default", "compute_fallback_used": False}
+    with mock.patch.object(assess_speaking, "transcribe", return_value=asr), \
+         mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 90.0, "pauses": []}), \
+         mock.patch.object(assess_speaking, "generate_tutor", return_value=(value, json.dumps(payload()))) as call, \
+         mock.patch.object(assess_speaking, "generate_rubric") as old_rubric, \
+         mock.patch.object(assess_speaking, "generate_coaching_summary") as old_coaching:
+        report = assess_speaking.run_assessment(Path("synthetic.wav"), provider="openrouter",
+            llm_model="google/gemini-3.8-flash", expected_language="en", feedback_language="en",
+            target_cefr="B1", theme="A trip abroad", min_word_count=1)["report"]
+    call.assert_called_once()
+    assert "Target CEFR: B1" in call.call_args.kwargs["prompt"]
+    assert "A trip abroad" in call.call_args.kwargs["prompt"]
+    old_rubric.assert_not_called()
+    old_coaching.assert_not_called()
+    assert len(report["tutor"]["errors"]) == 4
+    assert report["scores"]["llm"] is not None

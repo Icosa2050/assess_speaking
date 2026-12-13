@@ -267,6 +267,7 @@ export const SpeakRoute = () => {
   const [uploadUnconfirmed, setUploadUnconfirmed] = useState(false);
   const [cancelError, setCancelError] = useState("");
   const [retryError, setRetryError] = useState("");
+  const [cloudConsentPending, setCloudConsentPending] = useState(false);
   const [retryResponseUnknown, setRetryResponseUnknown] = useState(false);
   const [pollError, setPollError] = useState("");
   const uploadController = useRef<AbortController | null>(null);
@@ -700,10 +701,19 @@ export const SpeakRoute = () => {
         ? translate("speak.wait_media_selected")
         : "";
 
-  const handleSubmit = async (resumeAssessmentId?: string) => {
+  const handleSubmit = async (resumeAssessmentId?: string, consentConfirmed = false) => {
     if (draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
       return;
     }
+    const cloudFeedback = !["ollama", "ollama_local", "lmstudio", "lmstudio_local"].includes(String(runtime?.provider || "").toLowerCase());
+    const consentKey = `vostavo.tutor.cloud-consent.v1:${runtime?.provider || ""}:${runtime?.model || ""}`;
+    let rememberedConsent = false;
+    try { rememberedConsent = window.localStorage.getItem(consentKey) === "yes"; } catch { /* private storage may be unavailable */ }
+    if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
+      setCloudConsentPending(true);
+      return;
+    }
+    setCloudConsentPending(false);
 
     let uploadAttempted = false;
     let uploadPhaseStarted = false;
@@ -1005,6 +1015,7 @@ export const SpeakRoute = () => {
         theme: draft.themeLabel,
         target_duration_sec: draft.durationSec,
         target_cefr: draft.cefrLevel,
+        cloud_feedback_consent: cloudFeedback,
         prompt_id: draft.promptId,
         prompt_text: draft.promptText,
         retry_of_session_id: draft.retryOfSessionId,
@@ -1338,6 +1349,23 @@ export const SpeakRoute = () => {
               </StatusBanner>
             </div>
           ) : null}
+          {cloudConsentPending && (
+            <Card as="section" data-testid="speak-cloud-tutor-consent" style={{ display: "grid", gap: "0.75rem" }}>
+              <h2 style={{ margin: 0 }}>{translate("tutor.consent_title")}</h2>
+              <p style={{ margin: 0 }}>
+                {translate("tutor.consent_body", { provider: runtime?.model?.startsWith("anthropic/") ? "Anthropic (Claude Sonnet)" : "Google (Gemini)" })}
+              </p>
+              <p style={{ margin: 0 }}>{translate(sharingQuery.data?.audio?.provider === "groq" ? "tutor.consent_audio_groq" : "tutor.consent_audio_local")}</p>
+              <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+                <Button variant="primary" onClick={() => {
+                  const key = `vostavo.tutor.cloud-consent.v1:${runtime?.provider || ""}:${runtime?.model || ""}`;
+                  try { window.localStorage.setItem(key, "yes"); } catch { /* consent still applies to this submission */ }
+                  void handleSubmit(undefined, true);
+                }}>{translate("tutor.consent_confirm")}</Button>
+                <Button onClick={() => setCloudConsentPending(false)}>{translate("tutor.consent_cancel")}</Button>
+              </div>
+            </Card>
+          )}
           <AssessmentStatusPanel
             assessmentStatus={lifecycleState === "queued" || lifecycleState === "running" ? assessmentStatusQuery.data : undefined}
             contextDisabled={isSubmitting || localSaveState === "saving"}

@@ -54,10 +54,13 @@ def install_transport(root):
         elif path.endswith('/chat/completions') or path.endswith('/responses'):
             body = json.loads(request.content)
             schema = body.get('response_format', {}).get('json_schema', body.get('text', {}).get('format', {}))
-            phase = 'coaching' if 'coaching' in schema.get('name', '').lower() else 'rubric'
+            if "Assess this learner's ASR transcript in ONE response." in json.dumps(body):
+                phase = 'tutor'
+            else:
+                phase = 'coaching' if 'coaching' in schema.get('name', '').lower() else 'rubric'
         route = 'paid' if body and body.get('model') == 'vendor/paid' else 'free'
         entry = {'phase': phase, 'route': route, 'path': path, 'pid': os.getpid()}
-        if route == 'paid' and phase in ('rubric', 'coaching'):
+        if route == 'paid' and phase in ('rubric', 'coaching', 'tutor'):
             assert SpendingLedger(root / 'app').summary()['reserved_usd'] > 0
             entry['reserved_before_post'] = True
         with (root / 'dispatch.jsonl').open('a') as log:
@@ -78,7 +81,7 @@ def install_transport(root):
             words = case['text'].split()
             return httpx.Response(200, json={'text': case['text'], 'language': 'english' if case['language'] == 'en' else 'italian', 'words': [{'word': word, 'start': i * .35, 'end': i * .35 + .3} for i, word in enumerate(words)]})
         mode = scenario['mode']
-        if phase in ('rubric', 'coaching'):
+        if phase in ('rubric', 'coaching', 'tutor'):
             if mode in ('paid-fallback', 'disabled') and route == 'free':
                 return httpx.Response(429, json={'error': 'fixture quota'})
             if mode == 'auth':
@@ -96,11 +99,24 @@ def install_transport(root):
                 raise httpx.ReadTimeout('Fixture ambiguous paid outcome')
             if mode == 'unknown':
                 raise httpx.ReadTimeout('Fixture ambiguous outcome')
-            if mode == 'resume' and phase == 'coaching':
+            if mode == 'resume' and phase == 'tutor':
                 return httpx.Response(503, json={'error': 'fixture interruption'})
             from tests.test_generation_validation import rubric_payload
             value = rubric_payload()
-            if phase == 'coaching':
+            if phase == 'tutor':
+                language = scenario.get('language', 'en')
+                value = {
+                    'scores': {key: 4 for key in ('fluency', 'cohesion', 'accuracy', 'range', 'overall', 'topic_relevance_score')},
+                    'on_topic': True, 'language_ok': True, 'errors': [],
+                    'summary': 'A connected answer.' if language == 'en' else 'Una risposta chiara.',
+                    'priorities': [
+                        {'pattern': 'Sequence', 'explanation': 'Link the events.', 'practice': ['First I travelled; then I arrived.']},
+                        {'pattern': 'Detail', 'explanation': 'Add a concrete detail.', 'practice': ['I describe one place.']},
+                    ],
+                    'retry_task': 'Retell the trip in 90 seconds with two clear details.',
+                    'level_comment': 'At B1, keep the story connected.',
+                }
+            elif phase == 'coaching':
                 language = scenario.get('language', 'en')
                 value = {
                     'summary': 'Your response stays on topic.' if language == 'en' else 'La risposta resta in tema.',

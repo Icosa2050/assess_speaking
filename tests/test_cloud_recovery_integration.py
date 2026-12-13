@@ -42,8 +42,8 @@ def test_published_reply_survives_process_loss_and_resume(tmp_path, loss):
         resumed = app.request('POST', f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-recover'})
         final = app.wait(resumed['assessment_id'])
         assert final['status'] == 'completed'
-        generations = [c for c in app.dispatches() if c['phase'] in ('asr', 'rubric', 'coaching')]
-        assert [c['phase'] for c in generations] == ['asr', 'rubric', 'coaching']
+        generations = [c for c in app.dispatches() if c['phase'] in ('asr', 'tutor')]
+        assert [c['phase'] for c in generations] == ['asr', 'tutor']
         assert final['payload']['report']['rubric']
         routes = final['payload']['report']['input']['cloud_routes']
         assert any(c.get('cache_reused') for c in routes)
@@ -66,7 +66,7 @@ def test_unknown_paid_result_survives_restart_and_budget_blocks_post(tmp_path):
         app.start()
         restarted = app.request('GET', '/v1/runtime/cloud')
         assert restarted['spending']['reserved_usd'] == reserved
-        assert len([c for c in app.dispatches() if c['phase'] == 'rubric']) == 1
+        assert len([c for c in app.dispatches() if c['phase'] == 'tutor']) == 1
         settings = restarted['settings']
         settings['monthly_budget_usd'] = max(.01, reserved)
         app.request('PUT', '/v1/runtime/cloud', json=settings)
@@ -74,16 +74,16 @@ def test_unknown_paid_result_survives_restart_and_budget_blocks_post(tmp_path):
         final = app.wait(resumed['assessment_id'])
         assert final['status'] == 'completed'
         assert final['payload']['report']['scores']['llm'] is None
-        assert len([c for c in app.dispatches() if c['phase'] == 'rubric']) == 1
+        assert len([c for c in app.dispatches() if c['phase'] == 'tutor']) == 1
         reservation = restarted['spending']['unresolved_requests'][0]
         # Budget-only policy permits a sequential user retry while the old outcome is unknown.
         settings['monthly_budget_usd'] = 5
         app.request('PUT', '/v1/runtime/cloud', json=settings)
         retry = app.request('POST', f'/v1/assessments/{resumed["assessment_id"]}/resume', json={'request_id': 'fixture-confirmed-retry'})
         assert app.wait(retry['assessment_id'])['payload']['report']['rubric']
-        assert len([c for c in app.dispatches() if c['phase'] == 'rubric']) == 2
+        assert len([c for c in app.dispatches() if c['phase'] == 'tutor']) == 2
         pending = app.request('GET', '/v1/runtime/cloud')['spending']
-        assert pending['reserved_usd'] == reserved and pending['spent_usd'] == .02
+        assert pending['reserved_usd'] == reserved and pending['spent_usd'] == .01
         settled = app.request('POST', f'/v1/runtime/cloud/spending/{reservation}/reconcile', json={'actual_cost_usd': 0, 'provider_cost_confirmed': True})
         assert settled['spending']['reserved_usd'] == 0
         ledger = json.loads((tmp_path/'app/cloud-spending.json').read_text())

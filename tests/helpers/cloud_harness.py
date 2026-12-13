@@ -93,7 +93,7 @@ class Backend:
         prepare(self.root / 'audio')
         path = self.root / f'audio/{language}/B1/travel_story.wav'
         upload = self.request('POST', '/v1/uploads', files={'file': ('sample.wav', path.read_bytes(), 'audio/wav')})
-        body = {'request_id': 'fixture-stable-submit', 'audio_id': upload['audio_id'], 'whisper': 'tiny', 'provider': 'chatgpt' if chatgpt else 'openrouter', 'llm_model': 'fixture-chatgpt-model' if chatgpt else 'vendor/paid' if paid else 'vendor/free:free', 'expected_language': language, 'feedback_language': language, 'speaker_id': 'fixture', 'task_family': 'narration', 'theme': 'Travel', 'target_duration_sec': 90}
+        body = {'request_id': 'fixture-stable-submit', 'audio_id': upload['audio_id'], 'whisper': 'tiny', 'provider': 'chatgpt' if chatgpt else 'openrouter', 'llm_model': 'fixture-chatgpt-model' if chatgpt else 'vendor/paid' if paid else 'vendor/free:free', 'expected_language': language, 'feedback_language': language, 'speaker_id': 'fixture', 'task_family': 'narration', 'theme': 'Travel', 'target_duration_sec': 90, 'cloud_feedback_consent': True}
         first = self.request('POST', '/v1/assessments', json=body)
         # Simulate losing the first accepted HTTP response: repeat the same API request.
         second = self.request('POST', '/v1/assessments', json=body)

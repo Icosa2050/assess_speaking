@@ -19,6 +19,26 @@
     "settings": "Impostazioni",
     "reload_page": "Ricarica questa pagina per continuare"
   },
+  "tutor": {
+    "setup_intro": "Il Tutor cloud usa il modello OpenRouter selezionato dopo il tuo consenso all'invio della trascrizione. Scegli Ollama locale per correzioni offline senza regole scritte dal modello.",
+    "consent_title": "Tutor cloud: conferma la condivisione",
+    "consent_body": "La trascrizione automatica, il compito/argomento, il livello QCER desiderato e gli errori ricorrenti recenti saranno inviati tramite OpenRouter a {provider} per il feedback del Tutor. Potrebbero esserci costi.",
+    "consent_audio_local": "La registrazione e l’audio restano su questo dispositivo. La trascrizione avviene localmente.",
+    "consent_audio_groq": "L’audio sarà inviato anche a Groq per la trascrizione cloud, secondo le impostazioni vocali selezionate.",
+    "consent_confirm": "Acconsento e ricevo il feedback",
+    "consent_cancel": "Non ora",
+    "mode_cloud": "Tutor cloud",
+    "mode_offline": "Correzioni offline · qwen3.5:4b (regole nascoste)",
+    "errors_title": "Tutte le correzioni",
+    "correction_label": "Correzione",
+    "rule_label": "Regola",
+    "possible_asr": "Possibile errore ASR",
+    "listen_to_check": "Incerto: ascolta per verificare",
+    "priorities_title": "Priorità di pratica",
+    "retry_title": "Compito di ripetizione",
+    "level_title": "Commento QCER",
+    "no_errors": "Nessun errore trovato in questa trascrizione."
+  },
   "shell": {
     "helper_unreachable_title": "Impossibile raggiungere l'assistente locale",
     "helper_unreachable_body": "L'assistente di Vostavo su questo Mac non risponde, quindi configurazione, esercizi e risultati salvati non possono essere caricati. Se hai chiuso Vostavo o la sua finestra del Terminale, riavvialo e scegli «Riprova».",

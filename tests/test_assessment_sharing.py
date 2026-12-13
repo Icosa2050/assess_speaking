@@ -12,7 +12,7 @@ from app_backend.cloud_runtime import CloudRuntime
 from app_backend.config import build_backend_runtime_config
 from app_backend.contracts import AssessmentCreateResponse, JobStatus
 from app_backend.sharing import assessment_route
-from app_core.cloud_policy import CloudSettings
+from app_core.cloud_policy import CloudSettings, write_settings
 from app_core.preference_lock import PREFERENCES_LOCK
 from app_core.state import AppPreferences, ProviderConnection
 from app_core.runtime_connections import serialize_connections
@@ -51,6 +51,38 @@ def test_fingerprint_tracks_routes_but_not_authentication_or_model_catalog_refre
     assert assessment_route(current,settings,{})['fingerprint']==before['fingerprint']
     settings.paid_fallback_enabled=False
     assert assessment_route(current,settings,{})['fingerprint']!=before['fingerprint']
+
+
+def test_tutor_models_keep_audio_local_even_when_groq_asr_is_configured(tmp_path):
+    primary = connection('openrouter', default_model='google/gemini-3.8-flash', base_url='', secret_ref='analysis-ref')
+    speech = connection('groq', connection_id='speech', base_url='', secret_ref='speech-ref')
+    current = state(primary, speech)
+    cloud = CloudSettings(asr_provider='groq', asr_connection_id='speech', openrouter_modes={'primary': 'paid'})
+    route = assessment_route(current, cloud, {})
+    assert route['available'] and route['audio']['provider'] == 'local'
+    assert cloud.asr_provider == 'groq'  # The saved preference is not overwritten.
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / 'cache', port=8766)
+    save_workspace_prefs(config.app_data.reports_dir, {
+        'provider': 'openrouter', 'model': primary.default_model, 'active_connection_id': 'primary',
+        'connections': serialize_connections([primary, speech]), 'setup_complete': True,
+    })
+    write_settings(config.app_data.root, cloud)
+    app = create_app(config)
+    client = TestClient(app)
+    accepted = client.post('/v1/assessment-route', json={
+        'provider': 'openrouter', 'llm_model': primary.default_model, 'whisper': 'small',
+    }).json()
+    assert accepted['audio']['provider'] == 'local'
+    with patch.object(app.state.job_manager, 'submit', return_value=AssessmentCreateResponse(
+        assessment_id='fixture', status=JobStatus.QUEUED)) as submit:
+        response = client.post('/v1/assessments', json={
+            **assessment_body(), 'provider': 'openrouter', 'llm_model': primary.default_model,
+            'sharing_fingerprint': accepted['fingerprint'], 'cloud_feedback_consent': True,
+        })
+    assert response.status_code == 200
+    assert submit.call_args.kwargs['cloud_runtime'].settings.asr_provider == 'local'
+    assert submit.call_args.args[0].whisper != 'small'
 
 
 @pytest.mark.parametrize('changes', [{'base_url':'https://user:password@example.test/v1'}, {'base_url':'https://example.test/v1?key=private'}, {'default_model':'openrouter/auto'}, {'provider_kind':'unknown'}])

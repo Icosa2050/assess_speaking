@@ -883,6 +883,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
 
     @app.post("/v1/assessments", response_model=AssessmentCreateResponse, tags=[PRODUCT_API_TAG])
     def create_assessment(request: AssessmentCreateRequest) -> AssessmentCreateResponse:
+        if not request.dry_run and normalize_provider(request.provider) not in {"ollama", "lmstudio"} and not request.cloud_feedback_consent:
+            raise _http_error(400, ErrorCode.VALIDATION, "Confirm cloud Tutor sharing before starting the assessment.")
         if normalize_provider(request.provider) in {"chatgpt", "xai", "groq"}:
             request = request.model_copy(update={"provider": normalize_provider(request.provider)})
         try:
@@ -891,6 +893,9 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
                 state = _load_persisted_state(runtime_config)
                 cloud = read_settings(runtime_config.app_data.root)
+                from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
+                if request.llm_model in CLOUD_TUTOR_MODELS:
+                    cloud = cloud.model_copy(update={"asr_provider": "local"})
                 if cloud.asr_provider == "local":
                     request = request.model_copy(update={"whisper": DEFAULT_WHISPER_MODEL})
                 from app_backend.sharing import assessment_route
