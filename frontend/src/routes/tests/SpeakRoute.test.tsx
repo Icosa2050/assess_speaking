@@ -403,6 +403,21 @@ describe("Speak route", () => {
     expect(adapter.discard).not.toHaveBeenCalled();
   });
 
+  it("does not promise a saved copy when replacing an unkept CAF", async () => {
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState,
+      draftAdapter: draftAdapterFixture([]) });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["caf"], "take.caf")] } });
+    expect(await screen.findByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be saved or assessed");
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["webm"], "new.webm", { type: "audio/webm" })] } });
+    const dialog = await screen.findByRole("dialog", { name: "Confirm action" });
+    expect(dialog).toHaveTextContent("Replace this selected CAF file?");
+    expect(dialog).toHaveTextContent("It has no local recovery copy");
+    expect(dialog).not.toHaveTextContent("saved take remains");
+    fireEvent.click(screen.getByTestId("local-confirm-cancel"));
+    expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be saved or assessed");
+  });
+
   it("keeps and reattaches the saved take after removing a failed unsaved replacement", async () => {
     const saved = savedDraftFixture();
     const adapter = draftAdapterFixture([saved]);
@@ -1585,6 +1600,18 @@ describe("Speak route", () => {
     await waitFor(() => expect(setUnsavedTake).toHaveBeenCalledWith(expect.stringContaining("andrà persa")));
     fireEvent.click(screen.getByRole("button", { name: "Rimuovi registrazione" }));
     await waitFor(() => expect(setUnsavedTake).toHaveBeenLastCalledWith(null));
+  });
+
+  it.each([
+    ["take.webm", "audio/webm"],
+    ["take.m4a", "audio/x-m4a"],
+  ])("arms the native quit warning for selected unkept %s", async (name, type) => {
+    const setUnsavedTake = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("__VOSTAVO_DESKTOP__", { setUnsavedTake });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], name, { type })] } });
+    await waitFor(() => expect(setUnsavedTake).toHaveBeenCalledWith(expect.stringContaining("no local recovery copy")));
   });
 
   it("gives conversion guidance in the native close warning for CAF", async () => {

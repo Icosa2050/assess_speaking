@@ -62,7 +62,7 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
     }, { signal, timeoutMs: 5_000 }),
     enabled: probeSettled,
     retry: false,
-    refetchInterval: startDeadline && Date.now() < startDeadline
+    refetchInterval: startDeadline !== null
       ? Date.now() < startDeadline - 30_000 ? 1_000 : 4_000 : false,
   });
   const ollamaRunning = probeSettled && probe.isSuccess;
@@ -107,7 +107,6 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
   useEffect(() => {
     if (startDeadline === null || ollamaRunning) return;
     const timer = window.setTimeout(() => {
-      setStartDeadline(null);
       setStartTimedOut(true);
     }, Math.max(0, startDeadline - Date.now()));
     return () => window.clearTimeout(timer);
@@ -178,10 +177,10 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
   return (
     <div className={styles.help} data-testid="runtime_setup.tutor_app">
       {ollamaRunning ? <p role="status">{translate("first_run.ollama_running")}</p> : null}
-      {startDeadline !== null && !ollamaRunning ? <p role="status">{translate("first_run.ollama_starting")}</p> : null}
+      {startDeadline !== null && !startTimedOut && !ollamaRunning ? <p role="status">{translate("first_run.ollama_starting")}</p> : null}
       {startTimedOut ? <p role="status">{translate("first_run.ollama_start_timeout")}</p> : null}
       {launchFailed ? <p role="alert">{translate("first_run.provider_launch_failed")}</p> : null}
-      {ollamaDraft && installed && !ollamaRunning && startDeadline === null && probeSettled && !probe.isPending ? (
+      {ollamaDraft && installed && !ollamaRunning && (startDeadline === null || startTimedOut) && probeSettled && !probe.isPending ? (
         <Button size="small" onClick={() => void launch()} disabled={launching}>{translate("first_run.start_ollama")}</Button>
       ) : null}
       {!ollamaRunning && startDeadline === null && (!ollamaDraft || (installed === false && probeSettled && !probe.isPending)) ? <div className={styles.links}>

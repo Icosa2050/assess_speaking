@@ -358,7 +358,15 @@ export const SpeakRoute = () => {
     }
   }, [draftRecovery.active?.draftId, activeMatches]);
 
-  const confirmReplace = () => !assessmentLocksTake && !saveInFlight.current && (!draftRecovery.supported || (!attachedFile && !draftRecovery.active?.take) || confirmLocalDraft(translate("draft.replace_confirm")));
+  const confirmReplace = () => {
+    if (assessmentLocksTake || saveInFlight.current) return false;
+    if (!draftRecovery.supported || (!attachedFile && !draftRecovery.active?.take)) return true;
+    const message = activeMatches && draftRecovery.active?.take
+      ? "draft.replace_confirm"
+      : attachedFile && normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf"
+        ? "draft.replace_unsaved_caf_confirm" : "draft.replace_unsaved_confirm";
+    return confirmLocalDraft(translate(message));
+  };
   const prepareRecording = async () => {
     if (assessmentLocksTake || saveInFlight.current) return false;
     // A failed setup recreation after Remove leaves no native manifest. Create

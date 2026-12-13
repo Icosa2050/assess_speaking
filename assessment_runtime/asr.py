@@ -25,9 +25,11 @@ except ImportError:  # pragma: no cover - handled at runtime for CLI ergonomics
 
 try:
     from huggingface_hub import hf_hub_download, snapshot_download
+    from huggingface_hub.constants import HF_XET_CACHE
 except ImportError:  # pragma: no cover - handled by fallback initialization path
     hf_hub_download = None  # type: ignore
     snapshot_download = None  # type: ignore
+    HF_XET_CACHE = None
 
 KNOWN_WHISPER_MODELS = ("large-v3-turbo",)
 DEFAULT_ASR_PROVIDER = "faster_whisper"
@@ -636,11 +638,17 @@ def ensure_model_downloaded(
         )
         cache_root = _whisper_cache_root()
         baseline_bytes = _cache_bytes(cache_root)
+        # hf_xet stores incoming chunks in its own cache before materializing
+        # the model blob under cache_root. Watch both without double-counting.
+        xet_cache = Path(HF_XET_CACHE) if HF_XET_CACHE else None
+        baseline_xet_bytes = _cache_bytes(xet_cache) if xet_cache else 0
         stop_probe = threading.Event()
 
         def watch_cache() -> None:
             while not stop_probe.wait(0.5):
-                reporter.observe_cache_growth(_cache_bytes(cache_root) - baseline_bytes)
+                model_growth = _cache_bytes(cache_root) - baseline_bytes
+                xet_growth = _cache_bytes(xet_cache) - baseline_xet_bytes if xet_cache else 0
+                reporter.observe_cache_growth(max(model_growth, xet_growth))
 
         probe = threading.Thread(target=watch_cache, name="whisper-cache-progress", daemon=True)
         probe.start()
