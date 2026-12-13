@@ -798,7 +798,7 @@
       "coaching_unavailable": "Las recomendaciones de IA no estuvieron disponibles o tardaron demasiado, algo habitual con modelos locales. Se muestran recomendaciones generales.",
       "llm_unavailable": "La evaluación por IA según la rúbrica no estuvo disponible. Es posible que se usen orientaciones de evaluación alternativas.",
       "llm_skipped_low_word_count": "Se omitió la evaluación por IA porque la respuesta era demasiado corta.",
-      "llm_invalid_schema": "La evaluación por IA devolvió datos incompletos. Se utilizó la evaluación alternativa donde fue necesario.",
+      "llm_invalid_schema": "No se pudo verificar la evaluación por IA de esta toma. Abajo se muestran consejos generales; vuelve a analizarla o graba otra toma.",
       "asr_pause_mismatch": "Se detectaron incoherencias en la duración de las pausas al analizar la transcripción. Los indicadores temporales pueden ser menos fiables.",
       "language_detection_uncertain": "No se pudo detectar el idioma con certeza, por lo que la evaluación por IA comprobó el contenido de la respuesta."
     },

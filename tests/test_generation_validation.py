@@ -2,6 +2,7 @@
 
 import http.client
 import json
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -105,6 +106,45 @@ def test_local_ollama_removes_outer_quote_marks_only_for_real_evidence():
         with pytest.raises(llm_client.LLMSchemaError, match="evidence_quotes"):
             llm_client.generate_rubric("ollama", "model", "prompt", transcript=transcript,
                                        max_validation_retries=0)
+
+
+def test_local_ollama_keeps_grounded_quote_from_captured_annotated_example():
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "ollama_en_annotated_example.json").read_text())
+    with mock.patch.object(llm_client, "_chat_completion", return_value=fixture["raw"]) as chat:
+        rubric, raw = llm_client.generate_rubric(
+            "ollama", "qwen3.5:4b", "prompt", transcript=fixture["transcript"],
+            max_validation_retries=0,
+        )
+    assert chat.call_count == 1
+    assert raw == fixture["raw"]
+    assert rubric.recurring_grammar_errors[0].examples == [
+        "We was excited because it was our first trip abroad together.",
+        "Then it start to rain",
+    ]
+
+
+def test_local_ollama_does_not_recover_invented_annotated_example():
+    payload = rubric_payload()
+    payload["recurring_grammar_errors"] = [{
+        "category": "verb_conjugation_past", "explanation": "The verb should be in the past tense.",
+        "examples": ['"We was in Rome" -> Correct: "We were in Rome"'],
+    }]
+    with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(payload)):
+        with pytest.raises(llm_client.LLMSchemaError, match="recurring_grammar_errors"):
+            llm_client.generate_rubric("ollama", "model", "prompt", transcript="We stayed in Lisbon.",
+                                       max_validation_retries=0)
+
+
+def test_captured_local_annotation_does_not_change_cloud_validation():
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "ollama_en_annotated_example.json").read_text())
+    payload = json.loads(fixture["raw"])
+    payload["evidence_quotes"] = [quote.strip('"') for quote in payload["evidence_quotes"]]
+    with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(payload)):
+        with pytest.raises(llm_client.LLMSchemaError, match="recurring_grammar_errors"):
+            llm_client.generate_rubric(
+                "openrouter", "model", "prompt", openrouter_api_key="test-placeholder",
+                transcript=fixture["transcript"], max_validation_retries=0,
+            )
 
 
 @pytest.mark.parametrize("field", ["evidence_quotes", "recurring_grammar_errors"])

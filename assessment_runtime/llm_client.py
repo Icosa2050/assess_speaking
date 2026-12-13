@@ -380,19 +380,31 @@ def _validated_local_ollama_rubric(rubric: RubricResult, transcript: str | None,
 
 
 def _clean_local_ollama_quotes(payload: dict[str, Any], transcript: str | None) -> dict[str, Any]:
-    # A small model may copy surrounding quotation marks as part of a JSON
-    # string. Remove only one outer pair when the inner text is real evidence.
+    # A small model may add quotation marks or append a correction to an
+    # example. Keep only the quoted source when it is complete-word evidence.
     if not transcript:
         return payload
 
     def clean(value: Any) -> Any:
-        if not isinstance(value, str) or len(value) < 3:
+        if not isinstance(value, str):
             return value
         candidate = value.strip()
-        if len(candidate) < 3 or (candidate[0], candidate[-1]) not in {('"', '"'), ("'", "'"), ('“', '”'), ('«', '»')}:
-            return value
-        inner = candidate[1:-1].strip()
-        return inner if inner and contains_example(transcript, inner) else value
+        correction = re.search(r"\s+(?:->|→)\s+Correct(?:ion)?\s*:\s*\S", candidate, re.IGNORECASE)
+        if correction:
+            source_quote = candidate[:correction.start()].strip()
+            if len(source_quote) >= 3 and (source_quote[0], source_quote[-1]) in {
+                ('"', '"'), ("'", "'"), ('“', '”'), ('«', '»')
+            }:
+                source_quote = source_quote[1:-1].strip()
+            if source_quote and contains_example(transcript, source_quote):
+                return source_quote
+        if len(candidate) >= 3 and (candidate[0], candidate[-1]) in {
+            ('"', '"'), ("'", "'"), ('“', '”'), ('«', '»')
+        }:
+            inner = candidate[1:-1].strip()
+            if inner and contains_example(transcript, inner):
+                return inner
+        return value
 
     output = dict(payload)
     if isinstance(output.get("evidence_quotes"), list):
