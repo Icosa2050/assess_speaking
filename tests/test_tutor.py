@@ -47,6 +47,15 @@ def test_tutor_keeps_every_error_and_repairs_final_period():
     assert assess_speaking._report_grammar_categories({"tutor": result.to_dict()}) == "tense_aspect|number_agreement|verb_form"
 
 
+def test_uncertain_transcript_errors_do_not_enter_recurring_history(tmp_path):
+    report = {"warnings": ["transcript_uncertain"], "tutor": TutorFeedback.from_dict(payload(), TRANSCRIPT).to_dict()}
+    assert assess_speaking._report_grammar_categories(report) == ""
+    (tmp_path / "prior.json").write_text(json.dumps({"report": report}), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text("speaker_id,learning_language,report_path\nlearner,en,prior.json\n", encoding="utf-8")
+    assert recent_recurring_errors(history, speaker_id="learner", language="en") == []
+
+
 def test_low_confidence_quote_is_flagged_instead_of_rejected():
     words = [{"text": word, "probability": 0.49 if word == "was" else 0.99}
              for word in TRANSCRIPT.split()]
@@ -116,9 +125,10 @@ def test_tutor_budget_reaches_cloud_transport():
     assert messages[0]["json_object"] is True
 
 
-def test_runtime_sends_level_and_topic_and_makes_one_tutor_call():
+@pytest.mark.parametrize("word_probability,uncertain", [(0.99, False), (0.2, True)])
+def test_runtime_sends_level_and_topic_and_makes_one_tutor_call(word_probability, uncertain):
     value = TutorFeedback.from_dict(payload(), TRANSCRIPT)
-    words = [{"t0": i * 1.0, "t1": (i + 1) * 1.0, "text": word, "probability": 0.99}
+    words = [{"t0": i * 1.0, "t1": (i + 1) * 1.0, "text": word, "probability": word_probability}
              for i, word in enumerate(TRANSCRIPT.split())]
     asr = {"text": TRANSCRIPT, "words": words, "detected_language": "en", "language_probability": 0.99,
            "compute_type_used": "default", "compute_fallback_used": False}
@@ -137,3 +147,8 @@ def test_runtime_sends_level_and_topic_and_makes_one_tutor_call():
     old_coaching.assert_not_called()
     assert len(report["tutor"]["errors"]) == 4
     assert report["scores"]["llm"] is not None
+    assert ("transcript_uncertain" in report["warnings"]) is uncertain
+    if uncertain:
+        assert all(item["certainty"] == "possible_asr_artifact" and item["listen_to_check"]
+                   for item in report["tutor"]["errors"])
+        assert assess_speaking._report_grammar_categories(report) == ""

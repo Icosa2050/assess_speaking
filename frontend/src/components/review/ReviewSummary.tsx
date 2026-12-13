@@ -675,6 +675,11 @@ export const ReviewSummary = ({
       <h2 style={{ margin: 0, fontSize: "1.35rem", color: "var(--color-text)" }}>
         {summary.tutorReport ? "Tutor" : translate(summary.compactReport ? "review.compact_details_title" : "review.summary_title")}
       </h2>
+      {summary.transcriptUncertain && (
+        <p role="status" data-testid="review-transcript-uncertain" style={{ margin: 0, color: "var(--color-error)", fontWeight: 700 }}>
+          {translate("review.transcript_uncertain")}
+        </p>
+      )}
       {summary.tutorReport && <div data-testid="review-tutor" style={{ display: "grid", gap: "0.875rem" }}>
         <strong>{translate(summary.tutorReport.offline ? "tutor.mode_offline" : "tutor.mode_cloud")}</strong>
         <p style={{ margin: 0 }}>{summary.tutorReport.summary}</p>
@@ -707,11 +712,6 @@ export const ReviewSummary = ({
         <p role="status" data-testid="review-general-practice-tips" style={{ margin: 0, color: "var(--color-warning)", fontWeight: 700 }}>
           {translate(summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null
             ? "review.coaching_unavailable_completed" : "review.general_practice_tips")}
-        </p>
-      )}
-      {summary.transcriptUncertain && (
-        <p role="status" data-testid="review-transcript-uncertain" style={{ margin: 0, color: "var(--color-error)", fontWeight: 700 }}>
-          {translate("review.transcript_uncertain")}
         </p>
       )}
       {summary.compactReport && !hideCoachSummary && <>

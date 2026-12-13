@@ -81,3 +81,61 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   expect(requests.assessmentBodies[1]).toMatchObject({ resume_assessment_id: "assessment-1", cloud_feedback_consent: true });
   expect(requests.uploads).toBe(1);
 });
+
+test("WebKit asks before sending a saved Rehearsal take to cloud Tutor", async ({ page }) => {
+  const requests: Requests & { assessmentBodies: Record<string, unknown>[] } = {
+    uploads: 0, assessments: 0, assessmentBodies: [],
+  };
+  await injectDraftBridge(page);
+  await backend(page, requests);
+  await page.route("**/v1/runtime/sharing", route => route.fulfill({ json: {
+    version: 1, available: true, fingerprint: "b".repeat(64),
+    audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "cloud", host: "openrouter.ai", local: false, mode: "paid" },
+    fallback: null,
+  } }));
+  await page.goto("/");
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("vostavo-rehearsals", 2);
+      request.onupgradeneeded = () => {
+        for (const name of ["sessions", "recordings", "maintenance"]) {
+          if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, name === "sessions" ? { keyPath: "id" } : undefined);
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("Rehearsal database upgrade was blocked"));
+    });
+    const session = {
+      version: 1, revision: 1, id: "synthetic-rehearsal", createdAt: new Date().toISOString(),
+      language: "en", goal: "B1", speaker: "Synthetic learner", preparationSec: 300, phase: "review",
+      parts: [{ id: "rehearsal_v1_en_B1_1", prompt: "Describe a memorable visit.", durationSec: 180,
+        taskFamily: "personal_experience", recorded: true, audioId: "audio-1" }],
+      runtime: { provider: "openrouter", model: "google/gemini-3.8-flash", baseUrl: "",
+        whisper: "large-v3-turbo", feedbackLanguage: "en" },
+    };
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["sessions"], "readwrite");
+      tx.objectStore("sessions").put(session);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+  });
+  await page.goto("/rehearsal");
+  await page.getByRole("button", { name: /EN.*Synthetic learner/ }).click();
+  await page.getByTestId("rehearsal-analyse").click();
+  const consent = page.getByTestId("rehearsal-cloud-tutor-consent");
+  await expect(consent).toContainText("openrouter.ai (google/gemini-3.8-flash)");
+  await expect(consent).toContainText("audio stay on this device");
+  expect(requests.uploads).toBe(0);
+  expect(requests.assessments).toBe(0);
+  await consent.getByRole("button", { name: "Not now" }).click();
+  expect(requests.uploads).toBe(0);
+  await page.getByTestId("rehearsal-analyse").click();
+  await consent.getByRole("button", { name: "Agree and get Tutor feedback" }).click();
+  await expect.poll(() => requests.assessments).toBe(1);
+  expect(requests.uploads).toBe(0);
+  expect(requests.assessmentBodies[0]).toMatchObject({ cloud_feedback_consent: true });
+});

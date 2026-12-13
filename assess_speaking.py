@@ -286,6 +286,8 @@ def _extract_issue_categories(rubric: dict | None, field: str) -> str:
 
 
 def _report_grammar_categories(report: dict) -> str:
+    if "transcript_uncertain" in (report.get("warnings") or []):
+        return ""
     tutor = report.get("tutor")
     if isinstance(tutor, dict) and isinstance(tutor.get("errors"), list):
         return "|".join(dict.fromkeys(
@@ -1025,6 +1027,10 @@ def run_assessment(
                         openrouter_app_title=os.getenv("OPENROUTER_APP_TITLE"),
                         max_validation_retries=1,
                     ))
+                    if transcript_uncertain:
+                        for item in tutor_obj.errors:
+                            item["certainty"] = "possible_asr_artifact"
+                            item["listen_to_check"] = True
                     rubric_obj = tutor_obj.to_rubric()
                     coaching_obj = tutor_obj.to_coaching(
                         feedback_language=chosen_feedback_language, practice_language=chosen_language)

@@ -178,6 +178,8 @@ def recent_recurring_errors(history_path: Path | None, *, speaker_id: str,
         report = saved.get("report", saved)
         if not isinstance(report, dict):
             continue
+        if "transcript_uncertain" in (report.get("warnings") or []):
+            continue
         tutor = report.get("tutor")
         if isinstance(tutor, dict):
             for item in tutor.get("errors", []):

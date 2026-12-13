@@ -38,6 +38,10 @@ it("shows every Tutor correction and hides model-written rules only in offline m
   expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(4);
   expect(screen.getByText("Rule 0")).toBeVisible();
   expect(screen.getByTestId("review-tutor")).toHaveTextContent("Match the subject.");
+  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openrouter" }, tutor,
+    warnings: ["transcript_uncertain"] })} translate={createTranslator("en")} />);
+  expect(screen.getByTestId("review-transcript-uncertain")).toHaveTextContent("Listen to the recording");
+  expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(4);
 });
 
 it.each(reviewEligibilityMatrix.cases)("matches backend eligibility for $name", (entry) => {

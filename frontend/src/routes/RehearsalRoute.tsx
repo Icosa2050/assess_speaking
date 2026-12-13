@@ -1,4 +1,4 @@
-import { useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
+import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { LOCAL_WHISPER_MODEL } from "@/lib/setup/useWhisperModelDownload";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -59,6 +59,7 @@ export const RehearsalRoute = () => {
   const [openingReports, setOpeningReports] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const [cloudConsentPending, setCloudConsentPending] = useState(false);
   const [reports, setReports] = useState<Record<string, JsonRecord>>({});
   const [reportLoadStates, setReportLoadStates] = useState<Record<string, "loading" | "failed">>({});
   const [deleteId, setDeleteId] = useState("");
@@ -148,8 +149,22 @@ export const RehearsalRoute = () => {
     next.revision = stored.revision;
     setFile(null); setFileDurationSec(null); setSession(next); setSaved(items => [next, ...items.filter(item => item.id !== next.id)]);
   });
-  const analyse = () => operate(async () => {
+  const analyse = (consentConfirmed = false) => {
     if (!session) return;
+    const newJobs = session.parts.some(part => !part.reportId && !part.jobId);
+    const route = sharingQuery.data;
+    if (newJobs && !route?.available) return;
+    const cloudFeedback = newJobs && requiresCloudConsent(route);
+    let rememberedConsent = false;
+    if (route?.available) {
+      try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
+    }
+    if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
+      setCloudConsentPending(true);
+      return;
+    }
+    setCloudConsentPending(false);
+    void operate(async () => {
     const abort = new AbortController(); controller.current = abort;
     if (!navigator.locks) throw new Error(t("locking_unavailable"));
     await withJournalLock(access => navigator.locks.request(`rehearsal:${session.id}`, { ifAvailable: true }, async lock => {
@@ -175,7 +190,7 @@ export const RehearsalRoute = () => {
         }
         abort.signal.throwIfAborted();
         let job;
-        try { job = await apiClient.createAssessment({ sharing_fingerprint: refreshed.data.fingerprint, audio_id: part.audioId, whisper: refreshed.data.audio.local ? refreshed.data.audio.model : current.runtime.whisper,
+        try { job = await apiClient.createAssessment({ sharing_fingerprint: refreshed.data.fingerprint, cloud_feedback_consent: cloudFeedback && (consentConfirmed || rememberedConsent), audio_id: part.audioId, whisper: refreshed.data.audio.local ? refreshed.data.audio.model : current.runtime.whisper,
           provider: refreshed.data.analysis.provider, llm_model: refreshed.data.analysis.model,
           expected_language: current.language, feedback_language: current.runtime.feedbackLanguage, speaker_id: current.speaker,
           task_family: part.taskFamily || "free_monologue", theme: part.prompt, target_duration_sec: part.durationSec, target_cefr: current.goal,
@@ -225,7 +240,8 @@ export const RehearsalRoute = () => {
       current = structuredClone(current);
     }
     }));
-  });
+    });
+  };
 
   if (!session) return <section className={styles.page} data-testid="rehearsal-screen">
     <header><p className={styles.eyebrow}>{t("eyebrow")}</p><h1>{t("title")}</h1><p>{t("body")}</p></header>
@@ -276,7 +292,20 @@ export const RehearsalRoute = () => {
     {session.phase === "review" && <>
       <SharingSummary route={sharingQuery.data} locale={locale} />
       <div className={styles.card}><h2>{t("review")}</h2><p>{t("review_body")}</p>
-        {session.parts.some(part => !part.reportId) && <button data-testid="rehearsal-analyse" disabled={busy || (!sharingQuery.data?.available && session.parts.some(part => !part.reportId && !part.jobId))} onClick={analyse}>{t("analyse")}</button>}
+        {session.parts.some(part => !part.reportId) && <button data-testid="rehearsal-analyse" disabled={busy || (!sharingQuery.data?.available && session.parts.some(part => !part.reportId && !part.jobId))} onClick={() => analyse()}>{t("analyse")}</button>}
+        {cloudConsentPending && <section data-testid="rehearsal-cloud-tutor-consent" style={{ display: "grid", gap: "0.75rem" }}>
+          <h3>{translate("tutor.consent_title")}</h3>
+          <CloudConsentDetails route={sharingQuery.data} locale={locale} />
+          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+            <button onClick={() => {
+              const route = sharingQuery.data;
+              if (!route?.available) return;
+              try { window.localStorage.setItem(cloudConsentKey(route), "yes"); } catch { /* consent still applies to this submission */ }
+              analyse(true);
+            }}>{translate("tutor.consent_confirm")}</button>
+            <button onClick={() => setCloudConsentPending(false)}>{translate("tutor.consent_cancel")}</button>
+          </div>
+        </section>}
       </div>
       {session.parts.map((part, i) => {
         const loadedReport = Boolean(reports[part.reportId || ""]?.report);
