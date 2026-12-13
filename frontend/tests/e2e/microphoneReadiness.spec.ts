@@ -110,6 +110,8 @@ test(`${entry}-started recording requires the setup sample and playback confirma
     await page.getByRole("link", { name: "Practice", exact: true }).click();
     await page.getByRole("link", { name: "Speak", exact: true }).click();
   }
+  await expect(page.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("speak.input_mode_record").click();
   await expect(page.getByTestId("speak.record_start")).toBeDisabled();
   await page.getByTestId("speak.microphone_setup").click();
   await expect(page).toHaveURL(/runtime-setup#runtime-setup-microphone/);
