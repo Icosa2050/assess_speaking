@@ -566,8 +566,11 @@ def _local_fix_priority(fix: CompactFix, rubric: dict[str, Any]) -> int:
 
 
 _STYLE_ONLY_REASON = re.compile(
-    r"\b(?:more descriptive|richer phrase|more elegant|più descrittiv\w*|"
-    r"plus descriptif|más descriptiv\w*)\b", re.IGNORECASE,
+    r"\b(?:more (?:descriptive|specific|natural|fluent|idiomatic|elegant)|"
+    r"richer phrase|(?:also )?acceptable|not strictly ungrammatical|"
+    r"più (?:descrittiv\w*|natural\w*|precis\w*)|"
+    r"plus (?:descriptif|naturel)|más (?:descriptiv\w*|natural\w*))\b",
+    re.IGNORECASE,
 )
 _ARTICLE_WORDS = {
     "en": {"a", "an", "the"}, "it": {"il", "lo", "la", "i", "gli", "le", "un", "uno", "una"},

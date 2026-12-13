@@ -731,6 +731,22 @@ def test_local_accepts_bounded_word_order_fix():
     assert [fix.better for fix in compact.fixes] == ["I know where he is."]
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_optional_lexical_substitution_is_not_shown_as_a_fix(provider):
+    said = "Visitare il centro senza usare il telefono"
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": "Visitare il centro senza usare il cellulare.",
+         "why": "Cellulare is more specific and natural, though telefono is acceptable."}])
+    rubric = {"lexical_gaps": [{"examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert compact.fixes == []
+    assert "one" not in compact.summary.lower()
+
+
 @pytest.mark.parametrize("you_said", ["I goes to Rome", "I goes to Rome."])
 def test_local_ollama_does_not_add_punctuation_to_unchanged_fix(you_said):
     data = payload()
