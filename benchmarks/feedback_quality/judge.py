@@ -55,10 +55,20 @@ def main():
     judge, out_path, runs_dir, *corpora = sys.argv[1:]
     backend, model = judge.split(":", 1)
     cases = {c["id"]: c for f in corpora for c in json.load(open(f))}
-    rows = [json.loads(l) for f in sorted(glob.glob(f"{runs_dir}/*.jsonl")) for l in open(f)]
+    # Match the scorer's last-attempt-wins selection when a successful harness
+    # response is appended after a failed attempt.
+    latest = {}
+    for path in sorted(glob.glob(f"{runs_dir}/*.jsonl")):
+        for line in open(path):
+            row = json.loads(line)
+            latest[(row["arm"], row["case"], row["run"])] = row
+    rows = list(latest.values())
     done = set()
     if Path(out_path).exists():
-        done = {(json.loads(l)["case"], json.loads(l)["run"]) for l in open(out_path)}
+        for line in open(out_path):
+            prior = json.loads(line)
+            if isinstance(prior.get("scores"), dict) and prior["scores"]:
+                done.add((prior["case"], prior["run"]))
     import os
     inc, exc_ = os.environ.get("ARM_INCLUDE"), os.environ.get("ARM_EXCLUDE")
     rows = [r for r in rows if (not inc or re.search(inc, r["arm"])) and (not exc_ or not re.search(exc_, r["arm"]))]

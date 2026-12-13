@@ -10,7 +10,7 @@ ji = args.index("--judges")
 runs_dir, corpora, judge_files = args[0], args[1:ji], args[ji + 1:]
 cases = {c["id"]: c for f in corpora for c in json.load(open(f))}
 rows = {}
-for f in glob.glob(f"{runs_dir}/*.jsonl"):
+for f in sorted(glob.glob(f"{runs_dir}/*.jsonl")):
     for line in open(f):
         r = json.loads(line)
         rows[(r["arm"], r["case"], r["run"])] = r
