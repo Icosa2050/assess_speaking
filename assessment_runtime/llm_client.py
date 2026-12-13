@@ -486,7 +486,7 @@ def _validated_local_ollama_compact(report: CompactFeedback, *, transcript: str 
         validate_compact_generation(core, **kwargs)
     accepted: list[CompactFix] = []
     for fix in report.fixes:
-        if not _locally_supported_grammar_fix(fix, rubric, practice_language):
+        if not _locally_supported_grammar_fix(fix, rubric, practice_language, transcript):
             continue
         fix = _complete_local_ollama_fix(fix, transcript)
         if transcript:
@@ -610,17 +610,18 @@ def _italian_plural_existential_change(fix: CompactFix) -> str | None:
     return None
 
 
-def _habitual_italian_tense_change(fix: CompactFix) -> bool:
+def _habitual_italian_tense_change(fix: CompactFix, context: str) -> bool:
     said, better = _changed_forms(fix, "it")
-    return (bool(_ITALIAN_HABITUAL.search(fix.you_said)) and 1 <= len(said) <= 2
+    return (bool(_ITALIAN_HABITUAL.search(context)) and 1 <= len(said) <= 2
             and len(better) == 1 and bool(_ITALIAN_IMPERFECT.search(better[0])))
 
 
 def _locally_supported_grammar_fix(fix: CompactFix, rubric: dict[str, Any],
-                                   practice_language: str) -> bool:
+                                   practice_language: str, transcript: str | None = None) -> bool:
     for issue in rubric.get("recurring_grammar_errors") or []:
-        if not any(contains_example(fix.you_said, example) or contains_example(example, fix.you_said)
-                   for example in issue.get("examples") or []):
+        matching = [example for example in issue.get("examples") or []
+                    if contains_example(fix.you_said, example) or contains_example(example, fix.you_said)]
+        if not matching:
             continue
         category = issue.get("category")
         if category in _CONCRETE_GRAMMAR and _single_form_change(fix, practice_language):
@@ -630,7 +631,9 @@ def _locally_supported_grammar_fix(fix: CompactFix, rubric: dict[str, Any],
                 return True
             if category == "auxiliary_choice" and _italian_essere_auxiliary_change(fix):
                 return True
-            if category == "tense_consistency" and _habitual_italian_tense_change(fix):
+            context = (_source_sentence_for_example(transcript, fix.you_said) if transcript
+                       else max(matching, key=len))
+            if category == "tense_consistency" and _habitual_italian_tense_change(fix, context):
                 return True
     return False
 
@@ -777,15 +780,17 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
     return fix
 
 
-def _supplementable_issue(issue: dict[str, Any], example: str, practice_language: str) -> bool:
+def _supplementable_issue(issue: dict[str, Any], example: str, practice_language: str,
+                          transcript: str | None = None) -> bool:
     category = issue.get("category")
+    context = _source_sentence_for_example(transcript, example) if transcript else example
     return (category in _CONCRETE_GRAMMAR
             or practice_language == "it" and category == "auxiliary_choice"
             and bool(re.search(r"\b(?:ho|hai|ha|abbiamo|avete|hanno)\s+\w+", example, re.IGNORECASE))
             or practice_language == "it" and category == "article_usage"
             and bool(_ITALIAN_EXISTENTIAL.search(example))
             or practice_language == "it" and category == "tense_consistency"
-            and bool(_ITALIAN_HABITUAL.search(example)))
+            and bool(_ITALIAN_HABITUAL.search(context)))
 
 
 def _missing_grammar_examples(report: CompactFeedback, rubric: dict[str, Any],
@@ -796,7 +801,7 @@ def _missing_grammar_examples(report: CompactFeedback, rubric: dict[str, Any],
     seen: set[str] = set()
     for issue in rubric.get("recurring_grammar_errors") or []:
         for example in issue.get("examples") or []:
-            if not _supplementable_issue(issue, example, practice_language):
+            if not _supplementable_issue(issue, example, practice_language, transcript):
                 continue
             quote = normalize_evidence(example)
             if (not quote or quote in seen or len(example) > 100
@@ -924,7 +929,7 @@ def _supplement_local_ollama_compact(
             fix = _unquote_targeted_fix(CompactFix.from_dict(payload["fixes"][0], 0), transcript)
             fix = _complete_local_ollama_fix(fix, transcript)
             fix = _expand_targeted_fix(fix, transcript)
-            if not _locally_supported_grammar_fix(fix, rubric, practice_language):
+            if not _locally_supported_grammar_fix(fix, rubric, practice_language, transcript):
                 continue
             fix = _safe_known_explanation(fix, feedback_language)
             if not (contains_example(fix.you_said, example) or

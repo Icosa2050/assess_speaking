@@ -388,6 +388,13 @@ def test_local_ollama_supports_habitual_imperfect_but_not_completed_event():
         {"category": "tense_consistency", "examples": [habitual.you_said, completed.you_said]}]}
     assert llm_client._locally_supported_grammar_fix(habitual, rubric, "it")
     assert not llm_client._locally_supported_grammar_fix(completed, rubric, "it")
+    short_quote = CompactFix("mi è piaciuto andare al mercato",
+                             "Mi piaceva andare al mercato.", habitual.why)
+    short_issue = {"category": "tense_consistency", "examples": [short_quote.you_said]}
+    transcript = "Da bambino mi è piaciuto andare al mercato ogni sabato."
+    assert llm_client._locally_supported_grammar_fix(
+        short_quote, {"recurring_grammar_errors": [short_issue]}, "it", transcript)
+    assert llm_client._supplementable_issue(short_issue, short_quote.you_said, "it", transcript)
 
 
 def test_local_ollama_rewrites_conditional_explanation_from_actual_forms():
