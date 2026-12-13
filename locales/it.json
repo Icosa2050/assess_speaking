@@ -798,7 +798,7 @@
       "coaching_unavailable": "Il tutor IA non ha risposto in tempo o non era disponibile per questo tentativo. Può succedere con i modelli locali: vengono quindi mostrati consigli standard.",
       "llm_unavailable": "La valutazione IA secondo la griglia non era disponibile per questo tentativo. Potrebbero quindi essere usate indicazioni di valutazione alternative.",
       "llm_skipped_low_word_count": "La valutazione IA è stata saltata perché la risposta era troppo breve.",
-      "llm_invalid_schema": "La valutazione IA ha restituito dati incompleti. Dove necessario, è stato usato un metodo di valutazione alternativo.",
+      "llm_invalid_schema": "La valutazione IA di questa registrazione non è stata verificata. Qui sotto trovi consigli generali; ripeti l'analisi o registra di nuovo.",
       "asr_pause_mismatch": "La misurazione delle pause sembra incoerente nell'analisi della trascrizione, quindi le metriche temporali possono essere meno affidabili.",
       "language_detection_uncertain": "Il rilevamento della lingua era incerto, quindi la valutazione IA ha controllato il contenuto della risposta."
     },

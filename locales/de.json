@@ -798,7 +798,7 @@
       "coaching_unavailable": "Das KI-Feedback war nicht verfügbar oder die Anfrage hat zu lange gedauert. Du erhältst stattdessen allgemeine Übungstipps.",
       "llm_unavailable": "Die KI-Bewertung war nicht verfügbar. Das Ergebnis kann daher auf der regelbasierten Bewertung beruhen.",
       "llm_skipped_low_word_count": "Die Antwort war für eine KI-Bewertung zu kurz.",
-      "llm_invalid_schema": "Die KI hat unvollständige Bewertungsdaten geliefert. Fehlende Werte wurden soweit möglich regelbasiert ermittelt.",
+      "llm_invalid_schema": "Die KI-Bewertung für diese Aufnahme konnte nicht bestätigt werden. Unten findest du allgemeine Übungshinweise; starte die Analyse erneut oder nimm noch einmal auf.",
       "asr_pause_mismatch": "Die Pausenmessung wirkt in der Transkriptanalyse uneinheitlich, daher können Zeitmetriken weniger verlässlich sein.",
       "language_detection_uncertain": "Die Sprache konnte nicht sicher erkannt werden. Deshalb wurde der Inhalt zusätzlich von der KI geprüft."
     },

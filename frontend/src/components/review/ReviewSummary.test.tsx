@@ -240,6 +240,27 @@ describe("Review quality safeguards", () => {
     expect(screen.getByTestId("review-next-exercise")).toHaveTextContent("30-second drill");
   });
 
+  it("shows deterministic guidance when AI rubric validation fails without inventing a grade", () => {
+    const summary = summarize({
+      eligibility: { version: 1, state: "content_unverified" },
+      warnings: ["llm_invalid_schema"], rubric: null,
+      scores: { mode: "rules_only", final: null },
+      coaching: {
+        coach_summary: "Try a longer answer with more detail.",
+        next_focus: "Continue to the 90-second target.",
+        top_3_priorities: ["Add one specific detail."],
+        strengths: ["Unverified praise"],
+      },
+    });
+    expect(summary.scoreOverall).toBeNull();
+    expect(summary.strengths).toEqual([]);
+    expect(summary.nextFocus).toBe("Continue to the 90-second target.");
+    expect(summary.priorities).toEqual(["Add one specific detail."]);
+    render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
+    expect(screen.getByTestId("review-general-practice-tips")).toBeVisible();
+    expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Try a longer answer with more detail.");
+  });
+
   it("leaves translated compact fallback in the current UI language", () => {
     const summary = summarize({ input: { feedback_language: "en", expected_language: "it" },
       warnings: ["coaching_unavailable"], coaching: {} });

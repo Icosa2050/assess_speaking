@@ -260,6 +260,10 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const scoreOverall = review.scoreOverall ?? asNumberOrNull(scores.final);
   const eligibilityState = reviewEligibilityState(payload);
   const notAssessable = eligibilityState !== "assessable";
+  // A rejected rubric has no trustworthy score, but the backend still builds
+  // deterministic practice guidance. Keep that guidance visible as a fallback.
+  const showGuidance = !notAssessable ||
+    (asTextList(report.warnings).includes("llm_invalid_schema") && Object.keys(rubric).length === 0);
   const generatedCompact = !notAssessable && typeof coaching.summary === "string" &&
     typeof coaching.next_step === "string" && String(coaching.summary).trim() && String(coaching.next_step).trim() &&
     ["en", "it"].includes(String(coaching.practice_language)) &&
@@ -297,12 +301,12 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
         : [];
     }),
     baseline: Object.keys(baseline).length > 0 ? baseline : null,
-    coachSummary: notAssessable ? "" : trimReportText(coaching.summary || coaching.coach_summary || review.summary, 160),
+    coachSummary: !showGuidance ? "" : trimReportText(coaching.summary || coaching.coach_summary || review.summary, 160),
     legacyFullText: fullCoachSummary || fullNextFocus ? { coachSummary: fullCoachSummary, nextFocus: fullNextFocus } : null,
     compactReport,
     deterministicScore: notAssessable ? null : asNumberOrNull(scores.deterministic),
     failedGates,
-    generalPracticeTips: !notAssessable && asTextList(report.warnings).some((warning) =>
+    generalPracticeTips: showGuidance && asTextList(report.warnings).some((warning) =>
       ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema", "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning)),
     transcriptUncertain: asTextList(report.warnings).includes("transcript_uncertain"),
     targetDurationSec: asNumberOrNull(reportInput.target_duration_sec),
@@ -326,12 +330,12 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
       .toLowerCase(),
     llmScore: notAssessable ? null : asNumberOrNull(scores.llm),
     mode: String(scores.mode || ""),
-    nextExercise: notAssessable ? "" : trimReportText(coaching.next_exercise, 160),
-    nextAttemptInstruction: notAssessable ? "" : trimReportText(coaching.next_attempt_instruction, 160),
-    nextFocus: notAssessable ? "" : trimReportText(coaching.next_step || coaching.next_focus, 160),
+    nextExercise: !showGuidance ? "" : trimReportText(coaching.next_exercise, 160),
+    nextAttemptInstruction: !showGuidance ? "" : trimReportText(coaching.next_attempt_instruction, 160),
+    nextFocus: !showGuidance ? "" : trimReportText(coaching.next_step || coaching.next_focus, 160),
     notes: String(payload.notes || ""),
     payload,
-    priorities: notAssessable ? [] : asTextList(coaching.top_3_priorities).slice(0, 3).map(item => trimReportText(item, 140)),
+    priorities: !showGuidance ? [] : asTextList(coaching.top_3_priorities).slice(0, 3).map(item => trimReportText(item, 140)),
     progressItems: !notAssessable && progressDelta.comparison_verified === true ? buildProgressItems(progressDelta) : [],
     recurringCoherence: notAssessable ? [] : recurringCoherence,
     recurringGrammar: notAssessable ? [] : recurringGrammar,
