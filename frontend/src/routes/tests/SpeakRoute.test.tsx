@@ -2560,6 +2560,9 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.input_mode_upload")).toBeDisabled();
     expect(screen.getByTestId("speak.upload_input")).toBeDisabled();
     expect(screen.getByTestId("speak.remove_recording")).toBeDisabled();
+    expect(screen.getByTestId("speak.submit")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(mockedCreateAssessment).toHaveBeenCalledTimes(2);
     fireEvent.ended(player);
 
     expect(await screen.findByTestId("review-summary")).toBeVisible();

@@ -640,7 +640,7 @@ export const SpeakRoute = () => {
   const hasAttachment = assessmentOwnsAttachment ? storeHasAttachment : Boolean(attachedFile);
   const shortRecording = recordedDurationSec !== null && !isReviewableTake(recordedDurationSec);
   const selectedCaf = attachedFile !== null && normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf";
-  const canSubmitLiveAttachment = !readinessBlocked && !recordingActive && !draftRecovery.retryParentCheckPending &&
+  const canSubmitLiveAttachment = !handoffWaitingForPlayback && !readinessBlocked && !recordingActive && !draftRecovery.retryParentCheckPending &&
     canSubmitAssessment && Boolean(attachedFile) && !selectedCaf &&
     localSaveState !== "saving" && isReviewableTake(recordedDurationSec ?? 0) && Boolean(sharingQuery.data?.available);
   const statusMessage = cancelError ? translate("speak.wait_cancel_failed", { detail: cancelError })
@@ -714,7 +714,7 @@ export const SpeakRoute = () => {
         : "";
 
   const handleSubmit = async (resumeAssessmentId?: string, consentConfirmed = false) => {
-    if (draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
+    if (handoffWaitingForPlayback || draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
       return;
     }
     const cloudFeedback = requiresCloudConsent(sharingQuery.data);
