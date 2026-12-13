@@ -122,6 +122,9 @@ class FakeMediaRecorder {
 
 const validDraftState = {
   microphoneSetupPassed: true,
+  // Most route cases exercise attachment and submission, not VPIO startup.
+  // Keep the longer voice-processing warm-up in dedicated recorder tests.
+  microphoneVoiceProcessing: false,
   draft: {
     speakerId: "bern",
     learningLanguage: "en",
@@ -2287,7 +2290,7 @@ describe("Speak route", () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
-      appState: validDraftState,
+      appState: { ...validDraftState, microphoneVoiceProcessing: true },
     });
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
