@@ -41,6 +41,7 @@ describe("LocalTutorAppHelp", () => {
     render(<QueryClientProvider client={new QueryClient()}>
       <LocalTutorAppHelp translate={translate} canPull connectionDraft={ollamaDraft} />
     </QueryClientProvider>);
+    expect(screen.queryByRole("link", { name: "Get Ollama" })).not.toBeInTheDocument();
     expect(await screen.findByText("Ollama is running.")).toBeVisible();
     expect(screen.getByText("Recommended Ollama model qwen3.5:4b is installed.")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Get Ollama" })).not.toBeInTheDocument();

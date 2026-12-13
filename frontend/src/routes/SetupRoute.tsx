@@ -540,13 +540,13 @@ export const SetupRoute = () => {
           <li>
             {translate("first_run.prerequisite_download")}
             <LocalTutorAppHelp translate={translate} canPull={canPullRecommendedModel} pullAddress={activeConnection?.base_url ?? ""}
-              connectionDraft={connectionDraft} onOllamaReady={handleOllamaReady} />
+              connectionDraft={connectionDraft ?? initialDraft} onOllamaReady={handleOllamaReady} />
           </li>
           <li>{translate("first_run.prerequisite_microphone")}</li>
         </ol> : null}
         {!recommendedLocalPath && canPullRecommendedModel ? (
           <LocalTutorAppHelp translate={translate} canPull pullAddress={activeConnection?.base_url ?? ""}
-            connectionDraft={connectionDraft} onOllamaReady={handleOllamaReady} />
+            connectionDraft={connectionDraft ?? initialDraft} onOllamaReady={handleOllamaReady} />
         ) : null}
         <div className={styles.pathActions}>
           <Button variant="primary" onClick={() => void handleInvalidateRuntime()}>
