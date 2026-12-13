@@ -88,6 +88,17 @@ describe("app store recording jobs", () => {
     expect(selectCanSubmitAssessment(store.getState())).toBe(false);
   });
 
+  it.each(["upload", "assessment"])("does not relabel a short take ready after an %s failure", phase => {
+    const store = createAppStore({
+      draft: { speakerId: "learner", themeId: "travel", promptText: "Describe a trip", cefrLevel: "B1" },
+      recording: { audioPath: "/tmp/short.wav", durationSec: 1, inputMethod: "upload" },
+    });
+    if (phase === "upload") store.getState().setRecordingError("Upload failed");
+    else store.getState().setRecordingJob({ status: "failed", error: "Assessment failed" });
+    expect(store.getState().recording.status).toBe("idle");
+    expect(selectCanSubmitAssessment(store.getState())).toBe(false);
+  });
+
   const assessingSeed = (error = "") =>
     ({
       recording: {

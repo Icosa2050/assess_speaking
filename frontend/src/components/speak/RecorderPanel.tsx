@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
 import { capturedAudioSeconds, preferredRecordingMimeType } from "@/lib/setup/audioCapture";
-import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS } from "@/lib/recordingPolicy";
+import { normalizeTakeMime } from "@/lib/state/draftStore";
+import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -249,7 +250,7 @@ export const RecorderPanel = ({
       const recordedSeconds = startedAtRef.current
         ? Math.floor((Date.now() - startedAtRef.current) / 1000)
         : elapsedSecondsRef.current;
-      const selectedMimeType = recorder.mimeType || recordingMimeTypeRef.current || "audio/webm";
+      const selectedMimeType = normalizeTakeMime(recorder.mimeType) || normalizeTakeMime(recordingMimeTypeRef.current);
       chunksRef.current = [];
       cleanupRecorder();
 
@@ -275,6 +276,12 @@ export const RecorderPanel = ({
         return;
       }
 
+      if (!selectedMimeType) {
+        setRecorderPhase("error");
+        setRecorderMessage(translate("speak.recording_failed"));
+        return;
+      }
+
       const extension = recordingMimeExtension(selectedMimeType);
       const timestamp = new Date().toISOString().replace(/[^0-9]/g, "").slice(0, 14);
       const file = new File(chunks, `recording-${timestamp}.${extension}`, {
@@ -291,7 +298,7 @@ export const RecorderPanel = ({
       const duration = decodedSeconds ?? Math.max(0, recordedSeconds - (MIN_CAPTURE_SECONDS - MIN_REVIEW_SECONDS));
       setElapsedSeconds(Math.floor(duration));
       await onFileSelected(file, duration);
-      if (mountedRef.current) setRecorderMessage(duration < MIN_REVIEW_SECONDS ? translate("speak.recording_too_short") : "");
+      if (mountedRef.current) setRecorderMessage(!isReviewableTake(duration) ? translate("speak.recording_too_short") : "");
     },
     [cleanupRecorder, maxSeconds, onFileSelected, onMicrophoneStatusChange, translate],
   );
@@ -512,7 +519,7 @@ export const RecorderPanel = ({
       }
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       recorderRef.current = recorder;
-      recordingMimeTypeRef.current = recorder.mimeType || mimeType || "audio/webm";
+      recordingMimeTypeRef.current = recorder.mimeType || mimeType;
       discardStopRef.current = false;
       recorderFailedRef.current = false;
 
@@ -724,7 +731,7 @@ export const RecorderPanel = ({
           <input
             id="speak-upload-input"
             type="file"
-            accept="audio/*"
+            accept="audio/*,video/mp4,.mp4"
             aria-label={translate("speak.upload")}
             onChange={(event) => {
               const input = event.currentTarget;
@@ -740,6 +747,7 @@ export const RecorderPanel = ({
       {inputMode === "upload" ? (
         <p className={styles.body}>
           {translate("speak.upload_help")}
+          {" "}{translate("speak.upload_mp4_hint")}
         </p>
       ) : null}
       {hint ? (

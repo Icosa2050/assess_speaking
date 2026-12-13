@@ -68,6 +68,7 @@ export interface DesktopRuntimeBridge {
   packagingSafe: boolean;
   authMode: DesktopAuthMode;
   confirmDraft?: (message: string) => Promise<boolean>;
+  setUnsavedTake?: (message: string | null) => Promise<void>;
   localProviderAppAvailable?: (provider: "ollama" | "lmstudio") => Promise<boolean>;
   launchLocalProviderApp?: (provider: "ollama" | "lmstudio") => Promise<void>;
   openLocalProviderDownload?: (provider: "ollama" | "lmstudio") => Promise<void>;
@@ -131,6 +132,7 @@ export const readDesktopRuntimeBridge = (): DesktopRuntimeBridge => {
     sessionToken: typeof candidate?.sessionToken === "string" ? candidate.sessionToken : undefined,
     mediaToken: typeof candidate?.mediaToken === "string" ? candidate.mediaToken : undefined,
     confirmDraft: typeof candidate?.confirmDraft === "function" ? candidate.confirmDraft : undefined,
+    setUnsavedTake: typeof candidate?.setUnsavedTake === "function" ? candidate.setUnsavedTake : undefined,
     localProviderAppAvailable: typeof candidate?.localProviderAppAvailable === "function" ? candidate.localProviderAppAvailable : undefined,
     launchLocalProviderApp: typeof candidate?.launchLocalProviderApp === "function" ? candidate.launchLocalProviderApp : undefined,
     openLocalProviderDownload: typeof candidate?.openLocalProviderDownload === "function" ? candidate.openLocalProviderDownload : undefined,

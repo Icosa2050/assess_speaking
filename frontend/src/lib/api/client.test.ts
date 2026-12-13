@@ -21,6 +21,16 @@ describe("api client", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    [{ detail: { code: "media_decode_error", detail: "Audio could not be decoded" } }, "media_decode_error", "Audio could not be decoded"],
+    [{ code: "recording_too_short", detail: "Recording is too short" }, "recording_too_short", "Recording is too short"],
+    [{ error: { code: "storage_error", message: "Disk is full" } }, "storage_error", "Disk is full"],
+    [{ detail: "Invalid audio container" }, "validation_error", "Invalid audio container"],
+  ])("retains the specific error from each backend envelope", async (payload, code, detail) => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(payload), { status: 422, statusText: "Unprocessable Entity" }));
+    await expect(createApiClient("http://localhost:8771").getHealth()).rejects.toMatchObject({ code, detail });
+  });
+
   it("uses the desktop URL even when the bridge arrives after client creation", async () => {
     const client = createApiClient();
     Object.assign(window, {

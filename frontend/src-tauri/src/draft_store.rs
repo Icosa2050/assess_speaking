@@ -445,6 +445,36 @@ pub struct Take {
     capture_ended_at: u64,
     input_method: String,
 }
+
+fn canonical_take_mime(mime: &str, filename: &str) -> Option<&'static str> {
+    let base = mime.split(';').next()?.chars()
+        .filter(|ch| !ch.is_ascii_whitespace())
+        .collect::<String>().to_ascii_lowercase();
+    let extension = filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if extension == "caf" || ["audio/x-caf", "audio/caf"].contains(&base.as_str()) {
+        return None;
+    }
+    let canonical = match base.as_str() {
+        "audio/webm" | "video/webm" => Some("audio/webm"),
+        "audio/mp4" | "audio/x-m4a" | "audio/m4a" | "video/mp4" => Some("audio/mp4"),
+        "audio/wav" | "audio/vnd.wave" | "audio/wave" | "audio/x-wav" => Some("audio/wav"),
+        "audio/mpeg" | "audio/mp3" => Some("audio/mpeg"),
+        "audio/ogg" | "application/ogg" => Some("audio/ogg"),
+        "audio/flac" | "audio/x-flac" => Some("audio/flac"),
+        "audio/aac" | "audio/x-aac" => Some("audio/aac"),
+        "audio/aiff" | "audio/x-aiff" => Some("audio/aiff"),
+        "audio/opus" => Some("audio/opus"),
+        _ => None,
+    };
+    canonical.or_else(|| match extension.as_str() {
+        "webm" => Some("audio/webm"), "m4a" | "mp4" => Some("audio/mp4"),
+        "wav" => Some("audio/wav"), "mp3" => Some("audio/mpeg"),
+        "ogg" => Some("audio/ogg"), "opus" => Some("audio/opus"),
+        "flac" => Some("audio/flac"), "aac" => Some("audio/aac"),
+        "aif" | "aiff" => Some("audio/aiff"), _ => None,
+    })
+}
+
 impl Take {
     fn validate(&self) -> StoreResult<()> {
         checked_id(&self.media_id)?;
@@ -453,26 +483,7 @@ impl Take {
             || self.original_filename.chars().any(char::is_control)
             || self.original_filename.contains('/')
             || self.original_filename.contains('\\')
-            || ![
-                "audio/webm",
-                "audio/webm;codecs=opus",
-                "audio/mp4",
-                "audio/mp4;codecs=mp4a.40.2",
-                "audio/wav",
-                "audio/mpeg",
-                "audio/ogg",
-                "audio/ogg;codecs=opus",
-                "audio/x-wav",
-                "audio/flac",
-                "audio/x-flac",
-                "audio/aac",
-                "audio/x-aac",
-                "audio/aiff",
-                "audio/x-aiff",
-                "audio/x-m4a",
-                "audio/opus",
-            ]
-            .contains(&self.mime.as_str())
+            || canonical_take_mime(&self.mime, &self.original_filename).is_none()
             || self.size == 0
             || self.size > MAX_TAKE
             || self.sha256.len() != 64
@@ -1219,6 +1230,8 @@ impl DraftStore {
             return Err(err("Submission receipt is frozen"));
         }
         take.media_id = new_id()?;
+        take.mime = canonical_take_mime(&take.mime, &take.original_filename)
+            .ok_or_else(|| err("Invalid take metadata"))?.to_owned();
         take.validate()?;
         if take.capture_ended_at < old.created_at || take.capture_ended_at > now {
             return Err(err("Invalid take capture time"));
@@ -2260,25 +2273,48 @@ mod tests {
         let root = TestRoot::new();
         let mut store = store(&root);
         let draft = store.save_setup(setup("Alex"), None, None).unwrap();
-        for mime in [
-            "audio/flac",
-            "audio/aac",
-            "audio/aiff",
-            "audio/x-m4a",
-            "audio/opus",
+        for (mime, canonical) in [
+            ("audio/webm; codecs=opus", "audio/webm"),
+            ("video/webm", "audio/webm"),
+            (" AUDIO/MP4 ; codecs=\"mp4a.40.2\" ", "audio/mp4"),
+            ("audio/x-m4a", "audio/mp4"), ("audio/m4a", "audio/mp4"),
+            ("video/mp4", "audio/mp4"),
+            ("audio/vnd.wave", "audio/wav"), ("audio/wave", "audio/wav"),
+            ("audio/x-wav", "audio/wav"),
+            ("audio/mp3", "audio/mpeg"), ("application/ogg", "audio/ogg"),
+            ("audio/x-flac", "audio/flac"), ("audio/x-aac", "audio/aac"),
+            ("audio/x-aiff", "audio/aiff"), ("audio/opus", "audio/opus"),
         ] {
             let mut candidate = take(b"audio");
             candidate.mime = mime.into();
             let transfer = store
                 .begin_take(draft.draft_id.clone(), draft.revision, candidate)
                 .unwrap();
+            assert_eq!(store.incoming.get(&transfer).unwrap().take.mime, canonical);
             store.abort_take(&transfer).unwrap();
         }
-        let mut unsupported = take(b"audio");
-        unsupported.mime = "audio/unknown".into();
-        assert!(store
-            .begin_take(draft.draft_id, draft.revision, unsupported)
-            .is_err());
+        for (mime, name, canonical) in [("", "take.m4a", "audio/mp4"),
+            ("application/octet-stream", "take.aiff", "audio/aiff"),
+            ("unknown/type", "take.mp4", "audio/mp4")] {
+            let mut candidate = take(b"audio");
+            candidate.mime = mime.into();
+            candidate.original_filename = name.into();
+            let transfer = store.begin_take(draft.draft_id.clone(), draft.revision, candidate).unwrap();
+            assert_eq!(store.incoming.get(&transfer).unwrap().take.mime, canonical);
+            store.abort_take(&transfer).unwrap();
+        }
+        for mime in ["audio/unknown", "audio/x-caf", "", "application/octet-stream"] {
+            let mut unsupported = take(b"audio");
+            unsupported.mime = mime.into();
+            unsupported.original_filename = "take.bin".into();
+            assert!(store
+                .begin_take(draft.draft_id.clone(), draft.revision, unsupported)
+                .is_err());
+        }
+        let mut caf = take(b"audio");
+        caf.original_filename = "take.caf".into();
+        caf.mime = "audio/wav".into();
+        assert!(store.begin_take(draft.draft_id, draft.revision, caf).is_err());
     }
     #[test]
     fn truncated_and_swapped_encrypted_chunks_fail_on_resume() {

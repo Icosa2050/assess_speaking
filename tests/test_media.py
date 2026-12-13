@@ -25,6 +25,17 @@ def test_synthetic_accepted_audio_decodes_without_external_ffmpeg(tmp_path, file
         assert 10000 <= audio.getnframes() <= 14000
 
 
+def test_video_mp4_uses_its_audio_track_without_external_ffmpeg(tmp_path):
+    source = SYNTHETIC / 'tone-video.mp4'
+    output = tmp_path / 'decoded.wav'
+    with patch.dict('os.environ', {'PATH': ''}):
+        write_wav(source, output)
+    with wave.open(str(output)) as audio:
+        assert audio.getnchannels() == 1
+        assert audio.getframerate() == 16000
+        assert audio.getnframes() >= 16000
+
+
 def test_packaged_decoder_chunks_exact_samples_without_ffmpeg(tmp_path):
     sample = ROOT / 'samples/cefr/en/B1/travel_story.wav'
     with patch.dict('os.environ', {'PATH': ''}):

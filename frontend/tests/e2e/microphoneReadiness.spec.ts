@@ -127,6 +127,8 @@ test(`${entry}-started recording requires the setup sample and playback confirma
   // The too-short notice is the recorder's one status line; the Assessment panel does not repeat it.
   await expect(page.getByTestId("speak.recording_status")).toContainText("Record at least 30 seconds");
   await expect(page.getByTestId("speak.status_panel")).not.toContainText("Record at least 30 seconds");
+  await page.getByRole("button", { name: "Remove recording" }).click();
+  await expect(page.getByTestId("speak.download_recording")).toHaveCount(0);
   await page.getByRole("link", { name: "Practice", exact: true }).click();
   await expect(page.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuenow", "100");
 });

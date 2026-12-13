@@ -2,7 +2,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopDraftStoreBridge, SavedDraft } from "@/lib/runtime/desktopBridge";
 import { buildSessionDraft } from "./sessionDraft";
-import { createDraftStoreAdapter, DraftStoreError } from "./draftStore";
+import { createDraftStoreAdapter, draftStoreErrorKey, DraftStoreError, normalizeTakeMime } from "./draftStore";
 
 const ID = "a".repeat(32);
 const MEDIA = "b".repeat(32);
@@ -28,9 +28,51 @@ const bridge = (): DesktopDraftStoreBridge => ({
   expire: vi.fn().mockResolvedValue(0),
 });
 
+describe("take MIME normalization", () => {
+  it("distinguishes a changed draft from a storage failure", () => {
+    expect(draftStoreErrorKey("conflict")).toBe("draft.changed_elsewhere");
+  });
+  it.each([
+    ["take.m4a", "audio/x-m4a", "audio/mp4"], ["take.mp4", "video/mp4", "audio/mp4"],
+    ["take.aac", "audio/aac", "audio/aac"], ["take.wav", "audio/x-wav", "audio/wav"],
+    ["take.aif", "audio/x-aiff", "audio/aiff"], ["take.aiff", "audio/x-aiff", "audio/aiff"],
+    ["take.mp3", "audio/mpeg", "audio/mpeg"], ["take.ogg", "audio/ogg", "audio/ogg"],
+    ["take.opus", "audio/ogg", "audio/ogg"], ["take.webm", "video/webm", "audio/webm"],
+    ["take.flac", "audio/flac", "audio/flac"],
+    ["recording.m4a", ' AUDIO/MP4 ; codecs="mp4a.40.2" ', "audio/mp4"],
+    ["recording.webm", ' Audio/WebM ; codecs="opus" ', "audio/webm"],
+    ["take.m4a", "audio/m4a", "audio/mp4"], ["take.wav", "audio/vnd.wave", "audio/wav"],
+    ["take.wav", "audio/wave", "audio/wav"], ["take.flac", "audio/x-flac", "audio/flac"],
+    ["take.aac", "audio/x-aac", "audio/aac"], ["take.mp3", "audio/mp3", "audio/mpeg"],
+    ["take.ogg", "application/ogg", "audio/ogg"],
+    ["take.m4a", "", "audio/mp4"], ["take.wav", "application/octet-stream", "audio/wav"],
+    ["take.caf", "", "audio/x-caf"], ["take.caf", "audio/x-caf", "audio/x-caf"],
+    ["take.xyz", "audio/unknown", ""],
+  ])("%s reported as %s becomes %s", (name, type, canonical) => {
+    expect(normalizeTakeMime(type, name)).toBe(canonical);
+  });
+});
+
 describe("desktop draft adapter", () => {
   beforeEach(() => vi.stubGlobal("crypto", webcrypto));
   afterEach(() => vi.unstubAllGlobals());
+
+  it("clamps a recording timestamp when its draft was created after capture", async () => {
+    const fake = bridge();
+    const file = new File(["audio"], "take.m4a", { type: "audio/x-m4a", lastModified: Date.now() - 10_000 });
+    const lateDraft = { ...base(), createdAt: Date.now() - 1_000 };
+    const digest = createHash("sha256").update("audio").digest("hex");
+    vi.mocked(fake.beginTake).mockImplementation(async (_id, _revision, take) => {
+      if (take.captureEndedAt < lateDraft.createdAt) throw new Error("Invalid take capture time");
+      return "c".repeat(32);
+    });
+    vi.mocked(fake.writeTakeChunk).mockResolvedValue(file.size);
+    vi.mocked(fake.finishTake).mockResolvedValue({ ...lateDraft, revision: 2, status: "take_ready",
+      take: { mediaId: MEDIA, originalFilename: file.name, mime: "audio/mp4", size: file.size,
+        sha256: digest, durationSec: 40, captureEndedAt: lateDraft.createdAt, inputMethod: "record" } });
+    await expect(createDraftStoreAdapter(fake).saveTake(lateDraft, file, 40, "record")).resolves.toMatchObject({ status: "take_ready" });
+    expect(vi.mocked(fake.beginTake).mock.calls[0][2].captureEndedAt).toBe(lateDraft.createdAt);
+  });
 
   it("uses bounded writes and returns success only after finishTake commits", async () => {
     const fake = bridge();
@@ -137,6 +179,13 @@ describe("desktop draft adapter", () => {
       .rejects.toMatchObject({ kind: "format" });
   });
 
+  it("reports unsupported CAF separately before starting native storage", async () => {
+    const fake = bridge();
+    await expect(createDraftStoreAdapter(fake).saveTake(base(), new File(["audio"], "take.caf"), 8, "upload"))
+      .rejects.toMatchObject({ kind: "format_caf" });
+    expect(fake.beginTake).not.toHaveBeenCalled();
+  });
+
   it("rejects filenames over the native UTF-8 byte limit before starting a transfer", async () => {
     const fake = bridge();
     const name = `${"é".repeat(130)}.wav`;
@@ -154,13 +203,14 @@ describe("desktop draft adapter", () => {
   it("stores the file capture time even when local saving happens later", async () => {
     const fake = bridge();
     const capturedAt = Date.now() - 60_000;
+    const existingDraft = { ...base(), createdAt: capturedAt - 1_000 };
     const file = new File(["audio"], "take.webm", { type: "audio/webm", lastModified: capturedAt });
     const digest = createHash("sha256").update("audio").digest("hex");
     vi.mocked(fake.writeTakeChunk).mockResolvedValue(file.size);
-    vi.mocked(fake.finishTake).mockResolvedValue({ ...base(), revision: 2, status: "take_ready",
+    vi.mocked(fake.finishTake).mockResolvedValue({ ...existingDraft, revision: 2, status: "take_ready",
       take: { mediaId: MEDIA, originalFilename: file.name, mime: file.type, size: file.size,
         sha256: digest, durationSec: 8, captureEndedAt: capturedAt, inputMethod: "record" } });
-    await createDraftStoreAdapter(fake).saveTake(base(), file, 8, "record");
+    await createDraftStoreAdapter(fake).saveTake(existingDraft, file, 8, "record");
     expect(vi.mocked(fake.beginTake).mock.calls[0][2].captureEndedAt).toBe(capturedAt);
   });
 

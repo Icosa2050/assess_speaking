@@ -9,7 +9,7 @@ const localeMessages = Object.fromEntries(
     JSON.parse(readFileSync(new URL(`../../../locales/${locale}.json`, import.meta.url), "utf8"))]),
 ) as Record<"de" | "en" | "es" | "fr" | "it", {
   your_data: { state_damaged: string };
-  speak: { assessment_error: string; job_status_cancelled: string };
+  speak: { assessment_error: string; service_error: string; job_status_cancelled: string };
 }>;
 const screenshotDir = process.env.VISUAL_REFRESH_SCREENSHOT_DIR ?? "";
 const desktopViewport = { width: 1280, height: 720 };
@@ -449,7 +449,8 @@ test("assessment wait explains a stall and recovers without a second upload", as
   await expect(page.getByTestId("speak.assessment_progress")).toHaveCount(0);
   await expect(page.getByTestId("speak.submit")).toHaveCount(0);
   await page.getByTestId("speak.retry_assessment").click();
-  await expect(page.getByTestId("speak.status_panel")).toContainText("Model request failed");
+  await expect(page.getByTestId("speak.status_panel")).toContainText(localeMessages.en.speak.service_error.replace("{code}", "runtime_error"));
+  await expect(page.getByTestId("speak.status_panel")).not.toContainText("Model request failed");
   for (const theme of ["light", "dark"] as const) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
     await expectStatusRailIconContrast(page, "attention");
@@ -1163,7 +1164,11 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
         expect(await page.getByTestId("history-attempts-list").locator("li").count(), "history list item coverage").toBeGreaterThan(0);
       }
       if (route === "settings-error") await expect(page.getByTestId("journal-state")).toContainText(localeMessages[locale].your_data.state_damaged);
-      if (route === "speak-failed") await expect(page.getByTestId("speak.status_panel")).toContainText(localeMessages[locale].speak.assessment_error.replace("{detail}", "Model request failed"));
+      if (route === "speak-failed") {
+        await expect(page.getByTestId("speak.status_panel")).toContainText(localeMessages[locale].speak.assessment_error.replace(
+          "{detail}", localeMessages[locale].speak.service_error.replace("{code}", "runtime_error")));
+        await expect(page.getByTestId("speak.status_panel")).not.toContainText("Model request failed");
+      }
       if (route === "speak-cancelled") await expect(page.getByTestId("speak.status_panel")).toContainText(localeMessages[locale].speak.job_status_cancelled);
       for (const item of computed.text) expect(item.ratio, `${theme} ${route} ${viewport.width}: ${JSON.stringify(item)}`).toBeGreaterThanOrEqual(4.5);
       for (const item of computed.border) expect(item.ratio, `${theme} ${route} ${viewport.width}: ${item.label} border`).toBeGreaterThanOrEqual(3);
