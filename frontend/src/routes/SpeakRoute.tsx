@@ -1290,15 +1290,17 @@ export const SpeakRoute = () => {
                   : translate("retry.no_goal")}
               </p>
               <Field label={translate("retry.goal_label")} value={draft.coachingGoal} maxLength={12000}
-                disabled={recordingActive || isSubmitting || assessmentLocksTake}
+                disabled={recordingActive || isSubmitting || assessmentLocksTake || handoffWaitingForPlayback}
                 onChange={event => {
+                  if (handoffWaitingForPlayback) return;
                   const coachingGoal = event.target.value;
                   updateDraft({ coachingGoal });
                   if (draftRecovery.supported) void draftRecovery.saveSetup({ ...draft, coachingGoal }).catch(() => undefined);
                 }}
                 hint={translate("retry.brief_hint")} data-testid="speak-retry-goal" />
-              <Button variant="quiet" disabled={recordingActive || isSubmitting || assessmentLocksTake}
+              <Button variant="quiet" disabled={recordingActive || isSubmitting || assessmentLocksTake || handoffWaitingForPlayback}
                 onClick={() => {
+                  if (handoffWaitingForPlayback) return;
                   updateDraft({ coachingGoal: "" });
                   if (draftRecovery.supported) void draftRecovery.saveSetup({ ...draft, coachingGoal: "" }).catch(() => undefined);
                 }}>

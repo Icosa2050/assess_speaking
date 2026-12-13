@@ -341,12 +341,13 @@ export const RecorderPanel = ({
         return;
       }
       setRecorderPhase("idle");
-      elapsedSecondsRef.current = recordedSeconds;
-      setElapsedSeconds(recordedSeconds);
-
       if (shouldDiscard) {
+        elapsedSecondsRef.current = takeSeconds ?? 0;
+        setElapsedSeconds(takeSeconds ?? 0);
         return;
       }
+      elapsedSecondsRef.current = recordedSeconds;
+      setElapsedSeconds(recordedSeconds);
 
       if (chunks.length === 0) {
         setRecorderPhase("error");
@@ -386,7 +387,7 @@ export const RecorderPanel = ({
           : shortNotice);
       }
     },
-    [cleanupRecorder, maxSeconds, onFileSelected, onMicrophoneStatusChange, translate],
+    [cleanupRecorder, maxSeconds, onFileSelected, onMicrophoneStatusChange, takeSeconds, translate],
   );
 
   const stopRecording = useCallback(
@@ -730,31 +731,30 @@ export const RecorderPanel = ({
       const inputEnded = () => inputInterrupted("lost");
       track.addEventListener?.("ended", inputEnded);
       detachTrackEnd.current = () => track.removeEventListener?.("ended", inputEnded);
-      if (meter && monitor) {
-        let mutedSince = 0;
-        meterTimer.current = window.setInterval(() => {
-          if (track.readyState === "ended") { inputEnded(); return; }
-          if (track.muted) {
-            if (!mutedSince) mutedSince = Date.now();
-            setSignalWarning(translate("speak.recording_input_muted_warning"));
-            if (Date.now() - mutedSince >= INPUT_MUTED_TIMEOUT_MS) inputInterrupted("muted");
-            return;
-          }
-          mutedSince = 0;
-          if (meterContext.current?.state !== "running") {
-            signal.current = null;
-            setSignalWarning(translate("speak.meter_unavailable"));
-            markCaptureReady();
-            return;
-          }
-          signal.current = monitor;
-          const { rms, peak } = meter.read();
-          if (rms >= 0.001) { hasInputSignal = true; markCaptureReady(); }
-          setLevels(previous => [...previous.slice(1), Math.min(1, rms * 5)]);
-          const warning = monitor.update(rms, peak);
-          setSignalWarning(warning ? translate(`speak.recording_${warning}_warning`) : "");
-        }, 100);
-      }
+      let mutedSince = 0;
+      meterTimer.current = window.setInterval(() => {
+        if (track.readyState === "ended") { inputEnded(); return; }
+        if (track.muted) {
+          if (!mutedSince) mutedSince = Date.now();
+          setSignalWarning(translate("speak.recording_input_muted_warning"));
+          if (Date.now() - mutedSince >= INPUT_MUTED_TIMEOUT_MS) inputInterrupted("muted");
+          return;
+        }
+        mutedSince = 0;
+        if (!meter || !monitor) return;
+        if (meterContext.current?.state !== "running") {
+          signal.current = null;
+          setSignalWarning(translate("speak.meter_unavailable"));
+          markCaptureReady();
+          return;
+        }
+        signal.current = monitor;
+        const { rms, peak } = meter.read();
+        if (rms >= 0.001) { hasInputSignal = true; markCaptureReady(); }
+        setLevels(previous => [...previous.slice(1), Math.min(1, rms * 5)]);
+        const warning = monitor.update(rms, peak);
+        setSignalWarning(warning ? translate(`speak.recording_${warning}_warning`) : "");
+      }, 100);
 
       recorder.ondataavailable = (event) => {
         // Stop advances the request ID before its final data event, but an old
@@ -982,7 +982,7 @@ export const RecorderPanel = ({
               type="button"
               variant="primary"
               size="large"
-              onClick={() => stopRecording()}
+              onClick={() => stopRecording({ discard: !captureReadyRef.current })}
               className={`${styles.controlButton} ${styles.stopControl}`}
               data-testid="speak.record_stop"
               data-semantic-id="speak.record_stop"
@@ -1051,6 +1051,7 @@ export const RecorderPanel = ({
           onPlay={() => onPlaybackChange?.(true)}
           onPause={() => onPlaybackChange?.(false)}
           onEnded={() => onPlaybackChange?.(false)}
+          onError={() => onPlaybackChange?.(false)}
           style={{
             width: "100%",
           }}

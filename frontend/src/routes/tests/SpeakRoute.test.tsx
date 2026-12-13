@@ -2532,10 +2532,11 @@ describe("Speak route", () => {
         },
       } as Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>;
 
-    const { rerender } = renderWithProviders(<AppFrame />, {
+    const { rerender, store } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
-      appState: validDraftState,
+      appState: { ...validDraftState, draft: { ...validDraftState.draft,
+        retryOfSessionId: "first", coachingGoal: "Keep the ending clear", retryGoalEligible: true } },
     });
 
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
@@ -2577,6 +2578,12 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.upload_input")).toBeDisabled();
     expect(screen.getByTestId("speak.remove_recording")).toBeDisabled();
     expect(screen.getByTestId("speak.submit")).toBeDisabled();
+    const brief = screen.getByTestId("speak-retry-brief");
+    expect(screen.getByTestId("speak-retry-goal")).toBeDisabled();
+    expect(within(brief).getByRole("button", { name: "Clear goal" })).toBeDisabled();
+    fireEvent.change(screen.getByTestId("speak-retry-goal"), { target: { value: "Overwrite goal" } });
+    fireEvent.click(within(brief).getByRole("button", { name: "Clear goal" }));
+    expect(store.getState().draft.coachingGoal).toBe("Keep the ending clear");
     expect(pendingKeys()).toHaveLength(0);
     fireEvent.click(screen.getByTestId("speak.submit"));
     expect(mockedCreateAssessment).toHaveBeenCalledTimes(2);
