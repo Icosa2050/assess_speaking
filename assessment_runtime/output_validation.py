@@ -311,6 +311,11 @@ _ITALIAN_IRREGULAR_PARTICIPLES = {
     "morto", "nascosto", "perso", "preso", "reso", "rimasto", "risposto",
     "rotto", "scelto", "scritto", "spento", "visto",
 }
+_ITALIAN_AVERE_TRANSITIVE_PARTICIPLES = {
+    "bevuto", "cercato", "chiamato", "comprato", "detto", "dimenticato",
+    "fatto", "lavato", "letto", "mangiato", "ordinato", "preso",
+    "raccontato", "scritto", "trovato", "veduto", "visitato", "visto",
+}
 
 
 def _avere_edited_form(fix) -> str | None:
@@ -367,7 +372,7 @@ def _false_avere_participle_agreement(fix) -> bool:
 
 
 def _essere_switch_keeps_direct_object(fix) -> bool:
-    """Reject an auxiliary switch that leaves an active direct object in place."""
+    """Reject known transitive avere verbs switched to essere with their object."""
     token = r"\w+(?:['’]\w+)?"
     said = re.findall(token, normalize_evidence(fix.you_said))
     better = re.findall(token, normalize_evidence(fix.better))
@@ -387,10 +392,8 @@ def _essere_switch_keeps_direct_object(fix) -> bool:
         if any(word in {"mi", "ti", "si", "ci", "vi", "me", "te", "se", "ce", "ve"}
                for word in said[max(0, index - 2):index]):
             continue  # Reflexive verbs take essere and may retain their object.
-        participle = better[index + 1]
         if (index + 2 < len(better)
-                and (re.fullmatch(r"\w+(?:at|ut|it)[oaie]", participle)
-                     or participle in _ITALIAN_IRREGULAR_PARTICIPLES)
+                and said[index + 1] in _ITALIAN_AVERE_TRANSITIVE_PARTICIPLES
                 and better[index + 2] in _ITALIAN_DIRECT_OBJECT_DETERMINERS):
             return True
     return False

@@ -828,6 +828,8 @@ def test_italian_semantic_claim_filters_only_unsound_fix(provider, said, better,
 @pytest.mark.parametrize("provider", ["ollama", "openrouter"])
 @pytest.mark.parametrize("said,better,why", [
     ("Avevo andato a Roma", "Ero andato a Roma.", "Andare takes essere in this compound past."),
+    ("Ho arrivato la settimana scorsa", "Sono arrivato la settimana scorsa.",
+     "Arrivare takes essere in the compound past."),
     ("Mi ho lavato le mani", "Mi sono lavato le mani.",
      "A reflexive verb takes essere in the compound past."),
     ("Vedo cane", "Vedo il cane.", "A specific noun requires the definite article il."),
