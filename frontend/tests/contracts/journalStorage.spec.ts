@@ -2,7 +2,7 @@ import { guardBrowserContext, expect, test } from "../fixtures";
 import { createRehearsal } from "../../src/lib/rehearsal/session";
 import { readFile } from "node:fs/promises";
 
-const session = () => createRehearsal("en", "B1", "Archive fixture", { provider: "ollama", model: "fixture", baseUrl: "", whisper: "tiny", feedbackLanguage: "en" });
+const session = () => createRehearsal("en", "B1", "Archive fixture", { provider: "ollama", model: "fixture", baseUrl: "", whisper: "large-v3-turbo", feedbackLanguage: "en" });
 
 test("populated v1 migrates without losing audio; global maintenance excludes another tab and archive supports Undo", async ({ page, context }) => {
   const saved = session(); saved.parts = [saved.parts[0]]; saved.parts[0].recorded = true;

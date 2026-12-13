@@ -99,6 +99,7 @@ LMS_TOKEN_ENVS = {
 NONE_SENTINELS = {"", "none", "null"}
 TRANSCRIPTION_BASIS = "automatic_asr"
 TRANSCRIPTION_CAVEAT = "Assessment is based on automatic transcription and may contain ASR errors."
+LOCAL_ASR_DECODING_POLICY = "local_v2"
 SCORING_MODEL_VERSION = "hybrid_language_profile_v1"
 LANGUAGE_MISMATCH_CONFIDENCE_THRESHOLD = 0.75
 HISTORY_FIELDNAMES = [
@@ -143,7 +144,7 @@ def load_audio_features(wav_path: Path, threshold_offset_db: float = -10.0) -> d
 
 def transcribe(
     path: Path,
-    model_size: str = "large-v3",
+    model_size: str = "large-v3-turbo",
     language: str | None = None,
     compute_type: str = "default",
     fallback_compute_type: str | None = "int8",
@@ -815,7 +816,7 @@ def _dry_run_assessment(
 
 def run_assessment(
     audio: Path,
-    whisper_model: str = "large-v3",
+    whisper_model: str = "large-v3-turbo",
     llm_model: Optional[str] = None,
     *,
     provider: Optional[str] = None,
@@ -954,9 +955,9 @@ def run_assessment(
 
         _emit_status("transcribing")
         stage_start = time.perf_counter()
-        asr_result = cached("transcript", {"asr_provider": chosen_asr_provider, "model": whisper_model, "normalization_policy": "groq_v3" if cloud_asr else "local_v1", "compute": chosen_asr_compute_type, "fallback": chosen_asr_fallback, "language": chosen_language},
+        asr_result = cached("transcript", {"asr_provider": chosen_asr_provider, "model": whisper_model, "normalization_policy": "groq_v3" if cloud_asr else LOCAL_ASR_DECODING_POLICY, "compute": chosen_asr_compute_type, "fallback": chosen_asr_fallback, "language": chosen_language},
             lambda: cloud_asr() if cloud_asr else transcribe(
-                tmp_wav, whisper_model, language=None, compute_type=chosen_asr_compute_type,
+                tmp_wav, whisper_model, language=chosen_language, compute_type=chosen_asr_compute_type,
                 fallback_compute_type=chosen_asr_fallback, asr_provider=chosen_asr_provider))
         timings_ms["asr"] = _elapsed_ms(stage_start)
 
@@ -1154,6 +1155,7 @@ def run_assessment(
                 "whisper_model": whisper_model,
                 "asr_provider": chosen_asr_provider,
                 "asr_model": asr_result.get("asr_model", whisper_model),
+                **({"asr_decoding_policy": LOCAL_ASR_DECODING_POLICY} if not cloud_asr else {}),
                 "asr_diagnostic_policy": asr_result.get("diagnostic_policy", TRANSCRIPT_QUALITY_POLICY),
                 "cloud_routes": provenance.get() or [],
                 "expected_language": chosen_language,
@@ -1305,7 +1307,7 @@ def main() -> None:
     settings = Settings.from_env()
     ap = argparse.ArgumentParser()
     ap.add_argument("audio", nargs="?", type=Path, help="Pfad zu WAV/MP3/M4A/...")
-    ap.add_argument("--whisper", default="large-v3", help="faster-whisper Modell")
+    ap.add_argument("--whisper", default="large-v3-turbo", choices=["large-v3-turbo"], help="faster-whisper Modell")
     ap.add_argument("--asr-provider", choices=available_asr_providers(), default=settings.asr_provider, help="ASR provider")
     ap.add_argument("--provider", choices=["openrouter", "ollama", "lmstudio", "openai_compatible"], help="LLM provider")
     ap.add_argument("--llm-model", help="LLM model name for the selected provider")

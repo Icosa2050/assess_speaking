@@ -24,7 +24,7 @@ test("transcribes Italian audio, gets oMLX feedback, and reloads the saved histo
   expect(existsSync(audio), `Required Italian audio fixture is missing: ${audio}`).toBeTruthy();
   const { baseUrl, model, apiKey } = readOmlxConfig();
   expect(model, "Set OMLX_MODEL to an installed chat model ID").not.toBe("");
-  const whisper = process.env.OMLX_E2E_WHISPER || "small";
+  const whisper = "large-v3-turbo";
 
   const modelsResponse = await request.get(`${baseUrl}/models`, {
     headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},

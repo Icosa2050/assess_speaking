@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any, Callable
 
 from app_backend.contracts import ErrorCode, ErrorResponse, JobStatus, WhisperModelDownloadState
+from assessment_runtime.asr import InsufficientDiskSpaceError
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +100,7 @@ class WhisperDownloadManager:
             self._update(
                 job,
                 status=JobStatus.FAILED,
-                error=ErrorResponse(code=ErrorCode.RUNTIME, detail=detail),
+                error=ErrorResponse(code=ErrorCode.STORAGE if isinstance(exc, InsufficientDiskSpaceError) else ErrorCode.RUNTIME, detail=detail),
             )
             return
         self._update(job, status=JobStatus.COMPLETED, stage="ready")

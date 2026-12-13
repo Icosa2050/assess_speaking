@@ -618,7 +618,7 @@ describe("Speak route", () => {
     ] });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "small",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "conn-primary",
       connections: [],
     });
@@ -1528,7 +1528,7 @@ describe("Speak route", () => {
     saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "assessment-one",
       assessmentId: "", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "upload",
       frozenRequestBody: JSON.stringify({ request_id: "assessment-one", sharing_fingerprint: "a".repeat(64),
-        audio_id: "audio-1", whisper: "small", provider: "ollama_local", llm_model: "old-model",
+        audio_id: "audio-1", whisper: "large-v3-turbo", provider: "ollama_local", llm_model: "old-model",
         expected_language: "en", feedback_language: "de", speaker_id: "bern", task_family: "opinion_monologue",
         theme: "The pros and cons of working from home", target_duration_sec: 120,
         prompt_id: "work-home-b2", prompt_text: "Give your opinion on working from home.",
@@ -1705,7 +1705,7 @@ describe("Speak route", () => {
 
     const statusPanel = screen.getByTestId("speak.status_panel");
     expect(await screen.findByTestId("speak.runtime_detail")).toHaveTextContent(
-      "Runtime: ollama_local · llama3.2:3b · Whisper small",
+      "Runtime: ollama_local · llama3.2:3b · Whisper large-v3-turbo",
     );
     // Runtime details, label and notes wait behind one closed disclosure.
     expect(screen.getByTestId("speak.runtime_detail")).not.toBeVisible();
@@ -1790,7 +1790,7 @@ describe("Speak route", () => {
       status: 200, headers: { "Content-Type": "application/json" },
     })));
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-primary", asr_provider: "groq",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "conn-primary", asr_provider: "groq",
       connections: [{
         connection_id: "groq-1", provider_key: "groq", provider_choice: "groq", provider_label: "Groq",
         label: "Speech", model: "whisper-large-v3", base_url: "https://api.groq.com", is_default: false,
@@ -1845,15 +1845,52 @@ describe("Speak route", () => {
     await screen.findByRole("button", { name: "Stop recording" });
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
 
-    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable", "unavailable"));
+    const failedReadiness = readinessWith("ai_tutor", "local_service_unreachable", "unavailable");
+    failedReadiness.checks[1] = { ...failedReadiness.checks[1], detail_args: { provider: "ollama", address: "localhost:11434", connection_scope: "local" } };
+    mockedGetReadiness.mockResolvedValue(failedReadiness);
     await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
 
     expect(queryClient.getQueryState(queryKeys.readiness)?.status).toBe("success");
     expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
     expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible();
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
-    expect(await screen.findByTestId("speak.readiness_changed")).toHaveTextContent("The local tutor service cannot be reached.");
+    expect(await screen.findByTestId("speak.readiness_changed")).toHaveTextContent("Ollama isn't running at localhost:11434.");
+    expect(screen.getByTestId("speak.readiness_changed")).not.toHaveTextContent("Make sure the app service is running");
     expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("your take is preserved");
+    const chooseProvider = screen.getByRole("button", { name: "Choose another provider" });
+    expect(chooseProvider).toBeDisabled();
+    fireEvent.click(chooseProvider);
+    expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
+    expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
+  });
+
+  it("confirms before leaving a take that failed to save locally", async () => {
+    const adapter = draftAdapterFixture();
+    adapter.saveTake.mockRejectedValue(new Error("Disk unavailable"));
+    vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 32 }); });
+    const { queryClient } = renderWithProviders(<AppFrame />, {
+      initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter,
+    });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
+    await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be kept for recovery"));
+
+    const failedReadiness = readinessWith("ai_tutor", "local_service_unreachable", "unavailable");
+    failedReadiness.checks[1] = { ...failedReadiness.checks[1], detail_args: { provider: "ollama", address: "localhost:11434", connection_scope: "local" } };
+    mockedGetReadiness.mockResolvedValue(failedReadiness);
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+
+    const chooseProvider = await screen.findByRole("button", { name: "Choose another provider" });
+    expect(chooseProvider).toBeEnabled();
+    fireEvent.click(chooseProvider);
+    expect(await screen.findByTestId("local-confirm-cancel")).toBeVisible();
+    expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "attempt.wav");
+    fireEvent.click(screen.getByTestId("local-confirm-cancel"));
+    fireEvent.click(chooseProvider);
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
+    await waitFor(() => expect(screen.queryByTestId("speak.recording_panel")).not.toBeInTheDocument());
+    expect(screen.getByTestId("runtime_setup.local_path")).toBeVisible();
   });
 
   it("preserves an attached take and blocks submission until readiness recovers", async () => {
@@ -1874,7 +1911,7 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
     expect(screen.getByRole("button", { name: "Remove recording" })).toBeVisible();
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeDisabled());
-    expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("Start the local tutor app");
+    expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent("Start the selected provider app");
     expect(screen.getByTestId("speak.readiness_changed")).not.toHaveTextContent("The selected speech model is not cached.");
 
     mockedGetReadiness.mockResolvedValue(readyReadiness);
@@ -2145,7 +2182,7 @@ describe("Speak route", () => {
     });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en",
-      whisper_model: "small",
+      whisper_model: "large-v3-turbo",
       active_connection_id: "conn-openrouter",
       connections: [
         {
@@ -2222,13 +2259,13 @@ describe("Speak route", () => {
         expect.objectContaining({
           openrouter_app_title: "Vostavo Review",
           openrouter_http_referer: "https://example.test/assess-speaking",
-          whisper: "small",
+          whisper: "large-v3-turbo",
         }),
       );
     });
-    expect(within(statusPanel).getByTestId("speak.runtime_detail")).toHaveTextContent("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper small");
+    expect(within(statusPanel).getByTestId("speak.runtime_detail")).toHaveTextContent("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper large-v3-turbo");
     fireEvent.click(within(statusPanel).getByText("Add optional context"));
-    expect(within(statusPanel).getByText("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper small")).toBeVisible();
+    expect(within(statusPanel).getByText("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper large-v3-turbo")).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel assessment" }));
 

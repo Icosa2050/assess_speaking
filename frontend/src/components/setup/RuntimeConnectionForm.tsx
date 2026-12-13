@@ -172,6 +172,7 @@ type RuntimeConnectionFormProps = {
   onAccountConnected?: (id: string, notice?: string) => void;
   onDetectLocalModels?: (draft: RuntimeConnectionDraft) => void;
   onProviderChange?: (providerChoice: string) => void;
+  onDraftChange?: (draft: RuntimeConnectionDraft) => void;
   onSave: (payload: { clearSavedSecret: boolean; draft: RuntimeConnectionDraft }) => void;
   onTest: (draft: RuntimeConnectionDraft) => void;
   resetToken?: string;
@@ -194,6 +195,7 @@ export const RuntimeConnectionForm = ({
   onAccountConnected,
   onDetectLocalModels,
   onProviderChange,
+  onDraftChange,
   onSave,
   onTest,
   resetToken = "",
@@ -229,6 +231,10 @@ export const RuntimeConnectionForm = ({
     [initialDraftSeed],
   );
   const normalizedDraft = useMemo(() => normalizeDraft(draft), [draft]);
+
+  useEffect(() => {
+    onDraftChange?.(normalizedDraft);
+  }, [normalizedDraft, onDraftChange]);
 
   const draftRef = useRef(normalizedDraft);
   draftRef.current = normalizedDraft;

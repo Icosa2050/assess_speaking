@@ -72,7 +72,11 @@ class KeyringSecretStore:
             return
         try:
             self._keyring.delete_password(service, account)
-        except Exception:  # quality: allow[broad-except] platform keyring deletion is best effort and logged
+        except Exception as exc:  # quality: allow[broad-except] keyring deletion is best effort; missing entries are expected
+            missing_error = getattr(getattr(self._keyring, "errors", None), "PasswordDeleteError", None)
+            if (isinstance(missing_error, type) and isinstance(exc, missing_error)
+                    and ("not found" in str(exc).lower() or "-25300" in str(exc))):
+                return
             logger.warning("Could not delete secret %s from service %s.", account, service, exc_info=True)
 
     def is_persistent_supported(self) -> bool:

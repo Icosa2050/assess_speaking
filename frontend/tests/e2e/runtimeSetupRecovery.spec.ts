@@ -5,7 +5,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
-    ui_locale: "en", whisper_model: "tiny", active_connection_id: "", connections: [],
+    ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
   } }));
 });
 
@@ -16,6 +16,7 @@ test("Ollama discovery preserves the user's URL and selects a discovered model",
     expect(route.request().postDataJSON().connection).toMatchObject({
       provider_choice: "ollama_local", base_url: "http://localhost:11434/",
     });
+    expect(route.request().postDataJSON().discover_only).toBe(true);
     await route.fulfill({ json: { provider: "ollama", base_url: "http://localhost:11434/v1",
       service_base_url: "http://localhost:11434", health_endpoint: "http://localhost:11434/api/tags",
       discovered_models: ["fixture-model"], content_preview: "", tested_at: "2026-10-03T00:00:00Z" } });

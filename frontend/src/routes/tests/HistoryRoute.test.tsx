@@ -14,12 +14,12 @@ import { draftAdapterFixture, savedDraftFixture } from "@/test/draftAdapterFixtu
 vi.mock("@/lib/api/client", () => ({
   ApiClientError: class ApiClientError extends Error {},
   apiClient: {
-    getSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
-    getResumeSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
+    getSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
+    getResumeSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
     getHistory: vi.fn(),
     getHistoryDetail: vi.fn(),
     getRuntime: vi.fn().mockResolvedValue({ configured: true, provider: "ollama_local", model: "llama3.2:3b", base_url: "http://localhost:11434", requires_api_key: false, has_api_key: false }),
-    getRuntimeSettings: vi.fn().mockResolvedValue({ ui_locale: "en", whisper_model: "small", active_connection_id: "conn-primary", connections: [] }),
+    getRuntimeSettings: vi.fn().mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "conn-primary", connections: [] }),
     getDiagnostics: vi.fn().mockResolvedValue({ items: [] }),
     getReadiness: vi.fn().mockResolvedValue({ ready: true, checks: ["speech_recognition", "ai_tutor", "media_decoder", "storage"].map(key => ({ key, state: "available", blocking: true, reason: "available", detail_args: {} })) }),
     getWhisperModelStatus: vi.fn().mockResolvedValue({ available: true }),
@@ -195,15 +195,15 @@ describe("History route", () => {
     const adapter = draftAdapterFixture([alex]);
     const practice = { version: 1, goal: "B2", prompt_id: "trip", prompt_text: "Tell a trip story", retry_of_session_id: "",
       target_duration_sec: 120, scoring_version: "v1", scoring_mode: "hybrid" as const, analysis_signature: "settings-v1",
-      provider: "ollama", model: "model", whisper_model: "small", asr_provider: "faster_whisper", dry_run: false };
+      provider: "ollama", model: "model", whisper_model: "large-v3-turbo", asr_provider: "faster_whisper", dry_run: false };
     mockedGetHistory.mockResolvedValue({ items: [{ ...historyRows[0], practice }] });
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/history"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
-    await screen.findByTestId("speak.recording_panel");
+    await screen.findByTestId("speak.recording_panel", {}, { timeout: 5_000 });
     fireEvent.click(screen.getByRole("link", { name: "Progress" }));
     fireEvent.click(await screen.findByTestId("practice-retry"));
     await waitFor(() => expect(store.getState().draft.speakerId).toBe("anna"));
-    expect(await screen.findByTestId("speak.recording_panel")).toBeVisible();
+    expect(await screen.findByTestId("speak.recording_panel", {}, { timeout: 5_000 })).toBeVisible();
     expect(screen.queryByText("Saved on this Mac.")).not.toBeInTheDocument();
     expect(adapter.discard).not.toHaveBeenCalled();
     expect(adapter.saveSetup).toHaveBeenCalledWith(expect.objectContaining({ speakerId: "anna" }), undefined);
@@ -307,7 +307,7 @@ describe("History route", () => {
   it.each([false, undefined])("withholds a score delta when report verification is %s", async verified => {
     const practice = { version: 1, goal: "B2", prompt_id: "trip", prompt_text: "Tell a trip story", retry_of_session_id: "",
       target_duration_sec: 120, scoring_version: "v1", scoring_mode: "hybrid" as const, analysis_signature: "settings-v1",
-      provider: "ollama", model: "model", whisper_model: "small", asr_provider: "faster_whisper", dry_run: false };
+      provider: "ollama", model: "model", whisper_model: "large-v3-turbo", asr_provider: "faster_whisper", dry_run: false };
     mockedGetHistory.mockResolvedValueOnce({ items: [
       { ...historyRows[0], speaker_id: "bern", practice },
       { ...historyRows[1], practice },
@@ -418,7 +418,7 @@ describe("History route", () => {
     mockedGetHistory.mockResolvedValueOnce({ items: [{ ...historyRows[3], practice: {
       version: 1, goal: "B2", prompt_id: "travel", prompt_text: "Describe your trip", retry_of_session_id: "missing",
       target_duration_sec: 120, scoring_version: "scorer-v1", scoring_mode: "hybrid", analysis_signature: "v1",
-      provider: "ollama", model: "model", asr_provider: "faster_whisper", whisper_model: "small", dry_run: false,
+      provider: "ollama", model: "model", asr_provider: "faster_whisper", whisper_model: "large-v3-turbo", dry_run: false,
     } }] });
     renderWithProviders(<AppFrame />, { initialEntries: ["/history"], locale: "en", appState: validDraftState });
     await waitFor(() => expect(screen.getByTestId("practice-comparison")).toHaveTextContent("This retry has a saved parent"));

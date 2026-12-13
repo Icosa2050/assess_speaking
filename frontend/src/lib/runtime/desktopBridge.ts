@@ -69,6 +69,9 @@ export interface DesktopRuntimeBridge {
   authMode: DesktopAuthMode;
   confirmDraft?: (message: string) => Promise<boolean>;
   setUnsavedTake?: (message: string | null) => Promise<void>;
+  localProviderAppAvailable?: (provider: "ollama" | "lmstudio") => Promise<boolean>;
+  launchLocalProviderApp?: (provider: "ollama" | "lmstudio") => Promise<void>;
+  openLocalProviderDownload?: (provider: "ollama" | "lmstudio") => Promise<void>;
   saveLearnerBackup?: (backupId: string) => Promise<{ status: "saved" | "cancelled" }>;
   draftSupportEmail?: (bundleId: string, recipient: string) => Promise<{ status: "drafted" }>;
   saveSupportBundle?: (bundleId: string) => Promise<{ status: "saved" | "cancelled" }>;
@@ -130,6 +133,9 @@ export const readDesktopRuntimeBridge = (): DesktopRuntimeBridge => {
     mediaToken: typeof candidate?.mediaToken === "string" ? candidate.mediaToken : undefined,
     confirmDraft: typeof candidate?.confirmDraft === "function" ? candidate.confirmDraft : undefined,
     setUnsavedTake: typeof candidate?.setUnsavedTake === "function" ? candidate.setUnsavedTake : undefined,
+    localProviderAppAvailable: typeof candidate?.localProviderAppAvailable === "function" ? candidate.localProviderAppAvailable : undefined,
+    launchLocalProviderApp: typeof candidate?.launchLocalProviderApp === "function" ? candidate.launchLocalProviderApp : undefined,
+    openLocalProviderDownload: typeof candidate?.openLocalProviderDownload === "function" ? candidate.openLocalProviderDownload : undefined,
     saveLearnerBackup: typeof candidate?.saveLearnerBackup === "function" ? candidate.saveLearnerBackup : undefined,
     draftSupportEmail: typeof candidate?.draftSupportEmail === "function" ? candidate.draftSupportEmail : undefined,
     saveSupportBundle: typeof candidate?.saveSupportBundle === "function" ? candidate.saveSupportBundle : undefined,

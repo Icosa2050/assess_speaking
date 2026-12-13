@@ -1,11 +1,14 @@
 """Acceptance coverage for the learner readiness contract; probes never use the network."""
 from unittest.mock import Mock
+from urllib.error import HTTPError, URLError
+import socket
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app_backend.app import create_app
 from app_backend.config import build_backend_runtime_config
+from app_backend.contracts import JobStatus, WhisperModelDownloadState
 from app_core.cloud_policy import CloudSettings, write_settings
 from app_core.runtime_connections import serialize_connections
 from app_core.state import ProviderConnection
@@ -16,7 +19,7 @@ from assessment_runtime.theme_library import save_workspace_prefs
 def readiness_env(tmp_path, monkeypatch):
     # Bootstrap mutates environment variables: keep each scenario isolated.
     monkeypatch.setattr("os.environ", dict())
-    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / "cache")
+    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / "cache", port=8765)
     secrets = {"ai-secret": "private-ai-key", "asr-secret": "private-asr-key"}
     monkeypatch.setattr("app_core.runtime_resolver.get_secret", lambda ref: secrets.get(ref, ""))
     monkeypatch.setattr("app_core.runtime_resolver.SessionSecretStore", lambda: Mock(get_secret=Mock(return_value="")))
@@ -60,8 +63,12 @@ def save_selection(config, *, provider="ollama", model="tutor-model", asr="local
 
 @pytest.mark.parametrize("scenario,overrides", [
     ("everything_available", {}),
-    ("ollama_stopped", {"ai_tutor": ("unavailable", "local_service_unreachable")}),
-    ("lmstudio_stopped", {"ai_tutor": ("unavailable", "local_service_unreachable")}),
+    ("ollama_stopped", {"ai_tutor": ("unavailable", "local_service_not_running")}),
+    ("lmstudio_stopped", {"ai_tutor": ("unavailable", "local_service_not_running")}),
+    ("ollama_timeout", {"ai_tutor": ("unavailable", "local_service_timeout")}),
+    ("lmstudio_http", {"ai_tutor": ("unavailable", "local_service_http_error")}),
+    ("ollama_unexpected", {"ai_tutor": ("unavailable", "local_service_unexpected_answer")}),
+    ("local_model_missing", {"ai_tutor": ("needs_setup", "model_not_selected")}),
     ("lmstudio_available", {}),
     ("not_configured", {"ai_tutor": ("needs_setup", "not_configured")}),
     ("cloud_key_missing", {"ai_tutor": ("needs_setup", "credential_missing")}),
@@ -75,7 +82,7 @@ def save_selection(config, *, provider="ollama", model="tutor-model", asr="local
     ("groq_connection_missing", {"speech_recognition": ("needs_setup", "not_configured")}),
     ("groq_wrong_provider", {"speech_recognition": ("needs_setup", "not_configured")}),
     ("multiple_failures", {
-        "ai_tutor": ("unavailable", "local_service_unreachable"),
+        "ai_tutor": ("unavailable", "local_service_not_running"),
         "speech_recognition": ("needs_setup", "model_not_cached"),
         "media_decoder": ("unavailable", "media_decoder_missing"),
         "storage": ("unavailable", "storage_not_writable"),
@@ -90,10 +97,18 @@ def test_readiness_acceptance(readiness_env, monkeypatch, scenario, overrides):
         provider = ""
     asr = "groq" if scenario.startswith("groq_") else "local"
     asr_connection = {"groq_connection_missing": "removed", "groq_wrong_provider": "tutor"}.get(scenario, "speech")
-    save_selection(config, provider=provider, model="" if scenario == "cloud_model_missing" else "tutor-model",
+    save_selection(config, provider=provider, model="" if scenario in {"cloud_model_missing", "local_model_missing"} else "tutor-model",
                    asr=asr, asr_connection=asr_connection)
-    if scenario in {"ollama_stopped", "lmstudio_stopped", "multiple_failures"}:
+    if scenario in {"ollama_stopped", "multiple_failures"}:
+        health.side_effect = ConnectionRefusedError("private-ai-key: connection refused")
+    if scenario == "lmstudio_stopped":
+        health.side_effect = URLError(socket.gaierror("private-ai-key: name lookup failed"))
+    if scenario == "ollama_timeout":
         health.side_effect = TimeoutError("private-ai-key: connection timed out")
+    if scenario == "lmstudio_http":
+        health.side_effect = HTTPError("http://private-ai-key@localhost:1234/v1/models", 404, "private-ai-key", {}, None)
+    if scenario == "ollama_unexpected":
+        health.side_effect = ValueError("private-ai-key: invalid response")
     if scenario == "cloud_key_missing":
         secrets.pop("ai-secret")
     if scenario == "groq_key_missing":
@@ -119,14 +134,14 @@ def test_readiness_acceptance(readiness_env, monkeypatch, scenario, overrides):
     assert payload["ready"] == all(check["state"] == "available" for check in payload["checks"] if check["blocking"])
     speech = payload["checks"][1]
     if asr == "local":
-        cached.assert_called_once_with("medium")
-        assert speech["detail_args"] == {"provider": "local", "model": "medium"}
+        cached.assert_called_once_with("large-v3-turbo")
+        assert speech["detail_args"] == {"provider": "local", "model": "large-v3-turbo"}
     else:
         cached.assert_not_called()
         assert speech["detail_args"] == {"provider": "groq", "model": "whisper-large-v3-turbo"}
-    if provider in {"ollama", "lmstudio"}:
+    if provider in {"ollama", "lmstudio"} and scenario != "local_model_missing":
         health.assert_called_once()
-        assert health.call_args.kwargs["timeout_sec"] == 1.5
+        assert health.call_args.kwargs["timeout_sec"] == 4.0
     else:
         health.assert_not_called()
     for private in ("private-ai-key", "private-asr-key", "private-storage-detail", "ai-secret", "asr-secret", "http://", "/private/cache"):
@@ -142,7 +157,7 @@ def test_readiness_is_typed_and_advertised(readiness_env):
     check = schema["components"]["schemas"]["ReadinessCheck"]["properties"]
     assert set(check["state"]["enum"]) == {"available", "needs_setup", "unavailable"}
     assert set(check["key"]["enum"]) == {"ai_tutor", "speech_recognition", "media_decoder", "storage"}
-    assert set(check["reason"]["enum"]) == {"available", "not_configured", "credential_missing", "local_service_unreachable", "model_not_cached", "model_unavailable", "media_decoder_missing", "storage_not_writable"}
+    assert set(check["reason"]["enum"]) == {"available", "not_configured", "credential_missing", "local_service_unreachable", "local_service_not_running", "local_service_timeout", "local_service_http_error", "local_service_unexpected_answer", "model_not_selected", "model_not_cached", "model_unavailable", "media_decoder_missing", "storage_not_writable"}
     assert "/v1/readiness" in client.get("/v1/contract").json()["product_routes"]
 
 
@@ -161,6 +176,39 @@ def test_diagnostics_contract_is_unchanged(readiness_env):
     health.assert_not_called()
 
 
+def test_active_local_download_is_not_ready_even_if_snapshot_exists(readiness_env, monkeypatch):
+    config, client, _, _, _ = readiness_env
+    save_selection(config)
+    job = WhisperModelDownloadState(status=JobStatus.RUNNING, stage="downloading", progress=0)
+    monkeypatch.setattr(client.app.state.whisper_downloads, "status", lambda _model: job)
+    monkeypatch.setattr("app_backend.app.whisper_model_status", lambda _model: {
+        "model": "large-v3-turbo", "repo_id": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+        "cached": True, "cached_path": "/private/cache/complete",
+    })
+
+    status = client.get("/v1/runtime/whisper-models/large-v3-turbo").json()
+    assert status["download"]["status"] == "running"
+    assert (status["cached"], status["cached_path"]) == (False, "")
+    speech = next(check for check in client.get("/v1/readiness").json()["checks"] if check["key"] == "speech_recognition")
+    assert (speech["state"], speech["reason"]) == ("needs_setup", "model_not_cached")
+    assert client.get("/v1/readiness").json()["ready"] is False
+    diagnostic = next(item for item in client.get("/v1/diagnostics").json()["items"] if item["key"] == "whisper")
+    assert diagnostic["status"] == "warning"
+
+    job.status = JobStatus.COMPLETED
+    assert client.get("/v1/runtime/whisper-models/large-v3-turbo").json()["cached"] is True
+    assert client.get("/v1/readiness").json()["checks"][1]["state"] == "available"
+
+
+def test_active_local_download_does_not_block_cloud_asr(readiness_env, monkeypatch):
+    config, client, _, _, _ = readiness_env
+    save_selection(config, asr="groq")
+    job = WhisperModelDownloadState(status=JobStatus.RUNNING, stage="downloading", progress=0)
+    monkeypatch.setattr(client.app.state.whisper_downloads, "status", lambda _model: job)
+    speech = next(check for check in client.get("/v1/readiness").json()["checks"] if check["key"] == "speech_recognition")
+    assert (speech["state"], speech["detail_args"]["provider"]) == ("available", "groq")
+
+
 @pytest.mark.parametrize("provider,models", [
     ("ollama", {"models": [{"name": "other-model"}]}),
     ("lmstudio", {"data": [{"id": "other-model"}]}),
@@ -174,6 +222,7 @@ def test_reachable_local_service_requires_saved_model(readiness_env, provider, m
     assert response.status_code == 200
     check = response.json()["checks"][0]
     assert (check["state"], check["reason"], check["blocking"]) == ("needs_setup", "model_unavailable", True)
+    assert check["detail_args"]["connection_scope"] == "local"
     assert response.json()["ready"] is False
     health.assert_called_once()
 
@@ -198,6 +247,7 @@ def test_ollama_cloud_checks_credential_without_network(readiness_env, has_key):
     expected = ("available", "available") if has_key else ("needs_setup", "credential_missing")
     assert (check["state"], check["reason"]) == expected
     assert check["blocking"] is True
+    assert check["detail_args"]["connection_scope"] == "cloud"
     assert response.json()["ready"] is has_key
     health.assert_not_called()
 

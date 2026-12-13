@@ -160,7 +160,7 @@ describe("Session Setup route", () => {
     });
     mockedGetHistory.mockResolvedValue({ items: [] });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "", connections: [], asr_provider: "local",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [], asr_provider: "local",
     });
   });
 
@@ -407,7 +407,7 @@ describe("Session Setup route", () => {
       requires_api_key: true, has_api_key: true,
     });
     mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "small", active_connection_id: "cloud-connection",
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "cloud-connection",
       connections: [], asr_provider: "groq",
     });
 
@@ -694,7 +694,7 @@ describe("Session Setup route", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save practice and set up device" }));
 
-    expect(await screen.findByRole("heading", { name: "Section A · Whisper" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Section A · Download speech model (1.6 GB)" })).toBeVisible();
     expect(store.getState().draft.speakerId).toBe("bern");
     expect(store.getState().draft.learningLanguage).toBe("en");
     expect(store.getState().draft.cefrLevel).toBe("B2");
@@ -702,6 +702,28 @@ describe("Session Setup route", () => {
     expect(store.getState().draft.taskFamily).toBe("opinion_monologue");
     expect(store.getState().draft.durationSec).toBe(120);
     expect(store.getState().draft.promptText).toContain("Give your opinion about");
+  });
+
+  it.each([
+    ["local_service_not_running", "Choose another provider"],
+    ["model_unavailable", "Choose a model"],
+  ] as const)("confirms before %s recovery discards edited practice choices", async (reason, action) => {
+    const unavailable = readinessWith("ai_tutor", reason, "unavailable");
+    unavailable.checks[1] = { ...unavailable.checks[1], detail_args: { provider: "ollama", address: "localhost:11434", connection_scope: "local" } };
+    mockedGetReadiness.mockResolvedValue(unavailable);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en" });
+    choosePracticeLanguage("it");
+    fireEvent.click(screen.getByTestId("setup.customize_details"));
+    const recovery = await screen.findByTestId("local-provider-recovery");
+    const button = within(recovery).getByRole("button", { name: action });
+    fireEvent.click(button);
+    expect(await screen.findByText("Your practice choices on this page are not saved yet. Leave for provider setup and discard them?")).toBeVisible();
+    fireEvent.click(screen.getByTestId("local-confirm-cancel"));
+    expect(screen.getByTestId("setup.layout")).toBeVisible();
+    expect(screen.getByLabelText(PRACTICE_LANGUAGE)).toHaveValue("it");
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
+    expect(await screen.findByTestId("runtime_setup.screen")).toBeVisible();
   });
 
   it("saves a custom theme for reuse and routes to speak when runtime is ready", async () => {

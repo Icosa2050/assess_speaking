@@ -101,7 +101,17 @@
     [
       "e2e/readinessContract.spec.ts",
       "",
-      "unreachable local tutor shows rescue and refreshes to Ready before Speak"
+      "stopped Ollama shows recovery actions and automatically rechecks when it starts"
+    ],
+    [
+      "e2e/readinessContract.spec.ts",
+      "",
+      "Ollama Cloud missing its key asks for connection setup, not the local app"
+    ],
+    [
+      "e2e/readinessContract.spec.ts",
+      "",
+      "uncached local speech opens the one-time turbo download step"
     ],
     [
       "e2e/readinessContract.spec.ts",

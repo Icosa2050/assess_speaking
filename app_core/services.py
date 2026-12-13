@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
@@ -27,7 +28,7 @@ from assessment_runtime.llm_client import (
 )
 import assessment_runtime.theme_library as theme_library_store
 from scripts import progress_dashboard
-from app_core.runtime_connections import deserialize_connections, ensure_single_default_connection, serialize_connections
+from app_core.runtime_connections import connection_needs_no_secret, deserialize_connections, ensure_single_default_connection, serialize_connections
 from app_core.runtime_providers import (
     DEFAULT_PROVIDER,
     connection_secret_ref,
@@ -58,7 +59,6 @@ from app_core.state import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_LOG_DIR = build_app_data_paths().reports_dir
-DEFAULT_WHISPER_OPTIONS = ("tiny", "base", "small", "medium", "large-v3-turbo", "large-v3")
 NEW_LANGUAGE_OPTION = "__new_language__"
 BOOTSTRAP_KEY = "_vostavo_core_bootstrapped"
 SKIP_BOOTSTRAP_ENV_VAR = "VOSTAVO_SKIP_BOOTSTRAP"
@@ -88,6 +88,8 @@ def _secret_env_var_names(provider: str) -> tuple[str, ...]:
 
 def _persist_connection_secret(connection: ProviderConnection, api_key: str) -> SecretStoreStatus:
     connection.secret_ref = str(connection.secret_ref or connection_secret_ref(connection.connection_id)).strip()
+    if connection_needs_no_secret(connection):
+        return SecretStoreStatus(persistent=False, backend_name="not_required")
     if not str(api_key or "").strip():
         return delete_secret(connection.secret_ref, env_var_names=_secret_env_var_names(connection.provider_kind))
     status = set_secret(connection.secret_ref, str(api_key).strip(), env_var_names=_secret_env_var_names(connection.provider_kind))
@@ -110,7 +112,10 @@ def load_theme_library(log_dir: str | Path | None = None) -> dict:
 
 
 def load_workspace_prefs(log_dir: str | Path | None = None) -> dict:
-    return theme_library_store.load_workspace_prefs(resolve_log_dir(log_dir))
+    prefs = theme_library_store.load_workspace_prefs(resolve_log_dir(log_dir))
+    if "whisper_model" in prefs:
+        prefs["whisper_model"] = DEFAULT_WHISPER_MODEL
+    return prefs
 
 
 def save_workspace_prefs(log_dir: str | Path | None, prefs: dict) -> None:
@@ -152,6 +157,15 @@ def build_provider_connection(
     connection.label = str(label or default_connection_label(provider_choice)).strip() or default_connection_label(provider_choice)
     connection.default_model = str(model).strip()
     sanitized_base_url = sanitize_setup_base_url(provider_choice, base_url)
+    if provider_choice in {"ollama_local", "lmstudio_local"} and sanitized_base_url:
+        try:
+            parsed_url = urlsplit(sanitized_base_url)
+            valid_url = parsed_url.scheme == "http" and bool(parsed_url.hostname) and parsed_url.port is not None
+            valid_url = valid_url and not (parsed_url.username or parsed_url.password or parsed_url.query or parsed_url.fragment)
+        except ValueError:
+            valid_url = False
+        if not valid_url:
+            raise ValueError("Enter a valid local provider address.")
     connection.base_url = str(
         sanitized_base_url or default_setup_base_url(provider_choice) or default_base_url(connection.provider_kind)
     ).strip()
@@ -275,7 +289,7 @@ def delete_provider_connection(
     if removed is None:
         return False
 
-    if removed.provider_kind != "chatgpt":
+    if removed.provider_kind != "chatgpt" and not connection_needs_no_secret(removed):
         delete_secret(
             str(removed.secret_ref or connection_secret_ref(removed.connection_id)).strip(),
             env_var_names=_secret_env_var_names(removed.provider_kind),
@@ -534,9 +548,9 @@ def build_client_snapshot(state) -> dict[str, Any]:
         "provider_requires_auth": provider_requires_auth,
         "has_saved_secret": has_saved_secret,
         "credentials_missing": credentials_missing,
-        "secure_storage_persistent": secret_store_status(
+        "secure_storage_persistent": (secret_store_status(
             env_var_names=_secret_env_var_names(connection.provider_kind)
-        ).persistent,
+        ).persistent if not connection_needs_no_secret(connection) else False),
         "credential_state": credential_state,
     }
 
@@ -629,7 +643,7 @@ def hydrate_state_from_storage(state) -> Any:
         state.prefs.provider,
         prefs.get("llm_base_url") or getattr(state.prefs, "llm_base_url", ""),
     )
-    state.prefs.whisper_model = str(prefs.get("whisper_model") or state.prefs.whisper_model or DEFAULT_WHISPER_MODEL)
+    state.prefs.whisper_model = DEFAULT_WHISPER_MODEL
     state.prefs.whisper_cache_dir = str(
         prefs.get("whisper_cache_dir")
         or state.prefs.whisper_cache_dir
@@ -702,8 +716,11 @@ def save_state_preferences(state, *, persist_draft: bool = True) -> SecretStoreS
         if active_connection(state.prefs) is not None:
             sync_runtime_fields(state.prefs)
     active = active_connection(state.prefs)
-    if active is not None and current_api_key and active.provider_kind != "chatgpt":
+    if (active is not None and current_api_key and active.provider_kind != "chatgpt"
+            and not connection_needs_no_secret(active)):
         secret_status = _persist_connection_secret(active, current_api_key)
+    elif active is not None and connection_needs_no_secret(active):
+        secret_status = SecretStoreStatus(persistent=False, backend_name="not_required")
     else:
         secret_status = secret_store_status(env_var_names=_secret_env_var_names(state.prefs.provider))
     stored = load_workspace_prefs(state.prefs.log_dir or DEFAULT_LOG_DIR)

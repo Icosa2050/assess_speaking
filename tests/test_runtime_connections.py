@@ -6,6 +6,10 @@ from app_core.state import DEFAULT_MODEL, ProviderConnection
 
 
 class RuntimeConnectionTests(unittest.TestCase):
+    def test_invalid_local_url_is_not_treated_as_local(self):
+        connection = deserialize_connections([{"provider_kind": "ollama", "base_url": "http://["}])[0]
+        self.assertFalse(connection.is_local)
+
     def test_deserialize_connections_returns_empty_for_non_lists(self):
         self.assertEqual(deserialize_connections(None), [])
 

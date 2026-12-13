@@ -11,16 +11,16 @@ from app_backend.config import build_backend_runtime_config
 from app_core.services import load_workspace_prefs, save_workspace_prefs
 
 
-def test_preferences_patch_without_connection_and_validates_both_fields(tmp_path):
+def test_preferences_patch_without_connection_and_rejects_model_selection(tmp_path):
     config = build_backend_runtime_config(app_data_dir=tmp_path, port=8765)
     with mock.patch.dict("os.environ", {"VOSTAVO_SESSION_TOKEN": ""}), TestClient(create_app(config)) as client:
         for locale in ("en", "de", "es", "fr", "it"):
-            response = client.patch("/v1/runtime/preferences", json={"ui_locale": locale, "whisper_model": "large-v3"})
+            response = client.patch("/v1/runtime/preferences", json={"ui_locale": locale})
             assert response.status_code == 200
-            assert response.json() == {"ui_locale": locale, "whisper_model": "large-v3"}
+            assert response.json() == {"ui_locale": locale, "whisper_model": "large-v3-turbo"}
         assert client.get("/v1/runtime/settings").json()["connections"] == []
-        for body in ({}, {"ui_locale": "pt"}, {"ui_locale": ""}, {"whisper_model": "unknown"},
-                     {"whisper_model": ""}, {"connection": {"provider_choice": "openrouter"}}):
+        for body in ({}, {"ui_locale": "pt"}, {"ui_locale": ""}, {"whisper_model": "small"},
+                     {"connection": {"provider_choice": "openrouter"}}):
             assert client.patch("/v1/runtime/preferences", json=body).status_code in {400, 422}
         assert load_workspace_prefs(config.app_data.reports_dir)["ui_locale"] == "it"
 
@@ -48,8 +48,8 @@ def test_preferences_patch_preserves_connection_and_never_accesses_secret(tmp_pa
             TestClient(create_app(config)) as client:
         response = client.patch("/v1/runtime/preferences", json={"ui_locale": "de"})
         assert response.status_code == 200
-        assert response.json() == {"ui_locale": "de", "whisper_model": "small"}
-    assert load_workspace_prefs(config.app_data.reports_dir) == {**original, "ui_locale": "de"}
+        assert response.json() == {"ui_locale": "de", "whisper_model": "large-v3-turbo"}
+    assert load_workspace_prefs(config.app_data.reports_dir) == {**original, "ui_locale": "de", "whisper_model": "large-v3-turbo"}
 
 
 def test_preferences_patch_serializes_read_modify_write(tmp_path):
@@ -80,9 +80,9 @@ def test_preferences_patch_serializes_read_modify_write(tmp_path):
             TestClient(create_app(config)) as client, ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(client.patch, "/v1/runtime/preferences", json={"ui_locale": "fr"})
         assert entered_save.wait(5)
-        second = pool.submit(client.patch, "/v1/runtime/preferences", json={"whisper_model": "tiny"})
+        second = pool.submit(client.patch, "/v1/runtime/preferences", json={"ui_locale": "it"})
         assert not second_read.wait(0.2)
         release_save.set()
         assert first.result(timeout=5).status_code == 200
         assert second.result(timeout=5).status_code == 200
-    assert load_workspace_prefs(config.app_data.reports_dir) == {"ui_locale": "fr", "whisper_model": "tiny"}
+    assert load_workspace_prefs(config.app_data.reports_dir) == {"ui_locale": "it", "whisper_model": "large-v3-turbo"}

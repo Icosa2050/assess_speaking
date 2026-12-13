@@ -328,7 +328,7 @@ Request shape:
 ```json
 {
   "audio_id": "aud_123",
-  "whisper": "small",
+  "whisper": "large-v3-turbo",
   "provider": "openrouter",
   "llm_model": "openai/gpt-4.1-mini",
   "expected_language": "en",

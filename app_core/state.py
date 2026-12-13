@@ -12,7 +12,7 @@ from app_core.runtime_providers import DEFAULT_PROVIDER
 APP_NAME = "Vostavo"
 DEFAULT_UI_LOCALE = "en"
 DEFAULT_MODEL = "google/gemini-3.1-pro-preview"
-DEFAULT_WHISPER_MODEL = "small"
+DEFAULT_WHISPER_MODEL = "large-v3-turbo"
 DEFAULT_OPENROUTER_HTTP_REFERER = "http://localhost:8503"
 DEFAULT_OPENROUTER_APP_TITLE = APP_NAME
 SUPPORTED_UI_LOCALES = ("en", "de", "es", "fr", "it")

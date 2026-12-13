@@ -113,7 +113,7 @@ def check_key_connection(provider: str, model: str, key: str, base_url: str) -> 
         try:
             with TestClient(create_app(config), raise_server_exceptions=False) as client:
                 saved = checked(client.put('/v1/runtime/settings', json={
-                    'ui_locale': 'en', 'whisper_model': 'tiny', 'connection': draft}), 'save')
+                    'ui_locale': 'en', 'whisper_model': 'large-v3-turbo', 'connection': draft}), 'save')
                 ensure_no_key(saved, key)
                 connection = saved['connections'][0]
                 ref = connection['connection_id']

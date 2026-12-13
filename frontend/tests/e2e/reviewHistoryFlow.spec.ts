@@ -34,7 +34,7 @@ const attempts: Attempt[] = [
 
 const runtimeSettings = {
   ui_locale: "en",
-  whisper_model: "small",
+  whisper_model: "large-v3-turbo",
   active_connection_id: "conn-dry-run",
   connections: [
     {
@@ -241,7 +241,7 @@ const installDeterministicBackend = async (page: Page) => {
       prompt_text: submissions[index]?.prompt_text || "Describe your trip.",
       retry_of_session_id: index ? "sess-first" : "", target_duration_sec: submissions[index]?.target_duration_sec || 90,
       scoring_version: "scorer-v1", scoring_mode: "hybrid", analysis_signature: "settings-v1", provider: "ollama", model: "llama3.2:3b",
-      asr_provider: "faster_whisper", whisper_model: "small", dry_run: false,
+      asr_provider: "faster_whisper", whisper_model: "large-v3-turbo", dry_run: false,
     },
   })) }));
   await page.route("**/v1/history/*", (route) => {
@@ -308,7 +308,7 @@ test.describe("review and history replacement flow", () => {
       practice: { version: 1, goal: "B1", prompt_id: "travel-b1", prompt_text: "Describe your trip.",
         retry_of_session_id: index ? "sess-first" : "", target_duration_sec: 90, scoring_version: "scorer-v1",
         scoring_mode: "hybrid", analysis_signature: "settings-v1", provider: "ollama", model: "llama3.2:3b",
-        asr_provider: "faster_whisper", whisper_model: "small", dry_run: false },
+        asr_provider: "faster_whisper", whisper_model: "large-v3-turbo", dry_run: false },
     }));
     await page.route("**/v1/history", route => fulfillJson(route, { items: comparableRows }));
     await page.route("**/v1/history/*", route => fulfillJson(route, { payload: reportPayload(attempts[1], "sess-first") }));

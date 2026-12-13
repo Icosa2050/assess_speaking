@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 const cardStyle = {
@@ -53,6 +55,7 @@ export const PracticeBriefCard = ({
   resolvedThemeLabel,
   runtimeCalloutBody,
   runtimeCalloutTitle,
+  runtimeRecovery,
   selectionDetails,
   shouldShowRuntimeCallout,
   shouldShowCustomThemeSaveHelp,
@@ -64,6 +67,7 @@ export const PracticeBriefCard = ({
   resolvedThemeLabel: string;
   runtimeCalloutBody: string;
   runtimeCalloutTitle: string;
+  runtimeRecovery?: ReactNode;
   selectionDetails: Array<{ label: string; value: string }>;
   shouldShowRuntimeCallout: boolean;
   shouldShowCustomThemeSaveHelp: boolean;
@@ -209,6 +213,7 @@ export const PracticeBriefCard = ({
           >
             {runtimeCalloutBody}
           </p>
+          {runtimeRecovery}
         </div>
       ) : null}
       <p

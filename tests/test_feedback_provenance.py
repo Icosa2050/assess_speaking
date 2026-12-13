@@ -116,6 +116,7 @@ def test_saved_runner_comparisons_match_history_provenance(tmp_path):
     from assessment_runtime.runner import AssessmentRunRequest, execute_assessment_run
     report = _sample_report()
     report["input"]["scoring_model_version"] = "v1"
+    report["input"]["whisper_model"] = "large-v3-turbo"
     def output(session, model):
         current = deepcopy(report)
         current["session_id"] = session
@@ -132,6 +133,11 @@ def test_saved_runner_comparisons_match_history_provenance(tmp_path):
         second = execute_assessment_run(request)
     assert second.report["progress_delta"]["previous_session_id"] == "parent"
     assert second.report["progress_delta"]["comparison_verified"] is True
+    new_policy = output("new-policy", "small")
+    new_policy["report"]["input"]["asr_decoding_policy"] = "local_v2"
+    with mock.patch.object(assess_speaking, "run_assessment", return_value=new_policy):
+        policy_attempt = execute_assessment_run(request)
+    assert policy_attempt.report.get("progress_delta") is None
     with mock.patch.object(assess_speaking, "run_assessment", return_value=output("different", "other")):
         third = execute_assessment_run(request)
     assert third.report.get("progress_delta") is None
