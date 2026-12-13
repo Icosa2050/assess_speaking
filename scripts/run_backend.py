@@ -164,6 +164,8 @@ def _log_uncaught_thread(args: threading.ExceptHookArgs) -> None:
 class _BackendLogFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         safe_record = copy.copy(record)
+        if isinstance(record.msg, BaseException):
+            safe_record.msg = type(record.msg).__name__
         if isinstance(record.args, tuple):
             safe_record.args = tuple(type(arg).__name__ if isinstance(arg, BaseException) else arg for arg in record.args)
         elif isinstance(record.args, dict):

@@ -62,6 +62,7 @@ class RunBackendLoggingTests(unittest.TestCase):
             except RuntimeError as exc:
                 logging.getLogger("app_backend.maintenance").warning("cleanup exception", exc_info=True)
                 logging.getLogger("app_backend.maintenance").warning("cleanup value: %s", exc)
+                logging.getLogger("app_backend.maintenance").warning(exc)
                 threading.excepthook(SimpleNamespace(exc_type=type(exc), exc_value=exc, exc_traceback=exc.__traceback__, thread=threading.current_thread()))
             _flush_configured_loggers("uvicorn.error", "vostavo.backend", "app_backend.whisper_downloads", "app_backend", "app_core")
             contents = config.log_file.read_text(encoding="utf-8")
@@ -76,6 +77,7 @@ class RunBackendLoggingTests(unittest.TestCase):
             self.assertIn("Uncaught thread exception: RuntimeError", contents)
             self.assertNotIn("routine maintenance", contents)
             self.assertNotIn("secret transcript", contents)
+            self.assertNotIn("private transcript must not reach backend log", contents)
             self.assertNotIn("third party warning", contents)
             self.assertNotIn("private transcript marker", contents)
 
