@@ -265,6 +265,10 @@ _FALSE_AVERE_AGREEMENT_TARGET = re.compile(
 _ITALIAN_IF_NONPAST = re.compile(r"\bse\s+(?:avrei|avrai)\b", re.IGNORECASE)
 _ITALIAN_IF_PAST_PERFECT = re.compile(r"\bse\s+avessi\s+avut[oaie]\b", re.IGNORECASE)
 _ITALIAN_PRESENT_CONDITIONAL = re.compile(r"\b\w+rei\b", re.IGNORECASE)
+_ITALIAN_PAST_TIME_CUE = re.compile(
+    r"\b(?:ieri|avantieri|scors[oaie]|passat[oaie]|prima|allora|"
+    r"da\s+bambin[oa]|tempo\s+fa)\b|\bnel\s+\d{4}\b", re.IGNORECASE,
+)
 _ITALIAN_CONDITIONAL_PARTICIPLE = re.compile(
     r"\s+(?:(?:\w+mente|già|mai|sempre)\s+)?"
     r"(?:\w+(?:at|ut|it)[oaie]|fatt[oaie]|dett[oaie]|lett[oaie]|pres[oaie]|"
@@ -492,10 +496,12 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         raise SchemaValidationError(f"fixes[{index}].why: contradicts the corrected auxiliary")
     # Do not silently change a present hypothetical condition into a past
     # condition while leaving its present conditional result in place.
+    source_condition = re.split(r"[,;]", fix.you_said, maxsplit=1)[0]
     if (practice_language == "it" and _ITALIAN_IF_NONPAST.search(fix.you_said)
             and not re.search(r"\bse\s+(?:avrei|avrai)\s+avuto\b", fix.you_said, re.IGNORECASE)
             and _ITALIAN_IF_PAST_PERFECT.search(fix.better)
-            and _has_present_conditional_result(fix.better)):
+            and _has_present_conditional_result(fix.better)
+            and not _ITALIAN_PAST_TIME_CUE.search(source_condition)):
         raise SchemaValidationError(f"fixes[{index}].better: changes the conditional time frame")
     for match in _INSTEAD_OF_QUOTED_SOURCE.finditer(fix.why):
         quoted = match.group(1)

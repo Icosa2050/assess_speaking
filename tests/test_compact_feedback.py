@@ -1593,6 +1593,25 @@ def test_past_conditional_result_allows_past_counterfactual_fix(provider):
     assert [fix.better for fix in compact.fixes] == [better]
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_past_condition_with_present_consequence_is_kept(provider):
+    said = "Se avrei più tempo ieri, capirei meglio ora"
+    better = "Se avessi avuto più tempo ieri, capirei meglio ora."
+    data = payload()
+    data.update(practice_language="it", fixes=[{
+        "you_said": said, "better": better,
+        "why": "Use a past counterfactual for yesterday while the result concerns now.",
+    }])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "mood_selection", "examples": ["Se avrei più tempo ieri"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == [better]
+
+
 @pytest.mark.parametrize("source,why", [
     ("Se avrai più tempo", "Use 'avessi' instead of 'avrei' in the if clause."),
     ("Se avrei più tempo", "The past historic 'avrei' becomes 'avessi' here."),
