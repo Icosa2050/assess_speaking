@@ -253,7 +253,7 @@ _WITHOUT_PRECEDING_WORD = re.compile(
     r"\b(?:without|senza)\s+(?:(?:a|the|un|una)\s+)?(?:preceding|prior|precedente)\s+"
     r"['‘\"“]?([\wÀ-ÿ]+)", re.IGNORECASE,
 )
-_PARTICIPLE = re.compile(r"\b(?:particip(?:le|io|e)|partizip|preso)\b", re.IGNORECASE)
+_PARTICIPLE = re.compile(r"\b(?:particip(?:le|io|e)|partizip)\b", re.IGNORECASE)
 _MUST_AGREE = re.compile(r"\b(?:must|should|has to|deve|doit|muss|debe)(?:n['’]t)?\b.{0,30}"
                          r"\b(?:agree|concord\w*|accord\w*|übereinstimm\w*)\b", re.IGNORECASE)
 _AGREEMENT_NEGATION = re.compile(r"\b(?:not|never|non|mai|no|nunca|ne|pas|jamais|nicht|niemals)\b|n['’]t\b", re.IGNORECASE)
@@ -262,22 +262,25 @@ _FALSE_AVERE_AGREEMENT_TARGET = re.compile(
     r"oggetto diretto(?!\s+pronome)|objet direct(?!\s+pronom)|"
     r"objeto directo(?!\s+pronombre)|direkte[srn]? objekt(?!\s+pronomen))\b", re.IGNORECASE,
 )
-_PIACERE_PERFECT = re.compile(r"\bmi\s+è\s+piaciut[oaie]\b", re.IGNORECASE)
-_PIACERE_IMPERFECT = re.compile(r"\bmi\s+piacev[ao]\b", re.IGNORECASE)
+_ITALIAN_IF_NONPAST = re.compile(r"\bse\s+(?:avrei|avrai)\b", re.IGNORECASE)
+_ITALIAN_IF_PAST_PERFECT = re.compile(r"\bse\s+avessi\s+avut[oaie]\b", re.IGNORECASE)
+_ITALIAN_PRESENT_CONDITIONAL = re.compile(r"\b\w+rei\b", re.IGNORECASE)
 
 
-def _avere_governs_edited_form(fix) -> bool:
+def _avere_edited_form(fix) -> str | None:
     """Find avere immediately before the corrected form, not in another clause."""
     said = re.findall(r"\w+(?:['’]\w+)?", fix.you_said)
     better = re.findall(r"\w+(?:['’]\w+)?", fix.better)
     if said and said[0].casefold() == "io" and (not better or better[0].casefold() != "io"):
         said = said[1:]
     if len(said) != len(better):
-        return False
+        return None
     changed = [index for index, (old, new) in enumerate(zip(said, better))
                if normalize_evidence(old) != normalize_evidence(new)]
-    return (len(changed) == 1 and changed[0] > 0
-            and better[changed[0] - 1].casefold() in {"ho", "hai", "ha", "abbiamo", "avete", "hanno"})
+    if (len(changed) == 1 and changed[0] > 0
+            and better[changed[0] - 1].casefold() in {"ho", "hai", "ha", "abbiamo", "avete", "hanno"}):
+        return better[changed[0]]
+    return None
 
 
 def _distinct_grammar_examples(issues: list[dict]) -> list[str]:
@@ -305,17 +308,23 @@ def _asserts_required_agreement(explanation: str) -> bool:
 
 
 def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
-    if (practice_language == "it" and _PIACERE_PERFECT.search(fix.you_said)
-            and _PIACERE_IMPERFECT.search(fix.better)):
-        raise SchemaValidationError(f"fixes[{index}].better: optional tense change is not a correction")
+    # Do not silently change a present hypothetical condition into a past
+    # condition while leaving its present conditional result in place.
+    if (practice_language == "it" and _ITALIAN_IF_NONPAST.search(fix.you_said)
+            and not re.search(r"\bse\s+(?:avrei|avrai)\s+avuto\b", fix.you_said, re.IGNORECASE)
+            and _ITALIAN_IF_PAST_PERFECT.search(fix.better)
+            and _ITALIAN_PRESENT_CONDITIONAL.search(fix.better)):
+        raise SchemaValidationError(f"fixes[{index}].better: changes the conditional time frame")
     for match in (*_FORBID_WORD.finditer(fix.why), *_WITHOUT_PRECEDING_WORD.finditer(fix.why)):
         word = match.group(1)
         token = re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.IGNORECASE)
         if (len(token.findall(fix.better)) > 0
                 and len(token.findall(fix.better)) >= len(token.findall(fix.you_said))):
             raise SchemaValidationError(f"fixes[{index}].why: contradicts the corrected wording")
-    if (practice_language == "it" and _avere_governs_edited_form(fix)
-            and _PARTICIPLE.search(fix.why) and _asserts_required_agreement(fix.why)
+    edited_form = _avere_edited_form(fix) if practice_language == "it" else None
+    if (edited_form and (_PARTICIPLE.search(fix.why) or
+            re.search(r"(?<!\w)" + re.escape(edited_form) + r"(?!\w)", fix.why, re.IGNORECASE))
+            and _asserts_required_agreement(fix.why)
             and _FALSE_AVERE_AGREEMENT_TARGET.search(fix.why)):
         raise SchemaValidationError(f"fixes[{index}].why: false avere agreement rule")
 

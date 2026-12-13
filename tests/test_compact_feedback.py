@@ -225,7 +225,7 @@ def test_local_ollama_repairs_targeted_false_italian_rule():
                                                feedback_language="en", practice_language="it")
     assert chat.call_count == 2
     assert len(compact.fixes) == 1
-    assert compact.fixes[0].why == "Preso is the irregular past participle of prendere; keep the auxiliary ho."
+    assert compact.fixes[0].why == "Use 'preso' as the past participle; keep the auxiliary 'ho'."
 
 
 def test_local_ollama_drops_p3_italian_false_rule_in_english_ui():
@@ -242,7 +242,7 @@ def test_local_ollama_drops_p3_italian_false_rule_in_english_ui():
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="it")
     assert len(compact.fixes) == 1
-    assert compact.fixes[0].why == "Preso is the irregular past participle of prendere; keep the auxiliary ho."
+    assert compact.fixes[0].why == "Use 'preso' as the past participle; keep the auxiliary 'ho'."
 
 
 def test_local_ollama_keeps_italian_plural_fix_and_drops_false_auxiliary_diagnosis():
@@ -275,8 +275,8 @@ def test_local_ollama_keeps_italian_plural_fix_and_drops_false_auxiliary_diagnos
         "Io ho preso un libro di fotografie per mia madre.",
         "Quando siamo arrivati, nella piazza c'erano tante persone e faceva molto caldo.",
     ]
-    assert compact.fixes[0].why == "Preso is the irregular past participle of prendere; keep the auxiliary ho."
-    assert compact.fixes[1].why == "Use c'erano because persone is plural."
+    assert compact.fixes[0].why == "Use 'preso' as the past participle; keep the auxiliary 'ho'."
+    assert compact.fixes[1].why == "Use 'c'erano' because the following noun phrase is plural."
 
 
 def test_local_ollama_keeps_italian_andare_auxiliary_correction():
@@ -292,7 +292,7 @@ def test_local_ollama_keeps_italian_andare_auxiliary_correction():
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="it")
     assert compact.fixes[0].better == "L'anno scorso sono andato a Verona con mia sorella."
-    assert compact.fixes[0].why == "Andare takes essere in the compound past; use sono andato or sono andata."
+    assert compact.fixes[0].why == "Use 'sono' with 'andato'; this verb takes essere in the compound past."
 
 
 def test_local_ollama_repairs_false_due_agreement_rule():
@@ -307,7 +307,7 @@ def test_local_ollama_repairs_false_due_agreement_rule():
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="it")
-    assert compact.fixes[0].why == "Use gelati, the plural of gelato, after due (two)."
+    assert compact.fixes[0].why == "Use the plural form 'gelati' after the plural cue."
 
 
 def test_local_ollama_rejects_extra_style_edit_inside_plural_fix():
@@ -331,7 +331,7 @@ def test_local_ollama_repairs_false_regular_buy_rule():
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="en")
-    assert compact.fixes[0].why == "Bought is the irregular past tense of buy."
+    assert compact.fixes[0].why == "Use 'bought' as the past form for this completed action."
 
 
 def test_local_ollama_canned_rule_requires_the_actual_buyed_to_bought_edit():
@@ -353,7 +353,50 @@ def test_local_ollama_canned_italian_rule_requires_the_actual_participle_edit():
     fix = CompactFix("Io ho prenduto un libro e poi ho preso due gelato",
                      "Io ho prenduto un libro e poi ho preso due gelati.",
                      "Use gelati after due.")
-    assert llm_client._safe_known_explanation(fix, "en").why == "Use gelati, the plural of gelato, after due (two)."
+    assert llm_client._safe_known_explanation(fix, "en").why == "Use the plural form 'gelati' after the plural cue."
+
+
+@pytest.mark.parametrize("said, better, category", [
+    ("Ieri ho uscito con gli amici", "Ieri sono uscito con gli amici.", "auxiliary_choice"),
+    ("Abbiamo andato al porto", "Siamo andati al porto.", "auxiliary_choice"),
+    ("Il museo mi ha piaciuto molto", "Il museo mi è piaciuto molto.", "auxiliary_choice"),
+    ("C'era molti turisti davanti al museo", "C'erano molti turisti davanti al museo.", "article_usage"),
+    ("C'è molte persone qui", "Ci sono molte persone qui.", "article_usage"),
+])
+def test_local_ollama_supports_held_out_italian_constructions(said, better, category):
+    fix = CompactFix(said, better, "Use the corrected form.")
+    rubric = {"recurring_grammar_errors": [{"category": category, "examples": [said]}]}
+    assert llm_client._locally_supported_grammar_fix(fix, rubric, "it")
+    assert llm_client._supplementable_issue(rubric["recurring_grammar_errors"][0], said, "it")
+
+
+def test_local_ollama_rejects_plural_auxiliary_with_singular_participle():
+    fix = CompactFix("Abbiamo andato al porto", "Siamo andato al porto.", "Use essere.")
+    rubric = {"recurring_grammar_errors": [
+        {"category": "auxiliary_choice", "examples": ["Abbiamo andato al porto"]}]}
+    assert not llm_client._locally_supported_grammar_fix(fix, rubric, "it")
+
+
+def test_local_ollama_supports_habitual_imperfect_but_not_completed_event():
+    habitual = CompactFix("Da bambino mi è piaciuto andare al mercato ogni sabato",
+                          "Da bambino mi piaceva andare al mercato ogni sabato.",
+                          "The imperfect expresses a repeated childhood habit.")
+    completed = CompactFix("Alla fine mi è piaciuto camminare senza fretta",
+                           "Alla fine mi piaceva camminare senza fretta.",
+                           "The imperfect is more descriptive.")
+    rubric = {"recurring_grammar_errors": [
+        {"category": "tense_consistency", "examples": [habitual.you_said, completed.you_said]}]}
+    assert llm_client._locally_supported_grammar_fix(habitual, rubric, "it")
+    assert not llm_client._locally_supported_grammar_fix(completed, rubric, "it")
+
+
+def test_local_ollama_rewrites_conditional_explanation_from_actual_forms():
+    fix = CompactFix("Se avrai un giorno libero, resterei a parlare con la guida",
+                     "Se avessi un giorno libero, resterei a parlare con la guida.",
+                     "Use avessi instead of the conditional avrei.")
+    why = llm_client._safe_known_explanation(fix, "en").why
+    assert "imperfect subjunctive" in why
+    assert "avrei" not in why
 
 
 def test_local_ollama_drops_false_italian_tense_rewrite():
@@ -401,10 +444,11 @@ def test_italian_piaceva_style_change_is_rejected_even_if_rubric_mislabels_it():
     transcript = "Alla fine mi è piaciuto camminare senza fretta."
     rubric = {"recurring_grammar_errors": [{"examples": ["mi è piaciuto camminare senza fretta"],
                                             "category": "tense_consistency"}]}
-    with pytest.raises(SchemaValidationError, match="optional tense change"):
-        validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
-                                    feedback_language="it", practice_language="it",
-                                    target_duration_sec=90, rubric=rubric)
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="it", practice_language="it")
+    assert compact.fixes == []
 
 
 def test_local_ollama_does_not_turn_partial_phrase_into_sentence():
@@ -789,6 +833,101 @@ def test_cloud_fix_may_remove_one_article_while_retaining_another():
                                                feedback_language="en", practice_language="en")
     assert chat.call_count == 1
     assert compact.fixes[0].better == "Life is hard in the city."
+
+
+def test_italian_fix_may_remove_one_preposition_while_retaining_another():
+    transcript = "Vado al Roma e al mercato."
+    data = payload()
+    data.update(summary="Rivedi la grammatica della tua risposta.",
+                next_step="Registra una nuova risposta di 90 secondi con un verbo corretto.",
+                feedback_language="it", practice_language="it", fixes=[
+                    {"you_said": "Vado al Roma e al mercato", "better": "Vado a Roma e al mercato.",
+                     "why": "Non usare 'al' davanti a Roma."}])
+    rubric = {"recurring_grammar_errors": [{"examples": ["Vado al Roma e al mercato"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("openrouter", "fixture", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="it", practice_language="it")
+    assert chat.call_count == 1
+    assert compact.fixes[0].better == "Vado a Roma e al mercato."
+
+
+def test_forbidden_form_still_present_at_same_count_is_filtered():
+    transcript = "Vado al Roma ieri."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "Vado al Roma ieri", "better": "Ieri vado al Roma.",
+         "why": "Do not use 'al' before Roma."}])
+    rubric = {"recurring_grammar_errors": [{"examples": ["Vado al Roma ieri"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("openrouter", "fixture", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 1
+    assert compact.fixes == []
+    assert compact.summary == "Review your answer before your next attempt."
+
+
+def test_cloud_filters_one_false_rule_and_keeps_other_grammar_fix():
+    transcript = "Ho mangiata la pizza. C'era molti turisti."
+    data = payload()
+    data.update(practice_language="it", summary="There is only one grammar error.", fixes=[
+        {"you_said": "Ho mangiata la pizza", "better": "Ho mangiato la pizza.",
+         "why": "The past participle must agree with the auxiliary avere."},
+        {"you_said": "C'era molti turisti", "better": "C'erano molti turisti.",
+         "why": "Use c'erano for the plural turisti."},
+    ])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "gender_agreement", "examples": ["Ho mangiata la pizza"]},
+        {"category": "article_usage", "examples": ["C'era molti turisti"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("openrouter", "fixture", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 1
+    assert len(compact.fixes) == 1
+    assert compact.fixes[0].better == "C'erano molti turisti."
+    assert compact.summary == "Review the grammar in your answer."
+
+
+def test_cloud_accepts_rubric_supported_habitual_imperfect():
+    transcript = "Da bambino mi è piaciuto giocare a calcio ogni giorno."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "Da bambino mi è piaciuto giocare a calcio ogni giorno",
+         "better": "Da bambino mi piaceva giocare a calcio ogni giorno.",
+         "why": "The imperfect expresses a repeated childhood habit."}])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "tense_consistency", "examples": ["Da bambino mi è piaciuto giocare a calcio ogni giorno"]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("openrouter", "fixture", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 1
+    assert compact.fixes[0].better == "Da bambino mi piaceva giocare a calcio ogni giorno."
+
+
+@pytest.mark.parametrize("source", ["Se avrei più tempo", "Se avrai più tempo"])
+def test_cloud_filters_conditional_time_shift_but_keeps_other_fix(source):
+    transcript = f"{source}, resterei in città. C'era molti turisti."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": f"{source}, resterei in città", "better": "Se avessi avuto più tempo, resterei in città.",
+         "why": "Use the past subjunctive."},
+        {"you_said": "C'era molti turisti", "better": "C'erano molti turisti.",
+         "why": "Use c'erano for the plural turisti."},
+    ])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_present", "examples": [source]},
+        {"category": "article_usage", "examples": ["C'era molti turisti"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)) as chat:
+        compact, _ = generate_coaching_summary("openrouter", "fixture", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 1
+    assert [fix.better for fix in compact.fixes] == ["C'erano molti turisti."]
 
 
 def test_supported_lexical_fix_may_follow_a_grammar_fix_for_cloud_generation():
