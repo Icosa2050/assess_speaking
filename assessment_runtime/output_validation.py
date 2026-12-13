@@ -273,6 +273,29 @@ _PAST_HISTORIC_QUOTED_FORM = re.compile(
     re.IGNORECASE,
 )
 _ITALIAN_CONDITIONAL_ENDING = re.compile(r"(?:rei|resti|rebbe|remmo|reste|rebbero)$", re.IGNORECASE)
+_AGREE_WITH_AUXILIARY = re.compile(
+    r"\b(?:agree|concord\w*|accord\w*)\s+(?:with|con|col|al|alla)\s+"
+    r"(?:the\s+)?(?:auxiliary|ausiliar\w*)\b", re.IGNORECASE,
+)
+_REQUIRES_DEFINITE_ARTICLE = re.compile(
+    r"\b(?:requires?|needs?|richiede|serve)\b[^.!?]{0,45}"
+    r"\b(?:the\s+)?(?:definite\s+article|articolo\s+determinativo)\b", re.IGNORECASE,
+)
+_ARTICLE_ENDING_CLAIM = re.compile(
+    r"\b(?:article|articolo)\b[^.!?]{0,35}\b(?:ending|ends?|termin\w*)\s+"
+    r"(?:in|with|con)\s+['‘\"“]?-?[aioue]\b", re.IGNORECASE,
+)
+_ITALIAN_DEFINITE_ARTICLES = {
+    "il", "lo", "la", "l", "i", "gli", "le", "al", "allo", "alla", "ai", "agli",
+    "alle", "dal", "dallo", "dalla", "dai", "dagli", "dalle", "del", "dello",
+    "della", "dei", "degli", "delle", "nel", "nello", "nella", "nei", "negli",
+    "nelle", "sul", "sullo", "sulla", "sui", "sugli", "sulle",
+}
+_ESSERE_PARTICIPLE_STEMS = {
+    "andat", "arrivat", "cadut", "cresciut", "diventat", "entrat", "mort",
+    "nat", "partit", "piaciut", "restat", "rimast", "salit", "sces", "sparit",
+    "stat", "success", "tornat", "uscit", "venut",
+}
 
 
 def _avere_edited_form(fix) -> str | None:
@@ -333,6 +356,52 @@ def _false_avere_participle_agreement(fix) -> bool:
     return False
 
 
+def _false_essere_auxiliary_choice(fix) -> bool:
+    """An avere-to-essere edit needs a participle that can take essere.
+
+    This only gates recognisable compound past constructions; an adjective
+    after the new essere form is not treated as a participle here.
+    """
+    token = r"\w+(?:['’]\w+)?"
+    said = re.findall(token, normalize_evidence(fix.you_said))
+    better = re.findall(token, normalize_evidence(fix.better))
+    if said and said[0] == "io" and (not better or better[0] != "io"):
+        said = said[1:]
+    if len(said) != len(better):
+        return False
+    auxiliary_pairs = {
+        "ho": "sono", "hai": "sei", "ha": "è", "abbiamo": "siamo",
+        "avete": "siete", "hanno": "sono", "avevo": "ero", "avevi": "eri",
+        "aveva": "era", "avevamo": "eravamo", "avevate": "eravate",
+        "avevano": "erano",
+    }
+    for index, (old, new) in enumerate(zip(said[:-1], better[:-1])):
+        if auxiliary_pairs.get(old) != new:
+            continue
+        participle = better[index + 1]
+        if (re.fullmatch(r"\w+(?:at|ut|it)[oaie]", participle)
+                and participle[:-1] not in _ESSERE_PARTICIPLE_STEMS):
+            return True
+    return False
+
+
+def _false_italian_article_claim(fix) -> bool:
+    said = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.you_said))
+    better = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.better))
+    old_articles = sum(word in _ITALIAN_DEFINITE_ARTICLES for word in said)
+    new_articles = sum(word in _ITALIAN_DEFINITE_ARTICLES for word in better)
+    if _REQUIRES_DEFINITE_ARTICLE.search(fix.why) and new_articles < old_articles:
+        return True
+    if _ARTICLE_ENDING_CLAIM.search(fix.why):
+        edited_articles = (len(said) == len(better) and any(
+            old != new and (old in _ITALIAN_DEFINITE_ARTICLES or new in _ITALIAN_DEFINITE_ARTICLES)
+            for old, new in zip(said, better)
+        ))
+        if not edited_articles and new_articles <= old_articles:
+            return True
+    return False
+
+
 def _distinct_grammar_examples(issues: list[dict]) -> list[str]:
     distinct: list[str] = []
     seen: set[str] = set()
@@ -368,6 +437,15 @@ def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
         raise SchemaValidationError(f"fixes[{index}].why: applies an English suffix rule to Italian")
     if practice_language == "it" and _false_avere_participle_agreement(fix):
         raise SchemaValidationError(f"fixes[{index}].better: false avere participle agreement")
+    if practice_language == "it" and _false_essere_auxiliary_choice(fix):
+        raise SchemaValidationError(f"fixes[{index}].better: unsupported essere auxiliary")
+    if practice_language == "it" and _false_italian_article_claim(fix):
+        raise SchemaValidationError(f"fixes[{index}].why: contradicts the article edit")
+    if practice_language == "it":
+        for match in _AGREE_WITH_AUXILIARY.finditer(fix.why):
+            clause_start = max(fix.why.rfind(mark, 0, match.start()) for mark in ",;.!?") + 1
+            if not _AGREEMENT_NEGATION.search(fix.why[clause_start:match.start()]):
+                raise SchemaValidationError(f"fixes[{index}].why: false auxiliary agreement rule")
     if (re.search(r"\bregular verbs?\b", fix.why, re.IGNORECASE)
             and re.search(r"\b(?:past tense|past form|simple past)\b", fix.why, re.IGNORECASE)
             and not re.search(r"\birregular\b", fix.why, re.IGNORECASE)):

@@ -779,6 +779,73 @@ def test_avere_main_verb_does_not_block_adjective_agreement(provider):
 
 
 @pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+@pytest.mark.parametrize("said,better,why", [
+    ("Io ho prenduto un libro", "Io ho preso un libro.",
+     "Use 'preso' to agree with the auxiliary 'ho'."),
+    ("Io ho prenduto un libro", "Io ho preso un libro.",
+     "Use 'preso', not 'prenduto', to agree with the auxiliary 'ho'."),
+    ("Avevo dimenticato la storia", "Ero dimenticata la storia.",
+     "The completed memory requires the essere auxiliary."),
+    ("Nella piazza c'era tante persone", "In piazza c'erano tante persone.",
+     "Place names like piazza require the definite article la, and c'erano agrees with persone."),
+    ("Abbiamo comprato due gelato", "Abbiamo comprato due gelati.",
+     "The plural noun needs the article ending in -i."),
+])
+def test_italian_semantic_claim_filters_only_unsound_fix(provider, said, better, why):
+    transcript = said + ". Ieri ho uscito con gli amici."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": better, "why": why},
+        {"you_said": "Ieri ho uscito con gli amici", "better": "Ieri sono uscito con gli amici.",
+         "why": "Uscire takes essere in the compound past."},
+    ])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "auxiliary_choice", "examples": [said]},
+        {"category": "auxiliary_choice", "examples": ["Ieri ho uscito con gli amici"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["Ieri sono uscito con gli amici."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+@pytest.mark.parametrize("said,better,why", [
+    ("Avevo andato a Roma", "Ero andato a Roma.", "Andare takes essere in this compound past."),
+    ("Vedo cane", "Vedo il cane.", "A specific noun requires the definite article il."),
+    ("La pizza l'ho mangiato", "La pizza l'ho mangiata.",
+     "The participle agrees with the preceding object pronoun."),
+])
+def test_italian_semantic_claim_guard_keeps_valid_grammar(provider, said, better, why):
+    data = payload()
+    data.update(practice_language="it", fixes=[{"you_said": said, "better": better, "why": why}])
+    rubric = {"recurring_grammar_errors": [{"category": "auxiliary_choice", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == [better]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_italian_negated_auxiliary_agreement_explanation_is_kept(provider):
+    said = "Ho prenduto un libro"
+    better = "Ho preso un libro."
+    data = payload()
+    data.update(practice_language="it", fixes=[{
+        "you_said": said, "better": better,
+        "why": "The participle should not agree with the auxiliary 'ho'; preso is irregular.",
+    }])
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == [better]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
 def test_present_tense_regular_verb_explanation_is_kept(provider):
     said = "He walk to school"
     data = payload()
@@ -1256,7 +1323,7 @@ def test_italian_avere_fix_rejects_false_auxiliary_agreement_rule_in_english():
                         "why": "The past participle must agree with the auxiliary 'avere' and object pronoun, not use 'prenduto'."}])
     transcript = "Io ho prenduto un libro."
     rubric = {"recurring_grammar_errors": [{"examples": ["Io ho prenduto un libro"]}]}
-    with pytest.raises(SchemaValidationError, match="false avere agreement rule"):
+    with pytest.raises(SchemaValidationError, match="false auxiliary agreement rule"):
         validate_compact_generation(CompactFeedback.from_dict(data), transcript=transcript,
                                     feedback_language="en", practice_language="it",
                                     target_duration_sec=90, rubric=rubric)
