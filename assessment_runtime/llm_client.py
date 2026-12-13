@@ -698,7 +698,11 @@ def _missing_grammar_examples(report: CompactFeedback, rubric: dict[str, Any],
 def _expand_targeted_fix(fix: CompactFix, transcript: str) -> CompactFix:
     # A model often corrects only the quoted clause. Splice that edit into the
     # unique source sentence so no surrounding learner detail is dropped.
-    matches = list(re.finditer(re.escape(fix.you_said), transcript, re.IGNORECASE))
+    quote = fix.you_said
+    before_boundary = r"(?<![\w'’])" if quote and re.match(r"\w", quote[0]) else ""
+    after_boundary = r"(?![\w'’])" if quote and re.match(r"\w", quote[-1]) else ""
+    matches = list(re.finditer(before_boundary + re.escape(quote) + after_boundary,
+                               transcript, re.IGNORECASE))
     if len(matches) != 1:
         return fix
     match = matches[0]

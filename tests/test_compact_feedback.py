@@ -231,6 +231,21 @@ def test_targeted_fix_does_not_duplicate_context_already_in_replacement(transcri
     assert expanded.better == expected
 
 
+def test_targeted_fix_does_not_expand_a_fragment_inside_a_source_word():
+    transcript = "He goed to school."
+    fragment = CompactFix("He go", "He went.", "Use went for the past tense.")
+    assert llm_client._expand_targeted_fix(fragment, transcript) == fragment
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["He goed to school"]}]}
+    data = payload()
+    data["fixes"] = [{"you_said": fragment.you_said, "better": fragment.better, "why": fragment.why}]
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert compact.fixes == []
+
+
 def test_local_ollama_drops_targeted_false_italian_rule():
     data = payload()
     data.update(summary="Review the grammar in your answer.", practice_language="it", fixes=[])
