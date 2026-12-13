@@ -4,6 +4,10 @@ import json
 import statistics
 import sys
 from collections import defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from identity import judge_input_hash  # noqa: E402
 
 args = sys.argv[1:]
 ji = args.index("--judges")
@@ -36,14 +40,23 @@ def cost_of(r):
 judged = defaultdict(list)  # (arm, case, run) -> list of per-judge score dicts
 agree = defaultdict(lambda: [0, 0])
 for jf in judge_files:
+    latest_scores = {}
     for line in open(jf):
         j = json.loads(line)
-        if "scores" not in j:
+        if not isinstance(j.get("scores"), dict) or not j["scores"]:
+            continue
+        case = cases.get(j["case"])
+        current = [rows.get((arm, j["case"], j["run"])) for arm in j["labels"].values()]
+        if case is None or any(row is None for row in current):
+            continue
+        if j.get("input_hash") != judge_input_hash(case, current):
             continue
         for lab, arm in j["labels"].items():
             s = j["scores"].get(lab)
             if s:
-                judged[(arm, j["case"], j["run"])].append(s)
+                latest_scores[(arm, j["case"], j["run"])] = s
+    for key, score in latest_scores.items():
+        judged[key].append(score)
 
 # inter-judge agreement on found / explanation
 for key, ss in judged.items():

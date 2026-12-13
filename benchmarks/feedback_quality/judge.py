@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from harness import chat  # noqa: E402
+from identity import judge_input_hash  # noqa: E402
 
 JUDGE = """You are a strict, expert examiner of English and Italian grammar and of language-teaching feedback. You will score several anonymous feedback outputs that different systems gave a {lang} learner (CEFR B1 target) for the same spoken answer. Judge only against linguistic truth and the answer key; ignore formatting, length and tone. Do not reward verbosity.
 
@@ -63,12 +64,6 @@ def main():
             row = json.loads(line)
             latest[(row["arm"], row["case"], row["run"])] = row
     rows = list(latest.values())
-    done = set()
-    if Path(out_path).exists():
-        for line in open(out_path):
-            prior = json.loads(line)
-            if isinstance(prior.get("scores"), dict) and prior["scores"]:
-                done.add((prior["case"], prior["run"]))
     import os
     inc, exc_ = os.environ.get("ARM_INCLUDE"), os.environ.get("ARM_EXCLUDE")
     rows = [r for r in rows if (not inc or re.search(inc, r["arm"])) and (not exc_ or not re.search(exc_, r["arm"]))]
@@ -76,10 +71,17 @@ def main():
     for r in rows:
         if r["case"] in cases:
             groups.setdefault((r["case"], r["run"]), []).append(r)
+    done = set()
+    if Path(out_path).exists():
+        for line in open(out_path):
+            prior = json.loads(line)
+            if isinstance(prior.get("scores"), dict) and prior["scores"]:
+                done.add((prior["case"], prior["run"], prior.get("input_hash")))
 
     def job(item):
         (cid, run), rs = item
         c = cases[cid]
+        input_hash = judge_input_hash(c, rs)
         rng = random.Random(f"{cid}-{run}")
         rs = sorted(rs, key=lambda r: r["arm"]); rng.shuffle(rs)
         labels = {f"S{i+1:02d}": r for i, r in enumerate(rs)}
@@ -99,12 +101,15 @@ def main():
                 text, usage = chat(backend, model, prompt)
                 scores = extract_json(text)["scores"]
                 return {"case": cid, "run": run, "judge": judge,
-                        "labels": {lab: r["arm"] for lab, r in labels.items()}, "scores": scores, "usage": usage}
+                        "labels": {lab: r["arm"] for lab, r in labels.items()}, "scores": scores, "usage": usage,
+                        "input_hash": input_hash}
             except Exception as exc:  # retry malformed output
                 last = exc
-        return {"case": cid, "run": run, "judge": judge, "error": str(last)[:300]}
+        return {"case": cid, "run": run, "judge": judge, "error": str(last)[:300],
+                "input_hash": input_hash}
 
-    todo = [(k, v) for k, v in sorted(groups.items()) if k not in done]
+    todo = [(k, v) for k, v in sorted(groups.items())
+            if (k[0], k[1], judge_input_hash(cases[k[0]], v)) not in done]
     with open(out_path, "a") as fh, ThreadPoolExecutor(4) as pool:
         for res in pool.map(job, todo):
             fh.write(json.dumps(res, ensure_ascii=False) + "\n"); fh.flush()

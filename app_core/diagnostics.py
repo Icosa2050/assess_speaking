@@ -24,6 +24,7 @@ from app_backend.jobs import prunable_job_metadata_files
 from app_backend.contracts import ReadinessCheck, ReadinessResponse
 from assessment_runtime.asr import describe_model_availability
 from assessment_runtime.llm_client import health_check as llm_health_check
+from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
 from app_core.bootstrap import PROJECT_ROOT, bootstrap_app_environment, is_within_project_checkout
 from app_core.services import build_client_snapshot, _health_payload_models, provider_choice_for_connection
 from app_core.runtime_providers import requires_api_key
@@ -312,8 +313,10 @@ def _ai_tutor_readiness(state) -> ReadinessCheck:
 
 def _speech_recognition_readiness(state, paths: AppDataPaths) -> ReadinessCheck:
     settings = read_settings(paths.root)
+    selected = active_connection(state.prefs)
+    local_tutor_asr = selected is not None and selected.default_model in CLOUD_TUTOR_MODELS
     check = ReadinessCheck(key="speech_recognition", state="available", blocking=True, reason="available")
-    if settings.asr_provider == "groq":
+    if settings.asr_provider == "groq" and not local_tutor_asr:
         check.detail_args = {"provider": "groq", "model": settings.asr_model}
         connection = next((item for item in state.prefs.connections
                            if item.connection_id == settings.asr_connection_id and item.provider_kind == "groq"), None)
