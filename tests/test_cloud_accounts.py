@@ -404,7 +404,7 @@ def test_groq_probe_uses_strict_nonstreaming_chat_protocol(monkeypatch, model):
         assert 'reasoning_effort' not in payload
     assert payload['max_completion_tokens'] == 4096
     assert payload['response_format']['json_schema']['strict'] is True
-    assert payload['response_format']['json_schema']['name'] == 'assess_speaking_rubric'
+    assert payload['response_format']['json_schema']['name'] == 'assess_speaking_tutor'
     assert 'provider' not in payload and 'store' not in payload
     client.responses.create.assert_not_called()
 

@@ -258,12 +258,13 @@ def test_optional_source_content_uses_typographic_single_quotes():
 
 
 def test_probe_exact_example_satisfies_the_required_schema_fields():
-    with mock.patch.object(llm_client, '_chat_completion', return_value=json.dumps(rubric_payload())) as chat:
-        llm_client.test_connection(provider='openrouter', model='fixture', api_key='test-placeholder')
+    with mock.patch.object(llm_client, '_chat_completion', side_effect=lambda *args, **kwargs: args[2].split('exactly: ', 1)[1]) as chat:
+        llm_client.test_connection(provider='groq', model='fixture', api_key='test-placeholder')
     example = json.loads(chat.call_args.args[2].split('exactly: ', 1)[1])
     schema = chat.call_args.kwargs['extra_payload']['response_format']['json_schema']['schema']
     assert set(schema['required']) <= set(example)
-    assert example['style_suggestions'] == []
+    assert example['errors'] == []
+    assert all(priority['practice'] for priority in example['priorities'])
 
 
 @pytest.mark.parametrize('explanation', ['The original is not error-free.', 'The original is not free of errors.',

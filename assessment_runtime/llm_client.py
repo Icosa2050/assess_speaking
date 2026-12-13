@@ -750,17 +750,19 @@ def test_connection(
         # Hosted reasoning models may consume tokens before emitting even "OK".
         probe_payload["max_tokens"] = 256
     if normalized_provider in {"openrouter", "chatgpt", "xai", "groq"}:
-        # Check the actual rubric protocol, rather than accepting plain-chat
-        # models which cannot satisfy assessment's strict schema requirements.
-        probe_rubric = RubricResult(
-            fluency=3, cohesion=3, accuracy=3, range=3, overall=3,
-            comments_fluency="Connection probe.", comments_cohesion="Connection probe.",
-            comments_accuracy="Connection probe.", comments_range="Connection probe.",
-            overall_comment="Connection probe, not a learner assessment.", on_topic=True, style_suggestions=[],
+        # Probe the same JSON protocol used by cloud Tutor assessments.
+        probe_tutor = TutorFeedback(
+            scores={name: 3 for name in ("fluency", "cohesion", "accuracy", "range", "overall", "topic_relevance_score")},
+            on_topic=True, language_ok=True, errors=[], summary="Connection probe.",
+            priorities=[
+                {"pattern": "Past forms", "explanation": "Practice past forms.", "practice": ["I went home."]},
+                {"pattern": "Agreement", "explanation": "Practice agreement.", "practice": ["We were ready."]},
+            ],
+            retry_task="Retell a short story.", level_comment="Connection probe only.",
         ).to_dict()
-        probe_prompt = "Connection capability probe, not a learner assessment. Return this JSON object exactly: " + json.dumps(probe_rubric)
-        probe_payload.update(_generation_payload(normalized_provider, "rubric") or {})
-        probe_payload["max_tokens"] = 512
+        probe_prompt = "Connection capability probe, not a learner assessment. Return this JSON object exactly: " + json.dumps(probe_tutor)
+        probe_payload.update(_generation_payload(normalized_provider, "tutor") or {})
+        probe_payload["max_tokens"] = 1024
     content = _chat_completion(
         normalized_provider,
         model,
@@ -771,6 +773,7 @@ def test_connection(
         api_key=api_key,
         openrouter_http_referer=openrouter_http_referer,
         openrouter_app_title=openrouter_app_title,
+        require_json_object=normalized_provider in {"openrouter", "chatgpt", "xai", "groq"},
         extra_payload=probe_payload,
     )
     if not isinstance(content, str):
@@ -778,8 +781,7 @@ def test_connection(
         raise LLMClientError(f"Unexpected chat completion content type: expected text, got {typename}")
     if normalized_provider in {"openrouter", "chatgpt", "xai", "groq"}:
         try:
-            rubric = RubricResult.from_dict(extract_json_object(content))
-            validate_rubric_generation(rubric, None)
+            TutorFeedback.from_dict(extract_json_object(content), "")
         except SchemaValidationError as exc:
             raise LLMSchemaError(f"Provider failed the structured assessment capability probe: {exc}") from exc
     return {

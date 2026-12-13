@@ -257,14 +257,21 @@ def test_openrouter_connection_probe_cannot_accept_plain_ok():
             llm_client.test_connection(provider="openrouter", model="model", api_key="test-placeholder")
 
 
-def test_openrouter_connection_probe_preserves_strict_failure_and_timeout():
-    with mock.patch.object(llm_client, "_post_json", side_effect=llm_client.LLMClientError("json_schema unsupported")) as post:
-        with pytest.raises(llm_client.LLMClientError, match="unsupported"):
-            llm_client.test_connection(provider="openrouter", model="model", api_key="test-placeholder", timeout_sec=7)
-    assert post.call_count == 1
-    _, payload, _, timeout = post.call_args.args
-    assert timeout == 7
-    assert payload["response_format"]["json_schema"]["schema"] == llm_client.generation_json_schema("rubric")
+def test_openrouter_connection_probe_matches_tutor_json_fallback_and_timeout():
+    def respond(_url, payload, _headers, _timeout):
+        if "response_format" in payload:
+            raise llm_client.LLMClientError("json_object unsupported")
+        example = payload["messages"][0]["content"].split("exactly: ", 1)[1]
+        return {"choices": [{"message": {"content": example}}]}
+
+    with mock.patch.object(llm_client, "_post_json", side_effect=respond) as post:
+        result = llm_client.test_connection(provider="openrouter", model="model", api_key="test-placeholder", timeout_sec=7)
+    assert result["ok"]
+    assert post.call_count == 2
+    first, fallback = (call.args[1] for call in post.call_args_list)
+    assert first["response_format"] == {"type": "json_object"}
+    assert "response_format" not in fallback
+    assert all(call.args[3] == 7 for call in post.call_args_list)
 
 
 @pytest.mark.parametrize("instruction", ["Record for 1 minute. Later speak 30 seconds.", "Record for 1 minute or 30 seconds.", "Record for 1 minute 90 seconds."])

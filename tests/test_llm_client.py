@@ -435,21 +435,31 @@ class LlmClientTests(unittest.TestCase):
         self.assertEqual(mock_chat.call_args.kwargs["api_key"], "abc")
 
     @mock.patch("assessment_runtime.llm_client._post_json")
-    def test_test_connection_openrouter_checks_assessment_schema(self, mock_post):
-        mock_post.return_value = {"choices": [{"message": {"content": VALID_JSON}}]}
+    def test_test_connection_openrouter_uses_tutor_json_mode(self, mock_post):
+        def echo_probe(_url, request_payload, _headers, _timeout):
+            example = request_payload["messages"][0]["content"].split("exactly: ", 1)[1]
+            return {"choices": [{"message": {"content": example}}]}
+
+        mock_post.side_effect = echo_probe
 
         payload = llm_client.test_connection(
             provider="openrouter",
-            model="google/gemini-3.1-pro-preview",
+            model="google/gemini-3.8-flash",
             base_url="https://openrouter.ai/api/v1",
             api_key="abc",
         )
 
         self.assertTrue(payload["ok"])
         request_payload = mock_post.call_args.args[1]
-        self.assertEqual(request_payload["response_format"]["type"], "json_schema")
-        self.assertEqual(request_payload["provider"], {"require_parameters": True})
-        self.assertEqual(request_payload["max_tokens"], 512)
+        self.assertEqual(request_payload["response_format"], {"type": "json_object"})
+        self.assertNotIn("provider", request_payload)
+        self.assertEqual(request_payload["max_tokens"], 1024)
+
+    @mock.patch("assessment_runtime.llm_client._chat_completion", return_value=VALID_JSON)
+    def test_test_connection_rejects_rubric_reply_for_tutor(self, _mock_chat):
+        with self.assertRaises(llm_client.LLMSchemaError) as ctx:
+            llm_client.test_connection(provider="openrouter", model="google/gemini-3.8-flash", api_key="abc")
+        self.assertIn("capability probe", str(ctx.exception))
 
     @mock.patch("assessment_runtime.llm_client._chat_completion", return_value=None)
     def test_test_connection_rejects_null_content(self, mock_chat):
