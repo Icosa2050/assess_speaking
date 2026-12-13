@@ -143,7 +143,7 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
       {ollamaDraft && installed && !ollamaRunning && startDeadline === null && !probe.isPending ? (
         <Button size="small" onClick={() => void launch()} disabled={launching}>{translate("first_run.start_ollama")}</Button>
       ) : null}
-      {!ollamaRunning && !installed && startDeadline === null && (!ollamaDraft || !probe.isPending) ? <div className={styles.links}>
+      {!ollamaRunning && startDeadline === null && (!ollamaDraft || (installed === false && !probe.isPending)) ? <div className={styles.links}>
         <a className={linkClass} href={OLLAMA_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" onClick={(event) => openDownload("ollama", event)}>
           {translate("first_run.tutor_app_get_ollama")}
         </a>

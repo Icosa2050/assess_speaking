@@ -70,6 +70,23 @@ describe("LocalTutorAppHelp", () => {
     expect(onReady).toHaveBeenCalledWith(["qwen3.5:4b"]);
   });
 
+  it("holds download links while the installed-app check is pending", async () => {
+    vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockRejectedValue(new Error("Connection refused"));
+    let finishAvailability: (available: boolean) => void = () => undefined;
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {
+      localProviderAppAvailable: vi.fn().mockImplementation(() => new Promise<boolean>(resolve => { finishAvailability = resolve; })),
+      launchLocalProviderApp: vi.fn().mockResolvedValue(undefined),
+    } });
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    await waitFor(() => expect(client.getQueryState(["ollama-setup-probe", ollamaDraft.base_url])?.status).toBe("error"));
+    expect(screen.queryByRole("link", { name: "Get Ollama" })).not.toBeInTheDocument();
+    await act(async () => finishAvailability(false));
+    expect(await screen.findByRole("link", { name: "Get Ollama" })).toBeVisible();
+  });
+
   it("stops the startup state after a bounded wait", async () => {
     vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockRejectedValue(new Error("Connection refused"));
     Object.assign(window, { __VOSTAVO_DESKTOP__: {

@@ -563,6 +563,7 @@ def main(argv=None):
     assert_no_user_paths(bundle)
     sign_app_with_notices(bundle, notices, signing_cert_sha1 if release else '-', release, entitlements,
                           local_sign_only=args.local_sign_only)
+    assert_no_user_paths(bundle)
     verify_helper_relink_entitlement(bundle / 'Contents/Helpers/VostavoBackend.app')
     if profile_claims:
         verify_signed_profile_claims(bundle, profile_claims)
