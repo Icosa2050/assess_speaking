@@ -181,6 +181,7 @@ class _DownloadReporter:
         self._total_files = max(total_files, 0)
         self._completed_files = max(completed_files, 0)
         self._downloaded_bytes = max(downloaded_bytes, 0)
+        self._initial_downloaded_bytes = self._downloaded_bytes
         self._callback = callback
         self._active_file_name = ""
         self._active_file_total = 0
@@ -265,7 +266,7 @@ class _DownloadReporter:
     def observe_cache_growth(self, bytes_added: int) -> None:
         # hf_xet does not use Hugging Face's tqdm callback. Its cache files do
         # grow while it runs, so report their size without reading model data.
-        observed = self._active_file_start + max(bytes_added, 0)
+        observed = self._initial_downloaded_bytes + max(bytes_added, 0)
         upper = max(self._total_bytes - 1, 0)
         if observed > self._downloaded_bytes:
             self._downloaded_bytes = min(observed, upper)

@@ -183,6 +183,29 @@ class WhisperDownloadRouteTests(unittest.TestCase):
                     download.release.set()
                     app.state.whisper_downloads.wait("large-v3-turbo", timeout=5)
 
+    def test_failed_job_with_complete_snapshot_reconciles_to_ready(self):
+        download = _BlockingDownload(error=OSError("late finalization error"))
+        cached = False
+        def model_status(_model):
+            return {"model": "large-v3-turbo", "repo_id": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+                    "cached": cached, "cached_path": "/tmp/snapshot" if cached else ""}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = build_backend_runtime_config(log_dir=tmpdir, app_data_dir=tmpdir, cache_dir=tmpdir, port=8774)
+            app = create_app(config)
+            client = TestClient(app)
+            with mock.patch("app_backend.app.download_whisper_model", side_effect=download), mock.patch(
+                "app_backend.app.whisper_model_status", side_effect=model_status
+            ):
+                client.post("/v1/runtime/whisper-models/large-v3-turbo/download")
+                download.release.set()
+                self.assertTrue(app.state.whisper_downloads.wait("large-v3-turbo", timeout=5))
+                self.assertEqual(client.get("/v1/runtime/whisper-models/large-v3-turbo").json()["download"]["status"], "failed")
+                cached = True
+                ready = client.get("/v1/runtime/whisper-models/large-v3-turbo").json()
+                self.assertTrue(ready["cached"])
+                self.assertEqual(ready["download"]["status"], "completed")
+                self.assertIsNone(ready["download"]["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

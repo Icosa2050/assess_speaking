@@ -187,6 +187,14 @@ describe("useWhisperModelDownload", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness });
   });
 
+  it("refreshes readiness when the first status response is already complete", async () => {
+    mockedGetStatus.mockResolvedValue(modelStatus({ cached: true, cached_path: "/cache/large-v3-turbo",
+      download: download({ status: "completed", progress: 1 }) }));
+    const { result, invalidateSpy } = renderDownloadHook();
+    await waitFor(() => expect(result.current.view.phase).toBe("ready"));
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.readiness }));
+  });
+
   it("keeps polling a download that finishes after the old fetch timeout", async () => {
     let finished = false;
     mockedGetStatus.mockImplementation(async () =>

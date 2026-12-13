@@ -63,10 +63,11 @@ class WhisperDownloadManager:
         """A finished snapshot is usable even if a hub worker has not returned yet."""
         with self._lock:
             job = self._jobs.get(model_size)
-            if job is not None and job.status in _ACTIVE_STATUSES:
+            if job is not None and job.status in _ACTIVE_STATUSES | {JobStatus.FAILED}:
                 job.status = JobStatus.COMPLETED
                 job.stage = "ready"
                 job.progress = 1.0
+                job.error = None
                 job.updated_at = _now_iso()
                 logger.info("Speech model download ready: %s", model_size)
             return job.model_copy(deep=True) if job is not None else None
@@ -110,6 +111,8 @@ class WhisperDownloadManager:
         try:
             self._download(model_size, progress_callback=lambda event: self._on_progress(job, event))
         except Exception as exc:  # quality: allow[broad-except] any failure must end the job, or the client polls forever
+            if job.status == JobStatus.COMPLETED:
+                return
             detail = str(exc).strip() or exc.__class__.__name__
             logger.warning("Speech model download failed: model=%s error_type=%s", model_size, exc.__class__.__name__)
             self._update(

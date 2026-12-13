@@ -297,6 +297,17 @@ class AsrTests(unittest.TestCase):
             self.assertTrue(any(event.get("stage") == "downloading" and event.get("downloaded_bytes", 0) >= 300 for event in events))
             self.assertEqual(events[-1]["stage"], "ready")
 
+    def test_xet_cache_growth_counts_prior_files_only_once(self):
+        events = []
+        reporter = asr._DownloadReporter(model_size="large-v3-turbo", total_bytes=1000,
+                                         total_files=3, completed_files=1, downloaded_bytes=100, callback=events.append)
+        reporter.start_file("config.json", 200, 0)
+        reporter.finish_file("config.json", 200)
+        reporter.start_file("model.bin", 700, 0)
+        reporter.observe_cache_growth(300)  # 200-byte config plus 100 bytes of model
+        self.assertEqual(reporter.downloaded_bytes, 400)
+        self.assertEqual(events[-1]["downloaded_bytes"], 400)
+
     def test_transcribe_rejects_unknown_asr_provider(self):
         with self.assertRaisesRegex(RuntimeError, "Unsupported ASR provider"):
             asr.transcribe(Path("sample.wav"), asr_provider="unknown-provider")

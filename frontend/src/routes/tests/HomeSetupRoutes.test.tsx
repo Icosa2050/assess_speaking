@@ -971,7 +971,8 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("refreshes backend readiness across Setup and Home after a local connection test", async () => {
-    mockedGetReadiness.mockResolvedValueOnce(readinessWith("ai_tutor", "local_service_unreachable")).mockResolvedValue(readyReadiness);
+    let connected = false;
+    mockedGetReadiness.mockImplementation(async () => connected ? readyReadiness : readinessWith("ai_tutor", "local_service_unreachable"));
     mockedGetRuntime.mockResolvedValue({
       configured: true, provider: "ollama", model: "llama3.2:3b", base_url: "http://localhost:11434/v1",
       requires_api_key: false, has_api_key: false,
@@ -993,10 +994,13 @@ describe("Home and Runtime Setup routes", () => {
       model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo", cached: true, cached_path: "/tmp/large-v3-turbo",
       recommended: true, recommendation_reason: "Practice tier",
     });
-    mockedPostRuntimeSettingsTestConnection.mockResolvedValue({
+    mockedPostRuntimeSettingsTestConnection.mockImplementation(async () => {
+      connected = true;
+      return {
       provider: "ollama", base_url: "http://localhost:11434/v1", service_base_url: "http://localhost:11434",
       health_endpoint: "http://localhost:11434/api/tags", discovered_models: ["llama3.2:3b"],
       tested_at: "2026-10-27T09:00:00Z", content_preview: "ok",
+      };
     });
 
     renderWithProviders(<AppFrame />, {
