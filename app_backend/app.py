@@ -647,7 +647,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 if request.discover_only:
                     if provider_choice not in {"ollama_local", "lmstudio_local"}:
                         raise ValueError("Choose a local provider to detect models.")
-                    result = discover_runtime_models(**common, timeout_sec=12.0)
+                    result = discover_runtime_models(**common, timeout_sec=3.0)
                 else:
                     result = test_runtime_connection(**common, model=str(draft.model or "").strip())
         except ValueError as exc:

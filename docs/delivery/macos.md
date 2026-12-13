@@ -95,9 +95,9 @@ diagnostic. The DMG name includes `signed-unnotarized`.
 Host the resulting `.build-macos/LGPL-corresponding-source.tar.gz` and verify
 that recipients can retrieve those exact bytes. Capture the local archive's
 SHA-256 with `shasum -a 256`; the build report also records it as
-`ffmpeg_source_sha256`. The recorded FFmpeg installation prefix is a stable
-`<FFMPEG_INSTALL_PREFIX>` placeholder, so the archive hash does not depend on
-the checkout path. Run the notarized build with unchanged pinned inputs and the hosted URL:
+`ffmpeg_source_sha256`. The recorded FFmpeg configure prefix is the stable
+`/opt/vostavo-ffmpeg`; installation is staged in the local build directory,
+so the archive hash does not depend on the checkout path. Run the notarized build with unchanged pinned inputs and the hosted URL:
 
 ```sh
 source_sha256=$(shasum -a 256 .build-macos/LGPL-corresponding-source.tar.gz | awk '{print $1}')

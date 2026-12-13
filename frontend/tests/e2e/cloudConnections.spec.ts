@@ -32,8 +32,15 @@ for (const locale of ["en", "it"]) {
       await r.fulfill({json:{disconnected:true,revocation_confirmed:false}});
     });
     await page.route("**/v1/runtime/settings/test-connection", async r => {
+      const request = r.request().postDataJSON();
+      if (request.discover_only) {
+        const draft = request.connection;
+        await r.fulfill({json:{provider:"ollama",base_url:draft.base_url,service_base_url:draft.base_url,
+          health_endpoint:draft.base_url+"/models",discovered_models:[],tested_at:"2026-10-04",content_preview:""}});
+        return;
+      }
       probes++;
-      expect(r.request().postDataJSON().connection).toMatchObject({provider_choice:"chatgpt",connection_id:"account",model:"plan-two",api_key:""});
+      expect(request.connection).toMatchObject({provider_choice:"chatgpt",connection_id:"account",model:"plan-two",api_key:""});
       await r.fulfill({json:{provider:"chatgpt",base_url:"https://api.openai.com/v1",service_base_url:"https://api.openai.com/v1",health_endpoint:"https://api.openai.com/v1/models",discovered_models:["plan-one","plan-two"],tested_at:"2026-10-04",content_preview:"Structured feedback verified"}});
     });
     await page.goto("/settings");
@@ -80,8 +87,15 @@ for (const locale of ["en", "it"]) {
     let selectedModel = "openai/gpt-oss-120b";
     await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:locale,whisper_model:"large-v3-turbo",connections:[],active_connection_id:""}}));
     await page.route("**/v1/runtime/settings/test-connection", async r => {
+      const request = r.request().postDataJSON();
+      if (request.discover_only) {
+        const draft = request.connection;
+        await r.fulfill({json:{provider:"ollama",base_url:draft.base_url,service_base_url:draft.base_url,
+          health_endpoint:draft.base_url+"/models",discovered_models:[],tested_at:"2026-10-04",content_preview:""}});
+        return;
+      }
       probes++;
-      expect(r.request().postDataJSON().connection).toMatchObject({provider_choice:"groq",model:selectedModel,base_url:"https://api.groq.com/openai/v1",api_key:"groq-fixture"});
+      expect(request.connection).toMatchObject({provider_choice:"groq",model:selectedModel,base_url:"https://api.groq.com/openai/v1",api_key:"groq-fixture"});
       if (probes === 1) {
         await r.fulfill({status:502,json:{detail:{code:"runtime_error",detail:"Groq usage limit reached. Wait and retry."}}});
       } else {

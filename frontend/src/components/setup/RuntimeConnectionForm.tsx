@@ -159,9 +159,11 @@ const formStateColor = (state: RuntimeConnectionFormState): string => {
 };
 
 type RuntimeConnectionFormProps = {
+  autoSelectDetectedModel?: boolean;
   detectedModelMessage?: string;
   detectedModelTone?: "info" | "error";
   detectedModels?: string[];
+  detectedModelsProvider?: string;
   initialDraft: RuntimeConnectionDraft;
   initialSecretState: ConnectionSecretState;
   initialSecretPersistent?: boolean;
@@ -182,9 +184,11 @@ type RuntimeConnectionFormProps = {
 };
 
 export const RuntimeConnectionForm = ({
+  autoSelectDetectedModel = true,
   detectedModelMessage = "",
   detectedModelTone = "info",
   detectedModels = [],
+  detectedModelsProvider = "",
   initialDraft,
   initialSecretState,
   initialSecretPersistent = true,
@@ -244,6 +248,8 @@ export const RuntimeConnectionForm = ({
     // The first listed model is the one a connection test uses when Model is empty.
     const detectedModel = String(detectedModels[0] || "").trim();
     const current = draftRef.current;
+    if (!autoSelectDetectedModel) return;
+    if (detectedModelsProvider && current.provider_choice !== detectedModelsProvider) return;
     // Replace the untouched recommended default when this Mac has other models only.
     const replaceDefault =
       !modelEditedRef.current &&
@@ -259,7 +265,7 @@ export const RuntimeConnectionForm = ({
       ...current,
       model: detectedModel,
     }));
-  }, [detectedModels]);
+  }, [autoSelectDetectedModel, detectedModels, detectedModelsProvider]);
 
   const isDirty =
     JSON.stringify(normalizedDraft) !== JSON.stringify(normalizedInitialDraft) || clearStage !== "idle";
@@ -294,7 +300,8 @@ export const RuntimeConnectionForm = ({
     variant === "settings" ||
     initialSecretState === "missing" ||
     (providerCanUseApiKey && (!savedSecretPresent || replaceSecret));
-  const selectedDetectedModel = detectedModels.includes(normalizedDraft.model) ? normalizedDraft.model : "";
+  const visibleDetectedModels = detectedModelsProvider && providerChoice !== detectedModelsProvider ? [] : detectedModels;
+  const selectedDetectedModel = visibleDetectedModels.includes(normalizedDraft.model) ? normalizedDraft.model : "";
   const secretStateValue =
     clearStage === "confirming"
       ? "confirming-clear"
@@ -517,7 +524,7 @@ export const RuntimeConnectionForm = ({
           </p>
         ) : null}
 
-        {providerChoice !== "groq" && detectedModels.length > 0 ? (
+        {providerChoice !== "groq" && visibleDetectedModels.length > 0 ? (
           <label style={fieldStyle}>
             <span style={{ fontWeight: 600, color: "var(--color-text-muted)" }}>
               {translate("runtime_setup.detected_local_models_label")}
@@ -530,7 +537,7 @@ export const RuntimeConnectionForm = ({
               {selectedDetectedModel ? null : (
                 <option value="">{translate("runtime_setup.detected_local_models_help")}</option>
               )}
-              {detectedModels.map((item) => (
+              {visibleDetectedModels.map((item) => (
                 <option
                   key={item}
                   value={item}
