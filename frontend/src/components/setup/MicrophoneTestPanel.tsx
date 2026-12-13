@@ -1,4 +1,4 @@
-import { connectInputMeter, microphoneContext, rememberInputSettings } from "@/lib/setup/audioMeter";
+import { boundedAudioGraphClose, connectInputMeter, microphoneContext, rememberInputSettings } from "@/lib/setup/audioMeter";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAppStore, useAppStoreApi } from "@/lib/state/appStore";
@@ -9,6 +9,8 @@ import { Select } from "@/components/ui/Field";
 import { capturedAudioSeconds, preferredRecordingMimeType } from "@/lib/setup/audioCapture";
 import styles from "./SetupReadinessPanel.module.css";
 import panelStyles from "./MicrophoneTestPanel.module.css";
+
+const AUDIO_GRAPH_CLOSE_TIMEOUT_MS = 8_000;
 
 export const useMicrophoneTest = () => {
   const status = useAppStore(state => state.microphoneStatus);
@@ -65,7 +67,7 @@ export const useMicrophoneTest = () => {
     stream?.getTracks().forEach(track => track.stop());
     if (context && context.state !== "closed") {
       const closing = context.close().catch(() => undefined);
-      pendingClose.current = Promise.all([pendingClose.current, closing]).then(() => undefined);
+      pendingClose.current = boundedAudioGraphClose(pendingClose.current, closing, AUDIO_GRAPH_CLOSE_TIMEOUT_MS);
     }
     const closed = pendingClose.current;
     if (stream && preparePlayback) {

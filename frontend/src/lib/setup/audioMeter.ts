@@ -19,6 +19,14 @@ export function microphoneContext(): AudioContext {
   return new AudioContext(options);
 }
 
+/** A broken native close must not block playback or every later capture. */
+export function boundedAudioGraphClose(previous: Promise<void>, closing: Promise<void>, timeoutMs: number): Promise<void> {
+  let timeout = 0;
+  const deadline = new Promise<void>(resolve => { timeout = window.setTimeout(resolve, timeoutMs); });
+  return Promise.race([Promise.all([previous, closing]).then(() => undefined), deadline])
+    .finally(() => window.clearTimeout(timeout));
+}
+
 /** Do not retain hardware identifiers or labels in support diagnostics. */
 export function sanitizedInputSettings(stream: MediaStream) {
   const settings = stream.getAudioTracks?.()[0]?.getSettings?.() ?? {};

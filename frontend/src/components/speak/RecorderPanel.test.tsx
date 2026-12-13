@@ -89,6 +89,42 @@ it("keeps playback locked through repeated cleanup until the original context cl
     expect(audio).toHaveAttribute("controls");
   } finally { probe.mockRestore(); }
 });
+it("unlocks the retained preview and permits another capture after a hung graph close", async () => {
+  vi.useFakeTimers();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  const close = vi.fn(() => new Promise<void>(() => undefined));
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = close;
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  microphone();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["first audio"]) }); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["tail"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  render(<RecorderPanel {...props} previewUrl="blob:retained" onFileSelected={vi.fn()} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  fireEvent.click(screen.getByTestId("speak.record_stop"));
+  await act(async () => { await Promise.resolve(); });
+  expect(close).toHaveBeenCalledOnce();
+  const player = document.querySelector("audio") as HTMLAudioElement;
+  await act(async () => { await vi.advanceTimersByTimeAsync(7_999); });
+  expect(player).not.toHaveAttribute("controls");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(player).toHaveAttribute("controls");
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+});
 it("waits for native replacement confirmation before switching input modes", async () => {
   let finish: (approved: boolean) => void = () => undefined;
   const onMode = vi.fn();

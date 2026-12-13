@@ -220,6 +220,22 @@ it("waits for the previous capture graph to close before reacquiring the mic", a
   expect(getUserMedia).toHaveBeenCalledTimes(2);
 });
 
+it("unlocks sample playback and permits a retest after a hung graph close", async () => {
+  close.mockImplementation(() => new Promise<void>(() => undefined));
+  amplitude = 0.04;
+  renderWithProviders(<Test />);
+  click(); await tick(5_100);
+  const playback = screen.getByTestId("microphone-test-playback");
+  expect(playback).not.toHaveAttribute("controls");
+  await tick(7_999);
+  expect(playback).not.toHaveAttribute("controls");
+  await tick(1);
+  await tick(3_500);
+  expect(playback).toHaveAttribute("controls");
+  click(); await tick(100);
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+});
+
 it("releases meter nodes, tracks and listeners over forty mic-test cycles", async () => {
   amplitude = 0.04;
   renderWithProviders(<Test />);

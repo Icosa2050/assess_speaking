@@ -1,4 +1,4 @@
-import { connectInputMeter, microphoneContext, rememberInputSettings, RecordingSignal } from "@/lib/setup/audioMeter";
+import { boundedAudioGraphClose, connectInputMeter, microphoneContext, rememberInputSettings, RecordingSignal } from "@/lib/setup/audioMeter";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
@@ -277,7 +277,7 @@ export const RecorderPanel = ({
     meterGraph.current = null;
     if (meterContext.current) {
       const closing = meterContext.current.close().catch(() => undefined);
-      pendingClose.current = Promise.all([pendingClose.current, closing]).then(() => undefined);
+      pendingClose.current = boundedAudioGraphClose(pendingClose.current, closing, AUDIO_GRAPH_RESUME_TIMEOUT_MS);
     }
     const closed = pendingClose.current;
     meterContext.current = null;
