@@ -507,7 +507,7 @@ def _validated_local_ollama_compact(report: CompactFeedback, *, transcript: str 
         if transcript:
             fix = _expand_targeted_fix(fix, transcript)
         fix = _preserve_unchanged_word_case(fix)
-        fix = _safe_known_explanation(fix, feedback_language)
+        fix = _safe_known_explanation(fix, feedback_language, practice_language, rubric)
         candidate = _append_or_merge_local_fix(replace(core, fixes=accepted), fix, kwargs)
         if candidate is not None:
             accepted = candidate.fixes
@@ -561,6 +561,28 @@ _ITALIAN_PLURAL_CUES = frozenset({
     "i", "gli", "le", "molti", "molte", "tanti", "tante", "diversi", "diverse",
     "alcuni", "alcune", "vari", "varie", "due", "tre", "quattro", "cinque",
     "sei", "sette", "otto", "nove", "dieci",
+})
+_ITALIAN_NOUN_PLURAL_CUES = frozenset({
+    "molti", "molte", "tanti", "tante", "diversi", "diverse", "alcuni", "alcune",
+    "vari", "varie", "due", "tre", "quattro", "cinque", "sette", "otto", "nove", "dieci",
+})
+_ENGLISH_IRREGULAR_PAST_BY_BASE = {
+    "become": "became", "begin": "began", "bring": "brought", "build": "built",
+    "buy": "bought", "catch": "caught", "choose": "chose", "come": "came",
+    "draw": "drew", "drink": "drank", "drive": "drove", "eat": "ate",
+    "fall": "fell", "feel": "felt", "find": "found", "fly": "flew",
+    "forget": "forgot", "get": "got", "give": "gave", "go": "went",
+    "grow": "grew", "hear": "heard", "hold": "held", "keep": "kept",
+    "know": "knew", "leave": "left", "make": "made", "meet": "met",
+    "pay": "paid", "run": "ran", "say": "said", "see": "saw",
+    "sell": "sold", "send": "sent", "sing": "sang", "sit": "sat",
+    "sleep": "slept", "speak": "spoke", "stand": "stood", "swim": "swam",
+    "take": "took", "teach": "taught", "tell": "told", "think": "thought",
+    "understand": "understood", "wear": "wore", "win": "won", "write": "wrote",
+}
+_ENGLISH_BASE_FORM_CUES = frozenset({
+    "to", "do", "does", "did", "don't", "doesn't", "didn't", "can", "could", "will",
+    "would", "should", "must", "may", "might", "shall",
 })
 _ITALIAN_EXISTENTIAL = re.compile(r"\bc['’](?:era|è)\b", re.IGNORECASE)
 _ITALIAN_HABITUAL = re.compile(
@@ -720,8 +742,18 @@ def _append_or_merge_local_fix(report: CompactFeedback, fix: CompactFix,
     return None
 
 
-def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactFix:
-    auxiliary = _italian_essere_auxiliary_change(fix)
+def _matching_grammar_categories(fix: CompactFix, rubric: dict[str, Any]) -> set[str]:
+    return {category for issue in rubric.get("recurring_grammar_errors") or []
+            if (category := issue.get("category"))
+            and any(contains_example(fix.you_said, example) or contains_example(example, fix.you_said)
+                    for example in issue.get("examples") or [])}
+
+
+def _safe_known_explanation(fix: CompactFix, feedback_language: str,
+                            practice_language: str, rubric: dict[str, Any]) -> CompactFix:
+    categories = _matching_grammar_categories(fix, rubric)
+    auxiliary = (_italian_essere_auxiliary_change(fix) if practice_language == "it"
+                 and categories & {"auxiliary_choice", "verb_conjugation_past"} else None)
     if auxiliary:
         new_aux, participle, _ = auxiliary
         why = {
@@ -732,7 +764,8 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
             "es": f"Usa '{new_aux}' con '{participle}'; este verbo forma el pasado con essere.",
         }[feedback_language]
         return replace(fix, why=why)
-    existential = _italian_plural_existential_change(fix)
+    existential = (_italian_plural_existential_change(fix) if practice_language == "it"
+                   and categories & {"article_usage", "number_agreement"} else None)
     if existential:
         why = {
             "en": f"Use '{existential}' because the following noun phrase is plural.",
@@ -744,7 +777,8 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
         return replace(fix, why=why)
     said, better = _aligned_words(fix, "it")
     changed = [index for index, (old, new) in enumerate(zip(said, better)) if old != new]
-    if (len(said) == len(better) and len(changed) == 1 and changed[0] > 0
+    if (practice_language == "it" and categories & {"verb_conjugation_present", "verb_conjugation_past", "tense_consistency"}
+            and len(said) == len(better) and len(changed) == 1 and changed[0] > 0
             and said[changed[0] - 1] == "se"
             and _ITALIAN_HYPOTHETICAL_AVERE.get(said[changed[0]]) == better[changed[0]]
             and any(re.fullmatch(r"\w+rei", word) for word in better[changed[0] + 1:])):
@@ -757,7 +791,8 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
             "es": f"Después de 'se', usa el subjuntivo imperfecto '{form}' para esta hipótesis.",
         }[feedback_language]
         return replace(fix, why=why)
-    if (len(said) == len(better) and len(changed) == 1 and changed[0] > 0
+    if (practice_language == "it" and "verb_conjugation_past" in categories
+            and len(said) == len(better) and len(changed) == 1 and changed[0] > 0
             and said[changed[0] - 1] in _ITALIAN_AVERE_TO_ESSERE
             and said[changed[0]].endswith(("ato", "uto", "ito"))
             and better[changed[0]].endswith(("o", "a", "i", "e"))):
@@ -770,8 +805,9 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
             "es": f"Usa '{form}' como participio pasado y conserva el auxiliar '{aux}'.",
         }[feedback_language]
         return replace(fix, why=why)
-    if (len(said) == len(better) and len(changed) == 1 and changed[0] > 0
-            and said[changed[0] - 1] in _ITALIAN_PLURAL_CUES
+    if (practice_language == "it" and "number_agreement" in categories
+            and len(said) == len(better) and len(changed) == 1 and changed[0] > 0
+            and said[changed[0] - 1] in _ITALIAN_NOUN_PLURAL_CUES
             and said[changed[0]].endswith(("o", "a"))
             and better[changed[0]].endswith(("i", "e"))):
         form = better[changed[0]]
@@ -783,14 +819,24 @@ def _safe_known_explanation(fix: CompactFix, feedback_language: str) -> CompactF
             "es": f"Usa la forma plural '{form}' después de la señal de plural.",
         }[feedback_language]
         return replace(fix, why=why)
-    old, new = _changed_forms(fix, "en")
-    if len(old) == len(new) == 1 and old[0].endswith("ed") and not new[0].endswith("ed"):
+    said_words, better_words = _aligned_words(fix, "en")
+    changed = ([index for index, (old, new) in enumerate(zip(said_words, better_words)) if old != new]
+               if len(said_words) == len(better_words) else [])
+    old_position = changed[0] if len(changed) == 1 else -1
+    preceding = said_words[old_position - 1] if old_position > 0 else ""
+    old_form = said_words[old_position] if old_position >= 0 else ""
+    new_form = better_words[old_position] if old_position >= 0 else ""
+    verified_past = any(new_form == past and old_form in {base, base + ("d" if base.endswith("e") else "ed")}
+                        for base, past in _ENGLISH_IRREGULAR_PAST_BY_BASE.items())
+    if (practice_language == "en" and "verb_conjugation_past" in categories
+            and verified_past
+            and preceding not in _ENGLISH_BASE_FORM_CUES):
         why = {
-            "en": f"Use '{new[0]}' as the past form for this completed action.",
-            "it": f"Usa '{new[0]}' come forma passata per questa azione conclusa.",
-            "de": f"Verwende '{new[0]}' als Vergangenheitsform für diese Handlung.",
-            "fr": f"Emploie '{new[0]}' comme forme passée pour cette action terminée.",
-            "es": f"Usa '{new[0]}' como forma pasada para esta acción terminada.",
+            "en": f"Use '{new_form}' as the past form for this completed action.",
+            "it": f"Usa '{new_form}' come forma passata per questa azione conclusa.",
+            "de": f"Verwende '{new_form}' als Vergangenheitsform für diese Handlung.",
+            "fr": f"Emploie '{new_form}' comme forme passée pour cette action terminée.",
+            "es": f"Usa '{new_form}' como forma pasada para esta acción terminada.",
         }[feedback_language]
         return replace(fix, why=why)
     return fix
@@ -952,7 +998,7 @@ def _supplement_local_ollama_compact(
             fix = _preserve_unchanged_word_case(fix)
             if not _locally_supported_grammar_fix(fix, rubric, practice_language, transcript):
                 continue
-            fix = _safe_known_explanation(fix, feedback_language)
+            fix = _safe_known_explanation(fix, feedback_language, practice_language, rubric)
             if not (contains_example(fix.you_said, example) or
                     (len(normalize_evidence(fix.you_said).split()) >= 2
                      and contains_example(example, fix.you_said))):

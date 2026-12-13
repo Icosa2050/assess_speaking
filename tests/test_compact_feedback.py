@@ -370,7 +370,10 @@ def test_local_ollama_canned_italian_rule_requires_the_actual_participle_edit():
     fix = CompactFix("Io ho prenduto un libro e poi ho preso due gelato",
                      "Io ho prenduto un libro e poi ho preso due gelati.",
                      "Use gelati after due.")
-    assert llm_client._safe_known_explanation(fix, "en").why == "Use the plural form 'gelati' after the plural cue."
+    rubric = {"recurring_grammar_errors": [
+        {"category": "number_agreement", "examples": [fix.you_said]}]}
+    assert llm_client._safe_known_explanation(fix, "en", "it", rubric).why == (
+        "Use the plural form 'gelati' after the plural cue.")
 
 
 @pytest.mark.parametrize("said, better, category", [
@@ -414,13 +417,77 @@ def test_local_ollama_supports_habitual_imperfect_but_not_completed_event():
     assert llm_client._supplementable_issue(short_issue, short_quote.you_said, "it", transcript)
 
 
-def test_local_ollama_rewrites_conditional_explanation_from_actual_forms():
+@pytest.mark.parametrize("category", ["verb_conjugation_present", "verb_conjugation_past"])
+def test_local_ollama_rewrites_conditional_explanation_from_actual_forms(category):
     fix = CompactFix("Se avrai un giorno libero, resterei a parlare con la guida",
                      "Se avessi un giorno libero, resterei a parlare con la guida.",
                      "Use avessi instead of the conditional avrei.")
-    why = llm_client._safe_known_explanation(fix, "en").why
+    rubric = {"recurring_grammar_errors": [
+        {"category": category, "examples": [fix.you_said]}]}
+    why = llm_client._safe_known_explanation(fix, "en", "it", rubric).why
     assert "imperfect subjunctive" in why
     assert "avrei" not in why
+
+
+@pytest.mark.parametrize("said,better,category,why,language", [
+    ("He need help", "He needs help.", "verb_conjugation_present", "Use needs with he.", "en"),
+    ("He feed the birds", "He feeds the birds.", "verb_conjugation_present", "Use feeds with he.", "en"),
+    ("I didn't started the car", "I didn't start the car.", "verb_conjugation_past",
+     "Use the base form start after didn't.", "en"),
+    ("Now I lived here", "Now I live here.", "verb_conjugation_present",
+     "Use present tense for the current state.", "en"),
+    ("Tu gli dico la verità", "Tu gli dici la verità.", "verb_conjugation_present",
+     "Use dici with tu.", "it"),
+    ("Tu le scrivo ogni giorno", "Tu le scrivi ogni giorno.", "verb_conjugation_present",
+     "Use scrivi with tu.", "it"),
+    ("Voi le parla spesso", "Voi le parlate spesso.", "verb_conjugation_present",
+     "Use parlate with voi.", "it"),
+])
+def test_local_ollama_keeps_correct_model_reason_outside_strict_template(said, better, category, why, language):
+    data = payload()
+    data.update(practice_language=language, fixes=[
+        {"you_said": said, "better": better, "why": why}])
+    rubric = {"recurring_grammar_errors": [{"category": category, "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language=language)
+    assert len(compact.fixes) == 1
+    assert compact.fixes[0].why == why
+
+
+def test_local_ollama_rewrites_verified_irregular_past_explanation():
+    fix = CompactFix("My friend teached me to cook", "My friend taught me to cook.",
+                     "Teached is the past tense of teach.")
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": [fix.you_said]}]}
+    assert llm_client._safe_known_explanation(fix, "en", "en", rubric).why == (
+        "Use 'taught' as the past form for this completed action.")
+
+
+def test_local_ollama_repairs_false_regular_rule_for_irregular_past():
+    transcript = "Last summer I go to Brighton with my sister."
+    data = payload()
+    data["fixes"] = [{"you_said": transcript, "better": "Last summer I went to Brighton with my sister.",
+                      "why": "Regular verbs need the -ed ending for simple past tense."}]
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": [transcript]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="en")
+    assert compact.fixes[0].why == "Use 'went' as the past form for this completed action."
+
+
+@pytest.mark.parametrize("said,better", [
+    ("He need help", "He went help."),
+    ("I didn't teached the class", "I didn't taught the class."),
+])
+def test_past_template_requires_same_verb_and_no_do_support(said, better):
+    fix = CompactFix(said, better, "Keep the supplied explanation.")
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": [said]}]}
+    assert llm_client._safe_known_explanation(fix, "en", "en", rubric).why == fix.why
 
 
 def test_local_ollama_drops_false_italian_tense_rewrite():
