@@ -115,7 +115,7 @@ def test_local_ollama_summary_describes_only_retained_fix_not_false_rubric_label
     assert [fix.better for fix in compact.fixes] == ["Io ho preso un libro."]
 
 
-def test_missing_grammar_examples_deduplicates_and_skips_ambiguous_categories():
+def test_missing_grammar_examples_deduplicates_across_categories():
     report = CompactFeedback.from_dict(payload())
     rubric = {"recurring_grammar_errors": [
         {"category": "verb_conjugation_past", "examples": ["Last summer I go", "My sister buyed a cake"]},
@@ -124,7 +124,7 @@ def test_missing_grammar_examples_deduplicates_and_skips_ambiguous_categories():
     ]}
     transcript = "Last summer I go to Brighton. My sister buyed a cake. mi è piaciuto camminare."
     assert llm_client._missing_grammar_examples(report, rubric, transcript) == [
-        "Last summer I go", "My sister buyed a cake"]
+        "Last summer I go", "My sister buyed a cake", "mi è piaciuto camminare"]
 
 
 def test_local_ollama_merges_two_targeted_valid_grammar_corrections():
@@ -572,7 +572,7 @@ def test_local_ollama_drops_false_italian_tense_rewrite():
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="it")
-    assert chat.call_count == 1
+    assert chat.call_count == 2
     assert compact.fixes == []
 
 
@@ -700,6 +700,35 @@ def test_local_default_keeps_other_rubric_grammar_categories(said, better, categ
                                                feedback_language="en", practice_language=language)
     assert [fix.better for fix in compact.fixes] == [better]
     assert compact.fixes[0].why == why
+
+
+def test_local_accepts_essere_to_avere_auxiliary_from_targeted_reply():
+    said = "Sono mangiato la pizza"
+    data = payload()
+    data.update(practice_language="it", fixes=[])
+    targeted = {"fixes": [{"you_said": said, "better": "Ho mangiato la pizza.",
+                            "why": "Mangiare takes avere in the compound past."}]}
+    rubric = {"recurring_grammar_errors": [{"category": "auxiliary_choice", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion",
+                    side_effect=[json.dumps(data), json.dumps(targeted)]) as chat:
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert chat.call_count == 2
+    assert [fix.better for fix in compact.fixes] == ["Ho mangiato la pizza."]
+
+
+def test_local_accepts_bounded_word_order_fix():
+    said = "I know where is he"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "I know where he is.",
+                      "why": "Use statement word order in an indirect question."}]
+    rubric = {"recurring_grammar_errors": [{"category": "word_order", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["I know where he is."]
 
 
 @pytest.mark.parametrize("you_said", ["I goes to Rome", "I goes to Rome."])

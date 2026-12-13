@@ -557,12 +557,6 @@ def _filtered_provider_compact(report: CompactFeedback, *, transcript: str | Non
     return filtered
 
 
-_ITALIAN_HABITUAL = re.compile(
-    r"\b(?:da\s+bambin[oaie]|ogni|sempre|di\s+solito|abitualmente|tutti\s+i|tutte\s+le)\b",
-    re.IGNORECASE,
-)
-
-
 def _local_fix_priority(fix: CompactFix, rubric: dict[str, Any]) -> int:
     for issue in rubric.get("recurring_grammar_errors") or []:
         if any(contains_example(fix.you_said, example) or contains_example(example, fix.you_said)
@@ -666,13 +660,9 @@ def _append_or_merge_local_fix(report: CompactFeedback, fix: CompactFix,
 
 def _supplementable_issue(issue: dict[str, Any], example: str, practice_language: str,
                           transcript: str | None = None) -> bool:
-    category = issue.get("category")
-    context = _source_sentence_for_example(transcript, example) if transcript else example
-    if practice_language == "it" and category == "auxiliary_choice":
-        return bool(re.search(r"\b(?:ho|hai|ha|abbiamo|avete|hanno)\s+\w+", example, re.IGNORECASE))
-    return (category in GRAMMAR_ERROR_CATEGORIES
-            and (practice_language != "it" or category != "tense_consistency"
-                 or bool(_ITALIAN_HABITUAL.search(context))))
+    # The rubric category justifies asking for a second opinion; the model and
+    # per-fix validators decide whether the proposed correction is sound.
+    return issue.get("category") in GRAMMAR_ERROR_CATEGORIES
 
 
 def _missing_grammar_examples(report: CompactFeedback, rubric: dict[str, Any],
