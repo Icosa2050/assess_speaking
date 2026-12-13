@@ -65,7 +65,8 @@ def _assert_feedback_contract(report: dict, *, allow_guarded: bool) -> None:
         assert isinstance(tutor.get("errors"), list), "Tutor error inventory required"
         assert coaching["summary"].strip() and coaching["next_step"].strip()
         if "transcript_uncertain" in warnings:
-            assert report["eligibility"]["state"] == "content_unverified"
+            assert report["eligibility"]["state"] != "assessable"
+            assert scores["status"] == "provisional_observations"
             assert all(item["certainty"] == "possible_asr_artifact" and item["listen_to_check"]
                        for item in tutor["errors"])
 

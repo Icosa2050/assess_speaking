@@ -75,6 +75,18 @@ def test_successful_live_feedback_requires_tutor_contract():
         _assert_feedback_contract(report, allow_guarded=False)
 
 
+@pytest.mark.parametrize("state", ["content_unverified", "invalid_content"])
+def test_uncertain_live_tutor_feedback_stays_ungraded(state):
+    report = {"warnings": ["transcript_uncertain"], "requires_human_review": True,
+              "eligibility": {"state": state},
+              "rubric": {"overall": 3},
+              "scores": {"mode": "hybrid", "final": 3, "llm": 3, "status": "provisional_observations"},
+              "tutor": {"summary": "Listen to the recording.", "retry_task": "Try again.",
+                        "errors": [{"certainty": "possible_asr_artifact", "listen_to_check": True}]},
+              "coaching": {"summary": "Listen to the recording.", "next_step": "Try again."}}
+    _assert_feedback_contract(report, allow_guarded=False)
+
+
 @pytest.mark.parametrize("selection", ["lmstudio", "openrouter", "ollama,lmstudio"])
 def test_unavailable_requested_provider_fails_before_running_journeys(monkeypatch, tmp_path, selection):
     output = tmp_path / "run"
