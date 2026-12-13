@@ -787,7 +787,8 @@ export const RecorderPanel = ({
       </div>
       {goalSeconds && inputMode === "record" ? (
         <RecordingTimer goalSeconds={goalSeconds}
-          elapsedSeconds={recorderPhase === "recording" || takeSeconds === null ? elapsedSeconds : takeSeconds}
+          elapsedSeconds={recorderPhase === "requesting" || recorderPhase === "warming" || recorderPhase === "recording" || takeSeconds === null
+            ? elapsedSeconds : takeSeconds}
           recording={recorderPhase === "recording"} translate={translate} />
       ) : null}
       {signalWarning && <p role="status" data-testid="speak.signal_warning">{signalWarning}</p>}

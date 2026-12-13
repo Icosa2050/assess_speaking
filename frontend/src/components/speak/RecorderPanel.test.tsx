@@ -503,9 +503,11 @@ it("measures the first-frame delay before starting the visible take timer", asyn
     stop() { this.state = "inactive"; }
   }
   vi.stubGlobal("MediaRecorder", DelayedRecorder);
-  render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} />);
+  render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} takeSeconds={90} />);
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("1:30");
   await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Say a short test word");
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:00");
   await act(async () => { await vi.advanceTimersByTimeAsync(2_499); });
   expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:00");
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
