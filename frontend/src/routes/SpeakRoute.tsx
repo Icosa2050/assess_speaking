@@ -410,7 +410,10 @@ export const SpeakRoute = () => {
   useEffect(() => {
     const unsavedTake = Boolean(attachedFile && localSaveState !== "saved" &&
       savedUpload.current?.file !== attachedFile && !recording.job.assessmentId);
-    void readDesktopRuntimeBridge().setUnsavedTake?.(unsavedTake ? translate("draft.close_unsaved_confirm") : null)
+    const closeMessage = unsavedTake && attachedFile
+      ? translate(normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf"
+        ? "draft.close_unsaved_caf_confirm" : "draft.close_unsaved_confirm") : null;
+    void readDesktopRuntimeBridge().setUnsavedTake?.(closeMessage)
       .catch(() => undefined);
     if (!unsavedTake || !attachedFile) return;
     const unsavedFile = attachedFile;

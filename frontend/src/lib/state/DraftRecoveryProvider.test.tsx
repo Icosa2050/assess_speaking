@@ -713,11 +713,13 @@ describe("desktop draft recovery gate", () => {
   });
 
   it("keeps a colliding legacy brief untouched until an explicit choice", async () => {
+    vi.stubGlobal("__VOSTAVO_DESKTOP__", { draftStorageMode: "device-only" });
     const bridge = fake();
     const brief = buildSessionDraft({ ...draft().setup, retryOfSessionId: "old-session", retryGoalEligible: true });
     persistRetryDraft(brief);
     show(bridge);
     expect(await screen.findByTestId("draft.legacy")).toBeVisible();
+    expect(screen.getByText(/older retry brief is stored separately without Vostavo’s device-only encryption/)).toBeVisible();
     expect(bridge.importLegacyBrief).not.toHaveBeenCalled();
     expect(readLegacyRetryBrief()).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Discard older retry brief" }));

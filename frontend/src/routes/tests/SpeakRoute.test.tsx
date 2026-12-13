@@ -1528,6 +1528,16 @@ describe("Speak route", () => {
     await waitFor(() => expect(setUnsavedTake).toHaveBeenLastCalledWith(null));
   });
 
+  it("gives conversion guidance in the native close warning for CAF", async () => {
+    const setUnsavedTake = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("__VOSTAVO_DESKTOP__", { setUnsavedTake });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "take.caf")] } });
+    await waitFor(() => expect(setUnsavedTake).toHaveBeenCalledWith(expect.stringContaining("Convert it to WAV or M4A")));
+    expect(setUnsavedTake).toHaveBeenLastCalledWith(expect.stringContaining("Closing Vostavo loses the unsaved take"));
+  });
+
   it("replays frozen label, notes, model and retry origin with the same ID after restart", async () => {
     const saved = savedDraftFixture();
     saved.status = "assessment_uncertain";

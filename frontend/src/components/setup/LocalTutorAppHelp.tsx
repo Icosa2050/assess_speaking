@@ -1,10 +1,10 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/Button";
 import controls from "@/components/ui/controls.module.css";
 import { apiClient } from "@/lib/api/client";
-import type { RuntimeConnectionDraft } from "@/lib/api/types";
+import type { RuntimeConnectionDraft, RuntimeConnectionTestResponse } from "@/lib/api/types";
 import { queryKeys } from "@/lib/query/queryClient";
 import { readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
 import { LM_STUDIO_DOWNLOAD_URL, OLLAMA_DOWNLOAD_URL, RECOMMENDED_LOCAL_TUTOR_MODEL } from "@/lib/setup/localTutor";
@@ -16,7 +16,7 @@ type LocalTutorAppHelpProps = {
   canPull?: boolean;
   pullAddress?: string;
   connectionDraft?: RuntimeConnectionDraft | null;
-  onOllamaReady?: (models: string[]) => void;
+  onOllamaReady?: (models: string[], afterLaunch: boolean) => void;
 };
 
 const PROBE_DEBOUNCE_MS = 650;
@@ -43,6 +43,8 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
   const [startDeadline, setStartDeadline] = useState<number | null>(null);
   const [startTimedOut, setStartTimedOut] = useState(false);
   const [downloadPageFailed, setDownloadPageFailed] = useState(false);
+  const launchGeneration = useRef(0);
+  const reportedProbe = useRef<{ url: string; data: RuntimeConnectionTestResponse } | null>(null);
   const ollamaDraft = connectionDraft?.provider_choice === "ollama_local" ? connectionDraft : null;
   const draftUrl = ollamaDraft?.base_url.trim() ?? "";
   const [probeUrl, setProbeUrl] = useState(draftUrl);
@@ -68,7 +70,12 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
   useEffect(() => {
     setInstalled(null);
     if (!ollamaDraft) {
+      launchGeneration.current += 1;
+      reportedProbe.current = null;
       setStartDeadline(null);
+      setStartTimedOut(false);
+      setLaunchFailed(false);
+      setLaunching(false);
       return;
     }
     const bridge = readDesktopRuntimeBridge();
@@ -84,35 +91,43 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
   }, [ollamaDraft?.provider_choice]);
 
   useEffect(() => {
-    if (startDeadline === null) return;
-    if (ollamaRunning) {
+    if (!ollamaRunning || !probe.data) return;
+    if (reportedProbe.current?.url === probeUrl && reportedProbe.current.data === probe.data) return;
+    reportedProbe.current = { url: probeUrl, data: probe.data };
+    const afterLaunch = startDeadline !== null;
+    setStartTimedOut(false);
+    onOllamaReady?.(probe.data.discovered_models, afterLaunch);
+    if (afterLaunch) {
       setStartDeadline(null);
-      setStartTimedOut(false);
-      onOllamaReady?.(probe.data?.discovered_models ?? []);
       void queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
-      return;
     }
+  }, [startDeadline, ollamaRunning, probe.data, probeUrl, onOllamaReady, queryClient]);
+
+  useEffect(() => {
+    if (startDeadline === null || ollamaRunning) return;
     const timer = window.setTimeout(() => {
       setStartDeadline(null);
       setStartTimedOut(true);
     }, Math.max(0, startDeadline - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [startDeadline, ollamaRunning, probe.data, onOllamaReady, queryClient]);
+  }, [startDeadline, ollamaRunning]);
 
   const launch = async () => {
     const bridge = readDesktopRuntimeBridge();
     if (!bridge.launchLocalProviderApp) return;
+    const generation = ++launchGeneration.current;
     setLaunching(true);
     setLaunchFailed(false);
     setStartTimedOut(false);
     try {
       await bridge.launchLocalProviderApp("ollama");
+      if (generation !== launchGeneration.current) return;
       setStartDeadline(Date.now() + 60_000);
       void probe.refetch();
     } catch {
-      setLaunchFailed(true);
+      if (generation === launchGeneration.current) setLaunchFailed(true);
     } finally {
-      setLaunching(false);
+      if (generation === launchGeneration.current) setLaunching(false);
     }
   };
   const pullQueryKey = ["ollama-model-pull", pullAddress];
@@ -130,8 +145,9 @@ export const LocalTutorAppHelp = ({ translate, canPull = false, pullAddress = ""
   useEffect(() => {
     if (download?.status === "completed") {
       void queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
+      if (probeSettled) void queryClient.invalidateQueries({ queryKey: ["ollama-setup-probe", probeUrl], exact: true });
     }
-  }, [download?.status, queryClient]);
+  }, [download?.status, probeSettled, probeUrl, queryClient]);
 
   const start = async () => {
     if (!canPull || recommendedInstalled || (ollamaDraft && !ollamaRunning)) return;

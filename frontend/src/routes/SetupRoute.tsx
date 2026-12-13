@@ -172,6 +172,7 @@ export const SetupRoute = () => {
   const selectedWhisperModel = LOCAL_WHISPER_MODEL;
   const [detectedModelMessage, setDetectedModelMessage] = useState("");
   const [detectedModels, setDetectedModels] = useState<string[]>([]);
+  const [detectedModelsProvider, setDetectedModelsProvider] = useState("");
   const [formStatus, setFormStatus] = useState<
     "idle" | "testing" | "test-succeeded" | "test-failed" | "saving" | "save-failed" | "saved" | "saved-untested"
   >("idle");
@@ -324,10 +325,13 @@ export const SetupRoute = () => {
     ]);
   };
 
-  const handleOllamaReady = (models: string[]) => {
+  const handleOllamaReady = (models: string[], afterLaunch: boolean) => {
     setDetectedModels(models);
-    setFormStatus("idle");
-    setFormStatusMessage("");
+    setDetectedModelsProvider("ollama_local");
+    if (afterLaunch) {
+      setFormStatus("idle");
+      setFormStatusMessage("");
+    }
   };
 
   const handleDetectLocalModels = async (connection: RuntimeConnectionDraft) => {
@@ -343,6 +347,7 @@ export const SetupRoute = () => {
         },
       });
       setDetectedModels(response.discovered_models);
+      setDetectedModelsProvider(connection.provider_choice);
       if (response.discovered_models.length > 0) {
         setDetectedModelMessage(
           translate("runtime_setup.detected_local_models_message", {
@@ -360,6 +365,7 @@ export const SetupRoute = () => {
     } catch (caught) {
       const detail = errorDetail(caught);
       setDetectedModels([]);
+      setDetectedModelsProvider("");
       setDetectedModelTone("error");
       setDetectedModelMessage(
         describeConnectionError({ detail, providerChoice: connection.provider_choice, translate }) ??
@@ -372,6 +378,7 @@ export const SetupRoute = () => {
 
   const handleProviderChange = () => {
     setDetectedModels([]);
+    setDetectedModelsProvider("");
     setDetectedModelMessage("");
     setDetectedModelTone("info");
     setFormStatus("idle");
@@ -411,6 +418,7 @@ export const SetupRoute = () => {
     try {
       const response = await apiClient.postRuntimeSettingsTestConnection({ connection });
       setDetectedModels(response.discovered_models);
+      setDetectedModelsProvider(connection.provider_choice);
       // With an empty model the service tests its first listed model, which is also
       // the one the form fills in; record that model so the following save matches.
       const testedModel = connection.model || response.discovered_models[0] || "";
@@ -680,6 +688,7 @@ export const SetupRoute = () => {
           detectedModelMessage={detectedModelMessage}
           detectedModelTone={detectedModelTone}
           detectedModels={detectedModels}
+          detectedModelsProvider={detectedModelsProvider}
           initialDraft={initialDraft}
           initialSecretState={initialSecretState}
           initialSecretPersistent={editingConnection?.provider_metadata.persistent !== false}

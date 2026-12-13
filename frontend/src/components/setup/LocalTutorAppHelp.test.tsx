@@ -38,8 +38,9 @@ afterEach(() => {
 describe("LocalTutorAppHelp", () => {
   it("shows a running Ollama and hides the pull when its recommended model is installed", async () => {
     vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockResolvedValue(discovered(["qwen3.5:4b"]));
+    const onReady = vi.fn();
     render(<QueryClientProvider client={new QueryClient()}>
-      <LocalTutorAppHelp translate={translate} canPull connectionDraft={ollamaDraft} />
+      <LocalTutorAppHelp translate={translate} canPull connectionDraft={ollamaDraft} onOllamaReady={onReady} />
     </QueryClientProvider>);
     expect(screen.queryByRole("link", { name: "Get Ollama" })).not.toBeInTheDocument();
     expect(await screen.findByText("Ollama is running.")).toBeVisible();
@@ -47,6 +48,7 @@ describe("LocalTutorAppHelp", () => {
     expect(screen.queryByRole("link", { name: "Get Ollama" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Get LM Studio" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Download recommended Ollama model" })).not.toBeInTheDocument();
+    expect(onReady).toHaveBeenCalledExactlyOnceWith(["qwen3.5:4b"], false);
   });
 
   it("debounces consecutive Base URL drafts before discovering Ollama models", async () => {
@@ -127,7 +129,7 @@ describe("LocalTutorAppHelp", () => {
     expect(launch).toHaveBeenCalledWith("ollama");
     await act(async () => finish(discovered(["qwen3.5:4b"])));
     expect(await screen.findByText("Ollama is running.")).toBeVisible();
-    expect(onReady).toHaveBeenCalledWith(["qwen3.5:4b"]);
+    expect(onReady).toHaveBeenCalledWith(["qwen3.5:4b"], true);
   });
 
   it("holds download links while the installed-app check is pending", async () => {
@@ -153,8 +155,10 @@ describe("LocalTutorAppHelp", () => {
       localProviderAppAvailable: vi.fn().mockResolvedValue(true),
       launchLocalProviderApp: vi.fn().mockResolvedValue(undefined),
     } });
-    render(<QueryClientProvider client={new QueryClient()}>
-      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
+    const client = new QueryClient();
+    const onReady = vi.fn();
+    render(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} onOllamaReady={onReady} />
     </QueryClientProvider>);
     const start = await screen.findByRole("button", { name: "Start Ollama" });
     vi.useFakeTimers();
@@ -165,23 +169,70 @@ describe("LocalTutorAppHelp", () => {
     expect(screen.queryByText("Starting Ollama…")).not.toBeInTheDocument();
     expect(screen.getByText("Ollama did not become reachable within 60 seconds. Check Ollama and try again.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Start Ollama" })).toBeEnabled();
+    vi.useRealTimers();
+    vi.mocked(apiClient.postRuntimeSettingsTestConnection).mockResolvedValue(discovered(["qwen3.5:4b"]));
+    await act(async () => { await client.invalidateQueries({ queryKey: ["ollama-setup-probe", ollamaDraft.base_url] }); });
+    expect(await screen.findByText("Ollama is running.")).toBeVisible();
+    expect(screen.queryByText("Ollama did not become reachable within 60 seconds. Check Ollama and try again.")).not.toBeInTheDocument();
+    expect(onReady).toHaveBeenLastCalledWith(["qwen3.5:4b"], false);
   });
 
   it("clears the Ollama launch action when the draft switches provider", async () => {
     vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockRejectedValue(new Error("Connection refused"));
+    let finishLaunch: () => void = () => undefined;
     Object.assign(window, { __VOSTAVO_DESKTOP__: {
       localProviderAppAvailable: vi.fn().mockResolvedValue(true),
-      launchLocalProviderApp: vi.fn().mockResolvedValue(undefined),
+      launchLocalProviderApp: vi.fn().mockImplementation(() => new Promise<void>(resolve => { finishLaunch = resolve; })),
     } });
     const client = new QueryClient();
     const view = render(<QueryClientProvider client={client}>
       <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
     </QueryClientProvider>);
-    expect(await screen.findByRole("button", { name: "Start Ollama" })).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Start Ollama" }));
     view.rerender(<QueryClientProvider client={client}>
       <LocalTutorAppHelp translate={translate} connectionDraft={{ ...ollamaDraft, provider_choice: "lmstudio_local" }} />
     </QueryClientProvider>);
+    await act(async () => finishLaunch());
     await waitFor(() => expect(screen.queryByRole("button", { name: "Start Ollama" })).not.toBeInTheDocument());
+    expect(screen.queryByText("Starting Ollama…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not show a stale Ollama launch error after switching providers", async () => {
+    vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockRejectedValue(new Error("Connection refused"));
+    let failLaunch: (error: Error) => void = () => undefined;
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {
+      localProviderAppAvailable: vi.fn().mockResolvedValue(true),
+      launchLocalProviderApp: vi.fn().mockImplementation(() => new Promise<void>((_, reject) => { failLaunch = reject; })),
+    } });
+    const client = new QueryClient();
+    const view = render(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Start Ollama" }));
+    view.rerender(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={{ ...ollamaDraft, provider_choice: "lmstudio_local" }} />
+    </QueryClientProvider>);
+    await act(async () => failLaunch(new Error("Launch failed")));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("clears a visible Ollama launch error when switching providers", async () => {
+    vi.spyOn(apiClient, "postRuntimeSettingsTestConnection").mockRejectedValue(new Error("Connection refused"));
+    Object.assign(window, { __VOSTAVO_DESKTOP__: {
+      localProviderAppAvailable: vi.fn().mockResolvedValue(true),
+      launchLocalProviderApp: vi.fn().mockRejectedValue(new Error("Launch failed")),
+    } });
+    const client = new QueryClient();
+    const view = render(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Start Ollama" }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    view.rerender(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} connectionDraft={{ ...ollamaDraft, provider_choice: "lmstudio_local" }} />
+    </QueryClientProvider>);
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
   it("requires a saved Ollama connection before downloading", () => {
@@ -218,6 +269,23 @@ describe("LocalTutorAppHelp", () => {
     expect(await screen.findByText("Downloading a model file: 40%")).toBeVisible();
     expect(await screen.findByText("Ollama model downloaded. Choose it in Setup, then check again.", {}, { timeout: 4_000 })).toBeVisible();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("refreshes the installed-model state when a pull completes", async () => {
+    const discover = vi.spyOn(apiClient, "postRuntimeSettingsTestConnection")
+      .mockResolvedValueOnce(discovered([]))
+      .mockResolvedValue(discovered(["qwen3.5:4b"]));
+    const client = new QueryClient();
+    const pullAddress = ollamaDraft.base_url;
+    render(<QueryClientProvider client={client}>
+      <LocalTutorAppHelp translate={translate} canPull pullAddress={pullAddress} connectionDraft={ollamaDraft} />
+    </QueryClientProvider>);
+    expect(await screen.findByText("Ollama is running.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Download recommended Ollama model" })).toBeEnabled();
+    await act(async () => client.setQueryData(["ollama-model-pull", pullAddress], status("completed")));
+    expect(await screen.findByText("Recommended Ollama model qwen3.5:4b is installed.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Download recommended Ollama model" })).not.toBeInTheDocument();
+    expect(discover).toHaveBeenCalledTimes(2);
   });
 
   it("does not show the old address's pull after the saved address changes", async () => {
