@@ -71,7 +71,7 @@ describe("PracticeProgress chart alternative", () => {
 
   it("shows an unscored silent take without awarding a practice day or estimate", () => {
     const first = row("first", 3, "01");
-    const selected = { ...row("selected", 4, "02"), eligibility: {
+    const selected = { ...row("selected", 4, "02"), word_count: 0, eligibility: {
       version: 1, state: "insufficient_speech" as const, reasons: [], metrics_reliable: false, task_complete: false,
     } };
     render(<PracticeProgress rows={[first, selected]} selected={selected} verifiedPreviousId="first"

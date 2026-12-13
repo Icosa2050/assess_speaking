@@ -1948,9 +1948,10 @@ describe("Speak route", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
 
-    const visualizer = await screen.findByRole("img", { name: "Recording... 0 s" });
+    const visualizer = screen.getByTestId("speak.recording_visualizer");
+    await waitFor(() => expect(visualizer).toHaveAttribute("data-recording-state", "recording"));
+    expect(visualizer).toHaveAccessibleName("Speak now — recording has started.");
     const stopButton = screen.getByRole("button", { name: "Stop recording" });
-    expect(visualizer).toHaveAttribute("data-recording-state", "recording");
     expect(stopButton).toHaveAttribute("data-semantic-id", "speak.record_stop");
     expectDecorativeIcon(stopButton);
     expect(stopButton).toBeVisible();

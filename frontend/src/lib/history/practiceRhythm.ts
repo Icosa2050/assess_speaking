@@ -6,7 +6,7 @@ export function localDayKey(date: Date): string {
 }
 
 export const isSpokenPractice = (row: HistoryRow): boolean =>
-  !(row.eligibility?.state === "insufficient_speech" && Number(row.word_count ?? 0) === 0);
+  !(row.eligibility?.state === "insufficient_speech" && row.word_count === 0);
 
 export function practiceRhythm(rows: HistoryRow[], speaker: string, language: string, now = new Date()) {
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
