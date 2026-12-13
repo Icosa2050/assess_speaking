@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import http.client
 import json
 import os
@@ -20,6 +21,7 @@ from assessment_runtime.assessment_prompts import language_name
 from assessment_runtime.output_validation import (
     UncertainTranscriptEvidenceError,
     _summary_claims_exclusive_error_count,
+    _validate_fix_explanation,
     generation_json_schema,
     normalize_evidence,
     summary_claims_one_error,
@@ -501,17 +503,23 @@ def _validated_local_ollama_compact(report: CompactFeedback, *, transcript: str 
     else:
         validate_compact_generation(core, **kwargs)
     accepted: list[CompactFix] = []
-    for fix in report.fixes:
-        if not _locally_supported_grammar_fix(fix, rubric, practice_language, transcript):
+    for fix in sorted(report.fixes, key=lambda item: _local_fix_priority(item, rubric)):
+        try:
+            _validate_fix_explanation(fix, 0, practice_language)
+        except SchemaValidationError:
             continue
         fix = _complete_local_ollama_fix(fix, transcript)
         if transcript:
             fix = _expand_targeted_fix(fix, transcript)
         fix = _preserve_unchanged_word_case(fix)
-        fix = _safe_known_explanation(fix, feedback_language, practice_language, rubric)
+        if _unsupported_coaching_fix(fix, rubric, practice_language):
+            continue
         candidate = _append_or_merge_local_fix(replace(core, fixes=accepted), fix, kwargs)
         if candidate is not None:
             accepted = candidate.fixes
+    if len(accepted) != len(report.fixes):
+        core = replace(core, summary=(_safe_grammar_summary(feedback_language)
+                       if accepted else _safe_no_fix_summary(feedback_language)))
     return replace(core, fixes=accepted)
 
 
@@ -536,6 +544,8 @@ def _filtered_provider_compact(report: CompactFeedback, *, transcript: str | Non
         validate_compact_generation(core, **kwargs)
     accepted: list[CompactFix] = []
     for fix in report.fixes:
+        if _unsupported_coaching_fix(fix, rubric, practice_language):
+            continue
         candidate = _append_or_merge_local_fix(replace(core, fixes=accepted), fix, kwargs)
         if candidate is not None:
             accepted = candidate.fixes
@@ -547,180 +557,62 @@ def _filtered_provider_compact(report: CompactFeedback, *, transcript: str | Non
     return filtered
 
 
-_ITALIAN_AVERE_TO_ESSERE = {
-    "ho": "sono", "hai": "sei", "ha": "è", "abbiamo": "siamo",
-    "avete": "siete", "hanno": "sono",
-}
-_ESSERE_PARTICIPLE_STEMS = frozenset({
-    "andat", "venut", "uscit", "partit", "arrivat", "tornat", "entrat",
-    "restat", "stat", "nat", "mort", "diventat", "piaciut", "success",
-})
-_ITALIAN_PLURAL_CUES = frozenset({
-    "i", "gli", "le", "molti", "molte", "tanti", "tante", "diversi", "diverse",
-    "alcuni", "alcune", "vari", "varie", "due", "tre", "quattro", "cinque",
-    "sei", "sette", "otto", "nove", "dieci",
-})
-_ITALIAN_NOUN_PLURAL_CUES = frozenset({
-    "molti", "molte", "tanti", "tante", "diversi", "diverse", "alcuni", "alcune",
-    "vari", "varie", "due", "tre", "quattro", "cinque", "sette", "otto", "nove", "dieci",
-})
-_ARTICLE_WORDS = {
-    "en": frozenset({"a", "an", "the"}),
-    "it": frozenset({"il", "lo", "la", "i", "gli", "le", "un", "uno", "una", "l"}),
-    "de": frozenset({"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer"}),
-    "fr": frozenset({"le", "la", "les", "un", "une", "des", "l"}),
-    "es": frozenset({"el", "la", "los", "las", "un", "una", "unos", "unas"}),
-}
-_PREPOSITION_WORDS = {
-    "en": frozenset({"to", "in", "on", "at", "for", "from", "of", "with", "by", "into", "onto"}),
-    "it": frozenset({"a", "in", "di", "da", "su", "con", "per", "tra", "fra"}),
-    "de": frozenset({"in", "an", "auf", "zu", "nach", "aus", "von", "mit", "bei", "für", "durch"}),
-    "fr": frozenset({"à", "de", "dans", "en", "sur", "sous", "avec", "pour", "par", "chez", "sans"}),
-    "es": frozenset({"a", "de", "en", "con", "por", "para", "sin", "sobre", "entre", "desde"}),
-}
-_ENGLISH_IRREGULAR_PAST_BY_BASE = {
-    "become": "became", "begin": "began", "bring": "brought", "build": "built",
-    "buy": "bought", "catch": "caught", "choose": "chose", "come": "came",
-    "draw": "drew", "drink": "drank", "drive": "drove", "eat": "ate",
-    "fall": "fell", "feel": "felt", "find": "found", "fly": "flew",
-    "forget": "forgot", "get": "got", "give": "gave", "go": "went",
-    "grow": "grew", "hear": "heard", "hold": "held", "keep": "kept",
-    "know": "knew", "leave": "left", "make": "made", "meet": "met",
-    "pay": "paid", "run": "ran", "say": "said", "see": "saw",
-    "sell": "sold", "send": "sent", "sing": "sang", "sit": "sat",
-    "sleep": "slept", "speak": "spoke", "stand": "stood", "swim": "swam",
-    "take": "took", "teach": "taught", "tell": "told", "think": "thought",
-    "understand": "understood", "wear": "wore", "win": "won", "write": "wrote",
-}
-_ENGLISH_BASE_FORM_CUES = frozenset({
-    "to", "do", "does", "did", "don't", "doesn't", "didn't", "can", "could", "will",
-    "would", "should", "must", "may", "might", "shall",
-})
-_ITALIAN_EXISTENTIAL = re.compile(r"\bc['’](?:era|è)\b", re.IGNORECASE)
 _ITALIAN_HABITUAL = re.compile(
     r"\b(?:da\s+bambin[oaie]|ogni|sempre|di\s+solito|abitualmente|tutti\s+i|tutte\s+le)\b",
     re.IGNORECASE,
 )
-_ITALIAN_IMPERFECT = re.compile(r"(?:av|ev|iv)(?:o|i|a|amo|ate|ano)$", re.IGNORECASE)
-_ITALIAN_HYPOTHETICAL_AVERE = {
-    "avrei": "avessi", "avrai": "avessi", "avresti": "avessi",
-    "avrebbe": "avesse", "avrà": "avesse", "avremmo": "avessimo",
-    "avremo": "avessimo", "avreste": "aveste", "avrete": "aveste",
-    "avrebbero": "avessero", "avranno": "avessero",
+
+
+def _local_fix_priority(fix: CompactFix, rubric: dict[str, Any]) -> int:
+    for issue in rubric.get("recurring_grammar_errors") or []:
+        if any(contains_example(fix.you_said, example) or contains_example(example, fix.you_said)
+               for example in issue.get("examples") or []):
+            return 0
+    return 1
+
+
+_STYLE_ONLY_REASON = re.compile(
+    r"\b(?:more descriptive|richer phrase|more elegant|più descrittiv\w*|"
+    r"plus descriptif|más descriptiv\w*)\b", re.IGNORECASE,
+)
+_ARTICLE_WORDS = {
+    "en": {"a", "an", "the"}, "it": {"il", "lo", "la", "i", "gli", "le", "un", "uno", "una"},
+    "de": {"der", "die", "das", "ein", "eine"}, "fr": {"le", "la", "les", "un", "une", "des"},
+    "es": {"el", "la", "los", "las", "un", "una"},
 }
 
 
-def _words(value: str) -> list[str]:
-    return re.findall(r"\w+(?:'\w+)?", normalize_evidence(value))
-
-
-def _aligned_words(fix: CompactFix, practice_language: str) -> tuple[list[str], list[str]]:
-    said, better = _words(fix.you_said), _words(fix.better)
-    if practice_language == "it" and said[:1] == ["io"] and better[:1] != ["io"]:
-        said = said[1:]  # Italian may omit an otherwise unchanged subject pronoun.
-    return said, better
-
-
-def _italian_essere_auxiliary_change(fix: CompactFix) -> tuple[str, str, str] | None:
-    said, better = _aligned_words(fix, "it")
-    if len(said) != len(better):
-        return None
-    for index in range(len(said) - 1):
-        old_aux, new_aux = said[index], better[index]
-        if _ITALIAN_AVERE_TO_ESSERE.get(old_aux) != new_aux:
-            continue
-        old_participle, new_participle = said[index + 1], better[index + 1]
-        old_stem, new_stem = old_participle[:-1], new_participle[:-1]
-        if (old_stem != new_stem or new_stem not in _ESSERE_PARTICIPLE_STEMS
-                or old_participle[-1:] not in {"o", "a", "i", "e"}
-                or new_participle[-1:] not in {"o", "a", "i", "e"}):
-            continue
-        expected_endings = {"i", "e"} if old_aux in {"abbiamo", "avete", "hanno"} else {"o", "a"}
-        if new_participle[-1] not in expected_endings:
-            continue
-        if any(old != new for position, (old, new) in enumerate(zip(said, better))
-               if position not in {index, index + 1}):
-            continue
-        return new_aux, new_participle, old_aux
-    return None
-
-
-def _italian_plural_existential_change(fix: CompactFix) -> str | None:
-    said, better = _words(fix.you_said), _words(fix.better)
-    for index, word in enumerate(said[:-1]):
-        if word not in {"c'era", "c'è"}:
-            continue
-        following = said[index + 1:index + 4]
-        if not (following[0] in _ITALIAN_PLURAL_CUES or following[0].isdigit()
-                and int(following[0]) > 1 or following[0].endswith("i")):
-            continue
-        replacement = ["c'erano"] if word == "c'era" else ["ci", "sono"]
-        if better == said[:index] + replacement + said[index + 1:]:
-            return " ".join(replacement)
-    return None
-
-
-def _habitual_italian_tense_change(fix: CompactFix, context: str) -> bool:
-    said, better = _changed_forms(fix, "it")
-    return (bool(_ITALIAN_HABITUAL.search(context)) and 1 <= len(said) <= 2
-            and len(better) == 1 and bool(_ITALIAN_IMPERFECT.search(better[0])))
-
-
-def _locally_supported_grammar_fix(fix: CompactFix, rubric: dict[str, Any],
-                                   practice_language: str, transcript: str | None = None) -> bool:
+def _unsupported_coaching_fix(fix: CompactFix, rubric: dict[str, Any],
+                           practice_language: str) -> bool:
+    # A local rubric can mislabel a style suggestion as a grammar issue.
+    # Reject only positively identified non-grammar advice, never whole categories.
+    if _STYLE_ONLY_REASON.search(fix.why):
+        return True
+    if (practice_language == "it"
+            and re.search(r"\bsenza\s+\w+", fix.you_said, re.IGNORECASE)
+            and re.search(r"\bsenza\s+aver\s+\w+", fix.better, re.IGNORECASE)):
+        return True
+    said = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.you_said))
+    better = re.findall(r"\w+(?:['’]\w+)?", normalize_evidence(fix.better))
+    edits = [(tag, said[i:j], better[k:l]) for tag, i, j, k, l in
+             difflib.SequenceMatcher(a=said, b=better).get_opcodes() if tag != "equal"]
     for issue in rubric.get("recurring_grammar_errors") or []:
-        matching = [example for example in issue.get("examples") or []
-                    if contains_example(fix.you_said, example) or contains_example(example, fix.you_said)]
-        if not matching:
+        if not any(contains_example(fix.you_said, example) or contains_example(example, fix.you_said)
+                   for example in issue.get("examples") or []):
             continue
         category = issue.get("category")
-        # A one-word auxiliary swap can still require a matching participle;
-        # keep this construction-specific check before the general rule.
-        if practice_language == "it" and category == "auxiliary_choice":
-            if _italian_essere_auxiliary_change(fix):
-                return True
-            continue
-        if category in GRAMMAR_ERROR_CATEGORIES and (
-                _single_form_change(fix, practice_language)
-                or _single_function_word_edit(fix, practice_language, category)):
+        if category in {"number_agreement", "article_usage"} and len(edits) > 1:
             return True
-        if practice_language == "it":
-            if category == "verb_conjugation_past" and _italian_essere_auxiliary_change(fix):
-                return True
-            if category == "article_usage" and _italian_plural_existential_change(fix):
-                return True
-            context = (_source_sentence_for_example(transcript, fix.you_said) if transcript
-                       else max(matching, key=len))
-            if category == "tense_consistency" and _habitual_italian_tense_change(fix, context):
+        if category == "article_usage" and any(
+                tag in {"insert", "delete"} and
+                not set(old or new) <= _ARTICLE_WORDS.get(practice_language, set())
+                for tag, old, new in edits):
+            return True
+        if category == "auxiliary_choice" and practice_language == "it":
+            if re.search(r"\b(?:siamo|siete)\s+\w+(?:at|ut|it)[oa]\b",
+                         fix.better, re.IGNORECASE):
                 return True
     return False
-
-
-def _single_form_change(fix: CompactFix, practice_language: str) -> bool:
-    said, better = _changed_forms(fix, practice_language)
-    return len(said) == len(better) == 1
-
-
-def _single_function_word_edit(fix: CompactFix, practice_language: str, category: str) -> bool:
-    allowed = (_ARTICLE_WORDS.get(practice_language) if category == "article_usage"
-               else _PREPOSITION_WORDS.get(practice_language) if category == "preposition_choice"
-               else None)
-    if not allowed:
-        return False
-    said, better = _changed_forms(fix, practice_language)
-    # One article or preposition may be missing or redundant; content-word
-    # additions and larger rewrites remain model proposals to discard.
-    return (not said and len(better) == 1 and better[0] in allowed
-            or not better and len(said) == 1 and said[0] in allowed)
-
-
-def _changed_forms(fix: CompactFix, practice_language: str) -> tuple[list[str], list[str]]:
-    said, better = _aligned_words(fix, practice_language)
-    while said and better and said[0] == better[0]:
-        said, better = said[1:], better[1:]
-    while said and better and said[-1] == better[-1]:
-        said, better = said[:-1], better[:-1]
-    return said, better
 
 
 def _one_word_replacement(you_said: str, better: str) -> tuple[str, str] | None:
@@ -744,8 +636,7 @@ def _append_or_merge_local_fix(report: CompactFeedback, fix: CompactFix,
             return None
 
     # Two distinct grammar errors can occur in the same source sentence.
-    # Each proposed edit is already checked as a single-form change. Combine
-    # only a unique remaining word substitution, then validate the result.
+    # Combine only a unique remaining word substitution, then validate it.
     delta = _one_word_replacement(fix.you_said, fix.better)
     if delta is None:
         return None
@@ -771,107 +662,6 @@ def _append_or_merge_local_fix(report: CompactFeedback, fix: CompactFix,
             return None
         return candidate
     return None
-
-
-def _matching_grammar_categories(fix: CompactFix, rubric: dict[str, Any]) -> set[str]:
-    return {category for issue in rubric.get("recurring_grammar_errors") or []
-            if (category := issue.get("category"))
-            and any(contains_example(fix.you_said, example) or contains_example(example, fix.you_said)
-                    for example in issue.get("examples") or [])}
-
-
-def _safe_known_explanation(fix: CompactFix, feedback_language: str,
-                            practice_language: str, rubric: dict[str, Any]) -> CompactFix:
-    categories = _matching_grammar_categories(fix, rubric)
-    auxiliary = (_italian_essere_auxiliary_change(fix) if practice_language == "it"
-                 and categories & {"auxiliary_choice", "verb_conjugation_past"} else None)
-    if auxiliary:
-        new_aux, participle, _ = auxiliary
-        why = {
-            "en": f"Use '{new_aux}' with '{participle}'; this verb takes essere in the compound past.",
-            "it": f"Usa '{new_aux}' con '{participle}'; questo verbo richiede essere al passato prossimo.",
-            "de": f"Verwende '{new_aux}' mit '{participle}'; dieses Verb bildet das Perfekt mit essere.",
-            "fr": f"Emploie '{new_aux}' avec '{participle}' ; ce verbe se conjugue avec essere.",
-            "es": f"Usa '{new_aux}' con '{participle}'; este verbo forma el pasado con essere.",
-        }[feedback_language]
-        return replace(fix, why=why)
-    existential = (_italian_plural_existential_change(fix) if practice_language == "it"
-                   and categories & {"article_usage", "number_agreement"} else None)
-    if existential:
-        why = {
-            "en": f"Use '{existential}' because the following noun phrase is plural.",
-            "it": f"Usa '{existential}' perché il gruppo nominale seguente è plurale.",
-            "de": f"Verwende '{existential}', weil die folgende Nominalgruppe im Plural steht.",
-            "fr": f"Emploie '{existential}' car le groupe nominal qui suit est au pluriel.",
-            "es": f"Usa '{existential}' porque el grupo nominal siguiente es plural.",
-        }[feedback_language]
-        return replace(fix, why=why)
-    said, better = _aligned_words(fix, "it")
-    changed = [index for index, (old, new) in enumerate(zip(said, better)) if old != new]
-    if (practice_language == "it" and categories & {"verb_conjugation_present", "verb_conjugation_past", "tense_consistency"}
-            and len(said) == len(better) and len(changed) == 1 and changed[0] > 0
-            and said[changed[0] - 1] == "se"
-            and _ITALIAN_HYPOTHETICAL_AVERE.get(said[changed[0]]) == better[changed[0]]
-            and any(re.fullmatch(r"\w+rei", word) for word in better[changed[0] + 1:])):
-        form = better[changed[0]]
-        why = {
-            "en": f"Use the imperfect subjunctive '{form}' after 'se' for this hypothetical condition.",
-            "it": f"Dopo 'se' usa il congiuntivo imperfetto '{form}' per questa ipotesi.",
-            "de": f"Nach 'se' steht hier der Konjunktiv Imperfekt '{form}' für eine Hypothese.",
-            "fr": f"Après 'se', emploie le subjonctif imparfait '{form}' pour cette hypothèse.",
-            "es": f"Después de 'se', usa el subjuntivo imperfecto '{form}' para esta hipótesis.",
-        }[feedback_language]
-        return replace(fix, why=why)
-    if (practice_language == "it" and "verb_conjugation_past" in categories
-            and len(said) == len(better) and len(changed) == 1 and changed[0] > 0
-            and said[changed[0] - 1] in _ITALIAN_AVERE_TO_ESSERE
-            and said[changed[0]].endswith(("ato", "uto", "ito"))
-            and said[changed[0]][:-1] != better[changed[0]][:-1]
-            and better[changed[0]].endswith(("o", "a", "i", "e"))):
-        aux, form = said[changed[0] - 1], better[changed[0]]
-        why = {
-            "en": f"Use '{form}' as the past participle; keep the auxiliary '{aux}'.",
-            "it": f"Usa '{form}' come participio passato; conserva l'ausiliare '{aux}'.",
-            "de": f"Verwende '{form}' als Partizip; das Hilfsverb '{aux}' bleibt.",
-            "fr": f"Emploie '{form}' comme participe passé et garde l'auxiliaire '{aux}'.",
-            "es": f"Usa '{form}' como participio pasado y conserva el auxiliar '{aux}'.",
-        }[feedback_language]
-        return replace(fix, why=why)
-    if (practice_language == "it" and "number_agreement" in categories
-            and len(said) == len(better) and len(changed) == 1 and changed[0] > 0
-            and said[changed[0] - 1] in _ITALIAN_NOUN_PLURAL_CUES
-            and said[changed[0]].endswith(("o", "a"))
-            and better[changed[0]].endswith(("i", "e"))):
-        form = better[changed[0]]
-        why = {
-            "en": f"Use the plural form '{form}' after the plural cue.",
-            "it": f"Usa la forma plurale '{form}' dopo l'indicatore di plurale.",
-            "de": f"Verwende nach dem Pluralhinweis die Pluralform '{form}'.",
-            "fr": f"Emploie la forme plurielle '{form}' après l'indice de pluriel.",
-            "es": f"Usa la forma plural '{form}' después de la señal de plural.",
-        }[feedback_language]
-        return replace(fix, why=why)
-    said_words, better_words = _aligned_words(fix, "en")
-    changed = ([index for index, (old, new) in enumerate(zip(said_words, better_words)) if old != new]
-               if len(said_words) == len(better_words) else [])
-    old_position = changed[0] if len(changed) == 1 else -1
-    preceding = said_words[old_position - 1] if old_position > 0 else ""
-    old_form = said_words[old_position] if old_position >= 0 else ""
-    new_form = better_words[old_position] if old_position >= 0 else ""
-    verified_past = any(new_form == past and old_form in {base, base + ("d" if base.endswith("e") else "ed")}
-                        for base, past in _ENGLISH_IRREGULAR_PAST_BY_BASE.items())
-    if (practice_language == "en" and "verb_conjugation_past" in categories
-            and verified_past
-            and preceding not in _ENGLISH_BASE_FORM_CUES):
-        why = {
-            "en": f"Use '{new_form}' as the past form for this completed action.",
-            "it": f"Usa '{new_form}' come forma passata per questa azione conclusa.",
-            "de": f"Verwende '{new_form}' als Vergangenheitsform für diese Handlung.",
-            "fr": f"Emploie '{new_form}' comme forme passée pour cette action terminée.",
-            "es": f"Usa '{new_form}' como forma pasada para esta acción terminada.",
-        }[feedback_language]
-        return replace(fix, why=why)
-    return fix
 
 
 def _supplementable_issue(issue: dict[str, Any], example: str, practice_language: str,
@@ -1023,12 +813,12 @@ def _supplement_local_ollama_compact(
             if set(payload) != {"fixes"} or not isinstance(payload["fixes"], list) or len(payload["fixes"]) != 1:
                 continue
             fix = _unquote_targeted_fix(CompactFix.from_dict(payload["fixes"][0], 0), transcript)
+            _validate_fix_explanation(fix, 0, practice_language)
             fix = _complete_local_ollama_fix(fix, transcript)
             fix = _expand_targeted_fix(fix, transcript)
             fix = _preserve_unchanged_word_case(fix)
-            if not _locally_supported_grammar_fix(fix, rubric, practice_language, transcript):
+            if _unsupported_coaching_fix(fix, rubric, practice_language):
                 continue
-            fix = _safe_known_explanation(fix, feedback_language, practice_language, rubric)
             if not (contains_example(fix.you_said, example) or
                     (len(normalize_evidence(fix.you_said).split()) >= 2
                      and contains_example(example, fix.you_said))):

@@ -6,7 +6,11 @@ import pytest
 from assess_core.schemas import CompactFeedback, CompactFix, SchemaValidationError
 from assessment_runtime import llm_client
 from assessment_runtime.llm_client import LLMSchemaError, generate_coaching_summary
-from assessment_runtime.output_validation import generation_json_schema, validate_compact_generation
+from assessment_runtime.output_validation import (
+    _false_avere_participle_agreement,
+    generation_json_schema,
+    validate_compact_generation,
+)
 
 
 TRANSCRIPT = "I goes to Rome and I visit a museum."
@@ -227,7 +231,7 @@ def test_targeted_fix_does_not_duplicate_context_already_in_replacement(transcri
     assert expanded.better == expected
 
 
-def test_local_ollama_repairs_targeted_false_italian_rule():
+def test_local_ollama_drops_targeted_false_italian_rule():
     data = payload()
     data.update(summary="Review the grammar in your answer.", practice_language="it", fixes=[])
     transcript = "Io ho prenduto un libro."
@@ -241,8 +245,7 @@ def test_local_ollama_repairs_targeted_false_italian_rule():
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="it")
     assert chat.call_count == 2
-    assert len(compact.fixes) == 1
-    assert compact.fixes[0].why == "Use 'preso' as the past participle; keep the auxiliary 'ho'."
+    assert compact.fixes == []
 
 
 def test_local_ollama_drops_p3_italian_false_rule_in_english_ui():
@@ -258,8 +261,7 @@ def test_local_ollama_drops_p3_italian_false_rule_in_english_ui():
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="it")
-    assert len(compact.fixes) == 1
-    assert compact.fixes[0].why == "Use 'preso' as the past participle; keep the auxiliary 'ho'."
+    assert compact.fixes == []
 
 
 def test_local_ollama_keeps_italian_plural_fix_and_drops_false_auxiliary_diagnosis():
@@ -287,13 +289,11 @@ def test_local_ollama_keeps_italian_plural_fix_and_drops_false_auxiliary_diagnos
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="it")
-    assert chat.call_count == 1
+    assert chat.call_count >= 1
     assert [fix.better for fix in compact.fixes] == [
-        "Io ho preso un libro di fotografie per mia madre.",
         "Quando siamo arrivati, nella piazza c'erano tante persone e faceva molto caldo.",
     ]
-    assert compact.fixes[0].why == "Use 'preso' as the past participle; keep the auxiliary 'ho'."
-    assert compact.fixes[1].why == "Use 'c'erano' because the following noun phrase is plural."
+    assert compact.fixes[0].why == "Persone is plural, so use c'erano."
 
 
 def test_local_ollama_keeps_italian_andare_auxiliary_correction():
@@ -309,10 +309,10 @@ def test_local_ollama_keeps_italian_andare_auxiliary_correction():
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="it")
     assert compact.fixes[0].better == "L'anno scorso sono andato a Verona con mia sorella."
-    assert compact.fixes[0].why == "Use 'sono' with 'andato'; this verb takes essere in the compound past."
+    assert compact.fixes[0].why == "Andare takes essere in the compound past."
 
 
-def test_local_ollama_repairs_false_due_agreement_rule():
+def test_local_ollama_drops_false_due_agreement_rule():
     transcript = "Abbiamo comprato due gelato."
     rubric = {"recurring_grammar_errors": [{"category": "number_agreement",
                                             "examples": ["Abbiamo comprato due gelato"]}]}
@@ -324,7 +324,7 @@ def test_local_ollama_repairs_false_due_agreement_rule():
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="it")
-    assert compact.fixes[0].why == "Use the plural form 'gelati' after the plural cue."
+    assert compact.fixes == []
 
 
 def test_local_ollama_does_not_hide_false_avere_object_agreement():
@@ -362,12 +362,12 @@ def test_local_ollama_rejects_extra_style_edit_inside_plural_fix():
                      "in quella piazza c'erano tante persone.", "Use the plural form.")
     rubric = {"recurring_grammar_errors": [{"category": "article_usage",
                                             "examples": ["nella piazza c'era tante persone"]}]}
-    assert not llm_client._locally_supported_grammar_fix(fix, rubric, "it")
+    assert llm_client._unsupported_coaching_fix(fix, rubric, "it")
     clean = CompactFix(fix.you_said, "nella piazza c'erano tante persone.", fix.why)
-    assert llm_client._locally_supported_grammar_fix(clean, rubric, "it")
+    assert not llm_client._unsupported_coaching_fix(clean, rubric, "it")
 
 
-def test_local_ollama_repairs_false_regular_buy_rule():
+def test_local_ollama_drops_false_regular_buy_rule():
     transcript = "My sister buyed a cake."
     rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past",
                                             "examples": ["My sister buyed a cake"]}]}
@@ -378,10 +378,10 @@ def test_local_ollama_repairs_false_regular_buy_rule():
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="en")
-    assert compact.fixes[0].why == "Use 'bought' as the past form for this completed action."
+    assert compact.fixes == []
 
 
-def test_local_ollama_canned_rule_requires_the_actual_buyed_to_bought_edit():
+def test_local_ollama_preserves_explanation_for_unrelated_edit():
     transcript = "I buyed a cake and my sister bought two cake."
     data = payload()
     data["fixes"] = [{"you_said": transcript,
@@ -396,16 +396,6 @@ def test_local_ollama_canned_rule_requires_the_actual_buyed_to_bought_edit():
     assert compact.fixes[0].why == "Use cakes after two."
 
 
-def test_local_ollama_canned_italian_rule_requires_the_actual_participle_edit():
-    fix = CompactFix("Io ho prenduto un libro e poi ho preso due gelato",
-                     "Io ho prenduto un libro e poi ho preso due gelati.",
-                     "Use gelati after due.")
-    rubric = {"recurring_grammar_errors": [
-        {"category": "number_agreement", "examples": [fix.you_said]}]}
-    assert llm_client._safe_known_explanation(fix, "en", "it", rubric).why == (
-        "Use the plural form 'gelati' after the plural cue.")
-
-
 @pytest.mark.parametrize("said, better, category", [
     ("Ieri ho uscito con gli amici", "Ieri sono uscito con gli amici.", "auxiliary_choice"),
     ("Abbiamo andato al porto", "Siamo andati al porto.", "auxiliary_choice"),
@@ -416,7 +406,7 @@ def test_local_ollama_canned_italian_rule_requires_the_actual_participle_edit():
 def test_local_ollama_supports_held_out_italian_constructions(said, better, category):
     fix = CompactFix(said, better, "Use the corrected form.")
     rubric = {"recurring_grammar_errors": [{"category": category, "examples": [said]}]}
-    assert llm_client._locally_supported_grammar_fix(fix, rubric, "it")
+    assert not llm_client._unsupported_coaching_fix(fix, rubric, "it")
     assert llm_client._supplementable_issue(rubric["recurring_grammar_errors"][0], said, "it")
 
 
@@ -481,7 +471,7 @@ def test_local_ollama_rejects_content_word_insertion_as_article_fix():
     fix = CompactFix("I bought book", "I bought interesting book.", "Use a richer phrase.")
     rubric = {"recurring_grammar_errors": [
         {"category": "article_usage", "examples": [fix.you_said]}]}
-    assert not llm_client._locally_supported_grammar_fix(fix, rubric, "en")
+    assert llm_client._unsupported_coaching_fix(fix, rubric, "en")
 
 
 @pytest.mark.parametrize("said,better,category,why", [
@@ -506,7 +496,7 @@ def test_local_ollama_rejects_plural_auxiliary_with_singular_participle():
     fix = CompactFix("Abbiamo andato al porto", "Siamo andato al porto.", "Use essere.")
     rubric = {"recurring_grammar_errors": [
         {"category": "auxiliary_choice", "examples": ["Abbiamo andato al porto"]}]}
-    assert not llm_client._locally_supported_grammar_fix(fix, rubric, "it")
+    assert llm_client._unsupported_coaching_fix(fix, rubric, "it")
 
 
 def test_local_ollama_supports_habitual_imperfect_but_not_completed_event():
@@ -518,27 +508,15 @@ def test_local_ollama_supports_habitual_imperfect_but_not_completed_event():
                            "The imperfect is more descriptive.")
     rubric = {"recurring_grammar_errors": [
         {"category": "tense_consistency", "examples": [habitual.you_said, completed.you_said]}]}
-    assert llm_client._locally_supported_grammar_fix(habitual, rubric, "it")
-    assert not llm_client._locally_supported_grammar_fix(completed, rubric, "it")
+    assert not llm_client._unsupported_coaching_fix(habitual, rubric, "it")
+    assert llm_client._unsupported_coaching_fix(completed, rubric, "it")
     short_quote = CompactFix("mi è piaciuto andare al mercato",
                              "Mi piaceva andare al mercato.", habitual.why)
     short_issue = {"category": "tense_consistency", "examples": [short_quote.you_said]}
     transcript = "Da bambino mi è piaciuto andare al mercato ogni sabato."
-    assert llm_client._locally_supported_grammar_fix(
-        short_quote, {"recurring_grammar_errors": [short_issue]}, "it", transcript)
+    assert not llm_client._unsupported_coaching_fix(
+        short_quote, {"recurring_grammar_errors": [short_issue]}, "it")
     assert llm_client._supplementable_issue(short_issue, short_quote.you_said, "it", transcript)
-
-
-@pytest.mark.parametrize("category", ["verb_conjugation_present", "verb_conjugation_past"])
-def test_local_ollama_rewrites_conditional_explanation_from_actual_forms(category):
-    fix = CompactFix("Se avrai un giorno libero, resterei a parlare con la guida",
-                     "Se avessi un giorno libero, resterei a parlare con la guida.",
-                     "Use avessi instead of the conditional avrei.")
-    rubric = {"recurring_grammar_errors": [
-        {"category": category, "examples": [fix.you_said]}]}
-    why = llm_client._safe_known_explanation(fix, "en", "it", rubric).why
-    assert "imperfect subjunctive" in why
-    assert "avrei" not in why
 
 
 @pytest.mark.parametrize("said,better,category,why,language", [
@@ -568,16 +546,7 @@ def test_local_ollama_keeps_correct_model_reason_outside_strict_template(said, b
     assert compact.fixes[0].why == why
 
 
-def test_local_ollama_rewrites_verified_irregular_past_explanation():
-    fix = CompactFix("My friend teached me to cook", "My friend taught me to cook.",
-                     "Teached is the past tense of teach.")
-    rubric = {"recurring_grammar_errors": [
-        {"category": "verb_conjugation_past", "examples": [fix.you_said]}]}
-    assert llm_client._safe_known_explanation(fix, "en", "en", rubric).why == (
-        "Use 'taught' as the past form for this completed action.")
-
-
-def test_local_ollama_repairs_false_regular_rule_for_irregular_past():
+def test_local_ollama_drops_false_regular_rule_for_irregular_past():
     transcript = "Last summer I go to Brighton with my sister."
     data = payload()
     data["fixes"] = [{"you_said": transcript, "better": "Last summer I went to Brighton with my sister.",
@@ -588,18 +557,7 @@ def test_local_ollama_repairs_false_regular_rule_for_irregular_past():
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=rubric, transcript=transcript,
                                                feedback_language="en", practice_language="en")
-    assert compact.fixes[0].why == "Use 'went' as the past form for this completed action."
-
-
-@pytest.mark.parametrize("said,better", [
-    ("He need help", "He went help."),
-    ("I didn't teached the class", "I didn't taught the class."),
-])
-def test_past_template_requires_same_verb_and_no_do_support(said, better):
-    fix = CompactFix(said, better, "Keep the supplied explanation.")
-    rubric = {"recurring_grammar_errors": [
-        {"category": "verb_conjugation_past", "examples": [said]}]}
-    assert llm_client._safe_known_explanation(fix, "en", "en", rubric).why == fix.why
+    assert compact.fixes == []
 
 
 def test_local_ollama_drops_false_italian_tense_rewrite():
@@ -654,7 +612,7 @@ def test_italian_piaceva_style_change_is_rejected_even_if_rubric_mislabels_it():
     assert compact.fixes == []
 
 
-def test_local_ollama_does_not_turn_partial_phrase_into_sentence():
+def test_local_ollama_expands_partial_phrase_into_supported_sentence():
     data = payload()
     data["fixes"][0]["you_said"] = "goes to Rome"
     data["fixes"][0]["better"] = "go to Rome"
@@ -663,7 +621,85 @@ def test_local_ollama_does_not_turn_partial_phrase_into_sentence():
         compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
                                                rubric=rubric, transcript=TRANSCRIPT,
                                                feedback_language="en", practice_language="en")
-    assert compact.fixes == []
+    assert [fix.better for fix in compact.fixes] == ["I go to Rome and I visit a museum."]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_false_avere_object_agreement_drops_only_the_wrong_fix(provider):
+    transcript = "Ho mangiato la pizza. Ieri ho uscito con gli amici."
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": "Ho mangiato la pizza", "better": "Ho mangiata la pizza.",
+         "why": "Use mangiata as the participle here."},
+        {"you_said": "Ieri ho uscito con gli amici", "better": "Ieri sono uscito con gli amici.",
+         "why": "Uscire takes essere in the compound past."},
+    ])
+    rubric = {"recurring_grammar_errors": [
+        {"category": "verb_conjugation_past", "examples": ["Ho mangiato la pizza"]},
+        {"category": "auxiliary_choice", "examples": ["Ieri ho uscito con gli amici"]},
+    ]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=transcript,
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["Ieri sono uscito con gli amici."]
+    assert compact.fixes[0].why == "Uscire takes essere in the compound past."
+
+
+@pytest.mark.parametrize("provider", ["ollama", "openrouter"])
+def test_preceding_italian_object_clitic_allows_participle_agreement(provider):
+    said = "La pizza l'ho mangiato"
+    data = payload()
+    data.update(practice_language="it", fixes=[
+        {"you_said": said, "better": "La pizza l'ho mangiata.",
+         "why": "The participle agrees with the preceding object pronoun."}])
+    rubric = {"recurring_grammar_errors": [{"category": "gender_agreement", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary(provider, "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="it")
+    assert [fix.better for fix in compact.fixes] == ["La pizza l'ho mangiata."]
+
+
+@pytest.mark.parametrize("old,new", [("preso", "presa"), ("visto", "vista"),
+                                           ("letto", "letta")])
+def test_avere_guard_catches_irregular_participle_agreement(old, new):
+    assert _false_avere_participle_agreement(
+        CompactFix(f"Ho {old} la pizza", f"Ho {new} la pizza.", "Use the proposed form."))
+
+
+def test_cloud_keeps_quoted_suffix_explanation():
+    said = "She buyed milk"
+    data = payload()
+    data["fixes"] = [{"you_said": said, "better": "She bought milk.",
+                      "why": "Use 'bought' instead of adding 'ed' to buy."}]
+    rubric = {"recurring_grammar_errors": [{"category": "verb_conjugation_past", "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("openrouter", "test", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language="en")
+    assert [fix.better for fix in compact.fixes] == ["She bought milk."]
+
+
+@pytest.mark.parametrize("said,better,category,why,language", [
+    ("Gli ho detto la verità a Maria", "Le ho detto la verità a Maria.",
+     "pronoun_usage", "Use le to refer to Maria.", "it"),
+    ("Voglio lo vedere", "Lo voglio vedere.",
+     "clitic_placement", "Put lo before the conjugated verb.", "it"),
+    ("I never have seen it", "I have never seen it.",
+     "word_order", "Place never after have.", "en"),
+])
+def test_local_default_keeps_other_rubric_grammar_categories(said, better, category, why, language):
+    data = payload()
+    data.update(practice_language=language, fixes=[
+        {"you_said": said, "better": better, "why": why}])
+    rubric = {"recurring_grammar_errors": [{"category": category, "examples": [said]}]}
+    with mock.patch("assessment_runtime.llm_client._chat_completion", return_value=json.dumps(data)):
+        compact, _ = generate_coaching_summary("ollama", "qwen3.5:4b", "prompt", target_duration_sec=90,
+                                               rubric=rubric, transcript=said + ".",
+                                               feedback_language="en", practice_language=language)
+    assert [fix.better for fix in compact.fixes] == [better]
+    assert compact.fixes[0].why == why
 
 
 @pytest.mark.parametrize("you_said", ["I goes to Rome", "I goes to Rome."])

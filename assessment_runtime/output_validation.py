@@ -291,6 +291,29 @@ def _avere_edited_form(fix) -> str | None:
     return None
 
 
+def _false_avere_participle_agreement(fix) -> bool:
+    """Reject agreement with a following object, but allow a preceding clitic."""
+    token = r"\w+(?:['’]\w+)?"
+    said = re.findall(token, fix.you_said.casefold())
+    better = re.findall(token, fix.better.casefold())
+    if len(said) != len(better):
+        return False
+    auxiliaries = {"ho", "hai", "ha", "abbiamo", "avete", "hanno"}
+    clitics = {"lo", "la", "li", "le", "l"}
+    for index, (old, new) in enumerate(zip(said, better)):
+        if (index == 0 or old == new or len(old) < 4 or old[:-1] != new[:-1]
+                or not old.endswith("o")
+                or new[-1:] not in {"a", "i", "e"}):
+            continue
+        auxiliary = said[index - 1]
+        if auxiliary in auxiliaries:
+            if index < 2 or said[index - 2] not in clitics:
+                return True
+        elif re.fullmatch(r"l['’](?:ho|hai|ha|abbiamo|avete|hanno)", auxiliary):
+            continue
+    return False
+
+
 def _distinct_grammar_examples(issues: list[dict]) -> list[str]:
     distinct: list[str] = []
     seen: set[str] = set()
@@ -316,6 +339,22 @@ def _asserts_required_agreement(explanation: str) -> bool:
 
 
 def _validate_fix_explanation(fix, index: int, practice_language: str) -> None:
+    if practice_language == "it" and _false_avere_participle_agreement(fix):
+        raise SchemaValidationError(f"fixes[{index}].better: false avere participle agreement")
+    if re.search(r"\bregular verbs?\b", fix.why, re.IGNORECASE):
+        if re.search(r"\bnot\s+-?ed\b", fix.why, re.IGNORECASE):
+            raise SchemaValidationError(f"fixes[{index}].why: false regular past rule")
+        old = re.findall(r"\w+", fix.you_said.casefold())
+        new = re.findall(r"\w+", fix.better.casefold())
+        if (len(old) == len(new) and any(a != b and not b.endswith("ed")
+                                         for a, b in zip(old, new))):
+            raise SchemaValidationError(f"fixes[{index}].why: false regular past rule")
+    if re.search(r"\bnoun\b.{0,30}\bagree\b.{0,30}\bdirect object\b", fix.why, re.IGNORECASE):
+        raise SchemaValidationError(f"fixes[{index}].why: false noun agreement rule")
+    if (practice_language == "it"
+            and re.search(r"requires? avere instead of essere", fix.why, re.IGNORECASE)
+            and re.search(r"\b(?:sono|sei|è|siamo|siete)\b", fix.better, re.IGNORECASE)):
+        raise SchemaValidationError(f"fixes[{index}].why: contradicts the corrected auxiliary")
     # Do not silently change a present hypothetical condition into a past
     # condition while leaving its present conditional result in place.
     if (practice_language == "it" and _ITALIAN_IF_NONPAST.search(fix.you_said)
