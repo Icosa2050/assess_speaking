@@ -24,7 +24,7 @@ class RunBackendLoggingTests(unittest.TestCase):
         logger_names = (
             "uvicorn", "uvicorn.error", "uvicorn.access", "vostavo.backend",
             "app_backend.whisper_downloads", "app_backend.jobs", "app_backend",
-            "app_core", "assessment_runtime",
+            "app_core", "app_core.diagnostics", "assessment_runtime",
         )
         logger_states = {
             name: (logging.getLogger(name).handlers[:], logging.getLogger(name).level, logging.getLogger(name).propagate)
@@ -64,6 +64,10 @@ class RunBackendLoggingTests(unittest.TestCase):
                 logging.getLogger("app_backend.maintenance").warning("cleanup value: %s", exc)
                 logging.getLogger("app_backend.maintenance").warning(exc)
                 threading.excepthook(SimpleNamespace(exc_type=type(exc), exc_value=exc, exc_traceback=exc.__traceback__, thread=threading.current_thread()))
+            try:
+                raise FileNotFoundError(2, "No such file or directory", str(Path.home() / "Vostavo" / "missing.json"))
+            except FileNotFoundError:
+                logging.getLogger("uvicorn.error").error("Exception in ASGI application", exc_info=True)
             _flush_configured_loggers("uvicorn.error", "vostavo.backend", "app_backend.whisper_downloads", "app_backend", "app_core")
             contents = config.log_file.read_text(encoding="utf-8")
 
@@ -73,6 +77,8 @@ class RunBackendLoggingTests(unittest.TestCase):
             self.assertIn("cleanup warning", contents)
             self.assertIn("keychain warning", contents)
             self.assertIn("cleanup exception exception_type=RuntimeError", contents)
+            self.assertIn("exception_type=FileNotFoundError operation=test_configure_backend_logging_writes_to_rotating_log_file path=~/Vostavo/missing.json", contents)
+            self.assertNotIn(str(Path.home()), contents)
             self.assertIn("cleanup value: RuntimeError", contents)
             self.assertIn("Uncaught thread exception: RuntimeError", contents)
             self.assertNotIn("routine maintenance", contents)

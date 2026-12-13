@@ -16,6 +16,7 @@ export interface WhisperDownloadView {
   percent: number | null;
   downloadedBytes: number;
   totalBytes: number;
+  startedAt: string | null;
   errorDetail: string;
   errorCode: string;
 }
@@ -34,6 +35,7 @@ export const deriveWhisperDownloadView = (
     percent: null,
     downloadedBytes: download?.downloaded_bytes ?? 0,
     totalBytes: download?.total_bytes ?? 0,
+    startedAt: download?.started_at ?? null,
     errorDetail: "",
     errorCode: "",
   };

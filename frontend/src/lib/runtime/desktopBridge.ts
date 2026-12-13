@@ -70,6 +70,7 @@ export interface DesktopRuntimeBridge {
   draftStorageMode?: "device-only" | "development-fallback";
   confirmDraft?: (message: string) => Promise<boolean>;
   setUnsavedTake?: (message: string | null) => Promise<void>;
+  respondToQuit?: (id: number, accepted: boolean) => Promise<void>;
   localProviderAppAvailable?: (provider: "ollama" | "lmstudio") => Promise<boolean>;
   launchLocalProviderApp?: (provider: "ollama" | "lmstudio") => Promise<void>;
   openLocalProviderDownload?: (provider: "ollama" | "lmstudio") => Promise<void>;
@@ -134,6 +135,7 @@ export const readDesktopRuntimeBridge = (): DesktopRuntimeBridge => {
     mediaToken: typeof candidate?.mediaToken === "string" ? candidate.mediaToken : undefined,
     confirmDraft: typeof candidate?.confirmDraft === "function" ? candidate.confirmDraft : undefined,
     setUnsavedTake: typeof candidate?.setUnsavedTake === "function" ? candidate.setUnsavedTake : undefined,
+    respondToQuit: typeof candidate?.respondToQuit === "function" ? candidate.respondToQuit : undefined,
     localProviderAppAvailable: typeof candidate?.localProviderAppAvailable === "function" ? candidate.localProviderAppAvailable : undefined,
     launchLocalProviderApp: typeof candidate?.launchLocalProviderApp === "function" ? candidate.launchLocalProviderApp : undefined,
     openLocalProviderDownload: typeof candidate?.openLocalProviderDownload === "function" ? candidate.openLocalProviderDownload : undefined,

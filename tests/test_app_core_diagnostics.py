@@ -6,6 +6,7 @@ from unittest import mock
 
 from app_core.app_data import AppDataPaths
 from app_core.diagnostics import collect_startup_diagnostics, collect_support_bundle_diagnostics
+from app_core import diagnostics as diagnostics_module
 from app_core.runtime_resolver import RuntimeConfig
 from app_core.state import AppPreferences, AppState, ProviderConnection
 
@@ -51,6 +52,20 @@ def _build_paths(root: Path) -> AppDataPaths:
 
 
 class StartupDiagnosticsTests(unittest.TestCase):
+    def test_maintenance_diagnostics_skip_files_removed_after_listing(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            paths = _build_paths(Path(tmpdir))
+            missing = paths.temp_dir / "vanished.tmp"
+            with mock.patch.object(diagnostics_module, "_iter_files", return_value=[missing]), \
+                    mock.patch.object(diagnostics_module.logger, "info") as logged:
+                self.assertIsNone(diagnostics_module._maintenance_tmp_diagnostic(paths))
+                self.assertIsNone(diagnostics_module._maintenance_logs_diagnostic(paths))
+            self.assertEqual(logged.call_count, 2)
+            self.assertEqual([call.args[1] for call in logged.call_args_list], [
+                "inspect temporary files", "inspect backend logs",
+            ])
+            self.assertTrue(all(call.args[2] == str(missing) for call in logged.call_args_list))
+
     @mock.patch("app_core.diagnostics.describe_model_availability")
     @mock.patch("app_core.diagnostics._media_available", return_value=True)
     @mock.patch("app_core.diagnostics.llm_health_check")

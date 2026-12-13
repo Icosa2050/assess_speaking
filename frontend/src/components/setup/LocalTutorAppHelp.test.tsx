@@ -197,7 +197,10 @@ describe("LocalTutorAppHelp", () => {
     fireEvent.click(start);
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByText("Starting Ollama…")).toBeVisible();
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    const probesBeforeFastPoll = vi.mocked(apiClient.postRuntimeSettingsTestConnection).mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+    expect(vi.mocked(apiClient.postRuntimeSettingsTestConnection).mock.calls.length).toBeGreaterThan(probesBeforeFastPoll);
+    await act(async () => { await vi.advanceTimersByTimeAsync(58_900); });
     expect(screen.queryByText("Starting Ollama…")).not.toBeInTheDocument();
     expect(screen.getByText("Ollama did not become reachable within 60 seconds. Check Ollama and try again.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Start Ollama" })).toBeEnabled();
