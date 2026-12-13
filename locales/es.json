@@ -603,6 +603,8 @@
     "recording_no_signal": "No llega señal del micrófono. Comprueba la entrada, di una palabra de prueba al reintentar o sube un archivo.",
     "recording_input_lost": "El micrófono dejó de enviar audio. Vuelve a conectarlo e inténtalo de nuevo o sube un archivo.",
     "recording_input_muted": "La entrada del micrófono sigue silenciada. Comprueba la entrada o desactiva el procesamiento de voz en Configuración y vuelve a intentarlo.",
+    "recording_input_lost_saved": "Se desconectó el micrófono. La grabación hasta ese momento está disponible abajo. Reprodúcela para comprobarla.",
+    "recording_input_muted_saved": "El micrófono dejó de enviar audio. La grabación hasta ese momento está disponible abajo. Reprodúcela para comprobarla.",
     "recording_too_short": "Graba al menos 30 segundos antes de solicitar una evaluación. Usa frases conectadas sobre el tema y vuelve a grabar.",
     "upload_duration_checking": "Comprobando la duración del archivo seleccionado…",
     "upload_duration_unknown": "No se pudo comprobar aquí la duración del archivo. Elige un WAV o M4A reproducible antes de enviarlo.",

@@ -603,6 +603,8 @@
     "recording_no_signal": "No microphone signal arrived. Check the input, say a short test word when retrying, or use Upload.",
     "recording_input_lost": "The microphone stopped sending audio. Reconnect it and try again, or use Upload.",
     "recording_input_muted": "The microphone remained muted. Check the input or turn voice processing off in Setup, then try again.",
+    "recording_input_lost_saved": "The microphone disconnected. Your take up to that point is available below. Play it back to check it.",
+    "recording_input_muted_saved": "The microphone stopped sending audio. Your take up to that point is available below. Play it back to check it.",
     "recording_too_short": "Record at least 30 seconds before requesting a review. Use connected sentences about the topic, then record again.",
     "upload_duration_checking": "Checking the selected file’s duration…",
     "upload_duration_unknown": "The file’s duration could not be checked here. Choose a playable WAV or M4A file before submitting.",

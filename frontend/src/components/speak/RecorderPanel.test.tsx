@@ -658,6 +658,74 @@ it("reports a microphone track that ends during capture immediately", async () =
   expect(input.track.stop).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["ended", false, "lost", "missing"],
+  ["ended", true, "lost", "missing"],
+  ["auto-ended", true, "lost", "missing"],
+  ["muted", false, "muted", "silent"],
+] as const)("keeps encoded audio when the input is %s after the cue (recorder already inactive: %s)", async (event, autoStopped, reason, statusName) => {
+  vi.useFakeTimers();
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  const input = microphoneWithTrack();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  let recorder: InterruptedRecorder;
+  class InterruptedRecorder {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    constructor() { recorder = this; }
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["recorded"]) }), 100); }
+    requestData() { /* Keep the queued terminal chunk for the stop event. */ }
+    stop() {
+      this.state = "inactive";
+      window.setTimeout(() => {
+        this.ondataavailable?.({ data: new Blob(["tail"]) });
+        this.onstop?.();
+      }, 50);
+    }
+  }
+  vi.stubGlobal("MediaRecorder", InterruptedRecorder);
+  const selected = vi.fn();
+  const status = vi.fn();
+  try {
+    const { rerender } = render(<RecorderPanel {...props} onFileSelected={selected} onMicrophoneStatusChange={status} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(35_100); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_live");
+    if (event === "ended" || event === "auto-ended") {
+      if (autoStopped) {
+        recorder!.state = "inactive";
+        window.setTimeout(() => {
+          recorder!.ondataavailable?.({ data: new Blob(["tail"]) });
+          recorder!.onstop?.();
+        }, 50);
+      }
+      if (event === "auto-ended") input.track.readyState = "ended";
+      else act(() => input.end());
+    } else {
+      input.track.muted = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_100); });
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(selected).toHaveBeenCalledOnce();
+    expect((selected.mock.calls[0][0] as File).size).toBe(12);
+    expect(selected.mock.calls[0][1]).toBe(35);
+    expect(status).toHaveBeenLastCalledWith(statusName);
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(`speak.recording_input_${reason}_saved`);
+    rerender(<RecorderPanel {...props} onFileSelected={selected} onMicrophoneStatusChange={status}
+      canRemove previewUrl="blob:saved-take" preferStatusMessage statusMessage="Saved on this Mac" />);
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(`Saved on this Mac speak.recording_input_${reason}_saved`);
+  } finally { decoded.mockRestore(); }
+});
+
 it("warns on a muted track, then stops if it never resumes", async () => {
   vi.useFakeTimers();
   const input = microphoneWithTrack();

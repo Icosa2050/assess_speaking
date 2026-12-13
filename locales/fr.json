@@ -603,6 +603,8 @@
     "recording_no_signal": "Aucun signal du microphone n’arrive. Vérifiez l’entrée, dites un mot d’essai en réessayant, ou importez un fichier.",
     "recording_input_lost": "Le microphone a cessé d’envoyer du son. Reconnectez-le et réessayez, ou importez un fichier.",
     "recording_input_muted": "L’entrée du microphone reste muette. Vérifiez-la ou désactivez le traitement vocal dans la configuration, puis réessayez.",
+    "recording_input_lost_saved": "Le microphone s’est déconnecté. Votre enregistrement jusqu’à cet instant est disponible ci-dessous. Réécoutez-le pour le vérifier.",
+    "recording_input_muted_saved": "Le microphone a cessé d’envoyer du son. Votre enregistrement jusqu’à cet instant est disponible ci-dessous. Réécoutez-le pour le vérifier.",
     "recording_too_short": "Enregistre au moins 30 secondes avant de demander une évaluation. Utilise des phrases liées au sujet, puis enregistre à nouveau.",
     "upload_duration_checking": "Vérification de la durée du fichier sélectionné…",
     "upload_duration_unknown": "La durée du fichier n’a pas pu être vérifiée ici. Choisis un fichier WAV ou M4A lisible avant l’envoi.",

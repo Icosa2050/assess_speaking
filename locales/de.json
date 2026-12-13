@@ -603,6 +603,8 @@
     "recording_no_signal": "Es kommt kein Mikrofonsignal an. Prüfe den Eingang, sprich beim nächsten Versuch ein Testwort oder lade eine Audiodatei hoch.",
     "recording_input_lost": "Das Mikrofon sendet keine Audiodaten mehr. Verbinde es erneut und versuche es noch einmal oder lade eine Audiodatei hoch.",
     "recording_input_muted": "Der Mikrofoneingang bleibt stumm. Prüfe den Eingang oder schalte die Sprachverarbeitung in der Einrichtung aus und versuche es erneut.",
+    "recording_input_lost_saved": "Die Mikrofonverbindung wurde unterbrochen. Deine Aufnahme bis zu diesem Zeitpunkt ist unten verfügbar. Spiele sie zur Kontrolle ab.",
+    "recording_input_muted_saved": "Das Mikrofon hat keine Audiodaten mehr gesendet. Deine Aufnahme bis zu diesem Zeitpunkt ist unten verfügbar. Spiele sie zur Kontrolle ab.",
     "recording_too_short": "Nimm mindestens 30 Sekunden auf, bevor du eine Auswertung anforderst. Sprich zusammenhängende Sätze zum Thema und nimm erneut auf.",
     "upload_duration_checking": "Dauer der ausgewählten Datei wird geprüft…",
     "upload_duration_unknown": "Die Dateidauer konnte hier nicht geprüft werden. Wähle vor dem Absenden eine abspielbare WAV- oder M4A-Datei.",

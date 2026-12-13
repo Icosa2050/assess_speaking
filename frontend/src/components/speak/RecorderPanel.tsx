@@ -186,6 +186,7 @@ export const RecorderPanel = ({
 }) => {
   const [recorderPhase, setRecorderPhase] = useState<RecorderPhase>("idle");
   const [recorderMessage, setRecorderMessage] = useState("");
+  const [interruptedTake, setInterruptedTake] = useState<"lost" | "muted" | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [levels, setLevels] = useState(idleLevels);
   const [signalWarning, setSignalWarning] = useState("");
@@ -204,6 +205,7 @@ export const RecorderPanel = ({
   const chunksRef = useRef<Blob[]>([]);
   const discardStopRef = useRef(false);
   const recorderFailedRef = useRef(false);
+  const inputInterruptionRef = useRef<"lost" | "muted" | null>(null);
   const elapsedSecondsRef = useRef(0);
   const mountedRef = useRef(true);
   const recordingMimeTypeRef = useRef("audio/webm");
@@ -231,6 +233,10 @@ export const RecorderPanel = ({
     onPlaybackChange?.(false);
     return () => onPlaybackChange?.(false);
   }, [onPlaybackChange, previewUrl]);
+
+  useEffect(() => {
+    if (!previewUrl && !canRemove) setInterruptedTake(null);
+  }, [canRemove, previewUrl]);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -289,6 +295,7 @@ export const RecorderPanel = ({
     });
     recorderRef.current = null;
     captureReadyRef.current = false;
+    inputInterruptionRef.current = null;
     startedAtRef.current = 0;
     stoppedAtRef.current = 0;
   }, [clearCaptureWatchdogs, clearStopFallback, clearTimer, stopStream]);
@@ -305,9 +312,11 @@ export const RecorderPanel = ({
       const shouldDiscard = discardStopRef.current;
       const captureEndedAt = stoppedAtRef.current || Date.now();
       const recordedSeconds = startedAtRef.current
-        ? Math.floor((Date.now() - startedAtRef.current) / 1000)
+        ? Math.floor((captureEndedAt - startedAtRef.current) / 1000)
         : elapsedSecondsRef.current;
       const inputTrack = streamRef.current?.getAudioTracks?.()[0] ?? streamRef.current?.getTracks()[0];
+      const interruption = inputInterruptionRef.current ?? (!stoppedAtRef.current && captureReadyRef.current && inputTrack?.readyState === "ended" ? "lost"
+        : !stoppedAtRef.current && captureReadyRef.current && inputTrack?.muted ? "muted" : null);
       const emptyReason = inputTrack?.readyState === "ended" ? "speak.recording_input_lost"
         : inputTrack?.muted ? "speak.recording_input_muted" : "speak.recording_no_data";
       const selectedMimeType = normalizeTakeMime(recorder.mimeType) || normalizeTakeMime(recordingMimeTypeRef.current);
@@ -350,7 +359,9 @@ export const RecorderPanel = ({
       });
       // Saving a file cannot grant setup calibration. Preserve the take even if
       // the input needs attention, and require a new setup sample next time.
-      if (signal.current) onMicrophoneStatusChange?.(signal.current.result);
+      if (interruption) onMicrophoneStatusChange?.(interruption === "lost" ? "missing" : "silent");
+      else if (signal.current) onMicrophoneStatusChange?.(signal.current.result);
+      if (interruption) setRecorderMessage(translate(`speak.recording_input_${interruption}_saved`));
       setRecorderPhase("finalizing");
       const decodedSeconds = await capturedAudioSeconds(file);
       if (!mountedRef.current || requestIdRef.current !== finalizationId) return;
@@ -358,7 +369,13 @@ export const RecorderPanel = ({
       const duration = decodedSeconds ?? Math.max(0, recordedSeconds - (MIN_CAPTURE_SECONDS - MIN_REVIEW_SECONDS));
       setElapsedSeconds(Math.floor(duration));
       await onFileSelected(file, duration);
-      if (mountedRef.current) setRecorderMessage(!isReviewableTake(duration) ? translate("speak.recording_too_short") : "");
+      if (mountedRef.current) {
+        const shortNotice = !isReviewableTake(duration) ? translate("speak.recording_too_short") : "";
+        setInterruptedTake(interruption);
+        setRecorderMessage(interruption
+          ? `${translate(`speak.recording_input_${interruption}_saved`)}${shortNotice ? ` ${shortNotice}` : ""}`
+          : shortNotice);
+      }
     },
     [cleanupRecorder, maxSeconds, onFileSelected, onMicrophoneStatusChange, translate],
   );
@@ -375,14 +392,19 @@ export const RecorderPanel = ({
       discardStopRef.current = discard;
       const recorder = recorderRef.current;
 
-      if (recorder && recorder.state !== "inactive") {
-        try {
-          recorder.requestData();
-        } catch {
-          // Some browsers throw if data is not ready yet; stopping still finalizes below.
-        }
+      if (recorder) {
         stoppedAtRef.current = Date.now();
-        recorder.stop();
+        clearTimer();
+        setRecorderPhase("finalizing");
+        if (recorder.state !== "inactive") {
+          try {
+            recorder.requestData();
+          } catch {
+            // Some browsers throw if data is not ready yet; stopping still finalizes below.
+          }
+          try { recorder.stop(); }
+          catch { /* The browser may have stopped as the input ended; await its final event. */ }
+        }
         stopFallbackRef.current = window.setTimeout(() => {
           if (recorderRef.current === recorder) {
             finalizeRecording(recorder);
@@ -396,7 +418,7 @@ export const RecorderPanel = ({
         setRecorderPhase("idle");
       }
     },
-    [clearCaptureWatchdogs, cleanupRecorder, finalizeRecording],
+    [clearCaptureWatchdogs, clearTimer, cleanupRecorder, finalizeRecording],
   );
 
   useEffect(() => {
@@ -538,6 +560,7 @@ export const RecorderPanel = ({
     setPlaybackReady(false);
     setRecorderPhase("requesting");
     setRecorderMessage("");
+    setInterruptedTake(null);
     elapsedSecondsRef.current = 0;
     setElapsedSeconds(0);
     chunksRef.current = [];
@@ -615,6 +638,7 @@ export const RecorderPanel = ({
       recordingMimeTypeRef.current = recorder.mimeType || mimeType;
       discardStopRef.current = false;
       recorderFailedRef.current = false;
+      inputInterruptionRef.current = null;
       const failCapture = (message: string, status?: MicrophoneStatus) => {
         if (requestIdRef.current !== requestId || recorderFailedRef.current) return;
         recorderFailedRef.current = true;
@@ -626,7 +650,16 @@ export const RecorderPanel = ({
         try { if (recorder.state !== "inactive") recorder.stop(); } catch { /* The encoder is already stopped. */ }
         cleanupRecorder();
       };
-      const inputEnded = () => failCapture("speak.recording_input_lost", "missing");
+      const inputInterrupted = (reason: "lost" | "muted") => {
+        if (requestIdRef.current !== requestId || recorderRef.current !== recorder) return;
+        if (!captureReadyRef.current) {
+          failCapture(`speak.recording_input_${reason}`, reason === "lost" ? "missing" : "silent");
+          return;
+        }
+        inputInterruptionRef.current = reason;
+        stopRecording();
+      };
+      const inputEnded = () => inputInterrupted("lost");
       track.addEventListener?.("ended", inputEnded);
       detachTrackEnd.current = () => track.removeEventListener?.("ended", inputEnded);
       if (meter && monitor) {
@@ -636,7 +669,7 @@ export const RecorderPanel = ({
           if (track.muted) {
             if (!mutedSince) mutedSince = Date.now();
             setSignalWarning(translate("speak.recording_input_muted_warning"));
-            if (Date.now() - mutedSince >= INPUT_MUTED_TIMEOUT_MS) failCapture("speak.recording_input_muted", "silent");
+            if (Date.now() - mutedSince >= INPUT_MUTED_TIMEOUT_MS) inputInterrupted("muted");
             return;
           }
           mutedSince = 0;
@@ -668,6 +701,12 @@ export const RecorderPanel = ({
         }
       };
       recorder.onerror = (event) => {
+        if (recorderRef.current !== recorder) return;
+        if (inputInterruptionRef.current) return; // A track interruption is already stopping this saved take.
+        if (track.readyState === "ended" || track.muted) {
+          inputInterrupted(track.readyState === "ended" ? "lost" : "muted");
+          return;
+        }
         recorderFailedRef.current = true;
         cleanupRecorder();
         if (!mountedRef.current) {
@@ -733,7 +772,9 @@ export const RecorderPanel = ({
       ? translate("speak.recording_warming")
       : recorderPhase === "recording"
         ? elapsedSeconds === 0 ? translate("speak.recording_speak_now") : translate("speak.recording_live", { seconds: elapsedSeconds })
-        : preferStatusMessage && recorderPhase === "idle" ? statusMessage : recorderMessage || statusMessage;
+        : preferStatusMessage && recorderPhase === "idle"
+          ? [statusMessage, interruptedTake ? translate(`speak.recording_input_${interruptedTake}_saved`) : ""].filter(Boolean).join(" ")
+          : recorderMessage || statusMessage;
   const visibleStatusTone =
     inputMode === "upload"
       ? statusTone
@@ -741,6 +782,8 @@ export const RecorderPanel = ({
         ? "error"
         : recorderPhase === "recording"
           ? "warning"
+          : interruptedTake && recorderPhase === "idle"
+            ? "warning"
           : statusTone;
   const visualizerState: VisualizerState =
     inputMode === "upload"
