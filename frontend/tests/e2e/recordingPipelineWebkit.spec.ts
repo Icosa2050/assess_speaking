@@ -326,6 +326,24 @@ test("WebKit restores the saved mic and level, then previews PCM without passing
   expect(sample.duration).toBeGreaterThanOrEqual(4.5);
 });
 
+test("WebKit keeps a generic VP-off opening failure on the ordinary retry path", async ({ page }) => {
+  await stubReadyReadiness(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      getUserMedia: async () => { throw new DOMException("Capture could not start", "AbortError"); },
+      enumerateDevices: async () => [],
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    } });
+  });
+  await page.goto("/runtime-setup");
+  await page.getByTestId("microphone-processing").uncheck();
+  await page.getByTestId("microphone-test-start").click();
+  await expect(page.getByTestId("microphone-test-status")).toContainText("The microphone test failed. Check your input device and try again.");
+  await expect(page.getByTestId("microphone-enable-processing")).toHaveCount(0);
+  await expect(page.getByTestId("microphone-test-start")).toHaveText("Try again");
+});
+
 test("WebKit explains a too-quiet sample and offers the level slider, Sound settings and Test again", async ({ page }) => {
   await stubReadyReadiness(page);
   await page.addInitScript(({ apiBaseUrl }) => {

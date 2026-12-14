@@ -414,7 +414,8 @@ export const MicrophoneTestPanel = ({ test, translate }: {
     : test.preview || test.status !== "unknown" ? "microphone_test_again"
     : null;
   // One filled button at a time: confirming a sample outranks testing again, and a pass needs no action.
-  const processingRecovery = !active && !test.voiceProcessing && ["short", "error", "no_data"].includes(test.status);
+  const processingRecovery = !active && !test.voiceProcessing && ["short", "error", "no_data"].includes(test.status) &&
+    (test.status !== "error" || Boolean(test.captureDiagnostic));
   const captureDiagnostic = !active && ["short", "error", "no_data"].includes(test.status)
     ? test.captureDiagnostic : null;
   const startVariant = active || reviewable || test.passed || processingRecovery ? "secondary" : "primary";

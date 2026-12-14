@@ -316,8 +316,20 @@ it("does not misreport a stalled audio engine as silence", async () => {
 });
 it("bounds an encoder that never returns a final sample", async () => {
   encoderStalled = true; amplitude = 0.04;
-  const { store } = renderWithProviders(<Test />); click(); await tick(7100 + SETTLE);
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } }); click(); await tick(7100);
   expect(store.getState().microphoneStatus).toBe("error"); expect(track.stop).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_error");
+  expect(screen.queryByTestId("microphone-enable-processing")).not.toBeInTheDocument();
+});
+
+it("keeps a generic microphone opening error on the ordinary retry path", async () => {
+  getUserMedia.mockRejectedValueOnce(new DOMException("test", "AbortError"));
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(0);
+  expect(store.getState().microphoneStatus).toBe("error");
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_error");
+  expect(screen.queryByTestId("microphone-enable-processing")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("microphone-capture-details")).not.toBeInTheDocument();
 });
 
 it.each([["NotAllowedError", "denied"], ["NotFoundError", "missing"], ["NotReadableError", "busy"]])(
