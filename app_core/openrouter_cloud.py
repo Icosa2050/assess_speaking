@@ -11,6 +11,8 @@ import httpx
 from app_core.cloud_policy import CloudPolicyError, SpendingLedger, money
 
 BASE = 'https://openrouter.ai/api/v1'
+PRIVATE_PROVIDER_POLICY = {'zdr': True, 'data_collection': 'deny'}
+GUARDRAIL_URL = 'https://openrouter.ai/workspaces/default/guardrails'
 
 
 class OpenRouterError(CloudPolicyError):
@@ -20,10 +22,41 @@ class OpenRouterError(CloudPolicyError):
         self.retry_after = retry_after
 
 
-def request_json(client, method, url, **kwargs):
+def private_route_error(model: str, body: object) -> str | None:
+    """Explain a paid route rejected after OpenRouter applies privacy or guardrails."""
+    error = body.get('error') if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return None
+    message = str(error.get('message') or '').lower()
+    if 'endpoints' not in message or 'matching your guardrail restrictions and data policy' not in message:
+        return None
+    metadata = error.get('metadata')
+    reasons = metadata.get('ineligibility_reasons') if isinstance(metadata, dict) else None
+    codes = {str(item.get('reason') or '').lower() for item in reasons if isinstance(item, dict)} if isinstance(reasons, list) else set()
+    guardrail_blocked = any('guardrail' in code and 'zdr' not in code for code in codes)
+    privacy_blocked = any('zdr' in code or 'data-collection' in code for code in codes)
+    if guardrail_blocked and privacy_blocked:
+        cause = 'The OpenRouter workspace guardrail blocks some endpoints and no private (zero-retention) route remains'
+    elif guardrail_blocked or (isinstance(metadata, dict) and metadata.get('failed_routing_step') == 'Filter by Guardrails' and not privacy_blocked):
+        cause = 'The OpenRouter workspace guardrail blocks every endpoint'
+    elif privacy_blocked:
+        cause = 'No private (zero-retention) endpoint is available under the paid privacy policy'
+    else:
+        cause = 'No private (zero-retention) endpoint is available, or the OpenRouter workspace guardrail blocks it'
+    return f'{cause} for {model}. Choose another model in Vostavo, or check the OpenRouter guardrail: {GUARDRAIL_URL}'
+
+
+def request_json(client, method, url, *, private_model=None, **kwargs):
     try:
         response = client.request(method, url, **kwargs)
         if response.status_code >= 400:
+            if response.status_code == 404 and private_model:
+                try:
+                    detail = private_route_error(private_model, response.json())
+                except ValueError:
+                    detail = None
+                if detail:
+                    raise OpenRouterError(detail, response.status_code, response.headers.get('retry-after'))
             raise OpenRouterError('OpenRouter authentication, quota or service request failed.', response.status_code, response.headers.get('retry-after'))
         data = response.json()
         if not isinstance(data, dict):
@@ -65,6 +98,8 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             raise OpenRouterError('The selected model does not advertise structured-output support.')
         payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': settings.max_output_tokens,
                    'provider': {'allow_fallbacks': False, 'require_parameters': True}, 'usage': {'include': True}}
+        if mode == 'paid':
+            payload['provider'].update(PRIVATE_PROVIDER_POLICY)
         payload['provider']['max_price'] = {'prompt': float(money(prices['prompt']) * 1_000_000),
                                              'completion': float(money(prices['completion']) * 1_000_000),
                                              'request': float(money(prices.get('request', 0))), 'image': 0}
@@ -87,7 +122,8 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 raise OpenRouterError('Provider-side remaining key budget is insufficient.')
             reservation = ledger.reserve(estimate, settings.monthly_budget_usd, connection.connection_id)
         try:
-            result = request_json(client, 'POST', BASE + '/chat/completions', json=payload, headers={'Authorization': 'Bearer ' + api_key})
+            result = request_json(client, 'POST', BASE + '/chat/completions', private_model=model if mode == 'paid' else None,
+                                  json=payload, headers={'Authorization': 'Bearer ' + api_key})
         except OpenRouterError as exc:
             if reservation and exc.status and 400 <= exc.status < 500 and exc.status != 408:
                 # These are explicit pre-generation rejections. HTTP 200 errors,

@@ -14,7 +14,7 @@ import pytest
 
 from app_core.cloud_policy import CloudSettings, CloudPolicyError, SpendingLedger, read_settings, write_settings
 from app_core.state import ProviderConnection, AppPreferences
-from app_core.openrouter_cloud import complete, OpenRouterError, paid_key_limit_status
+from app_core.openrouter_cloud import complete, OpenRouterError, paid_key_limit_status, probe_policy
 from assessment_runtime.checkpoints import StageCache
 from assessment_runtime.groq_asr import normalize, GroqASRError
 
@@ -98,6 +98,7 @@ def test_free_route_has_output_and_price_caps_and_never_reads_paid_key_limit(tmp
         assert body['max_tokens'] == 4096
         assert body['provider']['max_price']['prompt'] == 0
         assert body['provider']['require_parameters'] and not body['provider']['allow_fallbacks']
+        assert 'zdr' not in body['provider'] and 'data_collection' not in body['provider']
         assert 'tools' not in body and 'plugins' not in body
         assert request.headers['authorization'] == 'Bearer test-key'
         return httpx.Response(200, json={'choices':[{'message':{'content':'{}'}, 'finish_reason':'stop'}]})
@@ -105,6 +106,97 @@ def test_free_route_has_output_and_price_caps_and_never_reads_paid_key_limit(tmp
     result = complete(root=tmp_path, connection=connection(), api_key='test-key', mode='free', settings=CloudSettings(), prompt='test', schema=None, timeout=2)
     assert result['model'] == 'vendor/model:free' and len(calls) == 2
     assert not (tmp_path / 'cloud-spending.json').exists()
+
+
+def test_paid_route_enforces_private_provider_policy_with_price_caps(tmp_path, monkeypatch):
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog('vendor/model', '.000001', '.000002'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        body = json.loads(request.content)
+        assert body['provider'] == {
+            'allow_fallbacks': False, 'require_parameters': True,
+            'zdr': True, 'data_collection': 'deny',
+            'max_price': {'prompt': 1.0, 'completion': 2.0, 'request': 0.0, 'image': 0},
+        }
+        return httpx.Response(200, json={'usage': {'cost': .001}, 'choices': [{'message': {'content': '{}'}}]})
+    transport(monkeypatch, handler)
+    result = complete(root=tmp_path, connection=connection('vendor/model'), api_key='fixture-key', mode='paid',
+                      settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2)
+    assert result['text'] == '{}'
+
+
+@pytest.mark.parametrize(('mode', 'model'), [('paid', 'vendor/model'), ('free', 'vendor/model:free')])
+def test_connection_probe_uses_selected_openrouter_privacy_mode(tmp_path, monkeypatch, mode, model):
+    write_settings(tmp_path, CloudSettings(openrouter_modes={'source': mode}))
+    seen = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(model, '.000001' if mode == 'paid' else '0', '.000002' if mode == 'paid' else '0'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        seen.append(json.loads(request.content)['provider'])
+        return httpx.Response(200, json={'usage': {'cost': .001}, 'choices': [{'message': {'content': '{}'}}]})
+    transport(monkeypatch, handler)
+    from assessment_runtime.llm_client import _chat_completion
+    with probe_policy(tmp_path, 'source', model, 'fixture-key'):
+        assert _chat_completion('openrouter', model, 'Connection probe', 2, 'fixture-key', require_json_object=True) == '{}'
+    assert len(seen) == 1
+    if mode == 'paid':
+        assert seen[0]['zdr'] is True and seen[0]['data_collection'] == 'deny'
+    else:
+        assert 'zdr' not in seen[0] and 'data_collection' not in seen[0]
+
+
+def test_unmanaged_free_connection_keeps_tutor_and_probe_on_free_route(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.llm_client import test_connection
+
+    conn = connection('vendor/model:free')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[conn], active_connection_id=conn.connection_id))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', settings=CloudSettings())
+    seen = []
+
+    def fake_post(_url, payload, _headers, _timeout):
+        seen.append(payload)
+        prompt = payload['messages'][0]['content']
+        content = prompt.split('exactly: ', 1)[1] if 'exactly: ' in prompt else '{}'
+        return {'choices': [{'message': {'content': content}}]}
+
+    monkeypatch.setattr('assessment_runtime.llm_client._post_json', fake_post)
+    assert runtime._complete(runtime.primary, {'prompt': 'Tutor response', 'timeout': 2})['text'] == '{}'
+    with probe_policy(tmp_path, conn.connection_id, conn.default_model, 'fixture-key'):
+        assert test_connection(provider='openrouter', model=conn.default_model, api_key='fixture-key')['ok']
+    assert len(seen) == 2
+    assert all(payload['model'] == 'vendor/model:free' and 'provider' not in payload for payload in seen)
+
+
+@pytest.mark.parametrize(('reasons', 'expected'), [
+    ([{'reason': 'model-ignored-by-guardrail'}], 'workspace guardrail blocks'),
+    ([{'reason': 'zdr-violation-by-account'}], 'No private (zero-retention) endpoint'),
+    (None, 'No private (zero-retention) endpoint is available, or'),
+])
+def test_paid_route_maps_no_eligible_endpoint_404(tmp_path, monkeypatch, reasons, expected):
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog('vendor/model', '.000001', '.000002'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        error = {'message': '0 endpoints out of 2 requested are available matching your guardrail restrictions and data policy.'}
+        if reasons is not None:
+            error['metadata'] = {'ineligibility_reasons': reasons}
+        return httpx.Response(404, json={'error': error})
+    transport(monkeypatch, handler)
+    with pytest.raises(OpenRouterError) as caught:
+        complete(root=tmp_path, connection=connection('vendor/model'), api_key='fixture-key', mode='paid',
+                 settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2)
+    assert caught.value.status == 404
+    assert expected in str(caught.value)
+    assert 'vendor/model' in str(caught.value)
+    assert 'Choose another model in Vostavo' in str(caught.value)
+    assert 'https://openrouter.ai/workspaces/default/guardrails' in str(caught.value)
+    assert SpendingLedger(tmp_path).summary()['reserved_usd'] == 0
 
 
 @pytest.mark.parametrize('model', ['', 'paid/model', 'openrouter/free', 'openrouter/auto:free'])

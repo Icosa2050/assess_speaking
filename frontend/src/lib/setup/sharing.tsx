@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
-import type { SharingRoute, SharingSelection } from "@/lib/api/types";
+import type { SharingDestination, SharingRoute, SharingSelection } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
@@ -8,7 +8,7 @@ export function useSharingRoute(selection?: SharingSelection, enabled = true) {
   return useQuery({ queryKey: ["runtime", "sharing", selection ?? null], queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
 }
 export function cloudConsentKey(route: SharingRoute): string {
-  return `vostavo.tutor.cloud-consent.v1:${route.fingerprint}`;
+  return `vostavo.tutor.cloud-consent.v2:${route.fingerprint}`;
 }
 export function requiresCloudConsent(route?: SharingRoute): boolean {
   return Boolean(route?.available && [route.audio, route.analysis, route.fallback].some(destination => destination && !destination.local));
@@ -18,9 +18,15 @@ export function modelProviderName(model: string): string {
   return ({ google: "Google", anthropic: "Anthropic", openai: "OpenAI", xai: "xAI", meta: "Meta" } as Record<string, string>)[provider]
     || (provider ? provider[0].toUpperCase() + provider.slice(1) : "the model provider");
 }
+function openrouterDisclosureMode(destination: SharingDestination | null): "free" | "paid" {
+  return destination?.mode === "free" || (!destination?.mode && destination?.model.endsWith(":free")) ? "free" : "paid";
+}
 export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {
   const t = createTranslator(locale);
   if (!route?.available) return <p role="status">{t("sharing.unavailable")}</p>;
+  const openrouterModes = new Set([route.analysis, route.fallback]
+    .filter(destination => destination?.provider === "openrouter")
+    .map(openrouterDisclosureMode));
   const recipient = route.analysis.provider === "openrouter" ? modelProviderName(route.analysis.model)
     : route.analysis.provider === "chatgpt" ? "ChatGPT (OpenAI)" : route.analysis.provider;
   const provider = route.analysis.provider === "openrouter" ? "OpenRouter" : route.analysis.provider;
@@ -34,6 +40,8 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
       provider: route.fallback.provider === "openrouter" ? "OpenRouter" : route.fallback.provider, host: route.fallback.host,
       recipient: route.fallback.provider === "openrouter" ? modelProviderName(route.fallback.model) : route.fallback.provider,
     })}</p> : null}
+    {openrouterModes.has("free") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_free")}</p>}
+    {openrouterModes.has("paid") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_paid")}</p>}
     <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor.consent_under_18")}</p>
   </>;
 }
@@ -43,7 +51,12 @@ export function SharingSummary({ route, locale }: { route?: SharingRoute; locale
   const lines = [t(route.audio.local ? "sharing.audio_local" : "sharing.audio_remote", { provider: route.audio.provider, host: route.audio.host, model: route.audio.model }),
     t(route.analysis.local ? "sharing.text_local" : "sharing.text_remote", { provider: route.analysis.provider, host: route.analysis.host, model: route.analysis.model })];
   if (route.fallback) lines.push(t("sharing.fallback", { provider: route.fallback.provider, host: route.fallback.host, model: route.fallback.model, mode: route.fallback.mode }));
-  if ([route.analysis, route.fallback].some(item => item?.provider === "openrouter")) lines.push(t("sharing.openrouter"));
+  const openrouterModes = new Set([route.analysis, route.fallback]
+    .filter(destination => destination?.provider === "openrouter")
+    .map(openrouterDisclosureMode));
+  if (openrouterModes.size) lines.push(t("sharing.openrouter"));
+  if (openrouterModes.has("free")) lines.push(t("sharing.openrouter_free"));
+  if (openrouterModes.has("paid")) lines.push(t("sharing.openrouter_paid"));
   return <section aria-label={t("sharing.title")} data-testid="sharing-summary"><strong>{t("sharing.title")}</strong>{lines.map(line => <p key={line}>{line}</p>)}</section>;
 }
 export function CurrentSharingSummary({ locale }: { locale: UiLocale }) {

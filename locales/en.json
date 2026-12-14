@@ -53,6 +53,8 @@
     "consent_audio_groq": "Your audio goes to {provider} for speech recognition.",
     "consent_text_local": "Your spoken words and practice task stay on this Mac for local feedback.",
     "consent_fallback": "If the main Tutor route fails, the same text may go to {provider} ({host}) and {recipient}. This route is included in this consent.",
+    "consent_openrouter_free": "On a free OpenRouter route, the model provider may store, train on, and publish your transcript and Tutor response in public datasets.",
+    "consent_openrouter_paid": "On a paid OpenRouter route, Vostavo requires zero-data-retention routing and denies provider data collection, including training on your transcript. If your OpenRouter settings allow Safety Retention, a provider may still keep text for abuse prevention.",
     "consent_under_18": "Under 18? Ask a parent or guardian to review and approve this step.",
     "consent_confirm": "Agree and get Tutor feedback",
     "consent_cancel": "Not now",
@@ -296,7 +298,9 @@
     "text_local": "Transcript and exercise context stay on this device ({model}).",
     "text_remote": "Transcript and exercise context are sent to {provider} at {host} ({model}).",
     "fallback": "Enabled fallback: text may be sent to {provider} at {host} ({model}, {mode}).",
-    "openrouter": "OpenRouter forwards text to the provider serving the selected model."
+    "openrouter": "OpenRouter forwards text to the provider serving the selected model.",
+    "openrouter_free": "On free routes, the model provider may store, train on, and publish the transcript and Tutor response in public datasets.",
+    "openrouter_paid": "On paid routes, Vostavo requires zero-data-retention routing and denies provider data collection, including training on the transcript. Safety Retention may still apply if allowed in OpenRouter settings."
   },
   "runtime_setup": {
     "microphone_test_title": "Microphone test",
