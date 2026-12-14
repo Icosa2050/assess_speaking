@@ -222,6 +222,7 @@ export const SetupRoute = () => {
     );
   }, [runtimeSettings]);
   const primaryConnected = activeConnection?.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice &&
+    activeConnection.has_api_key && activeConnection.secret_state === "present" &&
     TUTOR_CLOUD_MODELS.some((model) => model.id === activeConnection.model);
   const localTutorAsr = activeConnection?.model === "google/gemini-3.8-flash" ||
     activeConnection?.model === "anthropic/claude-sonnet-5.5";

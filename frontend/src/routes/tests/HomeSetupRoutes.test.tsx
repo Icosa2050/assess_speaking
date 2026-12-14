@@ -875,6 +875,26 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("google/gemini-3.8-flash");
   });
 
+  it("offers browser login when a saved Tutor model has no available credential", async () => {
+    const connection = {
+      connection_id: "missing-key", provider_key: "openrouter", provider_choice: "openrouter",
+      provider_label: "OpenRouter", label: "Tutor", model: "google/gemini-3.8-flash",
+      base_url: "https://openrouter.ai/api/v1", is_default: true, is_local: false,
+      requires_api_key: true, has_api_key: false, secret_state: "missing" as const,
+      last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
+      openrouter_app_title: "", provider_metadata: {},
+    };
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: connection.connection_id, connections: [connection], asr_provider: "local" });
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await waitFor(() => expect(queryClient.getQueryData(["runtime", "settings"])).toMatchObject({
+      active_connection_id: connection.connection_id,
+    }));
+    expect(screen.getByTestId("primary_setup.connect")).toBeVisible();
+    expect(screen.queryByTestId("primary_setup.choose_practice")).not.toBeInTheDocument();
+  });
+
   it("does not call cloud transcription ready without its selected Groq account", async () => {
     const readiness = readinessWith("speech_recognition", "credential_missing");
     readiness.checks[0].detail_args = { provider: "groq" };
