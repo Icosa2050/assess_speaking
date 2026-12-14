@@ -81,10 +81,34 @@ unsafe fn publish_native(window: &WebviewWindow, ns_window: *mut c_void, webview
     let _ = window.eval(&script);
 }
 
+/// Run `work` on a short-lived helper thread so that it never executes on the caller's stack.
+///
+/// tauri-runtime-wry runs `with_webview` synchronously when called on the main thread and keeps
+/// the webview's `window_id` mutex locked while the closure runs. `publish_native` calls
+/// `window.eval`, which locks that same mutex again. On the main thread that is a self-deadlock
+/// (RC3 launch hang: on_page_load -> publish -> with_webview -> eval). From another thread,
+/// `with_webview` only queues a message, and the event loop later runs the closure on the main
+/// thread without holding the lock.
+fn off_caller_stack(work: impl FnOnce() + Send + 'static) {
+    if std::thread::Builder::new()
+        .name("vostavo-occlusion".into())
+        .spawn(work)
+        .is_err()
+    {
+        eprintln!("Window occlusion: could not start the publish thread");
+    }
+}
+
+/// Publish the native occlusion state to the page and repaint an uncovered window.
+///
+/// Safe to call from any thread and from inside webview callbacks (`on_page_load`, window
+/// events, AppKit notifications): the webview is never touched on the caller's stack.
 pub fn publish(window: WebviewWindow) {
-    let target = window.clone();
-    let _ = window.with_webview(move |webview| unsafe {
-        publish_native(&target, webview.ns_window(), webview.inner());
+    off_caller_stack(move || {
+        let target = window.clone();
+        let _ = window.with_webview(move |webview| unsafe {
+            publish_native(&target, webview.ns_window(), webview.inner());
+        });
     });
 }
 
@@ -94,6 +118,9 @@ extern "C" fn changed(_: *mut c_void, _: *mut c_void, _: *mut c_void) {
     }
 }
 
+/// Register the AppKit occlusion observer. Call this from a non-main thread (startup calls it
+/// from the backend thread), so `with_webview` is queued instead of running under the
+/// webview's `window_id` lock. The closure only registers the observer; it never calls `eval`.
 pub fn install(window: WebviewWindow) -> io::Result<()> {
     WINDOW
         .set(window.clone())
@@ -150,5 +177,32 @@ mod tests {
         assert!(is_occluded(0));
         assert!(!is_occluded(VISIBLE));
         assert!(!is_occluded(VISIBLE | 1));
+    }
+
+    #[test]
+    fn publish_work_never_runs_on_the_caller_stack() {
+        let (sent, received) = std::sync::mpsc::channel();
+        let caller = std::thread::current().id();
+        off_caller_stack(move || {
+            let _ = sent.send(std::thread::current().id());
+        });
+        let worker = received
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("publish work did not run");
+        assert_ne!(worker, caller);
+    }
+
+    /// Regression guard for the RC3 launch hang: webview access must stay behind the thread hop.
+    #[test]
+    fn webview_access_stays_behind_the_thread_hop() {
+        let source = include_str!("native_occlusion.rs");
+        let publish = source
+            .split("pub fn publish(")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("publish() source");
+        let hop = publish.find("off_caller_stack(").expect("publish must hop threads");
+        let access = publish.find("with_webview(").expect("publish uses with_webview");
+        assert!(hop < access, "with_webview must run inside off_caller_stack");
     }
 }
