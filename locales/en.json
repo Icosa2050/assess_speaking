@@ -308,7 +308,7 @@
     "microphone_default_device": "System default microphone",
     "microphone_device": "Microphone",
     "microphone_test_distorted": "You reported crackling or distortion. Adjust the input volume, try another microphone, or switch voice processing off, then retest.",
-    "microphone_test_quiet": "Input is too quiet. Increase the input volume in system sound settings or move closer, then retest.",
+    "microphone_test_quiet": "Your microphone is too quiet: we could barely hear you. Move the Microphone level slider up, or speak closer to the microphone, then select Test again.",
     "microphone_test_clipping": "Input is too high and may clip. Lower the microphone input volume in system sound settings or move farther away, then retest.",
     "microphone_test_needs_review": "Listen to the sample, then confirm clear sound. The test is not complete yet.",
     "microphone_test_finalizing": "Preparing playback…",
@@ -521,7 +521,13 @@
       "ollama_model_missing": "Ollama does not have {model} yet. Download the recommended model here or choose a model already installed.",
       "model_missing": "{app} does not have the model {model}. Load it in {app}, then try again.",
       "unauthorized": "{app} did not accept the API key. Check the key, then try again."
-    }
+    },
+    "microphone_test_quiet_settings": "Your microphone is too quiet: we could barely hear you. Raise the input level in Sound settings, or speak closer to the microphone, then select Test again.",
+    "microphone_input_volume": "Microphone level",
+    "microphone_input_volume_device": "Changes the macOS input level of {device}. Nothing else changes it.",
+    "microphone_open_sound_settings": "Open Sound settings",
+    "microphone_in_use": "In use: {device}",
+    "microphone_pick_unavailable": "Your chosen microphone is not available. In use instead: {device}"
   },
   "setup": {
     "title": "Set up today's speaking practice",

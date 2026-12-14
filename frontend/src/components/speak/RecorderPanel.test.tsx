@@ -993,7 +993,8 @@ it("keeps the post-cue duration when decoding cannot provide a second measuremen
   try {
     render(<RecorderPanel {...props} microphoneVoiceProcessing onFileSelected={selected} goalSeconds={90} />);
     await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(3_999); });
+    // Live input starts at 4 s; voice processing settles for 1.5 s before the cue.
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_499); });
     expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
@@ -1005,8 +1006,10 @@ it("keeps the post-cue duration when decoding cannot provide a second measuremen
 });
 
 it.each([
+  // Without voice processing there is no automatic gain to settle.
   [false, 1_000, 1_500],
-  [true, 2_900, 4_000],
+  // VPIO's gain ramp starts with live audio at 2.9 s: the cue waits 1.5 s of it.
+  [true, 2_900, 4_400],
 ])("waits for encoded output with voice processing %s and %i ms of startup", async (voiceProcessing, startupMs, cueMs) => {
   vi.useFakeTimers();
   vi.setSystemTime(100_000);

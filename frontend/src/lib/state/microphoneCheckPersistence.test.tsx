@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MICROPHONE_CHECK_MAX_AGE_DAYS,
   MICROPHONE_CHECK_STORAGE_KEY,
+  MICROPHONE_CHOICE_STORAGE_KEY,
   persistMicrophoneCheck,
+  persistMicrophoneChoice,
+  readMicrophoneChoice,
 } from "@/lib/setup/microphoneCheck";
 import { AppStoreProvider, useAppStoreApi, type AppStoreApi } from "./appStore";
 
@@ -98,5 +101,34 @@ describe("remembered microphone check", () => {
     await act(async () => { pending[1]([input("usb-mic")]); await Promise.resolve(); });
     await act(async () => { pending[0]([input("built-in")]); await Promise.resolve(); });
     expect(api.getState()).toMatchObject({ microphoneSetupPassed: true, microphoneDeviceId: "usb-mic" });
+  });
+});
+
+describe("remembered microphone choice", () => {
+  it("keeps the learner's pick across a relaunch before any test passes", async () => {
+    const first = await launch();
+    act(() => { api.getState().setMicrophoneDeviceId("usb-mic"); api.getState().setMicrophoneVoiceProcessing(false); });
+    expect(readMicrophoneChoice()).toEqual({ deviceId: "usb-mic", voiceProcessing: false });
+    first.unmount();
+    await launch();
+    expect(api.getState()).toMatchObject({ microphoneDeviceId: "usb-mic", microphoneVoiceProcessing: false, microphoneSetupPassed: false });
+  });
+
+  it("falls back to the system default when the remembered pick is gone", async () => {
+    persistMicrophoneChoice({ deviceId: "unplugged-mic", voiceProcessing: true });
+    await launch();
+    await act(async () => { await Promise.resolve(); });
+    expect(api.getState().microphoneDeviceId).toBe("");
+    expect(readMicrophoneChoice()).toEqual({ deviceId: "", voiceProcessing: true });
+  });
+
+  it("prefers a remembered pass over an older choice and discards unreadable choices", async () => {
+    persistMicrophoneChoice({ deviceId: "built-in", voiceProcessing: false });
+    persistMicrophoneCheck({ deviceId: "usb-mic", voiceProcessing: true, passedAt: Date.now() });
+    await launch();
+    expect(api.getState()).toMatchObject({ microphoneDeviceId: "usb-mic", microphoneVoiceProcessing: true });
+    window.localStorage.setItem(MICROPHONE_CHOICE_STORAGE_KEY, "{broken");
+    expect(readMicrophoneChoice()).toBeNull();
+    expect(window.localStorage.getItem(MICROPHONE_CHOICE_STORAGE_KEY)).toBeNull();
   });
 });

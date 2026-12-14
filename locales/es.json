@@ -308,7 +308,7 @@
     "microphone_default_device": "Micrófono predeterminado del sistema",
     "microphone_device": "Micrófono",
     "microphone_test_distorted": "Has indicado chasquidos o distorsión. Ajusta el volumen de entrada, prueba otro micrófono o desactiva el procesamiento de voz y repite la prueba.",
-    "microphone_test_quiet": "El nivel de entrada es demasiado bajo. Aumenta el volumen del micrófono en los ajustes de sonido del sistema o acércate y repite la prueba.",
+    "microphone_test_quiet": "Tu micrófono suena demasiado bajo: apenas te oímos. Sube el control Nivel del micrófono o habla más cerca del micrófono y luego selecciona Probar de nuevo.",
     "microphone_test_clipping": "El nivel de entrada es demasiado alto y puede distorsionar. Reduce el volumen del micrófono en los ajustes de sonido del sistema o aléjate y repite la prueba.",
     "microphone_test_needs_review": "Escucha la muestra y confirma que el sonido sea claro. La prueba aún no está completa.",
     "microphone_test_finalizing": "Preparando la reproducción…",
@@ -521,7 +521,13 @@
       "ollama_model_missing": "Ollama todavía no tiene {model}. Descarga aquí el modelo recomendado o elige uno ya instalado.",
       "model_missing": "{app} no tiene el modelo {model}. Cárgalo en {app} y vuelve a intentarlo.",
       "unauthorized": "{app} no aceptó la clave de API. Revisa la clave y vuelve a intentarlo."
-    }
+    },
+    "microphone_test_quiet_settings": "Tu micrófono suena demasiado bajo: apenas te oímos. Sube el nivel de entrada en los ajustes de Sonido o habla más cerca del micrófono y luego selecciona Probar de nuevo.",
+    "microphone_input_volume": "Nivel del micrófono",
+    "microphone_input_volume_device": "Cambia el nivel de entrada de macOS de {device}. Nada más lo cambia.",
+    "microphone_open_sound_settings": "Abrir ajustes de Sonido",
+    "microphone_in_use": "En uso: {device}",
+    "microphone_pick_unavailable": "El micrófono elegido no está disponible. En uso en su lugar: {device}"
   },
   "setup": {
     "leave_brief_confirm": "Tus opciones de práctica en esta página aún no están guardadas. ¿Ir a la configuración del proveedor y descartarlas?",

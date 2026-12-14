@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
 import { preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
+import { SETTLE_MIN_MS } from "@/lib/setup/inputSettle";
 import { normalizeTakeMime } from "@/lib/state/draftStore";
 import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
 import { visibleDeadline } from "@/lib/setup/windowVisibility";
@@ -25,6 +26,8 @@ const AUDIO_GRAPH_RESUME_TIMEOUT_MS = 8_000;
 const FIRST_CHUNK_PROBE_MS = 4_000;
 const FIRST_CHUNK_GRACE_MS = 1_500;
 const CAPTURE_READY_TIMEOUT_MS = 10_000;
+/** Defensive bound: the settle wait must never run into the empty-capture retry. */
+const SETTLE_CAP_MARGIN_MS = 1_000;
 const INPUT_MUTED_TIMEOUT_MS = 6_000;
 const ENCODED_FRAME_SPAN_MS = 750;
 const RECENT_ENCODED_FRAME_MS = 1_500;
@@ -683,9 +686,19 @@ export const RecorderPanel = ({
       let latestEncodedAt = 0;
       let recorderStartedAt = 0;
       const fallbackWarmupMs = microphoneVoiceProcessing ? 4_000 : 1_500;
+      // VPIO adapts its gain for a second or two after audio starts to flow,
+      // which can begin after the encoder clock. With voice processing on, the
+      // cue waits for that much live input (bounded), so the saved take never
+      // starts on the ramp. Without VPIO there is no automatic gain to settle.
+      let liveSince = 0;
+      const inputSettledForCue = () => {
+        if (!microphoneVoiceProcessing || !liveSince) return true;
+        const now = Date.now();
+        return now - liveSince >= SETTLE_MIN_MS || now - recorderStartedAt >= CAPTURE_READY_TIMEOUT_MS - SETTLE_CAP_MARGIN_MS;
+      };
       const markCaptureReady = () => {
         if (captureReadyRef.current || requestIdRef.current !== requestId || recorderRef.current?.state !== "recording" ||
-          !hasEncodedData || track.muted || track.readyState === "ended") return;
+          !hasEncodedData || track.muted || track.readyState === "ended" || !inputSettledForCue()) return;
         // VPIO suppresses room noise, so a learner who waits for this cue may
         // have near-zero RMS. Require sustained, recent encoded output instead
         // of a speech-level meter reading.
@@ -777,6 +790,10 @@ export const RecorderPanel = ({
         }
         signal.current = monitor;
         const { rms, peak } = meter.read();
+        if (!captureReadyRef.current) {
+          if (!liveSince && rms > 0) liveSince = Date.now();
+          if (liveSince && Date.now() - recorderStartedAt >= fallbackWarmupMs) markCaptureReady();
+        }
         setLevels(previous => [...previous.slice(1), Math.min(1, rms * 5)]);
         const warning = monitor.update(rms, peak);
         setSignalWarning(warning ? translate(`speak.recording_${warning}_warning`) : "");
