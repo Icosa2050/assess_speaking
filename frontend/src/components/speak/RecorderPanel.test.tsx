@@ -15,7 +15,10 @@ beforeEach(() => {
     file, duration: (await capture.capturedAudioSeconds(file)) ?? postCueSeconds, hasSignal: true,
   }));
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => {
+  delete (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__;
+  vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks();
+});
 it("shows a finalized short take as ready in memory while retaining its warning", () => {
   render(<RecorderPanel {...props} onFileSelected={vi.fn()} previewUrl="blob:short-take"
     statusMessage="Too short to submit" statusTone="warning" />);
@@ -421,6 +424,63 @@ it("times out an unanswered microphone request and stops a late grant", async ()
   expect(close).toHaveBeenCalledOnce();
   await act(async () => grant({ getTracks: () => [{ stop }] } as unknown as MediaStream));
   expect(stop).toHaveBeenCalledOnce();
+});
+
+it("keeps the replacement deadline when an abandoned microphone request rejects", async () => {
+  vi.useFakeTimers();
+  const rejectRequests: Array<(reason: Error) => void> = [];
+  const getUserMedia = vi.fn(() => new Promise<MediaStream>((_, reject) => { rejectRequests.push(reject); }));
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined); });
+  vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
+  const onMode = vi.fn();
+  const status = vi.fn();
+  const panel = { ...props, onInputModeChange: onMode, onFileSelected: vi.fn(), onMicrophoneStatusChange: status };
+  const { rerender } = render(<RecorderPanel {...panel} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByTestId("speak.input_mode_upload"));
+  rerender(<RecorderPanel {...panel} inputMode="upload" />);
+  fireEvent.click(screen.getByTestId("speak.input_mode_record"));
+  rerender(<RecorderPanel {...panel} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+  await act(async () => rejectRequests[0](new DOMException("cancelled", "NotAllowedError")));
+  await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+  expect(status).toHaveBeenLastCalledWith("timeout");
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_permission_timeout");
+});
+
+it("keeps a pending recording request alive while covered and resumes on reveal", async () => {
+  vi.useFakeTimers();
+  let grant!: (stream: MediaStream) => void;
+  const { track } = microphoneWithTrack();
+  const getUserMedia = vi.fn(() => new Promise<MediaStream>(resolve => { grant = resolve; }));
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  liveMeter();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    start() { this.state = "recording"; }
+    stop() { this.state = "inactive"; }
+  });
+  const status = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onMicrophoneStatusChange={status} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => {
+    (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__ = true;
+    window.dispatchEvent(new Event("vostavo:occlusionchange"));
+  });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_window_covered");
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  expect(status).not.toHaveBeenCalledWith("timeout");
+  await act(async () => {
+    (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__ = false;
+    window.dispatchEvent(new Event("vostavo:occlusionchange"));
+    grant({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream);
+  });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+  expect(getUserMedia).toHaveBeenCalledOnce();
 });
 
 it("waits for the previous recording graph to close before reacquiring the mic", async () => {

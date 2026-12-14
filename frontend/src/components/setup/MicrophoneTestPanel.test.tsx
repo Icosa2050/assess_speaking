@@ -69,7 +69,10 @@ beforeEach(() => {
     }
   });
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => {
+  delete (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__;
+  vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();
+});
 
 it("requires a five-second sample, full playback and explicit confirmation, retaining readiness after navigation", async () => {
   const { store, unmount } = renderWithProviders(<Test />);
@@ -359,6 +362,28 @@ it("guides the learner while the permission prompt is pending and offers a retry
   expect(startLabel()).toBe("runtime_setup.microphone_test_retry"); expect(primaries()).toEqual(["microphone-test-start"]);
   amplitude = 0.04; click(); await tick(5100); confirm();
   expect(store.getState().microphoneSetupPassed).toBe(true);
+});
+
+it("pauses an unanswered mic test while the native window is covered, then continues on reveal", async () => {
+  let grant!: (stream: MediaStream) => void;
+  getUserMedia.mockImplementationOnce(() => new Promise<MediaStream>(resolve => { grant = resolve; }));
+  const { store } = renderWithProviders(<Test />);
+  click(); await tick(1_000);
+  await act(async () => {
+    (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__ = true;
+    window.dispatchEvent(new Event("vostavo:occlusionchange"));
+  });
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_covered");
+  expect(screen.getByTestId("microphone-test-help")).toHaveTextContent("runtime_setup.microphone_window_covered");
+  await tick(20_000);
+  expect(store.getState().microphoneStatus).toBe("unknown");
+  await act(async () => {
+    (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__ = false;
+    window.dispatchEvent(new Event("vostavo:occlusionchange"));
+    grant(stream as unknown as MediaStream);
+  });
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_warming");
+  expect(getUserMedia).toHaveBeenCalledOnce();
 });
 
 it("explains how to allow a blocked microphone", async () => {
