@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { CloudSettingsPanel } from "@/components/setup/CloudSettingsPanel";
+import { PrimaryTutorConnection } from "@/components/setup/PrimaryTutorConnection";
 import { LocalTutorAppHelp } from "@/components/setup/LocalTutorAppHelp";
 import { RuntimeConnectionForm } from "@/components/setup/RuntimeConnectionForm";
 import { ConnectionStatusPanel } from "@/components/setup/ConnectionStatusPanel";
@@ -24,6 +25,7 @@ import type {
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { defaultModelForProvider, describeConnectionError } from "@/lib/setup/localTutor";
+import { PRIMARY_TUTOR_ROUTE, TUTOR_CLOUD_MODELS } from "@/lib/setup/primaryTutorRoute";
 import {
   buildSetupReadinessRows,
   canEnterSpeak,
@@ -98,7 +100,7 @@ const buildDefaultDraft = (
   provider_choice: "openrouter",
   label: translate("runtime_setup.provider_options.openrouter.label"),
   model: defaultModelForProvider("openrouter"),
-  base_url: "https://openrouter.ai/api/v1",
+  base_url: PRIMARY_TUTOR_ROUTE.baseUrl,
   api_key: "",
   openrouter_http_referer: "",
   openrouter_app_title: "",
@@ -148,6 +150,8 @@ export const SetupRoute = () => {
   const returningToSpeak = navigation?.returnTo === "/speak";
   const returningToSettings = navigation?.returnTo === "/settings";
   const requestedConnectionId = returningToSettings ? navigation?.connectionId || "__new__" : null;
+  const [otherWaysOpen, setOtherWaysOpen] = useState(Boolean(hash) || returningToSettings);
+  useEffect(() => { if (hash || returningToSettings) setOtherWaysOpen(true); }, [hash, returningToSettings]);
   useEffect(() => {
     if (hash === "#runtime-setup-microphone" || hash === "#runtime-setup-cloud" || hash === "#runtime-setup-connection") {
       document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
@@ -157,7 +161,7 @@ export const SetupRoute = () => {
       model?.scrollIntoView?.({ block: "center" });
       model?.focus();
     }
-  }, [hash, location.key]);
+  }, [hash, location.key, otherWaysOpen]);
   const queryClient = useQueryClient();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const draft = useAppStore((state) => state.draft);
@@ -215,6 +219,8 @@ export const SetupRoute = () => {
       null
     );
   }, [runtimeSettings]);
+  const primaryConnected = activeConnection?.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice &&
+    TUTOR_CLOUD_MODELS.some((model) => model.id === activeConnection.model);
   const localTutorAsr = activeConnection?.model === "google/gemini-3.8-flash" ||
     activeConnection?.model === "anthropic/claude-sonnet-5.5";
   const whisperDownload = useWhisperModelDownload(selectedWhisperModel, {
@@ -544,48 +550,21 @@ export const SetupRoute = () => {
       }}
       {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.screen)}
     >
-      {returningToSpeak ? <StatusBanner title={translate(setupCanContinue ? "first_run.continue_to_speak_title" : "first_run.speak_return_title")} tone={setupCanContinue ? "success" : "warning"}>
-        {returnCheck ? translate("first_run.speak_return_body", { check: translate(returnCheck.titleKey) }) : translate("first_run.speak_return_ready_body")}
-        {setupCanContinue ? <Button onClick={() => navigate("/speak")}>{translate("first_run.return_to_speak")}</Button> : null}
-      </StatusBanner> : null}
-      <Card as="section" className={styles.path} data-testid="runtime_setup.local_path">
-        <p className={styles.eyebrow}>{translate(recommendedLocalPath ? "first_run.local_path_eyebrow" : "first_run.current_path_eyebrow")}</p>
-        <h2>{translate(recommendedLocalPath ? "first_run.local_path_title" : "first_run.current_path_title")}</h2>
-        <p>{translate(recommendedLocalPath ? "first_run.local_path_body" : "first_run.current_path_body")}</p>
-        {recommendedLocalPath ? <ol>
-          <li>{translate("first_run.prerequisite_mac")}</li>
-          <li>
-            {translate("first_run.prerequisite_download")}
-            <LocalTutorAppHelp translate={translate} canPull={canPullRecommendedModel} pullAddress={activeConnection?.base_url ?? ""}
-              connectionDraft={connectionDraft ?? initialDraft} onOllamaReady={handleOllamaReady} />
-          </li>
-          <li>{translate("first_run.prerequisite_microphone")}</li>
-        </ol> : null}
-        {!recommendedLocalPath && canPullRecommendedModel ? (
-          <LocalTutorAppHelp translate={translate} canPull pullAddress={activeConnection?.base_url ?? ""}
-            connectionDraft={connectionDraft ?? initialDraft} onOllamaReady={handleOllamaReady} />
-        ) : null}
-        <div className={styles.pathActions}>
-          <Button variant="primary" onClick={() => void handleInvalidateRuntime()}>
-            {translate("first_run.check_again")}
-          </Button>
-          {setupCanContinue ? <Button onClick={() => navigate("/session-setup")}>{translate("first_run.choose_task")}</Button> : null}
-        </div>
-        <p role="status" className={styles.checkStatus}>
-          {translate(setupReady ? "first_run.checks_ready" : setupCanContinue ? "first_run.continue_to_speak_body" : requiredRows.some((row) => isBlockingSetupReadinessRow(row) && row.status === "loading") ? "first_run.checks_loading" : "first_run.checks_next")}
-        </p>
-      </Card>
-
-      <SetupReadinessPanel
-        rows={readinessRows}
-        translate={translate}
-        onAction={handleSetupReadinessAction}
-      />
-
-      <FirstRunPreview locale={locale} />
-
-      <MicrophoneTestPanel test={microphoneTest} translate={translate} />
-
+      {!returningToSettings ? <Card as="section" className={styles.primaryPath} data-testid="primary_setup.path">
+        <p className={styles.eyebrow}>{translate("primary_setup.language_note")}</p>
+        <h2>{translate("primary_setup.title")}</h2>
+        <p>{translate("primary_setup.body")}</p>
+        {primaryConnected ? <Button size="large" variant="primary" onClick={() => navigate("/session-setup")}
+          data-testid="primary_setup.choose_practice">{translate("primary_setup.choose_practice")}</Button>
+          : <PrimaryTutorConnection locale={locale} connections={runtimeSettings?.connections ?? []}
+              onConnected={(id) => { setActiveConnectionId(id); setSetupComplete(false); }} />}
+        {whisperDownload.isBusy || whisperDownloadView.phase === "failed" ? <div className={styles.primaryDownload}>
+          <p role="status">{whisperStatusMessage}</p>
+          <WhisperDownloadProgress view={whisperDownloadView} translate={translate} locale={locale} />
+        </div> : null}
+      </Card> : null}
+      <details className={styles.otherWays} open={otherWaysOpen} onToggle={(event) => setOtherWaysOpen(event.currentTarget.open)}>
+        <summary>{translate("primary_setup.other_ways")}</summary>
       <div id="runtime-setup-cloud">
         <Disclosure title={translate("first_run.other_routes")} open={cloudDisclosureOpen} onToggle={(event) => {
           setCloudOptionsOpen(event.currentTarget.open);
@@ -600,59 +579,6 @@ export const SetupRoute = () => {
           {(cloudDisclosureOpen || cloudPanelOpened) ? <CloudSettingsPanel locale={locale} connections={runtimeSettings?.connections ?? []}/> : null}
         </Disclosure>
       </div>
-
-      {!cloudAsr && <section
-        id="runtime-setup-whisper"
-        style={cardStyle}
-      >
-        <h2
-          style={{
-            margin: 0,
-            fontSize: "1.2rem",
-            color: "var(--color-text)",
-          }}
-        >
-          {translate("runtime_setup.section_whisper")}
-        </h2>
-        <p style={{ margin: 0, lineHeight: 1.6, color: "var(--color-text-muted)" }}>
-          {translate("runtime_setup.whisper_guidance")}
-        </p>
-        <p style={{ margin: 0 }}>{translate("runtime_setup.whisper_model")}: {LOCAL_WHISPER_MODEL}</p>
-        <p
-          role={whisperDownloadView.phase === "failed" ? "alert" : undefined}
-          style={{
-            margin: 0,
-            lineHeight: 1.55,
-            color:
-              whisperDownloadView.phase === "failed"
-                ? "var(--color-error)"
-                : whisperStatusQuery.data?.cached && !whisperDownload.isBusy
-                  ? "var(--color-success)"
-                  : "var(--color-warning)",
-          }}
-          {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.whisperStatus, {
-            cached: Boolean(whisperStatusQuery.data?.cached) && !whisperDownload.isBusy,
-            model: selectedWhisperModel,
-          })}
-        >
-          {whisperStatusMessage}
-        </p>
-        <WhisperDiskSpace status={whisperStatusQuery.data} translate={translate} locale={locale} />
-        <WhisperDownloadProgress view={whisperDownloadView} translate={translate} locale={locale} />
-        <button
-          type="button"
-          disabled={isBusy || whisperDownload.isBusy || Boolean(whisperStatusQuery.data?.cached)}
-          onClick={() => {
-            void whisperDownload.start();
-          }}
-          style={{ ...actionButtonStyle, width: "fit-content" }}
-          {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.downloadModel)}
-        >
-          {whisperDownloadView.phase === "failed"
-            ? translate("runtime_setup.whisper_download_retry")
-            : translate("runtime_setup.download_model")}
-        </button>
-      </section>}
 
       <div id="runtime-setup-connection">
         {returningToSettings ? <h2 id="runtime-setup-connection-heading" tabIndex={-1}>{translate(editingConnection ? "settings.edit_provider" : "settings.setup_provider")}</h2> : null}
@@ -738,6 +664,101 @@ export const SetupRoute = () => {
           runtime={runtime}
         />
       </details>
+      </details>
+      {returningToSpeak ? <StatusBanner title={translate(setupCanContinue ? "first_run.continue_to_speak_title" : "first_run.speak_return_title")} tone={setupCanContinue ? "success" : "warning"}>
+        {returnCheck ? translate("first_run.speak_return_body", { check: translate(returnCheck.titleKey) }) : translate("first_run.speak_return_ready_body")}
+        {setupCanContinue ? <Button onClick={() => navigate("/speak")}>{translate("first_run.return_to_speak")}</Button> : null}
+      </StatusBanner> : null}
+      <Card as="section" className={styles.path} data-testid="runtime_setup.local_path">
+        <p className={styles.eyebrow}>{translate(recommendedLocalPath ? "first_run.local_path_eyebrow" : "first_run.current_path_eyebrow")}</p>
+        <h2>{translate(recommendedLocalPath ? "first_run.local_path_title" : "first_run.current_path_title")}</h2>
+        <p>{translate(recommendedLocalPath ? "first_run.local_path_body" : "first_run.current_path_body")}</p>
+        {recommendedLocalPath ? <ol>
+          <li>{translate("first_run.prerequisite_mac")}</li>
+          <li>
+            {translate("first_run.prerequisite_download")}
+            <LocalTutorAppHelp translate={translate} canPull={canPullRecommendedModel} pullAddress={activeConnection?.base_url ?? ""}
+              connectionDraft={connectionDraft ?? initialDraft} onOllamaReady={handleOllamaReady} />
+          </li>
+          <li>{translate("first_run.prerequisite_microphone")}</li>
+        </ol> : null}
+        {!recommendedLocalPath && canPullRecommendedModel ? (
+          <LocalTutorAppHelp translate={translate} canPull pullAddress={activeConnection?.base_url ?? ""}
+            connectionDraft={connectionDraft ?? initialDraft} onOllamaReady={handleOllamaReady} />
+        ) : null}
+        <div className={styles.pathActions}>
+          <Button variant="primary" onClick={() => void handleInvalidateRuntime()}>
+            {translate("first_run.check_again")}
+          </Button>
+          {setupCanContinue ? <Button onClick={() => navigate("/session-setup")}>{translate("first_run.choose_task")}</Button> : null}
+        </div>
+        <p role="status" className={styles.checkStatus}>
+          {translate(setupReady ? "first_run.checks_ready" : setupCanContinue ? "first_run.continue_to_speak_body" : requiredRows.some((row) => isBlockingSetupReadinessRow(row) && row.status === "loading") ? "first_run.checks_loading" : "first_run.checks_next")}
+        </p>
+      </Card>
+
+      <SetupReadinessPanel
+        rows={readinessRows}
+        translate={translate}
+        onAction={handleSetupReadinessAction}
+      />
+
+      <FirstRunPreview locale={locale} />
+
+      <MicrophoneTestPanel test={microphoneTest} translate={translate} />
+
+      {!cloudAsr && <section
+        id="runtime-setup-whisper"
+        style={cardStyle}
+      >
+        <h2
+          style={{
+            margin: 0,
+            fontSize: "1.2rem",
+            color: "var(--color-text)",
+          }}
+        >
+          {translate("runtime_setup.section_whisper")}
+        </h2>
+        <p style={{ margin: 0, lineHeight: 1.6, color: "var(--color-text-muted)" }}>
+          {translate("runtime_setup.whisper_guidance")}
+        </p>
+        <p style={{ margin: 0 }}>{translate("runtime_setup.whisper_model")}: {LOCAL_WHISPER_MODEL}</p>
+        <p
+          role={whisperDownloadView.phase === "failed" ? "alert" : undefined}
+          style={{
+            margin: 0,
+            lineHeight: 1.55,
+            color:
+              whisperDownloadView.phase === "failed"
+                ? "var(--color-error)"
+                : whisperStatusQuery.data?.cached && !whisperDownload.isBusy
+                  ? "var(--color-success)"
+                  : "var(--color-warning)",
+          }}
+          {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.whisperStatus, {
+            cached: Boolean(whisperStatusQuery.data?.cached) && !whisperDownload.isBusy,
+            model: selectedWhisperModel,
+          })}
+        >
+          {whisperStatusMessage}
+        </p>
+        <WhisperDiskSpace status={whisperStatusQuery.data} translate={translate} locale={locale} />
+        <button
+          type="button"
+          disabled={isBusy || whisperDownload.isBusy || Boolean(whisperStatusQuery.data?.cached)}
+          onClick={() => {
+            void whisperDownload.start();
+          }}
+          style={{ ...actionButtonStyle, width: "fit-content" }}
+          {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.downloadModel)}
+        >
+          {whisperDownloadView.phase === "failed"
+            ? translate("runtime_setup.whisper_download_retry")
+            : translate("runtime_setup.download_model")}
+        </button>
+      </section>}
+
     </div>
   );
 };

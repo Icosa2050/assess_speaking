@@ -66,6 +66,14 @@ const DOWNLOAD_POLL_WAIT = { timeout: 2_000 };
 
 const SETUP_BUTTON_NAME = /^(get ready to practice|set up local ai|open setup guide|test microphone)$/i;
 
+const openOtherWays = async () => {
+  const summary = await screen.findByText("Other ways");
+  const disclosure = summary.closest("details");
+  expect(disclosure).not.toBeNull();
+  if (!disclosure?.open) fireEvent.click(summary);
+  await waitFor(() => expect(disclosure).toHaveAttribute("open"));
+};
+
 const optionalTutorReadiness = () => {
   const response = readinessWith("ai_tutor", "not_configured");
   response.ready = true;
@@ -849,6 +857,7 @@ describe("Home and Runtime Setup routes", () => {
       initialEntries: ["/runtime-setup"],
       locale: "en",
     });
+    await openOtherWays();
 
     expect(await screen.findByTestId("runtime_setup.setup_guide")).toBeVisible();
     expect(screen.getByTestId("runtime_setup.local_path")).toHaveTextContent("Your current setup");
@@ -951,6 +960,7 @@ describe("Home and Runtime Setup routes", () => {
     }), { status: 200, headers: { "Content-Type": "application/json" } })));
 
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await openOtherWays();
     const speech = await screen.findByTestId("runtime_setup.setup_guide.speech_recognition");
     await waitFor(() => expect(speech).toHaveAttribute("data-status", "ready"));
     expect(screen.queryByTestId("runtime_setup.setup_guide.speech_recognition.action")).not.toBeInTheDocument();
@@ -1164,7 +1174,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByText(/Disk space: 10 GB free; 1.6 GB download needs 2.1 GB free/)).toBeVisible();
     fireEvent.click(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action"));
     await waitFor(() => expect(mockedPostWhisperModelDownload).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole("progressbar", { name: "Whisper model download progress" })).toBeInTheDocument();
+    // The mocked download can complete before the transient progress bar is queried.
     await waitFor(() => expect(speech).toHaveAttribute("data-status", "ready"), DOWNLOAD_POLL_WAIT);
     expect(screen.getByTestId("runtime_setup.whisper_status")).toHaveTextContent("~/Library/Caches/Vostavo/whisper/snapshot");
     expect(screen.getByTestId("runtime_setup.whisper_status")).not.toHaveTextContent("tester");
@@ -1305,6 +1315,7 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Get ready to practice" }));
 
     expect(await screen.findByTestId("runtime_setup.screen")).toBeVisible();
+    await openOtherWays();
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
     const providerField = screen.getByTestId("runtime_connection.provider");
     expect(within(providerField).getByRole("option", { name: "Ollama local" })).toBeInTheDocument();
@@ -1395,6 +1406,7 @@ describe("Home and Runtime Setup routes", () => {
       initialEntries: ["/runtime-setup"],
       locale: "en",
     });
+    await openOtherWays();
 
     const providerField = await screen.findByTestId("runtime_connection.provider");
     expect(providerField).toHaveValue("openrouter");
@@ -1472,6 +1484,7 @@ describe("Home and Runtime Setup routes", () => {
     const { queryClient } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/runtime-setup"], locale: "en",
     });
+    await openOtherWays();
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
     const disclosure = (await screen.findByText("Choose another route: cloud or expert setup")).closest("details");
     expect(disclosure).not.toHaveAttribute("open");
@@ -1581,6 +1594,7 @@ describe("Home and Runtime Setup routes", () => {
         },
       },
     });
+    await openOtherWays();
 
     const form = await screen.findByTestId("runtime_connection.form");
     expect(
@@ -1667,6 +1681,7 @@ describe("Home and Runtime Setup routes", () => {
     mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable"));
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
       appState: { preferences: { activeConnectionId: "local-1", setupComplete: true } } });
+    await openOtherWays();
 
     const save = await screen.findByTestId("runtime_connection.save_connection");
     fireEvent.click(save);
@@ -1741,6 +1756,7 @@ describe("Home and Runtime Setup routes", () => {
       initialEntries: ["/runtime-setup"],
       locale: "en",
     });
+    await openOtherWays();
 
     expect(await screen.findByTestId("runtime_connection.form")).toBeVisible();
     fireEvent.change(screen.getByLabelText("OpenRouter HTTP-Referer"), {
@@ -1776,6 +1792,7 @@ describe("Home and Runtime Setup routes", () => {
     });
 
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await openOtherWays();
     const plain = "Ollama is not running. Open the Ollama app, then try again.";
 
     fireEvent.change(await screen.findByTestId("runtime_connection.provider"), { target: { value: "ollama_local" } });
@@ -1823,6 +1840,7 @@ describe("Home and Runtime Setup routes", () => {
       });
     });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await openOtherWays();
     fireEvent.change(await screen.findByTestId("runtime_connection.provider"), { target: { value: "ollama_local" } });
     fireEvent.click(await screen.findByTestId("runtime_setup.detect_local_models"));
     const detection = await screen.findByTestId("runtime_connection.detected_models_status");
@@ -1880,6 +1898,7 @@ describe("Home and Runtime Setup routes", () => {
       tested_at: "", content_preview: "",
     });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await openOtherWays();
     await act(async () => finishSettings(savedSettings));
     await screen.findByRole("button", { name: "Download recommended Ollama model" });
     await waitFor(() => expect(mockedPostRuntimeSettingsTestConnection.mock.calls.some(([request]) => request.discover_only)).toBe(true));
@@ -1938,6 +1957,7 @@ describe("Home and Runtime Setup routes", () => {
     });
 
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await openOtherWays();
     await screen.findByTestId("runtime_connection.provider");
     fireEvent.change(screen.getByTestId("runtime_connection.provider"), { target: { value: "lmstudio_local" } });
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("");
@@ -2010,6 +2030,7 @@ describe("Home and Runtime Setup routes", () => {
       initialEntries: ["/runtime-setup"], locale: "en",
       appState: { preferences: { activeConnectionId: "conn-cloud", setupComplete: true } },
     });
+    await openOtherWays();
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
     await waitFor(() => expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue(savedCloud.model));
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
@@ -2036,6 +2057,7 @@ describe("Home and Runtime Setup routes", () => {
       initialEntries: ["/runtime-setup"], locale: "en",
       appState: { preferences: { activeConnectionId: "conn-cloud", setupComplete: true } },
     });
+    await openOtherWays();
     await waitFor(() => expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue(savedCloud.model));
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));

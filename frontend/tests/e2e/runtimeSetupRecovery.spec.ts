@@ -29,6 +29,7 @@ test("Ollama discovery preserves the user's URL and selects a discovered model",
       discovered_models: ["fixture-model"], content_preview: "", tested_at: "2026-10-03T00:00:00Z" } });
   });
   await page.goto("/runtime-setup");
+  await page.getByText("Other ways", { exact: true }).click();
   await page.getByTestId("runtime_connection.provider").selectOption("ollama_local");
   await page.getByTestId("runtime_connection.base_url").fill("http://localhost:11434/");
   await page.getByTestId("runtime_setup.detect_local_models").click();
@@ -55,6 +56,7 @@ test("typing an Ollama Base URL sends one discovery for the settled address", as
       tested_at: "2026-10-03T00:00:00Z" } });
   });
   await page.goto("/runtime-setup");
+  await page.getByText("Other ways", { exact: true }).click();
   await page.getByTestId("runtime_connection.provider").selectOption("ollama_local");
   await expect(page.getByText("Ollama is running.")).toBeVisible();
   probedUrls.length = 0;
@@ -94,6 +96,7 @@ test("LM Studio failure keeps the form editable and a corrected retry succeeds",
     }
   });
   await page.goto("/runtime-setup");
+  await page.getByText("Other ways", { exact: true }).click();
   await page.getByTestId("runtime_connection.provider").selectOption("lmstudio_local");
   await page.getByTestId("runtime_connection.base_url").fill("http://localhost:1234/v1");
   await page.getByTestId("runtime_connection.model").fill("missing-model");

@@ -19,6 +19,20 @@
     "settings": "Paramètres",
     "reload_page": "Rechargez cette page pour continuer"
   },
+  "primary_setup": {
+    "title": "Préparez votre premier exercice",
+    "body": "Connectez-vous pour recevoir des commentaires, puis choisissez l’anglais ou l’italien et parlez ou importez un enregistrement. Avec la transcription locale, l’audio reste sur ce Mac.",
+    "connect": "Connecter OpenRouter",
+    "connected": "OpenRouter est connecté. Vous pouvez choisir votre exercice.",
+    "waiting": "Terminez la connexion dans votre navigateur. Cela peut prendre un moment.",
+    "open_browser": "Ouvrir la connexion dans le navigateur",
+    "cancel": "Annuler la connexion",
+    "login_failed": "La connexion n’a pas abouti. Réessayez.",
+    "login_missing": "La connexion a réussi, mais le nouveau compte est introuvable. Vérifiez Autres possibilités.",
+    "other_ways": "Autres possibilités",
+    "language_note": "Langue de l’application : français. Choisissez la langue de l’exercice à l’étape suivante.",
+    "choose_practice": "Choisir l’exercice"
+  },
   "tutor": {
     "setup_intro": "Le Tuteur cloud utilise le modèle OpenRouter choisi après votre accord pour partager la transcription. Choisissez Ollama local pour des corrections hors ligne sans règles rédigées par le modèle.",
     "consent_title": "Tuteur cloud : confirmer le partage",

@@ -4,6 +4,7 @@ import { ChatGPTConnection } from "./ChatGPTConnection";
 import type { ConnectionSecretState, RuntimeConnectionDraft } from "@/lib/api/types";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { defaultModelForProvider, RECOMMENDED_LOCAL_TUTOR_MODEL } from "@/lib/setup/localTutor";
+import { TUTOR_CLOUD_MODELS } from "@/lib/setup/primaryTutorRoute";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
 type RuntimeConnectionFormState =
@@ -47,11 +48,6 @@ const GROQ_FEEDBACK_MODELS = [
   { id: "openai/gpt-oss-120b", label: "GPT-OSS 120B", hint: "recommended" },
   { id: "openai/gpt-oss-20b", label: "GPT-OSS 20B", hint: "fast" },
   { id: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B", hint: "preview" },
-] as const;
-
-const TUTOR_CLOUD_MODELS = [
-  { id: "google/gemini-3.8-flash", label: "Tutor · Gemini 3.8 Flash (about 1¢/session)" },
-  { id: "anthropic/claude-sonnet-5.5", label: "Tutor · Claude Sonnet 5.5 (about 3¢/session)" },
 ] as const;
 
 const DEFAULT_OPENROUTER_HTTP_REFERER = "http://localhost:8503";

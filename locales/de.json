@@ -19,6 +19,20 @@
     "settings": "Einstellungen",
     "reload_page": "Seite neu laden und fortfahren"
   },
+  "primary_setup": {
+    "title": "Bereit für deine erste Übung",
+    "body": "Verbinde dich für Feedback. Danach wählst du Englisch oder Italienisch und sprichst oder lädst eine Aufnahme hoch. Bei lokaler Spracherkennung bleibt das Audio auf diesem Mac.",
+    "connect": "Mit OpenRouter verbinden",
+    "connected": "OpenRouter ist verbunden. Du kannst deine Übung wählen.",
+    "waiting": "Schließe die Anmeldung im Browser ab. Das kann einen Moment dauern.",
+    "open_browser": "Anmeldung im Browser öffnen",
+    "cancel": "Anmeldung abbrechen",
+    "login_failed": "Die Anmeldung wurde nicht abgeschlossen. Versuche es erneut.",
+    "login_missing": "Die Anmeldung war erfolgreich, aber die neue Verbindung wurde nicht gefunden. Prüfe Andere Wege.",
+    "other_ways": "Andere Wege",
+    "language_note": "App-Sprache: Deutsch. Die Übungssprache wählst du im nächsten Schritt.",
+    "choose_practice": "Übung wählen"
+  },
   "tutor": {
     "setup_intro": "Der Cloud-Tutor verwendet nach deiner Einwilligung das gewählte OpenRouter-Modell für dein Transkript. Wähle Ollama lokal für Offline-Korrekturen ohne modellgeschriebene Regeln.",
     "consent_title": "Cloud-Tutor: Weitergabe bestätigen",

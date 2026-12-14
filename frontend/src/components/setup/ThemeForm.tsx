@@ -472,6 +472,8 @@ export const ThemeForm = ({
       {setupStep === "practice" ? (
         <Button
           variant="primary"
+          size="large"
+          style={{ position: "sticky", bottom: "1rem", zIndex: 2, boxShadow: "0 4px 18px var(--color-shadow-ambient)" }}
           onClick={onSubmit}
           {...semanticAttributes("setup.continue")}
         >

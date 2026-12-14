@@ -31,6 +31,15 @@ const controlStyle = {
   font: "inherit",
 } as const;
 
+const readyActionStyle = {
+  position: "fixed",
+  right: "max(1rem, calc((100vw - 1200px) / 2))",
+  bottom: "1rem",
+  zIndex: 10,
+  minHeight: "56px",
+  boxShadow: "0 6px 24px var(--color-shadow-ambient)",
+} as const;
+
 export const AssessmentStatusPanel = ({
   canCancel,
   contextDisabled,
@@ -268,6 +277,7 @@ export const AssessmentStatusPanel = ({
         type="button"
         onClick={onSubmit}
         disabled={submitDisabled}
+        style={submitDisabled ? undefined : readyActionStyle}
         aria-describedby={submitDisabledHelp ? "speak-submit-help" : submitDisabled ? submitDescribedBy : undefined}
         variant="primary"
         data-testid="speak.submit"
@@ -287,6 +297,7 @@ export const AssessmentStatusPanel = ({
         </Button>
       ) : null}
       {canRetry && <Button type="button" variant="primary" disabled={retryDisabled} onClick={onRetry}
+        style={retryDisabled ? undefined : readyActionStyle}
         data-testid="speak.retry_assessment" data-semantic-id="speak.retry_assessment">
         {translate("speak.wait_retry")}
       </Button>}

@@ -19,6 +19,20 @@
     "settings": "Settings",
     "reload_page": "Reload this page to continue"
   },
+  "primary_setup": {
+    "title": "Get ready for your first practice",
+    "body": "Connect for feedback, then choose English or Italian and speak or upload a recording. Your audio stays on this Mac when local speech recognition is selected.",
+    "connect": "Connect with OpenRouter",
+    "connected": "OpenRouter is connected. You can choose your practice.",
+    "waiting": "Finish signing in in your browser. This may take a moment.",
+    "open_browser": "Open sign-in in your browser",
+    "cancel": "Cancel sign-in",
+    "login_failed": "Sign-in did not finish. Try connecting again.",
+    "login_missing": "Sign-in finished, but the new connection could not be found. Open Other ways to check it.",
+    "other_ways": "Other ways",
+    "language_note": "App language: English. Practice language is chosen next.",
+    "choose_practice": "Choose your practice"
+  },
   "tutor": {
     "setup_intro": "Cloud Tutor uses your selected OpenRouter model after you consent to share the transcript. Choose Ollama local for offline corrections without model-written rules.",
     "consent_title": "Cloud Tutor: confirm sharing",

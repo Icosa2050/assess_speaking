@@ -19,6 +19,20 @@
     "settings": "Ajustes",
     "reload_page": "Recarga esta página para continuar"
   },
+  "primary_setup": {
+    "title": "Prepara tu primera práctica",
+    "body": "Conéctate para recibir comentarios. Después elige inglés o italiano y habla o sube una grabación. Con reconocimiento local, el audio permanece en este Mac.",
+    "connect": "Conectar OpenRouter",
+    "connected": "OpenRouter está conectado. Puedes elegir tu práctica.",
+    "waiting": "Termina el inicio de sesión en el navegador. Puede tardar un momento.",
+    "open_browser": "Abrir el inicio de sesión en el navegador",
+    "cancel": "Cancelar inicio de sesión",
+    "login_failed": "No se completó el inicio de sesión. Inténtalo de nuevo.",
+    "login_missing": "Se inició sesión, pero no se encontró la conexión nueva. Consulta Otras formas.",
+    "other_ways": "Otras formas",
+    "language_note": "Idioma de la aplicación: español. Elige el idioma de práctica en el siguiente paso.",
+    "choose_practice": "Elegir práctica"
+  },
   "tutor": {
     "setup_intro": "El Tutor en la nube usa el modelo OpenRouter elegido tras tu consentimiento para compartir la transcripción. Elige Ollama local para correcciones sin conexión y sin reglas escritas por el modelo.",
     "consent_title": "Tutor en la nube: confirma el envío",
