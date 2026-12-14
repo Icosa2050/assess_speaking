@@ -298,10 +298,12 @@ export const useMicrophoneTest = () => {
       volume => { if (mounted.current && request === volumeRequest.current) setInputVolume(volume ?? null); },
       () => { if (mounted.current && request === volumeRequest.current) setInputVolume(null); },
     );
-  }, [bridge, selectedLabel, status]);
+  }, [bridge, selectedLabel]);
   const changeInputVolume = (volume: number) => {
     const write = bridge.setMicrophoneInputVolume;
     if (!write || selectedLabel === undefined || !inputVolume || !Number.isFinite(volume)) return;
+    // A new level makes any sample or pass stale: the learner must test again.
+    stop();
     const request = ++volumeRequest.current;
     setInputVolume({ ...inputVolume, volume });
     void write(selectedLabel, Math.min(1, Math.max(0, volume))).then(

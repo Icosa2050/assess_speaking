@@ -336,9 +336,12 @@ test("WebKit explains a too-quiet sample and offers the level slider, Sound sett
   await expect(page.locator("#microphone-input-level")).toBeVisible();
   const calls = () => page.evaluate(() => (window as Window & { levelCalls?: { read: unknown[]; write: unknown[][]; open: number } }).levelCalls!);
   expect((await calls()).write).toEqual([]);
+  await page.getByTestId("microphone-open-sound-settings").click();
+  expect((await calls()).open).toBe(1);
   await slider.fill("70");
   await expect(page.getByTestId("microphone-input-volume-value")).toHaveText("70%");
   expect((await calls()).write).toEqual([[null, 0.7]]);
-  await page.getByTestId("microphone-open-sound-settings").click();
-  expect((await calls()).open).toBe(1);
+  // The quiet sample belonged to the old level and is discarded.
+  await expect(page.getByTestId("microphone-test-playback")).toHaveCount(0);
+  await expect(status).not.toContainText("too quiet");
 });

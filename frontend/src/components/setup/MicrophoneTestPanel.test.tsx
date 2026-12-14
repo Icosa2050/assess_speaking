@@ -530,12 +530,43 @@ it("shows the selected input's macOS level and changes it only on the learner's 
   // Too quiet is actionable: the slider, Sound settings as a fallback, and Test again.
   expect(screen.getByTestId("microphone-open-sound-settings")).toBeInTheDocument();
   expect(startLabel()).toBe("runtime_setup.microphone_test_again");
+  fireEvent.click(screen.getByTestId("microphone-open-sound-settings"));
+  expect(open).toHaveBeenCalledOnce();
   fireEvent.change(screen.getByTestId("microphone-input-volume"), { target: { value: "70" } });
   await tick(0);
   expect(write).toHaveBeenCalledExactlyOnceWith(null, 0.7);
   expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("70");
-  fireEvent.click(screen.getByTestId("microphone-open-sound-settings"));
-  expect(open).toHaveBeenCalledOnce();
+  // The quiet result belonged to the old level; a new sample is needed.
+  expect(statusText()).toBe("runtime_setup.microphone_test_unknown");
+});
+
+it("invalidates a passed check and its sample when the learner changes the level", async () => {
+  const write = vi.fn(async (_label: string | null, volume: number) => ({ volume, device: "MacBook Pro Microphone" }));
+  desktop({ microphoneInputVolume: vi.fn(async () => ({ volume: 0.5, device: "MacBook Pro Microphone" })), setMicrophoneInputVolume: write });
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<Test />); await tick(0);
+  click(); await tick(5_100 + SETTLE); confirm();
+  expect(store.getState().microphoneSetupPassed).toBe(true);
+  fireEvent.change(screen.getByTestId("microphone-input-volume"), { target: { value: "10" } });
+  await tick(0);
+  expect(write).toHaveBeenCalledExactlyOnceWith(null, 0.1);
+  expect(store.getState()).toMatchObject({ microphoneSetupPassed: false, microphoneStatus: "unknown" });
+  expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("10");
+});
+
+it("cancels a running sample when the level changes mid-test", async () => {
+  desktop({ microphoneInputVolume: vi.fn(async () => ({ volume: 0.5, device: "Mic" })),
+    setMicrophoneInputVolume: vi.fn(async (_label: string | null, volume: number) => ({ volume, device: "Mic" })) });
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<Test />); await tick(0);
+  click(); await tick(SETTLE + 1_000);
+  expect(screen.getByTestId("microphone-test-countdown")).toBeInTheDocument();
+  fireEvent.change(screen.getByTestId("microphone-input-volume"), { target: { value: "80" } });
+  await tick(6_000);
+  expect(track.stop).toHaveBeenCalledOnce();
+  expect(store.getState().microphoneStatus).toBe("unknown");
+  expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
 });
 
 it("asks for the level of a picked input by its name", async () => {
