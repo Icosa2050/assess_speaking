@@ -241,7 +241,7 @@ def test_openrouter_generation_uses_strict_schema_and_required_parameter_routing
     payload = post.call_args.args[1]
     assert payload["response_format"]["type"] == "json_schema"
     assert payload["response_format"]["json_schema"]["strict"] is True
-    assert payload["provider"] == {"require_parameters": True}
+    assert payload["provider"] == {"require_parameters": True, "zdr": True, "data_collection": "deny"}
 
 
 def test_strict_generation_cannot_silently_downgrade_schema():
