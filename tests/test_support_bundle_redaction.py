@@ -30,8 +30,8 @@ def test_all_default_diagnostics_and_nested_text_are_redacted_and_media_is_opt_i
 
 def test_microphone_capture_diagnostics_keep_only_bounded_non_identifying_facts(tmp_path):
     config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path/'cache', port=8765)
-    capture = {'decodedSeconds': 3.2, 'pcmSeconds': 5.0, 'wallSeconds': 5.0,
-               'blobBytes': 12345, 'mimeType': 'audio/webm', 'chunkCount': 6,
+    capture = {'decodedSeconds': None, 'pcmSeconds': 5.0, 'wallSeconds': 5.0,
+               'blobBytes': 12345, 'mimeType': 'audio/mp4;codecs="mp4a.40.2"', 'chunkCount': 6,
                'sampleRate': 48000, 'channelCount': 2, 'outcome': 'pcm',
                'deviceId': 'private-device', 'label': 'private-owner-mic', 'audio': 'private-audio'}
     created = create_support_bundle(config, SupportBundleCreateRequest(client_snapshot={'microphone_captures': [capture]}))

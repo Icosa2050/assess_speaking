@@ -214,10 +214,12 @@ def _safe_client_snapshot(value: Any) -> dict[str, Any]:
                                  ("blobBytes", 16 * 1024 * 1024), ("chunkCount", 1000),
                                  ("sampleRate", 384000), ("channelCount", 32)):
                 number = capture.get(key)
+                if key in ("decodedSeconds", "pcmSeconds") and number is None:
+                    item[key] = None
                 if isinstance(number, (int, float)) and not isinstance(number, bool) and math.isfinite(number) and 0 <= number <= maximum:
                     item[key] = number
             mime = capture.get("mimeType")
-            if mime in ("audio/webm", "audio/webm;codecs=opus", "audio/mp4", "audio/ogg", "audio/wav"):
+            if isinstance(mime, str) and len(mime) <= 80 and re.fullmatch(r'audio/(?:webm|mp4|ogg|wav)(?:;codecs="?[A-Za-z0-9._-]+"?)?', mime):
                 item["mimeType"] = mime
             safe_captures.append(item)
         safe["microphone_captures"] = safe_captures

@@ -1,7 +1,7 @@
 /** Fixed-shape, non-identifying capture facts retained only for this app run. */
 export interface MicrophoneCaptureDiagnostic {
-  decodedSeconds?: number;
-  pcmSeconds?: number;
+  decodedSeconds: number | null;
+  pcmSeconds: number | null;
   wallSeconds: number;
   blobBytes: number;
   mimeType: string;

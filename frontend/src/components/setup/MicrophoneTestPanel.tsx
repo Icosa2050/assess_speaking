@@ -244,7 +244,7 @@ export const useMicrophoneTest = () => {
         const settings = track.getSettings?.();
         let decodedSeconds: number | undefined;
         let outcome: "encoded" | "pcm" | "short" | "error" = "error";
-        const diagnostic = () => rememberMicrophoneCapture({ decodedSeconds, pcmSeconds: pcmSample?.seconds, wallSeconds,
+        const diagnostic = () => rememberMicrophoneCapture({ decodedSeconds: decodedSeconds ?? null, pcmSeconds: pcmSample?.seconds ?? null, wallSeconds,
           blobBytes: blob.size, mimeType: blob.type, chunkCount: chunks.length,
           sampleRate: settings?.sampleRate, channelCount: settings?.channelCount, outcome });
         // Play and judge only the settled five seconds, never the warm-up and gain
