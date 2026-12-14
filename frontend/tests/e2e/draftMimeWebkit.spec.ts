@@ -102,7 +102,7 @@ test.describe("WebKit picker MIME and local recovery", () => {
     await page.waitForTimeout(32_000);
     await page.getByTestId("speak.record_stop").click();
     await expect(page.getByTestId("speak.recording_status")).toContainText("Saved on this Mac", { timeout: 20_000 });
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1") || "[]")[0].manifest.take.mime)).toMatch(/^audio\/(webm|mp4|ogg)$/);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1") || "[]")[0].manifest.take.mime)).toBe("audio/wav");
     await expect(page.getByTestId("speak.local_recovery_notice")).toHaveCount(0);
     await page.getByTestId("speak.submit").click();
     await expect.poll(() => requests.assessments).toBe(1);

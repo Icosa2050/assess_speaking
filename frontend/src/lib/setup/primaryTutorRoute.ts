@@ -8,5 +8,6 @@ export const TUTOR_CLOUD_MODELS = [
 export const PRIMARY_TUTOR_ROUTE = {
   providerChoice: "openrouter",
   model: TUTOR_CLOUD_MODELS[0].id,
+  accessMode: "paid",
   baseUrl: "https://openrouter.ai/api/v1",
 } as const;

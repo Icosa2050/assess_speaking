@@ -80,6 +80,7 @@ def install_cloud_routes(app, config, load_state):
         except Exception:  # quality: allow[broad-except] failed publication cleans up only this new credential
             delete_secret(connection.secret_ref)
             raise
+        return identity
 
     manager = OpenRouterAuth(publish)
     app.state.openrouter_auth = manager

@@ -146,18 +146,20 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
         version: 1, deviceId: "", voiceProcessing: true, passedAt: Date.now(),
       }));
       const rate = 8_000;
-      const count = rate * 6;
+      const count = rate * 10;
       const bytes = new ArrayBuffer(44 + count * 2);
       const view = new DataView(bytes);
       const label = (offset: number, value: string) => {
         for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
       };
-      label(0, "RIFF"); view.setUint32(4, bytes.byteLength - 8, true);
+      // The stub emits PCM up to the actual Stop time. An open-ended WAV
+      // header lets WebKit decode the chunks without guessing that time here.
+      label(0, "RIFF"); view.setUint32(4, 0xffffffff, true);
       label(8, "WAVEfmt "); view.setUint32(16, 16, true);
       view.setUint16(20, 1, true); view.setUint16(22, 1, true);
       view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
       view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-      label(36, "data"); view.setUint32(40, count * 2, true);
+      label(36, "data"); view.setUint32(40, 0xffffffff, true);
       for (let i = 0; i < count; i++) {
         const frequency = i < rate * 3 ? warmupHz : i >= rate * 4 ? 880 : 0;
         view.setInt16(44 + i * 2, Math.round(5000 * Math.sin(2 * Math.PI * frequency * i / rate)), true);
@@ -168,18 +170,28 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
         state = "inactive"; mimeType = "audio/wav";
         ondataavailable: ((event: { data: Blob }) => void) | null = null;
         onstop: (() => void) | null = null;
+        startedAt = 0;
+        emittedSamples = 0;
+        emitThrough(seconds: number) {
+          const end = Math.min(count, Math.floor(seconds * rate));
+          if (end <= this.emittedSamples) return;
+          const from = this.emittedSamples === 0 ? 0 : 44 + this.emittedSamples * 2;
+          this.ondataavailable?.({ data: new Blob([wave.slice(from, 44 + end * 2)]) });
+          this.emittedSamples = end;
+        }
         start() {
           this.state = "recording";
+          this.startedAt = performance.now();
           for (let second = 1; second <= 4; second++) {
             window.setTimeout(() => {
-              if (this.state === "recording") this.ondataavailable?.({ data: new Blob([wave.slice(second === 1 ? 0 : 44 + (second - 1) * rate * 2, 44 + second * rate * 2)]) });
+              if (this.state === "recording") this.emitThrough((performance.now() - this.startedAt) / 1_000);
             }, second * 1_000);
           }
         }
         requestData() { /* Regular chunks carry the warm-up proof. */ }
         stop() {
           this.state = "inactive";
-          this.ondataavailable?.({ data: new Blob([wave.slice(44 + 4 * rate * 2)]) });
+          this.emitThrough((performance.now() - this.startedAt) / 1_000);
           this.onstop?.();
         }
       } });
@@ -214,8 +226,10 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
     await expect(page.getByTestId("speak.recording_status")).toContainText("Wait for Speak now");
     await page.waitForTimeout(3_500);
     await expect(page.getByTestId("speak.recording_status")).toContainText("Wait for Speak now");
-    await expect(page.getByTestId("speak.recording_status")).toContainText("Speak now", { timeout: 4_000 });
-    await expect(page.getByTestId("speak.recording_timer")).toHaveAttribute("data-recording", "true");
+    await expect(page.getByTestId("speak.recording_timer")).toHaveAttribute("data-recording", "true", { timeout: 4_000 });
+    await expect(page.getByTestId("speak.recording_status")).not.toContainText("Wait for Speak now");
+    // Expose delays between the cue and Stop, as on a loaded CI runner.
+    await page.waitForTimeout(800);
     await page.waitForTimeout(2_000);
     await page.getByTestId("speak.record_stop").click();
     const player = page.locator("audio[src]");
@@ -226,15 +240,33 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
       const context = new OfflineAudioContext(1, 1, 16_000);
       const decoded = await context.decodeAudioData(await file.arrayBuffer());
       const samples = decoded.getChannelData(0);
-      let crossings = 0;
-      for (let i = 8_001; i < Math.min(samples.length, 16_000); i++) {
-        if (samples[i - 1] <= 0 && samples[i] > 0) crossings++;
+      const rate = decoded.sampleRate;
+      let firstHalfCrossings = 0;
+      for (let i = 1; i < Math.min(samples.length, rate / 2); i++) {
+        if (samples[i - 1] <= 0 && samples[i] > 0) firstHalfCrossings++;
       }
-      return { type: file.type, duration: decoded.duration, crossings };
+      const windowLength = Math.round(rate / 4);
+      const tonePeak = (frequency: number) => {
+        let peak = 0;
+        for (let start = 0; start + windowLength <= samples.length; start += windowLength / 2) {
+          let sine = 0, cosine = 0;
+          for (let i = start; i < start + windowLength; i++) {
+            const angle = 2 * Math.PI * frequency * i / rate;
+            sine += samples[i] * Math.sin(angle);
+            cosine += samples[i] * Math.cos(angle);
+          }
+          peak = Math.max(peak, Math.hypot(sine, cosine));
+        }
+        return peak;
+      };
+      return { type: file.type, duration: decoded.duration, firstHalfCrossings,
+        warmupPeak: tonePeak(440), answerPeak: tonePeak(880) };
     });
     expect(saved.type).toBe("audio/wav");
     expect(saved.duration).toBeGreaterThan(1.7);
-    expect(saved.duration).toBeLessThan(3);
-    expect(saved.crossings).toBeGreaterThan(350); // 880 Hz answer, never the 440 Hz warm-up.
+    expect(saved.duration).toBeLessThan(5.5); // Still rejects the untrimmed 6.8 s+ fixture despite cue polling lag.
+    expect(saved.firstHalfCrossings).toBeGreaterThan(350); // Answer begins at the cue.
+    expect(saved.answerPeak).toBeGreaterThan(100);
+    expect(saved.warmupPeak / saved.answerPeak).toBeLessThan(0.1); // No spoken warm-up anywhere in the take.
   });
 }

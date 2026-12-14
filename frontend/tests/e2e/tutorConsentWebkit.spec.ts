@@ -59,6 +59,7 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   await expect(page.getByTestId("speak.submit")).toBeEnabled();
   await page.getByTestId("speak.submit").click();
   const consent = page.getByTestId("speak-cloud-tutor-consent");
+  await expect(consent).toBeFocused();
   await expect(consent).toContainText("OpenRouter (openrouter.ai), which sends them to Google");
   await expect(consent).toContainText("audio stay on this Mac");
   await expect(consent).toContainText("Under 18? Ask a parent or guardian");
