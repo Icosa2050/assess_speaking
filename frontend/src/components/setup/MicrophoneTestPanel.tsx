@@ -7,6 +7,7 @@ import { deviceChangeInvalidates, listAudioInputs, MICROPHONE_CHECK_MAX_AGE_DAYS
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
 import { capturedAudioSeconds, preferredRecordingMimeType } from "@/lib/setup/audioCapture";
+import { visibleDeadline } from "@/lib/setup/windowVisibility";
 import styles from "./SetupReadinessPanel.module.css";
 import panelStyles from "./MicrophoneTestPanel.module.css";
 
@@ -30,6 +31,7 @@ export const useMicrophoneTest = () => {
   const [preview, setPreview] = useState("");
   const [listened, setListened] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [windowCovered, setWindowCovered] = useState(false);
   const generation = useRef(0);
   const mounted = useRef(true);
   const previewRef = useRef("");
@@ -40,6 +42,7 @@ export const useMicrophoneTest = () => {
     stream?: MediaStream; context?: AudioContext; recorder?: MediaRecorder;
     meter?: ReturnType<typeof connectInputMeter>; onEnded?: () => void;
     deadline?: number; interval?: number; onVisibility?: () => void;
+    requestDeadline?: ReturnType<typeof visibleDeadline>;
   }>({});
 
   const clearPreview = useCallback(() => {
@@ -53,10 +56,11 @@ export const useMicrophoneTest = () => {
     generation.current += 1;
     if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
     playbackTimer.current = null;
-    const { stream, context, recorder, meter, onEnded, deadline, interval, onVisibility } = resources.current;
+    const { stream, context, recorder, meter, onEnded, deadline, interval, onVisibility, requestDeadline } = resources.current;
     resources.current = {};
     window.clearTimeout(deadline);
     window.clearInterval(interval);
+    requestDeadline?.dispose();
     if (onVisibility) document.removeEventListener("visibilitychange", onVisibility);
     if (stream && onEnded) stream.getAudioTracks()[0]?.removeEventListener?.("ended", onEnded);
     if (recorder) {
@@ -133,13 +137,9 @@ export const useMicrophoneTest = () => {
       finish("unsupported"); return;
     }
     setPhase("requesting");
-    const timedOut = new Promise<never>((_, reject) => {
-      resources.current.deadline = window.setTimeout(() => {
-        const error = new Error("Microphone request did not resolve.");
-        error.name = "TimeoutError";
-        reject(error);
-      }, 15_000);
-    });
+    const requestDeadline = visibleDeadline(15_000, setWindowCovered);
+    resources.current.requestDeadline = requestDeadline;
+    const timedOut = requestDeadline.timeout;
     try {
       const context = microphoneContext();
       resources.current.context = context;
@@ -164,6 +164,9 @@ export const useMicrophoneTest = () => {
       // before the audio graph is running. Keep the RC2 start order.
       await Promise.race([resumed, timedOut]);
       if (current !== generation.current) return;
+      requestDeadline.dispose();
+      resources.current.requestDeadline = undefined;
+      setWindowCovered(false);
       const track = stream.getAudioTracks()[0];
       if (!track) { finish("missing"); return; }
       const actualDeviceId = track.getSettings?.().deviceId;
@@ -259,7 +262,7 @@ export const useMicrophoneTest = () => {
   const reject = () => { setPassed(false); setStatus("distorted"); setListened(false); };
   const selectDevice = (id: string) => { stop(); setDeviceId(id); };
   const changeProcessing = (enabled: boolean) => { stop(); setVoiceProcessing(enabled); };
-  return { status, passed, phase, level, peak, remaining, playbackReady, preview, listened, devices, deviceId, voiceProcessing,
+  return { status, passed, phase, windowCovered, level, peak, remaining, playbackReady, preview, listened, devices, deviceId, voiceProcessing,
     start: () => { void start(false); }, stop, confirm, reject, selectDevice, changeProcessing, markListened: () => setListened(true) };
 };
 
@@ -279,7 +282,8 @@ export const MicrophoneTestPanel = ({ test, translate }: {
     : null;
   // One filled button at a time: confirming a sample outranks testing again, and a pass needs no action.
   const startVariant = active || reviewable || test.passed ? "secondary" : "primary";
-  const help = test.phase === "requesting" ? translate("runtime_setup.microphone_permission_waiting_help")
+  const help = test.phase === "requesting" && test.windowCovered ? translate("runtime_setup.microphone_window_covered")
+    : test.phase === "requesting" ? translate("runtime_setup.microphone_permission_waiting_help")
     : !active && PERMISSION_STATUSES.has(test.status) ? translate("runtime_setup.microphone_permission_blocked_help")
     : !active && test.passed ? translate("runtime_setup.microphone_test_remembered", { days: MICROPHONE_CHECK_MAX_AGE_DAYS })
     : "";
@@ -310,7 +314,8 @@ export const MicrophoneTestPanel = ({ test, translate }: {
         </div> : null}
         <div className={panelStyles.result}>
           <p role="status" className={panelStyles.status} data-testid="microphone-test-status">
-            {translate(`runtime_setup.microphone_test_${active ? test.phase : test.status}`)}
+            {translate(test.phase === "requesting" && test.windowCovered ? "runtime_setup.microphone_test_covered"
+              : `runtime_setup.microphone_test_${active ? test.phase : test.status}`)}
           </p>
           {test.phase === "listening" ? <p data-testid="microphone-test-countdown" role="timer">{translate("runtime_setup.microphone_test_countdown", { seconds: test.remaining })}</p> : null}
           {help ? <p className={panelStyles.help} data-testid="microphone-test-help">{help}</p> : null}

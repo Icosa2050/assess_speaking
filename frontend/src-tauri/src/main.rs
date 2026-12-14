@@ -3,6 +3,8 @@ mod desktop;
 mod draft_store;
 #[cfg(target_os = "macos")]
 mod native_quit;
+#[cfg(target_os = "macos")]
+mod native_occlusion;
 mod support;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -341,13 +343,19 @@ fn main() {
                                 if payload.event() == PageLoadEvent::Finished {
                                     window.app_handle().state::<MainWindowRevealable>().mark();
                                     if window.show().is_ok() {
+                                        #[cfg(target_os = "macos")]
+                                        native_occlusion::publish(window.clone());
                                         let _ = main_loaded.send(());
                                         if let Some(loading) = window.app_handle().get_webview_window("loading") { let _ = loading.close(); }
                                     }
                                 }
                             }).initialization_script(&bridge(&runtime)).build());
                         match result {
-                            Ok(_) => {
+                            Ok(window) => {
+                                #[cfg(target_os = "macos")]
+                                if let Err(error) = native_occlusion::install(window) {
+                                    log_startup_issue(&format!("Window occlusion observer: {error}"));
+                                }
                                 let fallback_handle = handle.clone();
                                 std::thread::spawn(move || {
                                     if !page_loaded(&main_signal, Duration::from_secs(8)) {
@@ -376,6 +384,10 @@ fn main() {
     app.run(|handle, event| match event {
         tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } if label == "main" => {
             if request_quit_confirmation(handle, QuitIntent::Window) != QuitDecision::NoWarning { api.prevent_close(); }
+        }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(true), .. } if label == "main" => {
+            if let Some(window) = handle.get_webview_window("main") { native_occlusion::publish(window); }
         }
         tauri::RunEvent::ExitRequested { api, .. } => {
             if request_quit_confirmation(handle, QuitIntent::Exit) != QuitDecision::NoWarning { api.prevent_exit(); }
