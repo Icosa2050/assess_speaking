@@ -329,6 +329,9 @@ test("WebKit restores the saved mic and level, then previews PCM without passing
 test("WebKit keeps a generic VP-off opening failure on the ordinary retry path", async ({ page }) => {
   await stubReadyReadiness(page);
   await page.addInitScript(() => {
+    // Linux WebKit may omit MediaRecorder entirely. Supply the API so this
+    // case reaches the injected opening error instead of "unsupported".
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {} });
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
       getUserMedia: async () => { throw new DOMException("Capture could not start", "AbortError"); },
       enumerateDevices: async () => [],
