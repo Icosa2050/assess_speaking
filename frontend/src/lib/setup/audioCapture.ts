@@ -97,8 +97,11 @@ export function selectMicrophoneTestSample(
   wallSeconds: number,
 ): { file: File; source: "encoded" | "pcm" } | undefined {
   if (!Number.isFinite(wallSeconds) || wallSeconds < 4.5) return undefined;
-  if (pcm && (!Number.isFinite(pcm.seconds) || pcm.seconds < 4.5)) return undefined;
+  // The decoded/rendered file proves its own length. The live Web Audio tap can
+  // miss callbacks on a raw Studio Display input even when MediaRecorder has
+  // the complete sample, so it must not veto an independently full recording.
   if (encoded && Number.isFinite(encoded.duration) && encoded.duration >= 4.5) return { file: encoded.file, source: "encoded" };
+  if (pcm && (!Number.isFinite(pcm.seconds) || pcm.seconds < 4.5)) return undefined;
   if (pcm && pcm.seconds >= 4.5) return { file: pcm.file, source: "pcm" };
   return undefined;
 }

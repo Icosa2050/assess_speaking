@@ -308,6 +308,7 @@
     "microphone_default_device": "System default microphone",
     "microphone_saved_device": "Saved microphone (name available after testing)",
     "microphone_enable_processing": "Turn on Voice processing",
+    "microphone_capture_details": "Capture details",
     "microphone_test_recover_processing": "This microphone did not deliver a complete test sample. Turn on Voice processing for this microphone, then test again.",
     "microphone_device": "Microphone",
     "microphone_test_distorted": "You reported crackling or distortion. Adjust the input volume, try another microphone, or switch voice processing off, then retest.",

@@ -308,6 +308,7 @@
     "microphone_default_device": "Microfono predefinito del sistema",
     "microphone_saved_device": "Microfono salvato (nome disponibile dopo il test)",
     "microphone_enable_processing": "Attiva l’elaborazione vocale",
+    "microphone_capture_details": "Dettagli della registrazione",
     "microphone_test_recover_processing": "Questo microfono non ha fornito un campione di prova completo. Attiva l’elaborazione vocale e ripeti il test.",
     "microphone_device": "Microfono",
     "microphone_test_distorted": "Hai segnalato crepitii o distorsioni. Regola il volume in ingresso, prova un altro microfono o disattiva l’elaborazione vocale e ripeti il test.",

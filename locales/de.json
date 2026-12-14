@@ -308,6 +308,7 @@
     "microphone_default_device": "Standardmikrofon des Systems",
     "microphone_saved_device": "Gespeichertes Mikrofon (Name nach dem Test verfügbar)",
     "microphone_enable_processing": "Sprachverarbeitung einschalten",
+    "microphone_capture_details": "Aufnahmedetails",
     "microphone_test_recover_processing": "Dieses Mikrofon hat keine vollständige Testaufnahme geliefert. Schalte die Sprachverarbeitung ein und teste erneut.",
     "microphone_device": "Mikrofon",
     "microphone_test_distorted": "Du hast Knacken oder Verzerrung gemeldet. Passe die Mikrofonlautstärke an, probiere ein anderes Mikrofon oder schalte die Sprachverarbeitung aus und teste erneut.",

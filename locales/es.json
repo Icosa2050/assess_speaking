@@ -308,6 +308,7 @@
     "microphone_default_device": "Micrófono predeterminado del sistema",
     "microphone_saved_device": "Micrófono guardado (nombre disponible después de la prueba)",
     "microphone_enable_processing": "Activar el procesamiento de voz",
+    "microphone_capture_details": "Detalles de la grabación",
     "microphone_test_recover_processing": "Este micrófono no entregó una muestra de prueba completa. Activa el procesamiento de voz y repite la prueba.",
     "microphone_device": "Micrófono",
     "microphone_test_distorted": "Has indicado chasquidos o distorsión. Ajusta el volumen de entrada, prueba otro micrófono o desactiva el procesamiento de voz y repite la prueba.",

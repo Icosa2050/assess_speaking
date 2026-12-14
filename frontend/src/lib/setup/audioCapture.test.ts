@@ -104,7 +104,8 @@ it("counts live PCM frames and uses them only when the full test interval was ca
   const encoded = { file: new File(["short"], "sample.webm"), duration: 2 };
   expect(selectMicrophoneTestSample(encoded, pcm, 5)).toEqual({ file: pcm.file, source: "pcm" });
   expect(selectMicrophoneTestSample(encoded, { ...pcm, seconds: 4.4 }, 5)).toBeUndefined();
-  expect(selectMicrophoneTestSample({ ...encoded, duration: 5 }, { ...pcm, seconds: 4.4 }, 5)).toBeUndefined();
+  expect(selectMicrophoneTestSample({ ...encoded, duration: 5 }, { ...pcm, seconds: 4.4 }, 5))
+    .toEqual({ file: encoded.file, source: "encoded" });
   expect(selectMicrophoneTestSample(encoded, pcm, 4.4)).toBeUndefined();
   capture.disconnect();
   expect(processor.onaudioprocess).toBeNull();

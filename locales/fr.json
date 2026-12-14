@@ -308,6 +308,7 @@
     "microphone_default_device": "Microphone par défaut du système",
     "microphone_saved_device": "Microphone enregistré (nom disponible après le test)",
     "microphone_enable_processing": "Activer le traitement de la voix",
+    "microphone_capture_details": "Détails de l’enregistrement",
     "microphone_test_recover_processing": "Ce microphone n’a pas fourni un échantillon de test complet. Activez le traitement de la voix, puis refaites le test.",
     "microphone_device": "Microphone",
     "microphone_test_distorted": "Tu as signalé des craquements ou une distorsion. Ajuste le volume d’entrée, essaie un autre microphone ou désactive le traitement vocal, puis refais le test.",

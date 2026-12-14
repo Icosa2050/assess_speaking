@@ -519,8 +519,21 @@ it("uses a full live PCM sample when WebKit cannot decode the recorder file", as
     blobBytes: expect.any(Number), mimeType: "audio/webm", chunkCount: 2 });
 });
 
-it("rejects a short live PCM capture even if the recorder claims five seconds", async () => {
+it("keeps a fully decoded sample when WebKit's separate PCM tap misses callbacks", async () => {
   amplitude = 0.04;
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: new File(["short"], "short.wav"), seconds: 4.01 }), disconnect: vi.fn(),
+  });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState().microphoneStatus).toBe("needs_review");
+  expect(readMicrophoneCaptures().at(-1)).toMatchObject({ outcome: "encoded", pcmSeconds: 4.01, wallSeconds: 5 });
+  expect(screen.getByTestId("microphone-test-playback")).toBeInTheDocument();
+});
+
+it("rejects a short live PCM capture when the recorder cannot be decoded", async () => {
+  amplitude = 0.04;
+  vi.mocked(capture.trimRecordedTake).mockRejectedValueOnce(new Error("decode failed"));
   vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
     begin: vi.fn(), finish: () => ({ file: new File(["short"], "short.wav"), seconds: 3 }), disconnect: vi.fn(),
   });
@@ -528,9 +541,11 @@ it("rejects a short live PCM capture even if the recorder claims five seconds", 
   click(); await tick(5_100);
   expect(store.getState().microphoneStatus).toBe("short");
   expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_recover_processing");
+  expect(screen.getByTestId("microphone-capture-details")).toHaveTextContent('"pcmSeconds": 3');
   expect(screen.getByTestId("microphone-enable-processing")).toBeInTheDocument();
   fireEvent.click(screen.getByTestId("microphone-enable-processing"));
   expect(store.getState().microphoneVoiceProcessing).toBe(true);
+  expect(screen.queryByTestId("microphone-capture-details")).not.toBeInTheDocument();
 });
 
 it("shows the saved microphone and its level before the first test when WebKit hides device IDs", async () => {
