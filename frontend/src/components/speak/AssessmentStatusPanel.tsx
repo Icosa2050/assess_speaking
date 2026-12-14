@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { AssessmentProgress } from "./AssessmentProgress";
 import { Button } from "@/components/ui/Button";
 import type { AssessmentStatusResponse } from "@/lib/api/types";
@@ -93,6 +94,29 @@ export const AssessmentStatusPanel = ({
   retryDisabled: boolean;
   mediaMessage: string;
 }) => {
+  const actionRowRef = useRef<HTMLDivElement>(null);
+  const [actionBelowViewport, setActionBelowViewport] = useState(false);
+
+  useEffect(() => {
+    const row = actionRowRef.current;
+    if (!row) return;
+    const updatePosition = () => {
+      const bounds = row.getBoundingClientRect();
+      setActionBelowViewport(window.scrollY < 32 && bounds.top >= 0 && bounds.bottom > window.innerHeight);
+    };
+    const observer = typeof IntersectionObserver === "undefined" ? null
+      : new IntersectionObserver(updatePosition, { threshold: [0, 1] });
+    observer?.observe(row);
+    window.addEventListener("scroll", updatePosition, { passive: true });
+    window.addEventListener("resize", updatePosition);
+    updatePosition();
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("scroll", updatePosition);
+      window.removeEventListener("resize", updatePosition);
+    };
+  }, []);
+
   const contextFields = (
     <>
       <label htmlFor="speak-label" style={fieldStyle}>
@@ -259,6 +283,8 @@ export const AssessmentStatusPanel = ({
       </p>
     ) : null}
     <div
+      ref={actionRowRef}
+      className={styles.actionRow}
       style={{
         display: "flex",
         flexWrap: "wrap",
@@ -269,7 +295,7 @@ export const AssessmentStatusPanel = ({
         type="button"
         onClick={onSubmit}
         disabled={submitDisabled}
-        className={submitDisabled ? undefined : styles.readyAction}
+        className={submitDisabled ? undefined : `${styles.readyAction} ${actionBelowViewport ? styles.dockedAction : ""}`}
         aria-describedby={submitDisabledHelp ? "speak-submit-help" : submitDisabled ? submitDescribedBy : undefined}
         variant="primary"
         data-testid="speak.submit"
@@ -289,7 +315,7 @@ export const AssessmentStatusPanel = ({
         </Button>
       ) : null}
       {canRetry && <Button type="button" variant="primary" disabled={retryDisabled} onClick={onRetry}
-        className={retryDisabled ? undefined : styles.readyAction}
+        className={retryDisabled ? undefined : `${styles.readyAction} ${actionBelowViewport ? styles.dockedAction : ""}`}
         data-testid="speak.retry_assessment" data-semantic-id="speak.retry_assessment">
         {translate("speak.wait_retry")}
       </Button>}
