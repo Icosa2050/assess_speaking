@@ -8,7 +8,7 @@ import { MicrophoneTestPanel, useMicrophoneTest } from "./MicrophoneTestPanel";
 import * as capture from "@/lib/setup/audioCapture";
 
 const getUserMedia = vi.fn();
-const track = { stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), getSettings: () => ({ deviceId: "tested-mic" }) };
+const track = { label: "Test Mic", stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), getSettings: () => ({ deviceId: "tested-mic" }) };
 const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
 const close = vi.fn().mockResolvedValue(undefined);
 const disconnectNode = vi.fn();
@@ -20,6 +20,8 @@ let firstChunkDelays: number[] = [];
 let recorderStarts = 0;
 let emptyAttempts = new Set<number>();
 let resumeGate: Promise<void> | undefined;
+/** Voice processing (on by default) settles for this long before the five-second sample. */
+const SETTLE = 1_500;
 const Test = () => <MicrophoneTestPanel test={useMicrophoneTest()} translate={(key, vars) =>
   key === "runtime_setup.microphone_test_countdown" ? String(vars?.seconds) : key} />;
 const click = () => fireEvent.click(screen.getByTestId("microphone-test-start"));
@@ -36,6 +38,9 @@ beforeEach(() => {
   firstChunkDelays = []; recorderStarts = 0; emptyAttempts = new Set(); resumeGate = undefined;
   close.mockReset().mockResolvedValue(undefined);
   vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(5);
+  // jsdom cannot decode audio: the cut sample keeps the recorded file and the mocked length.
+  vi.spyOn(capture, "trimRecordedTake").mockImplementation(async file =>
+    ({ file, duration: (await capture.capturedAudioSeconds(file, true)) ?? 0, hasSignal: true }));
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:test-sample") });
   Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revoke });
@@ -71,6 +76,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__;
+  delete (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__;
   vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
 
@@ -79,7 +85,7 @@ it("requires a five-second sample, full playback and explicit confirmation, reta
   expect(getUserMedia).not.toHaveBeenCalled(); amplitude = 0.04;
   expect(primaries()).toEqual(["microphone-test-start"]);
   expect(startLabel()).toBe("runtime_setup.setup_guide_check_microphone");
-  click(); await tick(4900);
+  click(); await tick(4900 + SETTLE);
   expect(getUserMedia).toHaveBeenCalledWith({ audio: { autoGainControl: false, echoCancellation: true, noiseSuppression: true } });
   expect(store.getState().microphoneSetupPassed).toBe(false);
   expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
@@ -99,14 +105,15 @@ it("requires a five-second sample, full playback and explicit confirmation, reta
   expect(store.getState().microphoneSetupPassed).toBe(true);
   expect(primaries()).toEqual([]);
   expect(screen.getByTestId("microphone-test-help")).toHaveTextContent("runtime_setup.microphone_test_remembered");
-  expect(store.getState().microphoneDeviceId).toBe("tested-mic");
+  // The system default stays selected; the panel names the input it opened.
+  expect(store.getState().microphoneDeviceId).toBe("");
   unmount(); expect(revoke).toHaveBeenCalledWith("blob:test-sample");
   store.getState().beginNewSession(); renderWithProviders(<Test />, { store });
   expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("microphone_test_ready");
   expect(getUserMedia).toHaveBeenCalledOnce();
 });
 
-it("starts the five-second clock at the first audio frame, updates the live meter and retains its peak", async () => {
+it("starts the five-second clock once the input settles after the first audio frame, updates the live meter and retains its peak", async () => {
   firstChunkDelay = 6_000;
   const { store } = renderWithProviders(<Test />);
   click(); await tick(5_900);
@@ -114,6 +121,9 @@ it("starts the five-second clock at the first audio frame, updates the live mete
   expect(screen.queryByTestId("microphone-test-countdown")).not.toBeInTheDocument();
   amplitude = 0.04;
   await tick(100);
+  // The gain ramp after the first frame is not part of the sample.
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("microphone_test_warming");
+  await tick(SETTLE);
   expect(screen.getByTestId("microphone-test-countdown")).toHaveTextContent("5");
   expect((document.querySelector("#microphone-input-level") as HTMLMeterElement).value).toBe(20);
   await tick(4_000);
@@ -143,7 +153,7 @@ it("reopens an empty capture once and accepts frames that arrive after the retry
   expect(track.stop).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
   expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("microphone_test_warming");
-  await tick(3_000);
+  await tick(3_000 + SETTLE);
   expect(screen.getByTestId("microphone-test-countdown")).toHaveTextContent("5");
   amplitude = 0.04;
   await tick(5_000);
@@ -155,13 +165,13 @@ it("retries when the meter has a signal but the encoder produces no bytes", asyn
   amplitude = 0.04;
   emptyAttempts.add(0);
   const { store } = renderWithProviders(<Test />);
-  click(); await tick(100);
+  click(); await tick(100 + SETTLE);
   expect(screen.getByTestId("microphone-test-countdown")).toHaveTextContent("5");
   await tick(5_000);
   expect(getUserMedia).toHaveBeenCalledTimes(2);
   expect(recorderStarts).toBe(2);
   expect(store.getState().microphoneStatus).toBe("unknown");
-  await tick(5_100);
+  await tick(5_100 + SETTLE);
   expect(store.getState().microphoneStatus).toBe("needs_review");
 });
 
@@ -179,10 +189,10 @@ it("rejects a decoded sample shorter than 4.5 seconds and holds Play through cap
   amplitude = 0.04;
   vi.mocked(capture.capturedAudioSeconds).mockResolvedValueOnce(3).mockResolvedValueOnce(4.5);
   const { store } = renderWithProviders(<Test />);
-  click(); await tick(5_100);
+  click(); await tick(5_100 + SETTLE);
   expect(store.getState().microphoneStatus).toBe("short");
   expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
-  click(); await tick(5_100);
+  click(); await tick(5_100 + SETTLE);
   expect(store.getState().microphoneStatus).toBe("needs_review");
   expect(screen.getByTestId("microphone-test-playback")).not.toHaveAttribute("controls");
   await tick(3_499);
@@ -196,12 +206,12 @@ it("does not enable the next sample from the previous close callback", async () 
   close.mockImplementation(() => new Promise<void>(resolve => { finishClose.push(resolve); }));
   amplitude = 0.04;
   renderWithProviders(<Test />);
-  click(); await tick(5_100);
+  click(); await tick(5_100 + SETTLE);
   expect(finishClose).toHaveLength(1);
   click();
   await act(async () => finishClose[0]());
   await tick(3_500);
-  await tick(1_600);
+  await tick(1_600 + SETTLE);
   expect(finishClose).toHaveLength(2);
   expect(screen.getByTestId("microphone-test-playback")).not.toHaveAttribute("controls");
   await act(async () => finishClose[1]());
@@ -215,7 +225,7 @@ it("waits for the previous capture graph to close before reacquiring the mic", a
     .mockResolvedValue(undefined);
   amplitude = 0.04;
   renderWithProviders(<Test />);
-  click(); await tick(5_100);
+  click(); await tick(5_100 + SETTLE);
   expect(getUserMedia).toHaveBeenCalledOnce();
   click(); await tick(100);
   expect(getUserMedia).toHaveBeenCalledOnce();
@@ -227,7 +237,7 @@ it("unlocks sample playback and permits a retest after a hung graph close", asyn
   close.mockImplementation(() => new Promise<void>(() => undefined));
   amplitude = 0.04;
   renderWithProviders(<Test />);
-  click(); await tick(5_100);
+  click(); await tick(5_100 + SETTLE);
   const playback = screen.getByTestId("microphone-test-playback");
   expect(playback).not.toHaveAttribute("controls");
   await tick(7_999);
@@ -243,7 +253,7 @@ it("releases meter nodes, tracks and listeners over forty mic-test cycles", asyn
   amplitude = 0.04;
   renderWithProviders(<Test />);
   for (let cycle = 0; cycle < 40; cycle += 1) {
-    click(); await tick(5_100);
+    click(); await tick(5_100 + SETTLE);
     expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("microphone_test_needs_review");
   }
   expect(getUserMedia).toHaveBeenCalledTimes(40);
@@ -253,9 +263,9 @@ it("releases meter nodes, tracks and listeners over forty mic-test cycles", asyn
   expect(track.removeEventListener).toHaveBeenCalledTimes(40);
 });
 
-it.each([[0, "silent"], [0.005, "quiet"], [0.99, "clipping"]])("rejects unsuitable input %s as %s even after playback", async (input, status) => {
+it.each([[0, "silent"], [0.003, "quiet"], [0.99, "clipping"]])("rejects unsuitable input %s as %s even after playback", async (input, status) => {
   amplitude = input as number;
-  const { store } = renderWithProviders(<Test />); click(); await tick(5100);
+  const { store } = renderWithProviders(<Test />); click(); await tick(5100 + SETTLE);
   expect(store.getState().microphoneStatus).toBe(status);
   fireEvent.ended(screen.getByTestId("microphone-test-playback"));
   expect(screen.queryByTestId("microphone-test-confirm")).not.toBeInTheDocument();
@@ -266,7 +276,7 @@ it.each([[0, "silent"], [0.005, "quiet"], [0.99, "clipping"]])("rejects unsuitab
 
 it("allows the user to reject crackling that a level meter cannot detect", async () => {
   amplitude = 0.04;
-  const { store } = renderWithProviders(<Test />); click(); await tick(5100);
+  const { store } = renderWithProviders(<Test />); click(); await tick(5100 + SETTLE);
   fireEvent.click(screen.getByTestId("microphone-test-reject"));
   expect(store.getState().microphoneStatus).toBe("distorted");
   expect(screen.queryByTestId("microphone-test-confirm")).not.toBeInTheDocument();
@@ -276,13 +286,13 @@ it("allows the user to reject crackling that a level meter cannot detect", async
 
 it("invalidates confirmation and uses the changed processing setting for the next sample", async () => {
   amplitude = 0.04;
-  const { store } = renderWithProviders(<Test />); click(); await tick(5100); confirm();
+  const { store } = renderWithProviders(<Test />); click(); await tick(5100 + SETTLE); confirm();
   fireEvent.click(screen.getByTestId("microphone-processing"));
   expect(store.getState().microphoneSetupPassed).toBe(false);
   expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
   expect(revoke).toHaveBeenCalledOnce();
   click(); await tick(0);
-  expect(getUserMedia).toHaveBeenLastCalledWith({ audio: { deviceId: { exact: "tested-mic" }, autoGainControl: false, echoCancellation: false, noiseSuppression: false } });
+  expect(getUserMedia).toHaveBeenLastCalledWith({ audio: { autoGainControl: false, echoCancellation: false, noiseSuppression: false } });
 });
 
 it("does not cancel the current sample when permission exposes device labels", async () => {
@@ -291,19 +301,19 @@ it("does not cancel the current sample when permission exposes device labels", a
   amplitude = 0.04;
   const { store } = renderWithProviders(<Test />); click(); await tick(100);
   act(() => devices.dispatchEvent(new Event("devicechange")));
-  await tick(5000);
+  await tick(5000 + SETTLE);
   expect(store.getState().microphoneStatus).toBe("needs_review");
   confirm(); expect(store.getState().microphoneSetupPassed).toBe(true);
 });
 
 it("does not misreport a stalled audio engine as silence", async () => {
   vi.spyOn(AudioContext.prototype, "currentTime", "get").mockReturnValue(0);
-  const { store } = renderWithProviders(<Test />); click(); await tick(5100);
+  const { store } = renderWithProviders(<Test />); click(); await tick(5100 + SETTLE);
   expect(store.getState().microphoneStatus).toBe("error"); expect(track.stop).toHaveBeenCalledOnce();
 });
 it("bounds an encoder that never returns a final sample", async () => {
   encoderStalled = true; amplitude = 0.04;
-  const { store } = renderWithProviders(<Test />); click(); await tick(7100);
+  const { store } = renderWithProviders(<Test />); click(); await tick(7100 + SETTLE);
   expect(store.getState().microphoneStatus).toBe("error"); expect(track.stop).toHaveBeenCalledOnce();
 });
 
@@ -312,7 +322,7 @@ it.each([["NotAllowedError", "denied"], ["NotFoundError", "missing"], ["NotReada
     getUserMedia.mockRejectedValueOnce(new DOMException("test", name));
     const { store } = renderWithProviders(<Test />); click(); await tick(0);
     expect(store.getState().microphoneStatus).toBe(result);
-    amplitude = 0.04; click(); await tick(5100); confirm();
+    amplitude = 0.04; click(); await tick(5100 + SETTLE); confirm();
     expect(store.getState().microphoneSetupPassed).toBe(true);
   },
 );
@@ -360,7 +370,7 @@ it("guides the learner while the permission prompt is pending and offers a retry
   expect(store.getState().microphoneStatus).toBe("timeout");
   expect(screen.getByTestId("microphone-test-help")).toHaveTextContent("runtime_setup.microphone_permission_blocked_help");
   expect(startLabel()).toBe("runtime_setup.microphone_test_retry"); expect(primaries()).toEqual(["microphone-test-start"]);
-  amplitude = 0.04; click(); await tick(5100); confirm();
+  amplitude = 0.04; click(); await tick(5100 + SETTLE); confirm();
   expect(store.getState().microphoneSetupPassed).toBe(true);
 });
 
@@ -406,7 +416,8 @@ it("keeps a pass for a still-connected microphone when other hardware changes", 
   const devices = Object.assign(new EventTarget(), { getUserMedia, enumerateDevices: vi.fn(async () => inputs) });
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
   amplitude = 0.04;
-  const { store } = renderWithProviders(<Test />); click(); await tick(5100); confirm();
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneDeviceId: "tested-mic" } });
+  click(); await tick(5100 + SETTLE); confirm();
   await act(async () => { devices.dispatchEvent(new Event("devicechange")); await vi.advanceTimersByTimeAsync(0); });
   expect(store.getState().microphoneSetupPassed).toBe(true);
   inputs = [{ deviceId: "built-in", kind: "audioinput", label: "Built-in" }];
@@ -435,10 +446,233 @@ it("ignores a late device list that was requested before a newer test passed", a
   const { store } = renderWithProviders(<Test />, { store: createAppStore({ microphoneDeviceId: "tested-mic" }) });
   const lateList = pending.length;
   act(() => { devices.dispatchEvent(new Event("devicechange")); });
-  click(); await tick(5100); confirm();
+  click(); await tick(5100 + SETTLE); confirm();
   expect(store.getState().microphoneSetupPassed).toBe(true);
   // Resolve every outstanding lookup with a list that lacks the tested input; the stale one must not act.
   await act(async () => { pending.slice(lateList).forEach(resolve => resolve([])); await vi.advanceTimersByTimeAsync(0); });
   expect(store.getState().microphoneSetupPassed).toBe(true);
   expect(screen.getByTestId("microphone-test-playback")).toBeInTheDocument();
+});
+
+const statusText = () => screen.getByTestId("microphone-test-status").textContent;
+const desktop = (bridge: Record<string, unknown>) => {
+  (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__ = bridge;
+};
+
+it("judges only the settled input, not the voice-processing gain ramp", async () => {
+  // Quiet while VPIO's gain converges, normal speech afterwards: the ramp must not fail the sample.
+  const startedAt = Date.now();
+  vi.stubGlobal("AudioContext", class extends (globalThis.AudioContext as unknown as { new(): object }) {
+    createAnalyser = () => ({ connect: vi.fn(), disconnect: disconnectNode, fftSize: 2048,
+      getFloatTimeDomainData: (samples: Float32Array) => samples.fill(Date.now() - startedAt < 1_400 ? 0.002 : 0.04) });
+  });
+  const { store } = renderWithProviders(<Test />); click(); await tick(5_100 + SETTLE + 400);
+  expect(store.getState().microphoneStatus).toBe("needs_review");
+});
+
+it("does not let a loud ramp hide a quiet settled input", async () => {
+  const startedAt = Date.now();
+  vi.stubGlobal("AudioContext", class extends (globalThis.AudioContext as unknown as { new(): object }) {
+    createAnalyser = () => ({ connect: vi.fn(), disconnect: disconnectNode, fftSize: 2048,
+      getFloatTimeDomainData: (samples: Float32Array) => samples.fill(Date.now() - startedAt < 1_000 ? 0.2 : 0.003) });
+  });
+  const { store } = renderWithProviders(<Test />); click(); await tick(5_100 + SETTLE + 400);
+  expect(store.getState().microphoneStatus).toBe("quiet");
+});
+
+it("plays back only the settled five seconds", async () => {
+  amplitude = 0.04;
+  const trimmed = new File(["settled sample"], "microphone-test.wav", { type: "audio/wav" });
+  const trim = vi.spyOn(capture, "trimRecordedTake").mockResolvedValue({ file: trimmed, duration: 5, hasSignal: true });
+  const { store } = renderWithProviders(<Test />); click(); await tick(5_100 + SETTLE);
+  expect(store.getState().microphoneStatus).toBe("needs_review");
+  expect(trim).toHaveBeenCalledOnce();
+  expect(trim.mock.calls[0][1]).toBeCloseTo(5, 0);
+  expect(URL.createObjectURL).toHaveBeenCalledWith(trimmed);
+  expect(capture.capturedAudioSeconds).not.toHaveBeenCalled();
+});
+
+it("fails the test instead of playing the warm-up when the sample cannot be cut", async () => {
+  amplitude = 0.04;
+  vi.mocked(capture.trimRecordedTake).mockRejectedValueOnce(new Error("decode failed"));
+  const { store } = renderWithProviders(<Test />); click(); await tick(5_100 + SETTLE);
+  expect(store.getState()).toMatchObject({ microphoneStatus: "error", microphoneSetupPassed: false });
+  expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
+it("starts the sample at once without voice processing, which has no gain ramp", async () => {
+  amplitude = 0.04;
+  renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(200);
+  expect(screen.getByTestId("microphone-test-countdown")).toHaveTextContent("5");
+});
+
+it("keeps the learner's microphone pick and names the input in use", async () => {
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneDeviceId: "tested-mic" } });
+  click(); await tick(5_100 + SETTLE);
+  expect(store.getState().microphoneDeviceId).toBe("tested-mic");
+  expect(screen.getByTestId("microphone-in-use")).toHaveTextContent("runtime_setup.microphone_in_use");
+});
+
+it("follows and announces the input in use when the pick is unavailable", async () => {
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneDeviceId: "unplugged-mic" } });
+  click(); await tick(100);
+  expect(store.getState().microphoneDeviceId).toBe("tested-mic");
+  expect(screen.getByTestId("microphone-in-use")).toHaveTextContent("runtime_setup.microphone_pick_unavailable");
+});
+
+it("shows the selected input's macOS level and changes it only on the learner's own move", async () => {
+  const read = vi.fn(async () => ({ volume: 0.4, device: "MacBook Pro Microphone" }));
+  const write = vi.fn(async (_label: string | null, volume: number) => ({ volume, device: "MacBook Pro Microphone" }));
+  const open = vi.fn(async () => undefined);
+  desktop({ microphoneInputVolume: read, setMicrophoneInputVolume: write, openSoundInputSettings: open });
+  amplitude = 0.003;
+  renderWithProviders(<Test />); await tick(0);
+  expect(read).toHaveBeenCalledWith(null);
+  const slider = screen.getByTestId("microphone-input-volume") as HTMLInputElement;
+  expect(slider.value).toBe("40");
+  expect(screen.getByTestId("microphone-input-volume-value")).toHaveTextContent("40%");
+  // A whole test, including a too-quiet verdict, never writes the level.
+  click(); await tick(5_100 + SETTLE);
+  expect(statusText()).toBe("runtime_setup.microphone_test_quiet");
+  expect(write).not.toHaveBeenCalled();
+  // Too quiet is actionable: the slider, Sound settings as a fallback, and Test again.
+  expect(screen.getByTestId("microphone-open-sound-settings")).toBeInTheDocument();
+  expect(startLabel()).toBe("runtime_setup.microphone_test_again");
+  fireEvent.click(screen.getByTestId("microphone-open-sound-settings"));
+  expect(open).toHaveBeenCalledOnce();
+  fireEvent.change(screen.getByTestId("microphone-input-volume"), { target: { value: "70" } });
+  await tick(0);
+  expect(write).toHaveBeenCalledExactlyOnceWith(null, 0.7);
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("70");
+  // The quiet result belonged to the old level; a new sample is needed.
+  expect(statusText()).toBe("runtime_setup.microphone_test_unknown");
+});
+
+it("invalidates a passed check and its sample when the learner changes the level", async () => {
+  const write = vi.fn(async (_label: string | null, volume: number) => ({ volume, device: "MacBook Pro Microphone" }));
+  desktop({ microphoneInputVolume: vi.fn(async () => ({ volume: 0.5, device: "MacBook Pro Microphone" })), setMicrophoneInputVolume: write });
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<Test />); await tick(0);
+  click(); await tick(5_100 + SETTLE); confirm();
+  expect(store.getState().microphoneSetupPassed).toBe(true);
+  fireEvent.change(screen.getByTestId("microphone-input-volume"), { target: { value: "10" } });
+  await tick(0);
+  expect(write).toHaveBeenCalledExactlyOnceWith(null, 0.1);
+  expect(store.getState()).toMatchObject({ microphoneSetupPassed: false, microphoneStatus: "unknown" });
+  expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("10");
+});
+
+it("writes fast slider moves in order so the last move sets the final level", async () => {
+  const pending: Array<() => void> = [];
+  const order: number[] = [];
+  const write = vi.fn((_label: string | null, volume: number) => new Promise<{ volume: number; device: string }>(resolve => {
+    pending.push(() => { order.push(volume); resolve({ volume, device: "Mic" }); });
+  }));
+  desktop({ microphoneInputVolume: vi.fn(async () => ({ volume: 0.5, device: "Mic" })), setMicrophoneInputVolume: write });
+  renderWithProviders(<Test />); await tick(0);
+  const slider = () => screen.getByTestId("microphone-input-volume") as HTMLInputElement;
+  fireEvent.change(slider(), { target: { value: "60" } });
+  fireEvent.change(slider(), { target: { value: "65" } });
+  fireEvent.change(slider(), { target: { value: "70" } });
+  await tick(0);
+  // One write in flight; the moves behind it collapse to the newest value.
+  expect(write).toHaveBeenCalledOnce();
+  expect(slider().value).toBe("70");
+  pending.shift()!(); await tick(0);
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(write).toHaveBeenLastCalledWith(null, 0.7);
+  // The older write's readback must not move the slider back.
+  expect(slider().value).toBe("70");
+  pending.shift()!(); await tick(0);
+  expect(order).toEqual([0.6, 0.7]);
+  expect(slider().value).toBe("70");
+});
+
+it("hides the previous input's level after a new pick until that input's own level arrives", async () => {
+  const inputs = [{ deviceId: "mic-a", kind: "audioinput", label: "Mic A" }, { deviceId: "mic-b", kind: "audioinput", label: "Mic B" }];
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true,
+    value: Object.assign(new EventTarget(), { getUserMedia, enumerateDevices: vi.fn(async () => inputs) }) });
+  let answerB: ((volume: { volume: number; device: string }) => void) | undefined;
+  const read = vi.fn((label: string | null) => label === "Mic B"
+    ? new Promise<{ volume: number; device: string }>(resolve => { answerB = resolve; })
+    : Promise.resolve({ volume: 0.4, device: "Mic A" }));
+  const write = vi.fn(async (_label: string | null, volume: number) => ({ volume, device: "Mic B" }));
+  desktop({ microphoneInputVolume: read, setMicrophoneInputVolume: write });
+  renderWithProviders(<Test />, { appState: { microphoneDeviceId: "mic-a" } }); await tick(0);
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("40");
+  fireEvent.change(screen.getByTestId("microphone-device"), { target: { value: "mic-b" } });
+  await tick(0);
+  // Mic A's level must not stay on screen as a control for Mic B.
+  expect(screen.queryByTestId("microphone-input-volume")).not.toBeInTheDocument();
+  expect(write).not.toHaveBeenCalled();
+  await act(async () => { answerB!({ volume: 0.9, device: "Mic B" }); });
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("90");
+});
+
+it("cancels a running sample when the level changes mid-test", async () => {
+  desktop({ microphoneInputVolume: vi.fn(async () => ({ volume: 0.5, device: "Mic" })),
+    setMicrophoneInputVolume: vi.fn(async (_label: string | null, volume: number) => ({ volume, device: "Mic" })) });
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<Test />); await tick(0);
+  click(); await tick(SETTLE + 1_000);
+  expect(screen.getByTestId("microphone-test-countdown")).toBeInTheDocument();
+  fireEvent.change(screen.getByTestId("microphone-input-volume"), { target: { value: "80" } });
+  await tick(6_000);
+  expect(track.stop).toHaveBeenCalledOnce();
+  expect(store.getState().microphoneStatus).toBe("unknown");
+  expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
+});
+
+it("asks for the level of a picked input by its name", async () => {
+  const inputs = [{ deviceId: "tested-mic", kind: "audioinput", label: "USB Mic" }];
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true,
+    value: Object.assign(new EventTarget(), { getUserMedia, enumerateDevices: vi.fn(async () => inputs) }) });
+  const read = vi.fn(async () => ({ volume: 0.5, device: "USB Mic" }));
+  desktop({ microphoneInputVolume: read, setMicrophoneInputVolume: vi.fn() });
+  renderWithProviders(<Test />, { appState: { microphoneDeviceId: "tested-mic" } }); await tick(0);
+  expect(read).toHaveBeenLastCalledWith("USB Mic");
+  expect(document.getElementById("microphone-input-volume-device")).toHaveTextContent("runtime_setup.microphone_input_volume_device");
+});
+
+it("re-reads the level when the system default input changes", async () => {
+  const devices = Object.assign(new EventTarget(), { getUserMedia, enumerateDevices: vi.fn(async () => [{ deviceId: "a", kind: "audioinput", label: "A" }]) });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+  let current: { volume: number; device: string } | null = null;
+  const read = vi.fn(async () => current);
+  desktop({ microphoneInputVolume: read, setMicrophoneInputVolume: vi.fn(), openSoundInputSettings: vi.fn() });
+  renderWithProviders(<Test />); await tick(0);
+  expect(screen.queryByTestId("microphone-input-volume")).not.toBeInTheDocument();
+  // The new default has a settable level; the label stays null ("System default").
+  current = { volume: 0.6, device: "MacBook Pro Microphone" };
+  await act(async () => { devices.dispatchEvent(new Event("devicechange")); await vi.advanceTimersByTimeAsync(0); });
+  expect(read).toHaveBeenLastCalledWith(null);
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("60");
+  expect(document.getElementById("microphone-input-volume-device")).toHaveTextContent("runtime_setup.microphone_input_volume_device");
+  current = { volume: 0.2, device: "USB Mic" };
+  await act(async () => { devices.dispatchEvent(new Event("devicechange")); await vi.advanceTimersByTimeAsync(0); });
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("20");
+});
+
+it("hides the slider and points to Sound settings when the input has no settable level", async () => {
+  const open = vi.fn(async () => undefined);
+  desktop({ microphoneInputVolume: vi.fn(async () => null), setMicrophoneInputVolume: vi.fn(), openSoundInputSettings: open });
+  amplitude = 0.003;
+  renderWithProviders(<Test />); await tick(0);
+  expect(screen.queryByTestId("microphone-input-volume")).not.toBeInTheDocument();
+  expect(screen.getByTestId("microphone-open-sound-settings")).toBeInTheDocument();
+  click(); await tick(5_100 + SETTLE);
+  expect(statusText()).toBe("runtime_setup.microphone_test_quiet_settings");
+  fireEvent.click(screen.getByTestId("microphone-open-sound-settings"));
+  expect(open).toHaveBeenCalledOnce();
+});
+
+it("offers no level control outside the desktop app", async () => {
+  renderWithProviders(<Test />); await tick(0);
+  expect(screen.queryByTestId("microphone-input-volume")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("microphone-open-sound-settings")).not.toBeInTheDocument();
 });

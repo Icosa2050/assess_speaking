@@ -46,3 +46,20 @@
   width: 100%;
   max-width: 100%;
 }
+
+/* The macOS input level sits beside the live meter so a move shows its effect at once. */
+.inputVolume {
+  display: grid;
+  grid-template-columns: auto minmax(8rem, 1fr) auto;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.inputVolume input[type="range"] {
+  width: 100%;
+  accent-color: var(--color-brand);
+}
+
+.inputVolume .hint {
+  grid-column: 1 / -1;
+}

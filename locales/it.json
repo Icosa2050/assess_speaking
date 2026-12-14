@@ -312,7 +312,7 @@
     "microphone_default_device": "Microfono predefinito del sistema",
     "microphone_device": "Microfono",
     "microphone_test_distorted": "Hai segnalato crepitii o distorsioni. Regola il volume in ingresso, prova un altro microfono o disattiva l’elaborazione vocale e ripeti il test.",
-    "microphone_test_quiet": "Il livello in ingresso è troppo basso. Aumenta il volume del microfono nelle impostazioni audio di sistema o avvicinati e ripeti il test.",
+    "microphone_test_quiet": "Il microfono è troppo basso: ti sentiamo appena. Sposta in alto il cursore Livello microfono o parla più vicino al microfono, poi seleziona Ripeti il test.",
     "microphone_test_clipping": "Il livello in ingresso è troppo alto e può distorcere. Riduci il volume del microfono nelle impostazioni audio di sistema o allontanati e ripeti il test.",
     "microphone_test_needs_review": "Ascolta il campione e conferma che il suono sia chiaro. Il test non è ancora completo.",
     "microphone_test_finalizing": "Preparazione della riproduzione…",
@@ -525,7 +525,13 @@
       "ollama_model_missing": "Ollama non ha ancora {model}. Scarica qui il modello consigliato o scegli un modello già installato.",
       "model_missing": "{app} non ha il modello {model}. Caricalo in {app}, poi riprova.",
       "unauthorized": "{app} non ha accettato la chiave API. Controlla la chiave, poi riprova."
-    }
+    },
+    "microphone_test_quiet_settings": "Il microfono è troppo basso: ti sentiamo appena. Alza il livello di ingresso nelle impostazioni Suono o parla più vicino al microfono, poi seleziona Ripeti il test.",
+    "microphone_input_volume": "Livello microfono",
+    "microphone_input_volume_device": "Cambia il livello di ingresso macOS di {device}. Nient'altro lo modifica.",
+    "microphone_open_sound_settings": "Apri impostazioni Suono",
+    "microphone_in_use": "In uso: {device}",
+    "microphone_pick_unavailable": "Il microfono scelto non è disponibile. In uso al suo posto: {device}"
   },
   "setup": {
     "leave_brief_confirm": "Le tue scelte per la pratica in questa pagina non sono ancora salvate. Vuoi passare alla configurazione del provider e scartarle?",

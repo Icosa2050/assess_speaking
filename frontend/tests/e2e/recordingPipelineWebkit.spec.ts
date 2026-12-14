@@ -270,3 +270,78 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
     expect(saved.warmupPeak / saved.answerPeak).toBeLessThan(0.1); // No spoken warm-up anywhere in the take.
   });
 }
+
+test("WebKit explains a too-quiet sample and offers the level slider, Sound settings and Test again", async ({ page }) => {
+  await stubReadyReadiness(page);
+  await page.addInitScript(({ apiBaseUrl }) => {
+    const calls = { read: [] as unknown[], write: [] as unknown[][], open: 0 };
+    (window as Window & { levelCalls?: typeof calls }).levelCalls = calls;
+    let volume = 0.4;
+    // The Tauri CoreAudio commands are mocked; the slider must only write on a user move.
+    (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__ = {
+      apiBaseUrl, deploymentMode: "local", launchMode: "packaged",
+      microphoneInputVolume: async (label: string | null) => { calls.read.push(label); return { volume, device: "MacBook Pro Microphone" }; },
+      setMicrophoneInputVolume: async (label: string | null, next: number) => { calls.write.push([label, next]); volume = next; return { volume, device: "MacBook Pro Microphone" }; },
+      openSoundInputSettings: async () => { calls.open += 1; },
+    };
+    const sample = () => {
+      const rate = 8000; const count = rate * 7;
+      const bytes = new ArrayBuffer(44 + count * 2); const view = new DataView(bytes);
+      const write = (offset: number, value: string) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
+      write(0, "RIFF"); view.setUint32(4, bytes.byteLength - 8, true); write(8, "WAVEfmt "); view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+      view.setUint16(32, 2, true); view.setUint16(34, 16, true); write(36, "data"); view.setUint32(40, count * 2, true);
+      for (let i = 0; i < count; i++) view.setInt16(44 + i * 2, Math.round(60 * Math.sin(2 * Math.PI * 440 * i / rate)), true);
+      return new Blob([bytes], { type: "audio/wav" });
+    };
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {
+      static isTypeSupported() { return false; }
+      state = "inactive"; mimeType = "audio/wav";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null; onerror: (() => void) | null = null;
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; this.ondataavailable?.({ data: sample() }); this.onstop?.(); }
+    } });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      // A faint but present voice: above the signal floor, below speech level.
+      getUserMedia: async () => {
+        const context = new AudioContext();
+        const oscillator = context.createOscillator(); oscillator.frequency.value = 440;
+        const gain = context.createGain(); gain.gain.value = 0.003;
+        const output = context.createMediaStreamDestination();
+        oscillator.connect(gain); gain.connect(output); oscillator.start();
+        await context.resume();
+        const track = output.stream.getAudioTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => { stop(); oscillator.stop(); void context.close(); };
+        return output.stream;
+      },
+      enumerateDevices: async () => [],
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    } });
+  }, { apiBaseUrl: process.env.VOSTAVO_FIXTURE_BACKEND_URL || "http://127.0.0.1:8800" });
+  await page.goto("/runtime-setup");
+  const slider = page.getByTestId("microphone-input-volume");
+  await expect(slider).toHaveValue("40");
+  await expect(page.getByTestId("microphone-input-volume-value")).toHaveText("40%");
+  await expect(page.getByTestId("microphone-processing")).toBeChecked();
+  await page.getByTestId("microphone-test-start").click();
+  await expect(page.getByTestId("microphone-test-countdown")).toContainText("s left", { timeout: 10_000 });
+  const status = page.getByTestId("microphone-test-status");
+  await expect(status).toContainText("Your microphone is too quiet", { timeout: 15_000 });
+  await expect(status).toContainText("Move the Microphone level slider up");
+  await expect(page.getByTestId("microphone-open-sound-settings")).toHaveText("Open Sound settings");
+  await expect(page.getByTestId("microphone-test-start")).toHaveText("Test again");
+  await expect(page.locator("#microphone-input-level")).toBeVisible();
+  const calls = () => page.evaluate(() => (window as Window & { levelCalls?: { read: unknown[]; write: unknown[][]; open: number } }).levelCalls!);
+  expect((await calls()).write).toEqual([]);
+  await page.getByTestId("microphone-open-sound-settings").click();
+  expect((await calls()).open).toBe(1);
+  await slider.fill("70");
+  await expect(page.getByTestId("microphone-input-volume-value")).toHaveText("70%");
+  expect((await calls()).write).toEqual([[null, 0.7]]);
+  // The quiet sample belonged to the old level and is discarded.
+  await expect(page.getByTestId("microphone-test-playback")).toHaveCount(0);
+  await expect(status).not.toContainText("too quiet");
+});

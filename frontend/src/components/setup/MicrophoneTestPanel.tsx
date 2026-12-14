@@ -1,13 +1,15 @@
 import { boundedAudioGraphClose, connectInputMeter, microphoneContext, rememberInputSettings } from "@/lib/setup/audioMeter";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAppStore, useAppStoreApi } from "@/lib/state/appStore";
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
 import { deviceChangeInvalidates, listAudioInputs, MICROPHONE_CHECK_MAX_AGE_DAYS } from "@/lib/setup/microphoneCheck";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
-import { capturedAudioSeconds, preferredRecordingMimeType } from "@/lib/setup/audioCapture";
+import { preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
+import { addSettledRead, emptyLevels, inputSettled, rememberRead, SETTLE_MAX_MS, settledVerdict, SIGNAL_RMS } from "@/lib/setup/inputSettle";
 import { visibleDeadline } from "@/lib/setup/windowVisibility";
+import { desktopBridge, type MicrophoneInputVolume } from "@/lib/runtime/desktopBridge";
 import styles from "./SetupReadinessPanel.module.css";
 import panelStyles from "./MicrophoneTestPanel.module.css";
 
@@ -32,6 +34,7 @@ export const useMicrophoneTest = () => {
   const [listened, setListened] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [windowCovered, setWindowCovered] = useState(false);
+  const [inUse, setInUse] = useState<{ label: string; fellBack: boolean } | null>(null);
   const generation = useRef(0);
   const mounted = useRef(true);
   const previewRef = useRef("");
@@ -169,14 +172,18 @@ export const useMicrophoneTest = () => {
       setWindowCovered(false);
       const track = stream.getAudioTracks()[0];
       if (!track) { finish("missing"); return; }
+      // Keep the learner's pick. Only when the opened input differs from it is
+      // the pick unavailable; then follow the input in use and say which it is.
       const actualDeviceId = track.getSettings?.().deviceId;
-      if (actualDeviceId && actualDeviceId !== deviceId) setDeviceId(actualDeviceId);
+      const fellBack = Boolean(deviceId && actualDeviceId && actualDeviceId !== deviceId);
+      if (fellBack) setDeviceId(actualDeviceId!);
+      setInUse({ label: track.label || "", fellBack });
       void refreshDevices();
       rememberInputSettings(stream);
       const meter = connectInputMeter(context, stream);
       resources.current.meter = meter;
-      let signalSamples = 0; let hotSamples = 0; let maxRms = 0; let maxPeak = 0; let maxLevel = 0;
-      let captureStartedAt = 0; let captureDeadline = 0;
+      let levels = emptyLevels(); let maxPeak = 0; let maxLevel = 0; let recentRms: number[] = [];
+      let settleStartedAt = 0; let captureStartedAt = 0; let captureDeadline = 0; let listenStartedAt = 0; let stopRequestedAt = 0;
       const mimeType = preferredRecordingMimeType();
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       resources.current.recorder = recorder;
@@ -194,31 +201,49 @@ export const useMicrophoneTest = () => {
         if (current !== generation.current || recorder.state === "inactive") return;
         window.clearInterval(resources.current.interval);
         setPhase("finalizing");
+        stopRequestedAt = Date.now();
         resources.current.deadline = window.setTimeout(() => finish("error"), 2_000);
         try { recorder.stop(); } catch { finish("error"); }
       };
-      const captureReady = () => {
+      // The five-second sample starts only after the input's gain ramp is over.
+      const beginListening = () => {
         if (captureStartedAt || current !== generation.current || recorder.state !== "recording") return;
         captureStartedAt = context.currentTime || 0.000001;
-        captureDeadline = Date.now() + 5_000;
+        listenStartedAt = Date.now();
+        captureDeadline = listenStartedAt + 5_000;
         setRemaining(5);
         setPhase("listening");
         window.clearTimeout(resources.current.deadline);
         resources.current.deadline = window.setTimeout(finishCapture, 5_000);
+      };
+      const captureReady = () => {
+        if (settleStartedAt || current !== generation.current || recorder.state !== "recording") return;
+        settleStartedAt = Date.now();
+        // Only voice processing (VPIO) adapts its gain; a raw input is judged at once.
+        if (!voiceProcessing) { beginListening(); return; }
+        window.clearTimeout(resources.current.deadline);
+        resources.current.deadline = window.setTimeout(beginListening, SETTLE_MAX_MS);
       };
       recorder.ondataavailable = event => { if (event.data.size) { chunks.push(event.data); captureReady(); } };
       recorder.onerror = () => finish("error");
       recorder.onstop = async () => {
         if (current !== generation.current) return;
         window.clearTimeout(resources.current.deadline);
-        const result = !captureStartedAt || context.currentTime - captureStartedAt < 0.5 ? "error"
-          : hotSamples >= 3 ? "clipping" : signalSamples >= 10 ? "needs_review" : maxRms > 0.001 ? "quiet" : "silent";
+        const result = !captureStartedAt || context.currentTime - captureStartedAt < 0.5 ? "error" : settledVerdict(levels);
         if (!chunks.length) { retryNoData(maxLevel, maxPeak); return; }
         const blob = new File(chunks, "microphone-test.webm", { type: recorder.mimeType || mimeType || "audio/webm" });
-        const decodedSeconds = await capturedAudioSeconds(blob, true);
-        if (current !== generation.current) return;
-        if (decodedSeconds === undefined || decodedSeconds < 4.5) { finish("short", maxLevel, maxPeak); return; }
-        const url = URL.createObjectURL(blob);
+        // Play and judge only the settled five seconds, never the warm-up and gain
+        // ramp before them. A sample that cannot be cut is a failed test, as in the recorder.
+        let sample: File;
+        try {
+          const trimmed = await trimRecordedTake(blob, ((stopRequestedAt || Date.now()) - listenStartedAt) / 1000);
+          if (current !== generation.current) return;
+          if (trimmed.duration < 4.5) { finish("short", maxLevel, maxPeak); return; }
+          sample = trimmed.file;
+        } catch {
+          finish("error", maxLevel, maxPeak); return;
+        }
+        const url = URL.createObjectURL(sample);
         previewRef.current = url; setPreview(url);
         finish(result, maxLevel, maxPeak);
       };
@@ -230,13 +255,16 @@ export const useMicrophoneTest = () => {
       const readMeter = () => {
         if (context.state !== "running") { void context.resume().catch(() => undefined); return; }
         const { rms, peak: samplePeak } = meter.read();
-        maxRms = Math.max(maxRms, rms); maxPeak = Math.max(maxPeak, samplePeak);
         const liveLevel = Math.min(100, Math.round(rms * 500));
-        maxLevel = Math.max(maxLevel, liveLevel);
         setLevel(liveLevel); setPeak(samplePeak);
-        if (rms >= 0.01) signalSamples += 1;
-        if (samplePeak >= 0.98) hotSamples += 1;
-        if (rms >= 0.001) captureReady();
+        if (captureStartedAt) {
+          levels = addSettledRead(levels, rms, samplePeak);
+          maxPeak = Math.max(maxPeak, samplePeak); maxLevel = Math.max(maxLevel, liveLevel);
+        } else if (settleStartedAt) {
+          recentRms = rememberRead(recentRms, rms);
+          if (inputSettled(recentRms, Date.now() - settleStartedAt)) beginListening();
+        }
+        if (rms >= SIGNAL_RMS) captureReady();
         if (captureDeadline) setRemaining(Math.max(0, Math.ceil((captureDeadline - Date.now()) / 1000)));
       };
       resources.current.interval = window.setInterval(readMeter, 100);
@@ -255,19 +283,78 @@ export const useMicrophoneTest = () => {
   }, [release, clearPreview, setStatus, setPassed, deviceId, voiceProcessing, setDeviceId, refreshDevices]);
   retryNoDataRef.current = () => { void start(true); };
 
+  // The macOS level of the selected input. It is read here and written only by
+  // the learner's own slider move; the app never changes it by itself.
+  const bridge = useMemo(() => desktopBridge.readRuntime(), []);
+  const selectedLabel = deviceId ? devices.find(device => device.deviceId === deviceId)?.label || undefined : null;
+  // A level belongs to the input it was read for. After a new pick the slider
+  // stays hidden until that input's own read arrives, so it can never move
+  // one input while still showing another's level.
+  const [volumeState, setVolumeState] = useState<{ label: string | null | undefined; volume: MicrophoneInputVolume | null }>(
+    { label: undefined, volume: null });
+  const inputVolume = volumeState.label === selectedLabel ? volumeState.volume : null;
+  const setInputVolume = (label: string | null | undefined, volume: MicrophoneInputVolume | null) => setVolumeState({ label, volume });
+  const volumeRequest = useRef(0);
+  useEffect(() => {
+    const request = ++volumeRequest.current;
+    const read = bridge.microphoneInputVolume;
+    // An input whose name is unknown cannot be matched; it gets the Sound settings fallback.
+    if (!read || selectedLabel === undefined) { setInputVolume(selectedLabel, null); return; }
+    void read(selectedLabel).then(
+      volume => { if (mounted.current && request === volumeRequest.current) setInputVolume(selectedLabel, volume ?? null); },
+      () => { if (mounted.current && request === volumeRequest.current) setInputVolume(selectedLabel, null); },
+    );
+    // `devices` is refreshed on every devicechange, so a new system default
+    // input (same null label) is re-read too.
+  }, [bridge, selectedLabel, devices]);
+  // Writes go out one at a time, in the learner's order. Moves made while a
+  // write is in flight collapse to the newest one, so the last move always
+  // sets the final level and an older write can never land after it.
+  const pendingVolumeWrite = useRef<{ label: string | null; volume: number; request: number } | null>(null);
+  const volumeWriting = useRef(false);
+  const drainVolumeWrites = async (write: NonNullable<typeof bridge.setMicrophoneInputVolume>) => {
+    volumeWriting.current = true;
+    try {
+      while (pendingVolumeWrite.current) {
+        const { label, volume, request } = pendingVolumeWrite.current;
+        pendingVolumeWrite.current = null;
+        let applied: MicrophoneInputVolume | null;
+        try { applied = (await write(label, volume)) ?? null; } catch { applied = null; }
+        // Only the newest request may update the slider, and only once no newer move waits.
+        if (mounted.current && request === volumeRequest.current && !pendingVolumeWrite.current) setInputVolume(label, applied);
+      }
+    } finally {
+      volumeWriting.current = false;
+    }
+  };
+  const changeInputVolume = (volume: number) => {
+    const write = bridge.setMicrophoneInputVolume;
+    if (!write || selectedLabel === undefined || !inputVolume || !Number.isFinite(volume)) return;
+    // A new level makes any sample or pass stale: the learner must test again.
+    stop();
+    const request = ++volumeRequest.current;
+    setInputVolume(selectedLabel, { ...inputVolume, volume });
+    pendingVolumeWrite.current = { label: selectedLabel, volume: Math.min(1, Math.max(0, volume)), request };
+    if (!volumeWriting.current) void drainVolumeWrites(write);
+  };
+  const openSoundSettings = bridge.openSoundInputSettings
+    ? () => { void bridge.openSoundInputSettings!().catch(() => undefined); } : undefined;
+
   const confirm = () => {
     if (status !== "needs_review" || !preview || !listened) return;
     setStatus("ready"); setPassed(true);
   };
   const reject = () => { setPassed(false); setStatus("distorted"); setListened(false); };
-  const selectDevice = (id: string) => { stop(); setDeviceId(id); };
+  const selectDevice = (id: string) => { stop(); setInUse(null); setDeviceId(id); };
   const changeProcessing = (enabled: boolean) => { stop(); setVoiceProcessing(enabled); };
   return { status, passed, phase, windowCovered, level, peak, remaining, playbackReady, preview, listened, devices, deviceId, voiceProcessing,
+    inUse, inputVolume, changeInputVolume, openSoundSettings,
     start: () => { void start(false); }, stop, confirm, reject, selectDevice, changeProcessing, markListened: () => setListened(true) };
 };
 
 const RETRY_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout", "busy", "missing", "short", "no_data", "error", "unsupported"]);
 const PERMISSION_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout"]);
+const LEVEL_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["quiet", "silent"]);
 
 export const MicrophoneTestPanel = ({ test, translate }: {
   test: ReturnType<typeof useMicrophoneTest>;
@@ -287,6 +374,14 @@ export const MicrophoneTestPanel = ({ test, translate }: {
     : !active && PERMISSION_STATUSES.has(test.status) ? translate("runtime_setup.microphone_permission_blocked_help")
     : !active && test.passed ? translate("runtime_setup.microphone_test_remembered", { days: MICROPHONE_CHECK_MAX_AGE_DAYS })
     : "";
+  const volumePercent = test.inputVolume ? Math.round(test.inputVolume.volume * 100) : 0;
+  const tooQuiet = !active && LEVEL_STATUSES.has(test.status);
+  // Too quiet says what to change: the level slider when this input has one, else Sound settings.
+  const statusKey = test.phase === "requesting" && test.windowCovered ? "runtime_setup.microphone_test_covered"
+    : active ? `runtime_setup.microphone_test_${test.phase}`
+    : test.status === "quiet" && !test.inputVolume ? "runtime_setup.microphone_test_quiet_settings"
+    : `runtime_setup.microphone_test_${test.status}`;
+  const showSoundSettings = Boolean(test.openSoundSettings) && (!test.inputVolume || tooQuiet);
   return (
     <section id="runtime-setup-microphone" className={styles.panel} aria-labelledby="microphone-test-title">
       <div className={styles.header}>
@@ -301,11 +396,24 @@ export const MicrophoneTestPanel = ({ test, translate }: {
             <option key={device.deviceId} value={device.deviceId}>{device.label || `${translate("runtime_setup.microphone_device")} ${index + 1}`}</option>
           ))}
         </Select>
+        {test.inUse?.label ? <p data-testid="microphone-in-use" className={panelStyles.hint}>
+          {translate(test.inUse.fellBack ? "runtime_setup.microphone_pick_unavailable" : "runtime_setup.microphone_in_use", { device: test.inUse.label })}
+        </p> : null}
         <label><input type="checkbox" data-testid="microphone-processing" checked={test.voiceProcessing} disabled={active}
           onChange={event => test.changeProcessing(event.target.checked)} /> {translate("runtime_setup.microphone_processing")}</label>
         <label htmlFor="microphone-input-level">{translate("runtime_setup.microphone_test_level")}</label>
         <meter id="microphone-input-level" min={0} max={100} value={test.level}
           style={{ width: "100%", height: "1.5rem", accentColor: test.peak >= 0.98 ? "var(--color-recording)" : "var(--color-brand)" }} />
+        {test.inputVolume ? <div className={panelStyles.inputVolume} data-testid="microphone-input-volume-control">
+          <label htmlFor="microphone-input-volume">{translate("runtime_setup.microphone_input_volume")}</label>
+          <input id="microphone-input-volume" data-testid="microphone-input-volume" type="range" min={0} max={100} step={1}
+            value={volumePercent} aria-valuetext={`${volumePercent}%`} aria-describedby="microphone-input-volume-device"
+            onChange={event => test.changeInputVolume(Number(event.target.value) / 100)} />
+          <output htmlFor="microphone-input-volume" data-testid="microphone-input-volume-value">{volumePercent}%</output>
+          <p id="microphone-input-volume-device" className={panelStyles.hint}>
+            {translate("runtime_setup.microphone_input_volume_device", { device: test.inputVolume.device })}
+          </p>
+        </div> : null}
         <p data-testid="microphone-level-guidance">{translate(test.peak >= 0.98 ? "runtime_setup.microphone_test_clipping" : "runtime_setup.microphone_adjustment")}</p>
         {test.preview ? <div className={panelStyles.playback}>
           <p>{translate("runtime_setup.microphone_listen")}</p>
@@ -314,8 +422,7 @@ export const MicrophoneTestPanel = ({ test, translate }: {
         </div> : null}
         <div className={panelStyles.result}>
           <p role="status" className={panelStyles.status} data-testid="microphone-test-status">
-            {translate(test.phase === "requesting" && test.windowCovered ? "runtime_setup.microphone_test_covered"
-              : `runtime_setup.microphone_test_${active ? test.phase : test.status}`)}
+            {translate(statusKey)}
           </p>
           {test.phase === "listening" ? <p data-testid="microphone-test-countdown" role="timer">{translate("runtime_setup.microphone_test_countdown", { seconds: test.remaining })}</p> : null}
           {help ? <p className={panelStyles.help} data-testid="microphone-test-help">{help}</p> : null}
@@ -329,6 +436,9 @@ export const MicrophoneTestPanel = ({ test, translate }: {
                 {translate("runtime_setup.microphone_reject")}
               </Button>
             </> : null}
+            {showSoundSettings ? <Button type="button" data-testid="microphone-open-sound-settings" onClick={test.openSoundSettings}>
+              {translate("runtime_setup.microphone_open_sound_settings")}
+            </Button> : null}
             <Button variant={startVariant} type="button" data-testid="microphone-test-start" onClick={active ? test.stop : test.start}>
               {translate(startLabel ? `runtime_setup.${startLabel}` : "runtime_setup.setup_guide_check_microphone")}
             </Button>

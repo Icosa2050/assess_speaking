@@ -312,7 +312,7 @@
     "microphone_default_device": "Standardmikrofon des Systems",
     "microphone_device": "Mikrofon",
     "microphone_test_distorted": "Du hast Knacken oder Verzerrung gemeldet. Passe die Mikrofonlautstärke an, probiere ein anderes Mikrofon oder schalte die Sprachverarbeitung aus und teste erneut.",
-    "microphone_test_quiet": "Der Eingangspegel ist zu niedrig. Erhöhe die Mikrofonlautstärke in den Systemeinstellungen oder verringere den Abstand und teste erneut.",
+    "microphone_test_quiet": "Dein Mikrofon ist zu leise: Wir konnten dich kaum hören. Schiebe den Regler „Mikrofonpegel“ nach oben oder sprich näher am Mikrofon und wähle dann „Erneut testen“.",
     "microphone_test_clipping": "Der Eingangspegel ist zu hoch und kann übersteuern. Senke die Mikrofonlautstärke in den Systemeinstellungen oder vergrößere den Abstand und teste erneut.",
     "microphone_test_needs_review": "Höre die Probe an und bestätige klaren Ton. Der Test ist noch nicht abgeschlossen.",
     "microphone_test_finalizing": "Wiedergabe wird vorbereitet…",
@@ -525,7 +525,13 @@
       "ollama_model_missing": "Das Modell {model} ist noch nicht in Ollama. Lade hier das empfohlene Modell herunter oder wähle ein bereits installiertes Modell.",
       "model_missing": "{app} hat das Modell {model} nicht. Lade es in {app} und versuche es erneut.",
       "unauthorized": "{app} hat den API-Schlüssel nicht akzeptiert. Prüfe den Schlüssel und versuche es erneut."
-    }
+    },
+    "microphone_test_quiet_settings": "Dein Mikrofon ist zu leise: Wir konnten dich kaum hören. Erhöhe den Eingangspegel in den Ton-Einstellungen oder sprich näher am Mikrofon und wähle dann „Erneut testen“.",
+    "microphone_input_volume": "Mikrofonpegel",
+    "microphone_input_volume_device": "Ändert den macOS-Eingangspegel von {device}. Sonst ändert ihn nichts.",
+    "microphone_open_sound_settings": "Ton-Einstellungen öffnen",
+    "microphone_in_use": "Verwendet: {device}",
+    "microphone_pick_unavailable": "Das gewählte Mikrofon ist nicht verfügbar. Stattdessen verwendet: {device}"
   },
   "setup": {
     "leave_brief_confirm": "Deine Übungsauswahl auf dieser Seite ist noch nicht gespeichert. Zur Anbieter-Einrichtung wechseln und die Auswahl verwerfen?",
