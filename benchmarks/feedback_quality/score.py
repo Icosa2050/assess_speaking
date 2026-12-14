@@ -205,6 +205,11 @@ def report_metrics(summary):
 
 
 supplemental_rows = [key for key in rows if key[0] == arm and key[1] in supplemental_cases]
+supplemental_judged_per_case = {
+    case_id: len({key[2] for key in supplemental_rows
+                  if key[1] == case_id and len(judged.get(key, {})) == 2})
+    for case_id in sorted(supplemental_cases)
+}
 print(json.dumps({"arm": arm, "release_case_ids": sorted(release_cases),
                   "sessions": len(arm_rows), "input_error_recall": result["in_tx_found"],
                   "fully_correct_of_found": conditional_fully, "false_claims_per_session": result["wrong_claims"],
@@ -215,7 +220,10 @@ print(json.dumps({"arm": arm, "release_case_ids": sorted(release_cases),
                   "expanded_synthetic": report_metrics(summarize(False).get(arm)),
                   "supplemental_0_2": {
                       "case_ids": sorted(supplemental_cases),
-                      "fully_judged_sessions": sum(len(judged.get(key, [])) == 2 for key in supplemental_rows),
+                      "fully_judged_sessions": sum(supplemental_judged_per_case.values()),
+                      "fully_judged_per_case": supplemental_judged_per_case,
+                      "all_cases_have_three_judged_runs": bool(supplemental_cases) and all(
+                          count >= 3 for count in supplemental_judged_per_case.values()),
                       "expected_sessions": len(supplemental_cases) * 3,
                       "metrics": report_metrics(summarize(False, supplemental_cases).get(arm)),
                       "per_case": {case_id: report_metrics(summarize(False, {case_id}).get(arm))

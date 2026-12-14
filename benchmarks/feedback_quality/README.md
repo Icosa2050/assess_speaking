@@ -79,7 +79,10 @@ It prints the expanded set, the release suite, and the supplemental suite in
 separate tables. Its gate JSON includes aggregate and per-case supplemental
 metrics, even when those metrics miss the 0.1.0 targets. A full P3 supplement
 comparison requires three runs per P3 case and both judges; inspect
-`supplemental_0_2.fully_judged_sessions` against `expected_sessions`.
+`supplemental_0_2.fully_judged_per_case` and require at least three for
+**every** P3 case. `all_cases_have_three_judged_runs` reports this separately
+from the 0.1.0 release-gate checks; an aggregate session count alone is not
+enough.
 
 In the 2026-12-14 blind two-judge run, the eight-case release suite
 passed: 97.8% input-error recall, 95.6% fully correct among found, 0.229
