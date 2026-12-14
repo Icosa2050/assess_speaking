@@ -34,8 +34,10 @@ def test_microphone_capture_diagnostics_keep_only_bounded_non_identifying_facts(
                'blobBytes': 12345, 'mimeType': 'audio/mp4;codecs="mp4a.40.2"', 'chunkCount': 6,
                'sampleRate': 48000, 'channelCount': 2, 'outcome': 'pcm',
                'deviceId': 'private-device', 'label': 'private-owner-mic', 'audio': 'private-audio'}
-    created = create_support_bundle(config, SupportBundleCreateRequest(client_snapshot={'microphone_captures': [capture]}))
+    oversized = {**capture, 'wallSeconds': 10**400, 'blobBytes': 10**400, 'sampleRate': 10**400}
+    created = create_support_bundle(config, SupportBundleCreateRequest(client_snapshot={'microphone_captures': [capture, oversized]}))
     with zipfile.ZipFile(config.app_data.temp_dir/'support-bundles'/f'{created.bundle_id}.zip') as archive:
         snapshot = json.loads(archive.read('client/client_snapshot.json'))
-    assert snapshot['microphone_captures'] == [{key: value for key, value in capture.items()
-                                                if key not in ('deviceId', 'label', 'audio')}]
+    safe = {key: value for key, value in capture.items() if key not in ('deviceId', 'label', 'audio')}
+    assert snapshot['microphone_captures'] == [safe, {key: value for key, value in safe.items()
+                                                    if key not in ('wallSeconds', 'blobBytes', 'sampleRate')}]

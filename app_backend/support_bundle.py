@@ -216,7 +216,7 @@ def _safe_client_snapshot(value: Any) -> dict[str, Any]:
                 number = capture.get(key)
                 if key in ("decodedSeconds", "pcmSeconds") and number is None:
                     item[key] = None
-                if isinstance(number, (int, float)) and not isinstance(number, bool) and math.isfinite(number) and 0 <= number <= maximum:
+                if isinstance(number, (int, float)) and not isinstance(number, bool) and 0 <= number <= maximum and math.isfinite(number):
                     item[key] = number
             mime = capture.get("mimeType")
             if isinstance(mime, str) and len(mime) <= 80 and re.fullmatch(r'audio/(?:webm|mp4|ogg|wav)(?:;codecs="?[A-Za-z0-9._-]+"?)?', mime):
