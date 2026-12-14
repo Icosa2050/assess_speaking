@@ -50,7 +50,7 @@ def test_openrouter_gemini_retained_coaching_uses_json_mode():
     assert len(coaching.fixes) == 1
     request_payload = post.call_args.args[1]
     assert request_payload["response_format"] == {"type": "json_object"}
-    assert "provider" not in request_payload
+    assert request_payload["provider"] == {"zdr": True, "data_collection": "deny"}
 
 
 def test_local_ollama_keeps_grounded_fix_and_drops_unsupported_extra():
