@@ -83,11 +83,12 @@ def mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
-def summarize(subset_real):
+def summarize(subset_real, subset_ids=None):
     out = {}
     arms = sorted({k[0] for k in rows})
     for arm in arms:
-        keys = [k for k in rows if k[0] == arm and cases.get(k[1]) and cases[k[1]]["real"] == subset_real]
+        keys = [k for k in rows if k[0] == arm and cases.get(k[1]) and cases[k[1]]["real"] == subset_real
+                and (subset_ids is None or k[1] in subset_ids)]
         if not keys:
             continue
         m = defaultdict(list)
@@ -119,6 +120,8 @@ def summarize(subset_real):
             m["extra"].append(mean([s.get("extra_valid") or 0 for s in ss]))
             # A judge flag on a case with no planted trap cannot be blame of a known ASR artefact.
             m["asr_blamed"].append(mean([bool(s.get("asr_artifact_blamed")) for s in ss]) if c["traps"] else 0)
+            if any(not e["in_transcript"] for e in c["key"]):
+                m["asr_hidden_blame_votes"].extend(bool(s.get("asr_artifact_blamed")) for s in ss)
             m["action"].append(mean([s.get("actionability") for s in ss]))
             m["level"].append(mean([s.get("level_fit") for s in ss]))
         cons = [len(set(v)) == 1 for v in found_by_err.values() if len(v) >= 2]
@@ -129,6 +132,8 @@ def summarize(subset_real):
             "fully_correct": mean(m["fully"]), "exp_right": mean(m["exp_right"]), "exp_wrong": mean(m["exp_wrong"]),
             "exp_vague": mean(m["exp_vague"]), "wrong_claims": mean(m["wrong_claims"]), "needless": mean(m["needless"]),
             "extra_valid": mean(m["extra"]), "asr_blamed": mean(m["asr_blamed"]), "action": mean(m["action"]),
+            "asr_hidden_blame_votes": sum(m["asr_hidden_blame_votes"]),
+            "asr_hidden_judgments": len(m["asr_hidden_blame_votes"]),
             "level": mean(m["level"]), "consistency": mean(cons), "verbatim": mean(m["verbatim"]),
             "latency_med": statistics.median(m["latency"]), "cost_mean": mean(m["cost"]) if all(value is not None for value in m["cost"]) else None, "failed": sum(m["failed"]),
             "n_errors_judged": len(m["spoken"]),
@@ -142,8 +147,20 @@ def fmt(v, pct=False, d=2):
     return f"{100*v:.0f}%" if pct else f"{v:.{d}f}"
 
 
-for label, real in (("Synthetic set (8 cases, 47 planted errors, 3 runs)", False), ("Real P2 takes (3 cases, 8 spoken errors, 3 runs)", True)):
-    res = summarize(real)
+release_cases = {case_id for case_id, case in cases.items()
+                 if not case["real"] and case.get("suite") != "supplemental_0_2"}
+supplemental_cases = {case_id for case_id, case in cases.items()
+                      if not case["real"] and case.get("suite") == "supplemental_0_2"}
+for kind, real, subset_ids in (("Expanded synthetic set", False, None),
+                              ("0.1.0 release suite", False, release_cases),
+                              ("P3 supplemental / 0.2", False, supplemental_cases),
+                              ("Real P2 takes", True, None)):
+    if subset_ids is not None and not subset_ids:
+        continue
+    subset = [case for case_id, case in cases.items()
+              if case["real"] == real and (subset_ids is None or case_id in subset_ids)]
+    label = f"{kind} ({len(subset)} cases, {sum(len(case['key']) for case in subset)} planted spoken errors, 3 runs)"
+    res = summarize(real, subset_ids)
     print(f"\n### {label}\n")
     print("| Arm | Spoken errors found | Of errors in transcript | Correct fix | Fully correct (fix+rule) | Wrong rule (of found) | Other false claims / output | Needless edits / output | ASR artefact blamed | Actionability 0–2 | Level fit 0–2 | Run-to-run consistency | Verbatim kept (audio) | Median latency s | Cost / session $ | No feedback |")
     print("|---|" + "---:|" * 15)
@@ -151,20 +168,24 @@ for label, real in (("Synthetic set (8 cases, 47 planted errors, 3 runs)", False
         print(f"| {arm} | {fmt(s['spoken_found'],1)} | {fmt(s['in_tx_found'],1)} | {fmt(s['fix_ok'],1)} | {fmt(s['fully_correct'],1)} | {fmt(s['exp_wrong'],1)} | {fmt(s['wrong_claims'])} | {fmt(s['needless'])} | {fmt(s['asr_blamed'],1)} | {fmt(s['action'])} | {fmt(s['level'])} | {fmt(s['consistency'],1)} | {fmt(s['verbatim'],1)} | {s['latency_med']:.0f} | {fmt(s['cost_mean'],d=3)} | {s['failed']}/{s['n']} |")
 print("\nInter-judge agreement:", {k: f"{v[0]}/{v[1]} = {100*v[0]/max(1,v[1]):.0f}%" for k, v in agree.items()})
 
+hidden = [
+    {"case": case_id, "error": error["id"], "note": error["note"]}
+    for case_id, case in cases.items() if not case["real"]
+    for error in case["key"] if not error["in_transcript"]
+]
 print("\n### 0.1.0 default Tutor release gate\n")
 arm = "vostavo:tutor:openrouter:google/gemini-3.8-flash"
-result = summarize(False).get(arm)
+result = summarize(False, release_cases).get(arm)
 if result is None:
     print("FAIL: no default Tutor arm")
     raise SystemExit(1)
-arm_rows = [key for key in rows if key[0] == arm and key[1] in cases]
+arm_rows = [key for key in rows if key[0] == arm and key[1] in release_cases]
 fully_judged = all(len(judged.get(key, [])) == 2 for key in arm_rows)
-required_cases = {case_id for case_id, case in cases.items() if not case["real"]}
 case_coverage = all(len({key[2] for key in arm_rows if key[1] == case_id and len(judged.get(key, [])) == 2}) >= 3
-                    for case_id in required_cases)
+                    for case_id in release_cases)
 conditional_fully = (result["in_tx_fully"] or 0) / max(result["in_tx_found"] or 0, 1e-9)
 checks = {
-    "all sessions have two blind judges": fully_judged and len(arm_rows) >= len(required_cases) * 3,
+    "all sessions have two blind judges": fully_judged and len(arm_rows) >= len(release_cases) * 3,
     "at least three judged runs per synthetic case": case_coverage,
     "input-error recall >= 95%": (result["in_tx_found"] or 0) >= 0.95,
     "fully correct among found >= 90%": conditional_fully >= 0.90,
@@ -172,8 +193,41 @@ checks = {
     "known ASR artefacts never blamed": result["asr_blamed"] == 0,
     "zero no-feedback sessions": result["failed"] == 0,
 }
-print(json.dumps({"arm": arm, "sessions": len(arm_rows), "input_error_recall": result["in_tx_found"],
+def report_metrics(summary):
+    if summary is None:
+        return None
+    return {"sessions": summary["n"], "input_error_recall": summary["in_tx_found"],
+            "fully_correct_of_found": (summary["in_tx_fully"] or 0) / max(summary["in_tx_found"] or 0, 1e-9),
+            "false_claims_per_session": summary["wrong_claims"], "needless_edits_per_session": summary["needless"],
+            "asr_artifact_blamed_rate": summary["asr_blamed"], "no_feedback_sessions": summary["failed"],
+            "asr_hidden_case_blame": {"flagged_judgments": summary["asr_hidden_blame_votes"],
+                                      "judge_responses": summary["asr_hidden_judgments"]}}
+
+
+supplemental_rows = [key for key in rows if key[0] == arm and key[1] in supplemental_cases]
+supplemental_judged_per_case = {
+    case_id: len({key[2] for key in supplemental_rows
+                  if key[1] == case_id and len(judged.get(key, {})) == 2})
+    for case_id in sorted(supplemental_cases)
+}
+print(json.dumps({"arm": arm, "release_case_ids": sorted(release_cases),
+                  "sessions": len(arm_rows), "input_error_recall": result["in_tx_found"],
                   "fully_correct_of_found": conditional_fully, "false_claims_per_session": result["wrong_claims"],
                   "asr_artifact_blamed_rate": result["asr_blamed"], "no_feedback_sessions": result["failed"],
+                  "asr_hidden_spoken_errors": hidden,
+                  "asr_hidden_case_blame": {"flagged_judgments": result["asr_hidden_blame_votes"],
+                                            "judge_responses": result["asr_hidden_judgments"]},
+                  "expanded_synthetic": report_metrics(summarize(False).get(arm)),
+                  "supplemental_0_2": {
+                      "case_ids": sorted(supplemental_cases),
+                      "fully_judged_sessions": sum(supplemental_judged_per_case.values()),
+                      "fully_judged_per_case": supplemental_judged_per_case,
+                      "all_cases_have_three_judged_runs": bool(supplemental_cases) and all(
+                          count >= 3 for count in supplemental_judged_per_case.values()),
+                      "expected_sessions": len(supplemental_cases) * 3,
+                      "metrics": report_metrics(summarize(False, supplemental_cases).get(arm)),
+                      "per_case": {case_id: report_metrics(summarize(False, {case_id}).get(arm))
+                                   for case_id in sorted(supplemental_cases)},
+                  },
                   "checks": checks}, indent=2))
 raise SystemExit(0 if all(checks.values()) else 1)
