@@ -14,13 +14,13 @@ import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 import { cloudConsentKey } from "@/lib/setup/sharing";
-import { trimRecordedTake } from "@/lib/setup/audioCapture";
+import { capturedAudioSeconds, trimRecordedTake } from "@/lib/setup/audioCapture";
 
 vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/setup/audioCapture")>();
-  const capturedAudioSeconds = async (file: Blob, fallback?: boolean) =>
+  const capturedAudioSeconds = vi.fn(async (file: Blob, fallback?: boolean) =>
     file instanceof File && ["attempt.wav", "retry.wav", "saved.wav"].includes(file.name)
-      ? 40 : original.capturedAudioSeconds(file, fallback);
+      ? 40 : original.capturedAudioSeconds(file, fallback));
   return { ...original, capturedAudioSeconds,
     // The route tests use placeholder encoder bytes. Real trimming is tested
     // against decoded samples and through the WebKit recording journey.
@@ -395,6 +395,43 @@ describe("Speak route", () => {
       take: { ...savedDraftFixture().take!, originalFilename: "first.wav" } }));
     await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac"));
     expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "first.wav");
+  });
+
+  it("does not save an old upload when its duration retry finishes after replacement", async () => {
+    const adapter = draftAdapterFixture();
+    const durationCheck = vi.mocked(capturedAudioSeconds);
+    const defaultCheck = durationCheck.getMockImplementation()!;
+    let checks = 0;
+    let finishRetry: (duration: number) => void = () => undefined;
+    durationCheck.mockImplementation((file, fallback) => {
+      if (file instanceof File && file.name === "race.wav") {
+        checks += 1;
+        return checks === 1 ? Promise.resolve(undefined) : new Promise(resolve => { finishRetry = resolve; });
+      }
+      return defaultCheck(file, fallback);
+    });
+    try {
+      const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState,
+        draftAdapter: adapter });
+      fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+      fireEvent.change(screen.getByTestId("speak.upload_input"), {
+        target: { files: [new File(["audio"], "race.wav", { type: "audio/wav" })] },
+      });
+      const retry = await screen.findByRole("button", { name: "Try saving this recording again" });
+      fireEvent.click(retry);
+      await waitFor(() => expect(checks).toBe(2));
+      expect(retry).toBeDisabled();
+      fireEvent.change(screen.getByTestId("speak.upload_input"), {
+        target: { files: [new File(["audio"], "attempt.wav", { type: "audio/wav" })] },
+      });
+      await acceptDraftConfirmation();
+      await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
+      await act(async () => { finishRetry(40); await Promise.resolve(); });
+      expect(adapter.saveTake).toHaveBeenCalledOnce();
+      expect(adapter.saveTake.mock.calls[0][1].name).toBe("attempt.wav");
+      expect(store.getState().recording.inputDigest).toContain("attempt.wav");
+      expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "attempt.wav");
+    } finally { durationCheck.mockImplementation(defaultCheck); }
   });
 
   it("keeps the local audio download usable after a draft save fails", async () => {

@@ -540,14 +540,22 @@ export const SpeakRoute = () => {
 
   const keepSelectedFile = async () => {
     if (!attachedFile || normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf" ||
-        !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
+        !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || handoffWaitingForPlayback ||
+        saveInFlight.current || durationChecking) return;
+    const file = attachedFile;
+    const selectionId = selectionIdRef.current;
+    if (recordedDurationSec === null) setDurationChecking(true);
     try {
-      const duration = recordedDurationSec ?? await capturedAudioSeconds(attachedFile, true);
+      const duration = recordedDurationSec ?? await capturedAudioSeconds(file, true);
+      if (selectionId !== selectionIdRef.current) return;
+      setDurationChecking(false);
       if (!duration) throw new Error("Could not decode duration");
-      await saveSelectedTake(attachedFile, duration, "upload");
+      await saveSelectedTake(file, duration, "upload");
+      if (selectionId !== selectionIdRef.current) return;
       setRecordedDurationSec(duration);
       updateRecording({ durationSec: duration, status: isReviewableTake(duration) ? "ready" : "idle" });
-    } catch { setLocalSaveState("failed"); }
+    } catch { if (selectionId === selectionIdRef.current) setLocalSaveState("failed"); }
+    finally { if (selectionId === selectionIdRef.current) setDurationChecking(false); }
   };
 
   const sharingSelection = { provider: runtimeQuery.data?.provider || "", llm_model: runtimeQuery.data?.model || "", llm_base_url: runtimeQuery.data?.base_url || "", whisper: effectiveWhisperModel };
@@ -1368,7 +1376,7 @@ export const SpeakRoute = () => {
               ? "draft.format_caf_error" : "draft.recovery_unavailable_notice")}</p> : null}
           {draftRecovery.browserOnly && attachedFile ? <p role="note">{translate("draft.browser_unsupported")}</p> : null}
           {draftRecovery.supported && inputMode === "upload" && attachedFile && !selectedCaf && localSaveState === "failed" && !localSaveUncertain ? (
-            <Button disabled={handoffWaitingForPlayback} onClick={() => void keepSelectedFile()}>{translate("draft.retry_save_action")}</Button>
+            <Button disabled={handoffWaitingForPlayback || durationChecking} onClick={() => void keepSelectedFile()}>{translate("draft.retry_save_action")}</Button>
           ) : null}
           {draftRecovery.supported && inputMode === "record" && attachedFile && localSaveState === "failed" && recordedDurationSec !== null ? (
             <Button disabled={handoffWaitingForPlayback} onClick={() => void saveRecordedTake(attachedFile, recordedDurationSec)}>{translate("draft.retry_save_action")}</Button>
