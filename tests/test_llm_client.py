@@ -220,6 +220,20 @@ class LlmClientTests(unittest.TestCase):
         self.assertEqual(first_payload["provider"], {"zdr": True, "data_collection": "deny"})
         self.assertEqual(second_payload["provider"], first_payload["provider"])
 
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_unmanaged_free_openrouter_fallback_keeps_provider_policy_unset(self, mock_post):
+        mock_post.side_effect = [
+            LLMClientError("HTTP 400: response_format is not supported"),
+            {"choices": [{"message": {"content": VALID_JSON}}]},
+        ]
+        llm_client._chat_completion(
+            provider="openrouter", model="vendor/model:free", prompt="p", timeout_sec=3,
+            openrouter_api_key="fixture-key", require_json_object=True,
+        )
+        self.assertEqual(mock_post.call_count, 2)
+        for call in mock_post.call_args_list:
+            self.assertNotIn("provider", call.args[1])
+
     def test_chat_completion_requires_openrouter_api_key(self):
         with self.assertRaises(LLMClientError) as ctx:
             llm_client._chat_completion(

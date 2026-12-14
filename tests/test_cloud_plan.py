@@ -149,6 +149,29 @@ def test_connection_probe_uses_selected_openrouter_privacy_mode(tmp_path, monkey
         assert 'zdr' not in seen[0] and 'data_collection' not in seen[0]
 
 
+def test_unmanaged_free_connection_keeps_tutor_and_probe_on_free_route(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.llm_client import test_connection
+
+    conn = connection('vendor/model:free')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[conn], active_connection_id=conn.connection_id))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', settings=CloudSettings())
+    seen = []
+
+    def fake_post(_url, payload, _headers, _timeout):
+        seen.append(payload)
+        prompt = payload['messages'][0]['content']
+        content = prompt.split('exactly: ', 1)[1] if 'exactly: ' in prompt else '{}'
+        return {'choices': [{'message': {'content': content}}]}
+
+    monkeypatch.setattr('assessment_runtime.llm_client._post_json', fake_post)
+    assert runtime._complete(runtime.primary, {'prompt': 'Tutor response', 'timeout': 2})['text'] == '{}'
+    with probe_policy(tmp_path, conn.connection_id, conn.default_model, 'fixture-key'):
+        assert test_connection(provider='openrouter', model=conn.default_model, api_key='fixture-key')['ok']
+    assert len(seen) == 2
+    assert all(payload['model'] == 'vendor/model:free' and 'provider' not in payload for payload in seen)
+
+
 @pytest.mark.parametrize(('reasons', 'expected'), [
     ([{'reason': 'model-ignored-by-guardrail'}], 'workspace guardrail blocks'),
     ([{'reason': 'zdr-violation-by-account'}], 'No private (zero-retention) endpoint'),

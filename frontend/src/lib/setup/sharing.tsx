@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
-import type { SharingRoute, SharingSelection } from "@/lib/api/types";
+import type { SharingDestination, SharingRoute, SharingSelection } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
@@ -18,12 +18,15 @@ export function modelProviderName(model: string): string {
   return ({ google: "Google", anthropic: "Anthropic", openai: "OpenAI", xai: "xAI", meta: "Meta" } as Record<string, string>)[provider]
     || (provider ? provider[0].toUpperCase() + provider.slice(1) : "the model provider");
 }
+function openrouterDisclosureMode(destination: SharingDestination | null): "free" | "paid" {
+  return destination?.mode === "free" || (!destination?.mode && destination?.model.endsWith(":free")) ? "free" : "paid";
+}
 export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {
   const t = createTranslator(locale);
   if (!route?.available) return <p role="status">{t("sharing.unavailable")}</p>;
   const openrouterModes = new Set([route.analysis, route.fallback]
     .filter(destination => destination?.provider === "openrouter")
-    .map(destination => destination?.mode === "free" ? "free" : "paid"));
+    .map(openrouterDisclosureMode));
   const recipient = route.analysis.provider === "openrouter" ? modelProviderName(route.analysis.model)
     : route.analysis.provider === "chatgpt" ? "ChatGPT (OpenAI)" : route.analysis.provider;
   const provider = route.analysis.provider === "openrouter" ? "OpenRouter" : route.analysis.provider;
@@ -50,7 +53,7 @@ export function SharingSummary({ route, locale }: { route?: SharingRoute; locale
   if (route.fallback) lines.push(t("sharing.fallback", { provider: route.fallback.provider, host: route.fallback.host, model: route.fallback.model, mode: route.fallback.mode }));
   const openrouterModes = new Set([route.analysis, route.fallback]
     .filter(destination => destination?.provider === "openrouter")
-    .map(destination => destination?.mode === "free" ? "free" : "paid"));
+    .map(openrouterDisclosureMode));
   if (openrouterModes.size) lines.push(t("sharing.openrouter"));
   if (openrouterModes.has("free")) lines.push(t("sharing.openrouter_free"));
   if (openrouterModes.has("paid")) lines.push(t("sharing.openrouter_paid"));

@@ -326,9 +326,9 @@ def _chat_completion(
         payload.update(extra_payload)
     if normalized_provider in {"openrouter", "ollama"} and require_json_object:
         payload.setdefault("response_format", {"type": "json_object"})
-    if normalized_provider == "openrouter":
-        # Managed free calls return through cloud_transport above. Direct OpenRouter
-        # calls have no explicit free mode, so require private routing by default.
+    if normalized_provider == "openrouter" and not model.endswith(":free"):
+        # Managed calls return through cloud_transport above. For direct calls,
+        # a pinned :free model remains a free route without private routing.
         from app_core.openrouter_cloud import PRIVATE_PROVIDER_POLICY
         payload["provider"] = {**payload.get("provider", {}), **PRIVATE_PROVIDER_POLICY}
     try:
@@ -349,7 +349,8 @@ def _chat_completion(
         }
         if extra_payload:
             fallback_payload.update(extra_payload)
-        fallback_payload["provider"] = payload["provider"]
+        if "provider" in payload:
+            fallback_payload["provider"] = payload["provider"]
         result = _post_json(url, fallback_payload, headers, timeout_sec)
     return _extract_assistant_message_text(result)
 
