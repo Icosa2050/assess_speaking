@@ -63,3 +63,78 @@ for (const language of ["en", "it"]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const language of ["en", "it"] as const) {
+  test(`WebKit ${language}: covered window pauses recording and mic test guidance`, async ({ page, request }) => {
+    page.setDefaultTimeout(15_000);
+    await request.put(`${process.env.VOSTAVO_FIXTURE_BACKEND_URL}/v1/runtime/settings`, { data: {
+      ui_locale: language, whisper_model: "large-v3-turbo",
+      connection: { provider_choice: "ollama_local", model: "journey-fixture", base_url: "http://127.0.0.1:11434/v1" },
+    } });
+    await page.addInitScript(() => {
+      const state = window as Window & { __VOSTAVO_OCCLUDED__?: boolean; __rejectMic?: () => void };
+      state.__VOSTAVO_OCCLUDED__ = true;
+      if (!sessionStorage.getItem("covered-journey-seeded")) {
+        localStorage.setItem("vostavo.microphone-check.v1", JSON.stringify({
+          version: 1, deviceId: "", voiceProcessing: true, passedAt: Date.now(),
+        }));
+        sessionStorage.setItem("covered-journey-seeded", "1");
+      }
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+        enumerateDevices: async () => [], addEventListener: () => undefined, removeEventListener: () => undefined,
+        getUserMedia: () => new Promise<MediaStream>((_, reject) => {
+          state.__rejectMic = () => reject(new DOMException("Microphone denied", "NotAllowedError"));
+        }),
+      } });
+      Object.defineProperty(navigator, "permissions", { configurable: true, value: {
+        query: async () => ({ state: "granted", addEventListener: () => undefined, removeEventListener: () => undefined }),
+      } });
+      // Linux WebKit in CI has no MediaRecorder; capture remains pending here,
+      // so only the API presence and AudioContext resume path are needed.
+      Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {
+        static isTypeSupported() { return true; }
+      } });
+      Object.defineProperty(window, "AudioContext", { configurable: true, value: class {
+        state = "running";
+        resume() { return Promise.resolve(); }
+        close() { return Promise.resolve(); }
+      } });
+    });
+    await page.goto("/session-setup");
+    expect(await page.evaluate(() => localStorage.getItem("vostavo.microphone-check.v1"))).not.toBeNull();
+    await page.getByTestId("setup.speaker_id").fill(`covered-${language}`);
+    await page.getByTestId("setup.customize_details").click();
+    await page.getByTestId("setup.learning_language").selectOption(language);
+    await page.getByTestId("setup.cefr").selectOption("B2");
+    await page.getByTestId("setup.continue").click();
+    await page.getByTestId("speak.input_mode_record").click();
+    await page.getByTestId("speak.record_start").click();
+    await expect(page.getByTestId("speak.recording_status")).toContainText(language === "en"
+      ? "Keep the Vostavo window visible" : "Tieni visibile la finestra di Vostavo");
+    await page.evaluate(() => {
+      const state = window as Window & { __VOSTAVO_OCCLUDED__?: boolean; __rejectMic?: () => void };
+      state.__VOSTAVO_OCCLUDED__ = false;
+      window.dispatchEvent(new Event("vostavo:occlusionchange"));
+      state.__rejectMic?.();
+    });
+    await expect(page.getByTestId("speak.recording_status")).toContainText(language === "en"
+      ? "Microphone access was denied" : "Accesso al microfono negato");
+
+    await page.goto("/runtime-setup");
+    await page.evaluate(() => {
+      (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__ = true;
+      window.dispatchEvent(new Event("vostavo:occlusionchange"));
+    });
+    await page.getByTestId("microphone-test-start").click();
+    await expect(page.getByTestId("microphone-test-help")).toContainText(language === "en"
+      ? "Keep the Vostavo window visible" : "Tieni visibile la finestra di Vostavo");
+    await page.evaluate(() => {
+      const state = window as Window & { __VOSTAVO_OCCLUDED__?: boolean; __rejectMic?: () => void };
+      state.__VOSTAVO_OCCLUDED__ = false;
+      window.dispatchEvent(new Event("vostavo:occlusionchange"));
+      state.__rejectMic?.();
+    });
+    await expect(page.getByTestId("microphone-test-status")).toContainText(language === "en"
+      ? "Microphone access is blocked" : "L’accesso al microfono è bloccato");
+  });
+}
