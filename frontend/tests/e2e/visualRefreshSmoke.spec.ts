@@ -1474,6 +1474,12 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
     await expect(retryGoal).toHaveCSS("color", theme === "light" ? "rgb(65, 88, 80)" : "rgb(198, 215, 206)");
     outcome = "failed";
     await expect(page.getByTestId("speak.retry_assessment")).toBeVisible({ timeout: 15_000 });
+    await page.setViewportSize({ width: 1440, height: 810 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(async () => {
+      const bounds = await page.getByTestId("speak.retry_assessment").boundingBox();
+      return bounds !== null && bounds.y >= 0 && bounds.y + bounds.height <= 810;
+    }, { message: `${locale} ${theme} retry visible at 1440x810 without scrolling` }).toBe(true);
     await audit("speak-failed", theme);
     outcome = "cancelled";
     await page.getByTestId("speak.retry_assessment").click();

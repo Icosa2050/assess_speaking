@@ -24,6 +24,7 @@ test.describe("local guest smoke", () => {
     await runtimeSetupButton.click();
 
     await expect(page).toHaveURL(/\/runtime-setup$/);
+    await page.getByText("Other ways", { exact: true }).click();
     await expect(page.getByTestId("runtime_setup.back_home")).toBeVisible();
 
     await page.getByTestId("runtime_setup.back_home").click();

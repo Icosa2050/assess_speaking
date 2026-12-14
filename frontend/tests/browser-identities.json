@@ -99,6 +99,16 @@
       "short upload stays incomplete before Submit in WebKit"
     ],
     [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "first setup and upload actions stay in a 1440×810 view"
+    ],
+    [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "browser login completes the primary Tutor connection without a model step"
+    ],
+    [
       "e2e/p3RcWebkit.spec.ts",
       "",
       "mic permission pending offers upload with honest guidance"
