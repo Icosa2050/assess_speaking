@@ -555,6 +555,32 @@ it("invalidates a passed check and its sample when the learner changes the level
   expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("10");
 });
 
+it("writes fast slider moves in order so the last move sets the final level", async () => {
+  const pending: Array<() => void> = [];
+  const order: number[] = [];
+  const write = vi.fn((_label: string | null, volume: number) => new Promise<{ volume: number; device: string }>(resolve => {
+    pending.push(() => { order.push(volume); resolve({ volume, device: "Mic" }); });
+  }));
+  desktop({ microphoneInputVolume: vi.fn(async () => ({ volume: 0.5, device: "Mic" })), setMicrophoneInputVolume: write });
+  renderWithProviders(<Test />); await tick(0);
+  const slider = () => screen.getByTestId("microphone-input-volume") as HTMLInputElement;
+  fireEvent.change(slider(), { target: { value: "60" } });
+  fireEvent.change(slider(), { target: { value: "65" } });
+  fireEvent.change(slider(), { target: { value: "70" } });
+  await tick(0);
+  // One write in flight; the moves behind it collapse to the newest value.
+  expect(write).toHaveBeenCalledOnce();
+  expect(slider().value).toBe("70");
+  pending.shift()!(); await tick(0);
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(write).toHaveBeenLastCalledWith(null, 0.7);
+  // The older write's readback must not move the slider back.
+  expect(slider().value).toBe("70");
+  pending.shift()!(); await tick(0);
+  expect(order).toEqual([0.6, 0.7]);
+  expect(slider().value).toBe("70");
+});
+
 it("cancels a running sample when the level changes mid-test", async () => {
   desktop({ microphoneInputVolume: vi.fn(async () => ({ volume: 0.5, device: "Mic" })),
     setMicrophoneInputVolume: vi.fn(async (_label: string | null, volume: number) => ({ volume, device: "Mic" })) });

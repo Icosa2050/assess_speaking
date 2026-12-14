@@ -301,6 +301,26 @@ export const useMicrophoneTest = () => {
     // `devices` is refreshed on every devicechange, so a new system default
     // input (same null label) is re-read too.
   }, [bridge, selectedLabel, devices]);
+  // Writes go out one at a time, in the learner's order. Moves made while a
+  // write is in flight collapse to the newest one, so the last move always
+  // sets the final level and an older write can never land after it.
+  const pendingVolumeWrite = useRef<{ label: string | null; volume: number; request: number } | null>(null);
+  const volumeWriting = useRef(false);
+  const drainVolumeWrites = async (write: NonNullable<typeof bridge.setMicrophoneInputVolume>) => {
+    volumeWriting.current = true;
+    try {
+      while (pendingVolumeWrite.current) {
+        const { label, volume, request } = pendingVolumeWrite.current;
+        pendingVolumeWrite.current = null;
+        let applied: MicrophoneInputVolume | null;
+        try { applied = (await write(label, volume)) ?? null; } catch { applied = null; }
+        // Only the newest request may update the slider, and only once no newer move waits.
+        if (mounted.current && request === volumeRequest.current && !pendingVolumeWrite.current) setInputVolume(applied);
+      }
+    } finally {
+      volumeWriting.current = false;
+    }
+  };
   const changeInputVolume = (volume: number) => {
     const write = bridge.setMicrophoneInputVolume;
     if (!write || selectedLabel === undefined || !inputVolume || !Number.isFinite(volume)) return;
@@ -308,10 +328,8 @@ export const useMicrophoneTest = () => {
     stop();
     const request = ++volumeRequest.current;
     setInputVolume({ ...inputVolume, volume });
-    void write(selectedLabel, Math.min(1, Math.max(0, volume))).then(
-      applied => { if (mounted.current && request === volumeRequest.current) setInputVolume(applied ?? null); },
-      () => { if (mounted.current && request === volumeRequest.current) setInputVolume(null); },
-    );
+    pendingVolumeWrite.current = { label: selectedLabel, volume: Math.min(1, Math.max(0, volume)), request };
+    if (!volumeWriting.current) void drainVolumeWrites(write);
   };
   const openSoundSettings = bridge.openSoundInputSettings
     ? () => { void bridge.openSoundInputSettings!().catch(() => undefined); } : undefined;
