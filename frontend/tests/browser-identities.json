@@ -111,6 +111,16 @@
     [
       "e2e/p3RcWebkit.spec.ts",
       "",
+      "completed playback locks Submit and offers View result without a duplicate assessment"
+    ],
+    [
+      "e2e/p3RcWebkit.spec.ts",
+      "",
+      "completed playback opens Review at the end even without WebKit pause or ended events"
+    ],
+    [
+      "e2e/p3RcWebkit.spec.ts",
+      "",
       "leaving with an attached take asks before discarding it"
     ],
     [
@@ -122,6 +132,26 @@
       "e2e/p3RcWebkit.spec.ts",
       "",
       "interrupted Ollama coaching keeps the estimate and gives a Resume instruction"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
+      "WebKit captures a five-second sample and waits for teardown before Play"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
+      "WebKit stops a live microphone whose recorder produces no bytes"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
+      "WebKit cues after live encoded frames and excludes quiet warm-up from the take"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
+      "WebKit cues after live encoded frames and excludes spoken warm-up from the take"
     ],
     [
       "e2e/readinessContract.spec.ts",

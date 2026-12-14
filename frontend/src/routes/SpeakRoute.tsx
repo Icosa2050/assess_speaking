@@ -257,6 +257,8 @@ export const SpeakRoute = () => {
   const [firstTakeJustRecorded, setFirstTakeJustRecorded] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
   const [recordingActive, setRecordingActive] = useState(false);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const handoffWaitingForPlayback = lifecycleState === "completed" && previewPlaying;
   const [localSaveState, setLocalSaveState] = useState<"none" | "saving" | "saved" | "failed">(draftRecovery.recoveredFile ? "saved" : "none");
   const [receiptSaveFailed, setReceiptSaveFailed] = useState(false);
   const [localSaveProgress, setLocalSaveProgress] = useState(0);
@@ -361,7 +363,7 @@ export const SpeakRoute = () => {
   }, [draftRecovery.active?.draftId, activeMatches]);
 
   const confirmReplace = () => {
-    if (assessmentLocksTake || saveInFlight.current) return false;
+    if (assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return false;
     if (!draftRecovery.supported || (!attachedFile && !draftRecovery.active?.take)) return true;
     const message = activeMatches && draftRecovery.active?.take
       ? "draft.replace_confirm"
@@ -371,7 +373,7 @@ export const SpeakRoute = () => {
     return confirmLocalDraft(translate(message));
   };
   const prepareRecording = async () => {
-    if (assessmentLocksTake || saveInFlight.current) return false;
+    if (assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return false;
     // A failed setup recreation after Remove leaves no native manifest. Create
     // it before capture so the native store accepts the real recording end time.
     if (draftRecovery.supported && !activeMatches) {
@@ -380,7 +382,7 @@ export const SpeakRoute = () => {
     }
     return true;
   };
-  const confirmRemove = () => !assessmentLocksTake && !saveInFlight.current && (localSaveState !== "saved" || !draftRecovery.active?.take ||
+  const confirmRemove = () => !assessmentLocksTake && !handoffWaitingForPlayback && !saveInFlight.current && (localSaveState !== "saved" || !draftRecovery.active?.take ||
     confirmLocalDraft(translate("draft.discard_saved_confirm", {
       learner: draftRecovery.active.setup.speakerId,
       task: draftRecovery.active.setup.themeLabel || draftRecovery.active.setup.promptText,
@@ -388,7 +390,7 @@ export const SpeakRoute = () => {
     })));
 
   const handleRemove = async (): Promise<boolean> => {
-    if (assessmentLocksTake || saveInFlight.current) return false;
+    if (assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return false;
     try {
       if (draftRecovery.active?.take && activeMatches && localSaveState === "saved") {
         await draftRecovery.discardActive();
@@ -451,12 +453,12 @@ export const SpeakRoute = () => {
   }, [attachedFile, localSaveState, recording.job.assessmentId, navigate, translate]);
 
   const handleInputModeChange = (nextMode: RecordingInputMethod) => {
-    if (nextMode === inputMode || assessmentLocksTake || saveInFlight.current) return;
+    if (nextMode === inputMode || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
     if (!draftRecovery.active?.take) clearAttachment();
     setInputMode(nextMode);
   };
   const saveRecordedTake = async (file: File, durationSec: number) => {
-    if (!draftRecovery.supported || assessmentLocksTake || saveInFlight.current || !isReviewableTake(durationSec)) return;
+    if (!draftRecovery.supported || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current || !isReviewableTake(durationSec)) return;
     saveInFlight.current = true;
     setLocalSaveState("saving");
     try {
@@ -468,7 +470,7 @@ export const SpeakRoute = () => {
   };
 
   const handleFileSelected = async (file: File | null, durationSec?: number) => {
-    if (!file || assessmentLocksTake || saveInFlight.current) return;
+    if (!file || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
     if (file.size > 100 * 1024 * 1024 || file.size === 0) {
       setRecordingError(translate("speak.upload_size_error"));
       return;
@@ -519,7 +521,7 @@ export const SpeakRoute = () => {
 
   const keepSelectedFile = async () => {
     if (!attachedFile || normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf" ||
-        !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || saveInFlight.current) return;
+        !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
     saveInFlight.current = true;
     setLocalSaveState("saving");
     try {
@@ -581,11 +583,14 @@ export const SpeakRoute = () => {
   }, [assessmentStatusQuery.error, translate]);
 
   useEffect(() => {
-    if (lifecycleState === "completed" && review.reportId) {
-      if (pendingKeyRef.current && !draftRecovery.active?.take) clearPendingSubmission(pendingKeyRef.current);
+    if (lifecycleState === "completed" && review.reportId && pendingKeyRef.current && !draftRecovery.active?.take) {
+      clearPendingSubmission(pendingKeyRef.current);
+      pendingKeyRef.current = null;
+    }
+    if (lifecycleState === "completed" && review.reportId && !previewPlaying) {
       navigate("/review");
     }
-  }, [lifecycleState, navigate, review.reportId, draftRecovery.active?.take]);
+  }, [lifecycleState, navigate, previewPlaying, review.reportId, draftRecovery.active?.take]);
 
   useEffect(() => {
     const focusKey = `${draft.sessionId}:${draft.retryOfSessionId}`;
@@ -599,7 +604,7 @@ export const SpeakRoute = () => {
   }, [draft.sessionId, draft.retryOfSessionId, draft.retryGoalEligible, retryRestorePending,
     runtimeQuery.isPending, runtimeSettingsQuery.isPending, speakingChecksPending, guardTarget, lifecycleState]);
 
-  if (lifecycleState === "completed") {
+  if (lifecycleState === "completed" && !previewPlaying) {
     return <Card as="section" role="status" data-testid="speak-completed-no-report">
         <h2>{translate("review.status_done")}</h2>
         {review.reportId ? <p>{translate("journey.loading")}</p> : <Link to="/history">{translate("review.view_history")}</Link>}
@@ -638,7 +643,7 @@ export const SpeakRoute = () => {
   const hasAttachment = assessmentOwnsAttachment ? storeHasAttachment : Boolean(attachedFile);
   const shortRecording = recordedDurationSec !== null && !isReviewableTake(recordedDurationSec);
   const selectedCaf = attachedFile !== null && normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf";
-  const canSubmitLiveAttachment = !readinessBlocked && !recordingActive && !draftRecovery.retryParentCheckPending &&
+  const canSubmitLiveAttachment = !handoffWaitingForPlayback && !readinessBlocked && !recordingActive && !draftRecovery.retryParentCheckPending &&
     canSubmitAssessment && Boolean(attachedFile) && !selectedCaf &&
     localSaveState !== "saving" && isReviewableTake(recordedDurationSec ?? 0) && Boolean(sharingQuery.data?.available);
   const statusMessage = cancelError ? translate("speak.wait_cancel_failed", { detail: cancelError })
@@ -712,7 +717,7 @@ export const SpeakRoute = () => {
         : "";
 
   const handleSubmit = async (resumeAssessmentId?: string, consentConfirmed = false) => {
-    if (draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
+    if (handoffWaitingForPlayback || draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
       return;
     }
     const cloudFeedback = requiresCloudConsent(sharingQuery.data);
@@ -1285,15 +1290,17 @@ export const SpeakRoute = () => {
                   : translate("retry.no_goal")}
               </p>
               <Field label={translate("retry.goal_label")} value={draft.coachingGoal} maxLength={12000}
-                disabled={recordingActive || isSubmitting || assessmentLocksTake}
+                disabled={recordingActive || isSubmitting || assessmentLocksTake || handoffWaitingForPlayback}
                 onChange={event => {
+                  if (handoffWaitingForPlayback) return;
                   const coachingGoal = event.target.value;
                   updateDraft({ coachingGoal });
                   if (draftRecovery.supported) void draftRecovery.saveSetup({ ...draft, coachingGoal }).catch(() => undefined);
                 }}
                 hint={translate("retry.brief_hint")} data-testid="speak-retry-goal" />
-              <Button variant="quiet" disabled={recordingActive || isSubmitting || assessmentLocksTake}
+              <Button variant="quiet" disabled={recordingActive || isSubmitting || assessmentLocksTake || handoffWaitingForPlayback}
                 onClick={() => {
+                  if (handoffWaitingForPlayback) return;
                   updateDraft({ coachingGoal: "" });
                   if (draftRecovery.supported) void draftRecovery.saveSetup({ ...draft, coachingGoal: "" }).catch(() => undefined);
                 }}>
@@ -1307,6 +1314,7 @@ export const SpeakRoute = () => {
           <fieldset disabled={isSubmitting || localSaveState === "saving" || assessmentLocksTake} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <RecorderPanel onMicrophoneStatusChange={setMicrophoneStatus}
             onRecordingActiveChange={setRecordingActive}
+            takeChangesDisabled={handoffWaitingForPlayback}
             microphoneSetupPassed={microphoneSetupPassed}
             microphoneDeviceId={microphoneDeviceId}
             microphoneVoiceProcessing={microphoneVoiceProcessing}
@@ -1324,6 +1332,7 @@ export const SpeakRoute = () => {
             onInputModeChange={handleInputModeChange}
             onRemove={() => { void handleRemove(); }}
             previewUrl={previewUrl}
+            onPlaybackChange={setPreviewPlaying}
             preferStatusMessage={draftRecovery.supported && localSaveState === "saved" && lifecycleState === "idle" && !isSubmitting}
             showReadyCheckpoint={false}
             statusMessage={statusMessage}
@@ -1347,13 +1356,21 @@ export const SpeakRoute = () => {
           {draftRecovery.supported && inputMode === "upload" && attachedFile && !selectedCaf && localSaveState !== "saved" && localSaveState !== "saving" ? (
             <div style={{ display: "grid", gap: "var(--space-2)" }}>
               <p>{translate("draft.save_upload_note")}</p>
-              <Button onClick={() => void keepSelectedFile()}>{translate("draft.save_upload_action")}</Button>
+              <Button disabled={handoffWaitingForPlayback} onClick={() => void keepSelectedFile()}>{translate("draft.save_upload_action")}</Button>
             </div>
           ) : null}
           {draftRecovery.supported && inputMode === "record" && attachedFile && localSaveState === "failed" && recordedDurationSec !== null ? (
-            <Button onClick={() => void saveRecordedTake(attachedFile, recordedDurationSec)}>{translate("draft.retry_save_action")}</Button>
+            <Button disabled={handoffWaitingForPlayback} onClick={() => void saveRecordedTake(attachedFile, recordedDurationSec)}>{translate("draft.retry_save_action")}</Button>
           ) : null}
           </fieldset>
+          {lifecycleState === "completed" && review.reportId && previewPlaying ? (
+            <StatusBanner title={translate("speak.result_ready_title")} tone="success">
+              {translate("speak.result_ready_after_playback")}
+              <Button type="button" data-testid="speak.view_result" onClick={() => navigate("/review")}>
+                {translate("speak.view_result")}
+              </Button>
+            </StatusBanner>
+          ) : null}
           {firstTakeJustRecorded && recordedDurationSec !== null && inputMode === "record" ? (
             <div data-testid="speak.first_take_milestone">
               <StatusBanner title={translate("first_run.milestone_title")} tone="success">

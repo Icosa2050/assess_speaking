@@ -8,16 +8,19 @@ const row = (timestamp: string, overrides: Partial<HistoryRow> = {}): HistoryRow
 } as HistoryRow);
 
 describe("weekly practice rhythm", () => {
-  it("counts a saved first take without a score as practice progress", () => {
+  it("does not count a silent first take as practice progress", () => {
     const now = new Date(2026, 9, 7, 14);
     const first = row(new Date(2026, 9, 7, 11).toISOString(), {
       final_score: null,
+      word_count: 0,
       eligibility: { version: 1, state: "insufficient_speech", reasons: [], metrics_reliable: false, task_complete: false },
     });
     const result = practiceRhythm([first], "alex", "it", now);
-    expect(result.attempts).toBe(1);
-    expect(result.days).toBe(1);
-    expect(result.completed).toBe(1);
+    expect(result.attempts).toBe(0);
+    expect(result.days).toBe(0);
+    expect(result.completed).toBe(0);
+    expect(practiceRhythm([row(first.timestamp, { word_count: 0 })], "alex", "it", now).attempts).toBe(0);
+    expect(practiceRhythm([row(first.timestamp, { word_count: 1 })], "alex", "it", now).attempts).toBe(1);
   });
   it("counts local practice days, not repeat submissions; isolates learner, language and real attempts", () => {
     const now = new Date(2026, 9, 7, 14);

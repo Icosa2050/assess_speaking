@@ -1,17 +1,151 @@
 import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { createTranslator } from "@/lib/i18n";
+import * as capture from "@/lib/setup/audioCapture";
 import { RecorderPanel } from "./RecorderPanel";
 
-const props = { microphoneSetupPassed: true, canRemove: false, inputMode: "record" as const, onInputModeChange: vi.fn(), onRemove: vi.fn(),
+const props = { microphoneSetupPassed: true, microphoneVoiceProcessing: false, canRemove: false, inputMode: "record" as const, onInputModeChange: vi.fn(), onRemove: vi.fn(),
   previewUrl: "", showReadyCheckpoint: false, statusMessage: "ready", statusTone: "info" as const, translate: (key: string) => key };
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+beforeEach(() => {
+  // Recorder tests use synthetic, non-decodable MediaRecorder bytes. The real
+  // decoder and trim are covered separately in audioCapture and WebKit tests.
+  vi.spyOn(capture, "trimRecordedTake").mockImplementation(async (file, postCueSeconds) => ({
+    file, duration: (await capture.capturedAudioSeconds(file)) ?? postCueSeconds, hasSignal: true,
+  }));
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
 it("shows a finalized short take as ready in memory while retaining its warning", () => {
   render(<RecorderPanel {...props} onFileSelected={vi.fn()} previewUrl="blob:short-take"
     statusMessage="Too short to submit" statusTone="warning" />);
   expect(screen.getByTestId("speak.recording_visualizer")).toHaveAttribute("data-recording-state", "ready");
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Too short to submit");
+});
+it("clears playing state when a preview source changes", () => {
+  const onPlaybackChange = vi.fn();
+  const selected = vi.fn();
+  const { rerender } = render(<RecorderPanel {...props} onFileSelected={selected} onPlaybackChange={onPlaybackChange} previewUrl="blob:first" />);
+  fireEvent.play(document.querySelector("audio") as HTMLAudioElement);
+  onPlaybackChange.mockClear();
+  rerender(<RecorderPanel {...props} onFileSelected={selected} onPlaybackChange={onPlaybackChange} previewUrl="blob:second" />);
+  expect(onPlaybackChange).toHaveBeenCalledWith(false);
+});
+it("clears playback hold on a terminal player error, but not while buffering", () => {
+  const onPlaybackChange = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onPlaybackChange={onPlaybackChange} previewUrl="blob:take" />);
+  const player = document.querySelector("audio") as HTMLAudioElement;
+  fireEvent.play(player);
+  expect(onPlaybackChange).toHaveBeenLastCalledWith(true);
+  fireEvent.waiting(player);
+  expect(onPlaybackChange).toHaveBeenLastCalledWith(true);
+  fireEvent.error(player);
+  expect(onPlaybackChange).toHaveBeenLastCalledWith(false);
+});
+it("releases playback handoff when WebKit reaches the end without pause or ended", async () => {
+  vi.useFakeTimers();
+  const onPlaybackChange = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onPlaybackChange={onPlaybackChange} previewUrl="blob:take" />);
+  const player = document.querySelector("audio") as HTMLAudioElement;
+  Object.defineProperty(player, "duration", { configurable: true, value: 3 });
+  Object.defineProperty(player, "currentTime", { configurable: true, writable: true, value: 1 });
+  fireEvent.play(player);
+  onPlaybackChange.mockClear();
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  expect(onPlaybackChange).not.toHaveBeenCalled();
+  player.currentTime = 3;
+  await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+  expect(onPlaybackChange).toHaveBeenCalledWith(false);
+});
+it("pauses an attached preview before replacement capture hides its controls", async () => {
+  microphone();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    start() { this.state = "recording"; }
+    stop() { this.state = "inactive"; }
+  });
+  const onPlaybackChange = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onPlaybackChange={onPlaybackChange} previewUrl="blob:retained" />);
+  const audio = document.querySelector("audio") as HTMLAudioElement;
+  Object.defineProperty(audio, "paused", { configurable: true, value: false });
+  const pause = vi.spyOn(audio, "pause").mockImplementation(() => undefined);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await waitFor(() => expect(pause).toHaveBeenCalledOnce());
+  expect(onPlaybackChange).toHaveBeenCalledWith(false);
+  expect(audio).not.toHaveAttribute("controls");
+});
+it("keeps playback locked through repeated cleanup until the original context closes", async () => {
+  vi.useFakeTimers();
+  const probe = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  let finishClose: () => void = () => undefined;
+  const close = vi.fn(() => new Promise<void>(resolve => { finishClose = resolve; }));
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = close;
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: vi.fn() }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  microphone();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    onstop?: () => void; ondataavailable?: (event: { data: Blob }) => void;
+    start() { this.state = "recording"; }
+    requestData() { this.ondataavailable?.({ data: new Blob(["audio"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  try {
+    const selected = vi.fn();
+    const { rerender } = render(<RecorderPanel {...props} previewUrl="blob:retained" onFileSelected={selected} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    fireEvent.click(screen.getByTestId("speak.record_stop"));
+    expect(close).toHaveBeenCalledOnce();
+    rerender(<RecorderPanel {...props} inputMode="upload" previewUrl="blob:retained" onFileSelected={selected} />);
+    const audio = document.querySelector("audio") as HTMLAudioElement;
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_500); });
+    expect(audio).not.toHaveAttribute("controls");
+    await act(async () => { finishClose(); await Promise.resolve(); await vi.advanceTimersByTimeAsync(0); });
+    expect(audio).toHaveAttribute("controls");
+  } finally { probe.mockRestore(); }
+});
+it("unlocks the retained preview and permits another capture after a hung graph close", async () => {
+  vi.useFakeTimers();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  const close = vi.fn(() => new Promise<void>(() => undefined));
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = close;
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  microphone();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["first audio"]) }); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["tail"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  render(<RecorderPanel {...props} previewUrl="blob:retained" onFileSelected={vi.fn()} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  fireEvent.click(screen.getByTestId("speak.record_stop"));
+  await act(async () => { await Promise.resolve(); });
+  expect(close).toHaveBeenCalledOnce();
+  const player = document.querySelector("audio") as HTMLAudioElement;
+  await act(async () => { await vi.advanceTimersByTimeAsync(7_999); });
+  expect(player).not.toHaveAttribute("controls");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(player).toHaveAttribute("controls");
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
 });
 it("waits for native replacement confirmation before switching input modes", async () => {
   let finish: (approved: boolean) => void = () => undefined;
@@ -42,6 +176,126 @@ it("resumes the meter in the Record gesture before an asynchronous confirmation"
   await act(async () => finish(false));
   expect(close).toHaveBeenCalledOnce();
   expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+});
+it("waits for the voice-processing audio graph before starting its recorder", async () => {
+  let resume!: () => void;
+  const resumed = new Promise<void>(resolve => { resume = resolve; });
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn(() => resumed); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: vi.fn() }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  microphone();
+  const started = vi.fn();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    start() { this.state = "recording"; started(); }
+    stop() { this.state = "inactive"; }
+  });
+  render(<RecorderPanel {...props} microphoneVoiceProcessing onFileSelected={vi.fn()} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce();
+  expect(started).not.toHaveBeenCalled();
+  await act(async () => resume());
+  expect(started).toHaveBeenCalledOnce();
+});
+it.each(["resolves", "times out"] as const)("keeps a new take when a cancelled graph resume %s", async outcome => {
+  vi.useFakeTimers();
+  let resolveFirst!: () => void;
+  const firstResume = new Promise<void>(resolve => { resolveFirst = resolve; });
+  const closes: ReturnType<typeof vi.fn>[] = [];
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    private id = closes.length;
+    close = vi.fn().mockResolvedValue(undefined);
+    constructor() { closes.push(this.close); }
+    resume = vi.fn(() => this.id === 0 ? firstResume : Promise.resolve());
+    createAnalyser() { return { ...node(), fftSize: 2048,
+      getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  const firstTrack = { stop: vi.fn(), readyState: "live", muted: false };
+  const secondTrack = { stop: vi.fn(), readyState: "live", muted: false };
+  const getUserMedia = vi.fn()
+    .mockResolvedValueOnce({ getTracks: () => [firstTrack], getAudioTracks: () => [firstTrack] })
+    .mockResolvedValueOnce({ getTracks: () => [secondTrack], getAudioTracks: () => [secondTrack] });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  const started = vi.fn();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    start() {
+      this.state = "recording"; started();
+      window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["audio"]) }), 100);
+    }
+    stop() { this.state = "inactive"; }
+  });
+  const onMode = vi.fn();
+  const selected = vi.fn();
+  const { rerender } = render(<RecorderPanel {...props} onInputModeChange={onMode} onFileSelected={selected} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(started).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId("speak.input_mode_upload"));
+  rerender(<RecorderPanel {...props} inputMode="upload" onInputModeChange={onMode} onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.input_mode_record"));
+  rerender(<RecorderPanel {...props} onInputModeChange={onMode} onFileSelected={selected} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+  expect(started).toHaveBeenCalledOnce();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_400); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  if (outcome === "resolves") await act(async () => resolveFirst());
+  else await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+  expect(firstTrack.stop).toHaveBeenCalledOnce();
+  expect(secondTrack.stop).not.toHaveBeenCalled();
+  expect(closes[1]).not.toHaveBeenCalled();
+  expect(screen.getByTestId("speak.record_stop")).toBeInTheDocument();
+});
+it("retries a stalled audio graph once before showing the recording cue", async () => {
+  vi.useFakeTimers();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  let contexts = 0;
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn(() => ++contexts === 1 ? new Promise<void>(() => undefined) : Promise.resolve());
+    close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048,
+      getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  microphone();
+  const started = vi.fn();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    start() {
+      this.state = "recording"; started();
+      window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["audio"]) }), 100);
+    }
+    stop() { this.state = "inactive"; }
+  });
+  const onRecordingStarted = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onRecordingStarted={onRecordingStarted} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(started).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+  expect(started).toHaveBeenCalledOnce();
+  expect(onRecordingStarted).not.toHaveBeenCalled();
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  expect(onRecordingStarted).toHaveBeenCalledOnce();
 });
 it("does not request the microphone after switching to Upload during preparation", async () => {
   const close = vi.fn().mockResolvedValue(undefined);
@@ -78,6 +332,23 @@ it("does not request the microphone after switching to Upload during native conf
   expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
 });
+it("cancels a pending capture when result handoff locks take changes", async () => {
+  const close = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = close; });
+  microphone();
+  vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
+  let finish: (allowed: boolean) => void = () => undefined;
+  const beforeReplace = () => new Promise<boolean>(resolve => { finish = resolve; });
+  const selected = vi.fn();
+  const { rerender } = render(<RecorderPanel {...props} previewUrl="blob:retained" onFileSelected={selected} onBeforeReplace={beforeReplace} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  rerender(<RecorderPanel {...props} previewUrl="blob:retained" onFileSelected={selected}
+    onBeforeReplace={beforeReplace} takeChangesDisabled />);
+  await act(async () => finish(true));
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  expect(screen.getByTestId("speak.record_start")).toBeDisabled();
+  expect(close).toHaveBeenCalledOnce();
+});
 it("does not request the microphone after unmounting during preparation", async () => {
   const close = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = close; });
@@ -107,27 +378,266 @@ it("does not report silence when the meter remains suspended after confirmation"
     static isTypeSupported() { return true; }
     state = "inactive"; mimeType = "audio/webm";
     onstop?: () => void; ondataavailable?: (event: { data: Blob }) => void;
-    start() { this.state = "recording"; }
+    start() {
+      this.state = "recording";
+      window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first audio"]) }), 1_000);
+      window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["second audio"]) }), 2_000);
+    }
     requestData() { this.ondataavailable?.({ data: new Blob(["audio"]) }); }
     stop() { this.state = "inactive"; this.onstop?.(); }
   }
   vi.stubGlobal("MediaRecorder", FakeRecorder);
   vi.useFakeTimers();
-  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onMicrophoneStatusChange={status}
+  render(<RecorderPanel {...props} microphoneVoiceProcessing onFileSelected={vi.fn()} onMicrophoneStatusChange={status}
     onBeforeReplace={() => Promise.resolve(true)} />);
   await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
   expect(screen.getByTestId("speak.record_stop")).toBeEnabled();
-  await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_999); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  await act(async () => { await vi.advanceTimersByTimeAsync(7_000); });
   expect(screen.getByTestId("speak.signal_warning")).toHaveTextContent("speak.meter_unavailable");
   fireEvent.click(screen.getByTestId("speak.record_stop"));
   await act(async () => { await Promise.resolve(); });
   expect(status).not.toHaveBeenCalledWith("silent");
+  expect(screen.queryByTestId("speak.signal_warning")).not.toBeInTheDocument();
+});
+it("times out an unanswered microphone request and stops a late grant", async () => {
+  vi.useFakeTimers();
+  let grant!: (stream: MediaStream) => void;
+  const stop = vi.fn();
+  const getUserMedia = vi.fn(() => new Promise<MediaStream>(resolve => { grant = resolve; }));
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  const close = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = close; });
+  vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
+  const status = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onMicrophoneStatusChange={status} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+  expect(status).toHaveBeenLastCalledWith("timeout");
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_permission_timeout");
+  expect(close).toHaveBeenCalledOnce();
+  await act(async () => grant({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("waits for the previous recording graph to close before reacquiring the mic", async () => {
+  vi.useFakeTimers();
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  let finishClose!: () => void;
+  const close = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { finishClose = resolve; }))
+    .mockResolvedValue(undefined);
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = close;
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  const stop = vi.fn();
+  const track = { stop, readyState: "live", muted: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  const getUserMedia = vi.fn().mockImplementation(async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }));
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["audio"]) }), 100); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["tail"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  try {
+    render(<RecorderPanel {...props} onFileSelected={vi.fn()} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    fireEvent.click(screen.getByTestId("speak.record_stop"));
+    await act(async () => { await Promise.resolve(); });
+    expect(close).toHaveBeenCalledOnce();
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    await act(async () => finishClose());
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenCalledOnce();
+  } finally { decoded.mockRestore(); }
+});
+
+it("releases recording graph nodes and tracks over repeated takes", async () => {
+  vi.useFakeTimers();
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  const disconnect = vi.fn();
+  const close = vi.fn().mockResolvedValue(undefined);
+  const stop = vi.fn();
+  const track = { stop, readyState: "live", muted: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  const getUserMedia = vi.fn().mockImplementation(async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }));
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  const node = () => ({ connect: vi.fn(), disconnect });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = close;
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["audio"]) }); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["tail"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  const selected = vi.fn();
+  try {
+    render(<RecorderPanel {...props} onFileSelected={selected} />);
+    for (let cycle = 0; cycle < 12; cycle += 1) {
+      await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+      fireEvent.click(screen.getByTestId("speak.record_stop"));
+      await act(async () => { await Promise.resolve(); });
+    }
+    expect(selected).toHaveBeenCalledTimes(12);
+    expect(getUserMedia).toHaveBeenCalledTimes(12);
+    expect(stop).toHaveBeenCalledTimes(12);
+    expect(close).toHaveBeenCalledTimes(12);
+    expect(disconnect).toHaveBeenCalledTimes(36);
+    expect(track.removeEventListener).toHaveBeenCalledTimes(12);
+  } finally { decoded.mockRestore(); }
+});
+it("clears the no-signal-still-running warning when Stop is pressed", async () => {
+  vi.useFakeTimers();
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  let amplitude = 0.04;
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048,
+      getFloatTimeDomainData: (samples: Float32Array) => samples.fill(amplitude) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  microphone();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["audio"]) }), 100); }
+    requestData() { /* The first chunk is already available. */ }
+    stop() {
+      this.state = "inactive";
+      window.setTimeout(() => {
+        this.ondataavailable?.({ data: new Blob(["tail"]) });
+        this.onstop?.();
+      }, 500);
+    }
+  });
+  const selected = vi.fn();
+  try {
+    render(<RecorderPanel {...props} onFileSelected={selected} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+    amplitude = 0;
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(screen.getByTestId("speak.signal_warning")).toHaveTextContent("speak.recording_silent_warning");
+    fireEvent.click(screen.getByTestId("speak.record_stop"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(screen.queryByTestId("speak.signal_warning")).not.toBeInTheDocument();
+    expect(selected).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(selected).toHaveBeenCalledOnce();
+    expect((selected.mock.calls[0][0] as File).size).toBe(9); // first chunk plus terminal chunk
+  } finally { decoded.mockRestore(); }
 });
 function microphone() {
   const stop = vi.fn();
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) } });
   return stop;
 }
+function liveMeter() {
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+}
+function microphoneWithTrack() {
+  const ended = new Set<() => void>();
+  const track = {
+    muted: false, readyState: "live", stop: vi.fn(),
+    addEventListener: (_name: string, callback: () => void) => ended.add(callback),
+    removeEventListener: (_name: string, callback: () => void) => ended.delete(callback),
+  };
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+    getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] }),
+  } });
+  return { track, end: () => { track.readyState = "ended"; ended.forEach(callback => callback()); } };
+}
+it("keeps the previous take when Stop cancels warm-up with encoded startup bytes", async () => {
+  vi.useFakeTimers();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  microphone();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["startup silence"]) }), 100); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["tail"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  const selected = vi.fn();
+  const started = vi.fn();
+  render(<RecorderPanel {...props} canRemove previewUrl="blob:previous" takeSeconds={42} goalSeconds={90}
+    onFileSelected={selected} onRecordingStarted={started} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+  fireEvent.click(screen.getByTestId("speak.record_stop"));
+  await act(async () => { await Promise.resolve(); });
+  expect(selected).not.toHaveBeenCalled();
+  expect(started).not.toHaveBeenCalled();
+  expect(document.querySelector("audio")).toHaveAttribute("src", "blob:previous");
+  expect(screen.getByRole("timer", { name: "speak.timer_label" })).toHaveTextContent("0:42");
+});
+it("keeps the previous take when post-cue audio cannot be trimmed", async () => {
+  vi.useFakeTimers();
+  microphone();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["frames"]) }), 100); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["more frames"]) }); }
+    stop() { this.state = "inactive"; this.ondataavailable?.({ data: new Blob(["answer"]) }); this.onstop?.(); }
+  });
+  vi.mocked(capture.trimRecordedTake).mockRejectedValueOnce(new Error("Unsupported codec"));
+  const selected = vi.fn();
+  render(<RecorderPanel {...props} previewUrl="blob:previous" canRemove takeSeconds={42} goalSeconds={90} onFileSelected={selected} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  fireEvent.click(screen.getByTestId("speak.record_stop"));
+  await act(async () => { await Promise.resolve(); });
+  expect(selected).not.toHaveBeenCalled();
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_trim_failed");
+  expect(document.querySelector("audio")).toHaveAttribute("src", "blob:previous");
+  expect(screen.getByRole("timer", { name: "speak.timer_label" })).toHaveTextContent("0:42");
+});
 it("releases the acquired microphone if constructing MediaRecorder fails", async () => {
   const stop = microphone();
   vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } constructor() { throw new DOMException("Unsupported", "NotSupportedError"); } });
@@ -161,9 +671,14 @@ it("shows a microphone error over a previously saved status", async () => {
   Object.defineProperty(navigator, "mediaDevices", { configurable: true,
     value: { getUserMedia: vi.fn().mockRejectedValue(new DOMException("denied", "NotAllowedError")) } });
   vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
-  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onRecordingStarted={started} statusMessage="Saved on this Mac" preferStatusMessage />);
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onRecordingStarted={started}
+    previewUrl="blob:retained-take" statusMessage="Saved on this Mac" preferStatusMessage />);
+  const playback = document.querySelector("audio") as HTMLAudioElement;
+  expect(playback).toHaveAttribute("controls");
   fireEvent.click(screen.getByTestId("speak.record_start"));
   await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_permission_denied"));
+  await waitFor(() => expect(playback).toHaveAttribute("controls"));
+  expect(screen.queryByText("speak.playback_preparing")).not.toBeInTheDocument();
   expect(screen.getByTestId("speak.recording_status")).not.toHaveTextContent("Saved on this Mac");
   expect(started).not.toHaveBeenCalled();
 });
@@ -186,22 +701,24 @@ it("does not claim clear input merely because a recording was saved", async () =
   render(<RecorderPanel {...props} onFileSelected={vi.fn()} onMicrophoneStatusChange={status} onRecordingStarted={started} />);
   fireEvent.click(screen.getByTestId("speak.record_start"));
   await screen.findByTestId("speak.record_stop");
-  expect(started).toHaveBeenCalledOnce();
+  expect(started).not.toHaveBeenCalled();
   expect(status).not.toHaveBeenCalledWith("ready");
   fireEvent.click(screen.getByTestId("speak.record_stop"));
   expect(recorder.state).toBe("inactive");
+  expect(started).not.toHaveBeenCalled();
   expect(status).not.toHaveBeenCalledWith("ready");
 });
 
 it("waits for the durable save callback before showing a saved status", async () => {
   microphone();
+  liveMeter();
   let recorder!: FakeRecorder;
   class FakeRecorder {
     static isTypeSupported() { return true; }
     state = "inactive"; mimeType = "audio/webm";
     onstop?: () => void; ondataavailable?: (event: { data: Blob }) => void;
     constructor() { recorder = this; }
-    start() { this.state = "recording"; }
+    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["first audio"]) }); }
     requestData() { this.ondataavailable?.({ data: new Blob(["finalized audio"]) }); }
     stop() { this.state = "inactive"; this.onstop?.(); }
   }
@@ -211,6 +728,7 @@ it("waits for the durable save callback before showing a saved status", async ()
   const { rerender } = render(<RecorderPanel {...props} onFileSelected={selected} statusMessage="Take ready in memory" />);
   fireEvent.click(screen.getByTestId("speak.record_start"));
   await screen.findByTestId("speak.record_stop");
+  await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now"));
   fireEvent.click(screen.getByTestId("speak.record_stop"));
   await waitFor(() => expect(selected).toHaveBeenCalledOnce());
   expect(screen.getByTestId("speak.recording_status").textContent).not.toContain("Saved on this Mac");
@@ -224,6 +742,7 @@ it("keeps the Stop time when MediaRecorder finalizes later", async () => {
   const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
   try {
     microphone();
+    liveMeter();
     const selected = vi.fn();
     let recorder!: FakeRecorder;
     class FakeRecorder {
@@ -231,7 +750,7 @@ it("keeps the Stop time when MediaRecorder finalizes later", async () => {
       state = "inactive"; mimeType = "audio/webm";
       onstop?: () => void; ondataavailable?: (event: { data: Blob }) => void;
       constructor() { recorder = this; }
-      start() { this.state = "recording"; }
+      start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["first audio"]) }); }
       requestData() { this.ondataavailable?.({ data: new Blob(["finalized audio"]) }); }
       stop() { this.state = "inactive"; }
     }
@@ -239,6 +758,7 @@ it("keeps the Stop time when MediaRecorder finalizes later", async () => {
     render(<RecorderPanel {...props} onFileSelected={selected} />);
     fireEvent.click(screen.getByTestId("speak.record_start"));
     await screen.findByTestId("speak.record_stop");
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now"));
     now.mockReturnValue(135_000);
     fireEvent.click(screen.getByTestId("speak.record_stop"));
     now.mockReturnValue(150_000);
@@ -263,18 +783,19 @@ it("preserves a take but reports its actual short duration when the wall timer e
   const probe = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(24.5);
   const now = vi.spyOn(Date, "now").mockReturnValue(100000);
   try {
-    microphone(); const selected = vi.fn();
+    microphone(); liveMeter(); const selected = vi.fn();
     class FakeRecorder {
       static isTypeSupported() { return true; }
       state = "inactive"; mimeType = "audio/webm";
       onstop?: () => void; ondataavailable?: (event: { data: Blob }) => void;
-      start() { this.state = "recording"; }
+      start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["first audio"]) }); }
       requestData() { this.ondataavailable?.({ data: new Blob(["synthetic audio"]) }); }
       stop() { this.state = "inactive"; this.onstop?.(); }
     }
     vi.stubGlobal("MediaRecorder", FakeRecorder);
     render(<RecorderPanel {...props} onFileSelected={selected} />);
     fireEvent.click(screen.getByTestId("speak.record_start")); await screen.findByTestId("speak.record_stop");
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now"));
     now.mockReturnValue(135000); fireEvent.click(screen.getByTestId("speak.record_stop"));
     await waitFor(() => expect(selected).toHaveBeenCalledWith(expect.any(File), 24.5));
     expect(screen.getByTestId("speak.recording_status").textContent).toBe("speak.recording_too_short");
@@ -312,28 +833,536 @@ it("runs the goal timer live while recording and hides it for uploads", async ()
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   try {
     microphone();
+    const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+    vi.stubGlobal("AudioContext", class {
+      state = "running"; destination = {};
+      resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+      createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+      createMediaStreamSource() { return node(); }
+      createGain() { return { ...node(), gain: { value: 0 } }; }
+    });
     class FakeRecorder {
       static isTypeSupported() { return true; }
       state = "inactive"; mimeType = "audio/webm";
+      ondataavailable?: (event: { data: Blob }) => void;
+      constructor() { recorder = this; }
       start() { this.state = "recording"; }
       requestData() {}
       stop() { this.state = "inactive"; }
     }
+    let recorder!: FakeRecorder;
     vi.stubGlobal("MediaRecorder", FakeRecorder);
     const { rerender } = render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} />);
     fireEvent.click(screen.getByTestId("speak.record_start"));
     await screen.findByTestId("speak.record_stop");
+    act(() => recorder.ondataavailable?.({ data: new Blob(["first frame"]) }));
+    now.mockReturnValue(101_500);
+    act(() => recorder.ondataavailable?.({ data: new Blob(["second frame"]) }));
     expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-recording", "true");
     // Live wall-clock time keeps the encoder margin: 0:30 is not yet the minimum.
-    now.mockReturnValue(130_000);
+    now.mockReturnValue(131_500);
     act(() => { vi.advanceTimersByTime(1_000); });
     expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:30");
     expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-timer-state", "target");
-    now.mockReturnValue(136_000);
+    now.mockReturnValue(137_500);
     act(() => { vi.advanceTimersByTime(1_000); });
     expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:36");
     expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-timer-state", "minimum");
     rerender(<RecorderPanel {...props} translate={en} inputMode="upload" onFileSelected={vi.fn()} goalSeconds={90} />);
     expect(screen.queryByTestId("speak.recording_timer")).not.toBeInTheDocument();
   } finally { now.mockRestore(); }
+});
+
+it("measures the first-frame delay before starting the visible take timer", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100_000);
+  microphone();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  class DelayedRecorder {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first frame"]) }), 2_500); }
+    stop() { this.state = "inactive"; }
+  }
+  vi.stubGlobal("MediaRecorder", DelayedRecorder);
+  render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} takeSeconds={90} />);
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("1:30");
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Wait for Speak now");
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:00");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_499); });
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:00");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Speak now");
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:00");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:01");
+});
+
+it("keeps the post-cue duration when decoding cannot provide a second measurement", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100_000);
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(undefined);
+  microphone();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048,
+      getFloatTimeDomainData: (samples: Float32Array) => samples.fill(Date.now() >= 104_000 ? 0.04 : 0) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first frame"]) }), 100); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["tail"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  const selected = vi.fn();
+  try {
+    render(<RecorderPanel {...props} microphoneVoiceProcessing onFileSelected={selected} goalSeconds={90} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_999); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+    await act(async () => { await vi.advanceTimersByTimeAsync(28_000); });
+    expect(screen.getByRole("timer", { name: "speak.timer_label" })).toHaveTextContent("0:28");
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_stop")); await vi.advanceTimersByTimeAsync(0); });
+    expect(selected).toHaveBeenCalledWith(expect.any(File), 28);
+  } finally { decoded.mockRestore(); }
+});
+
+it.each([
+  [false, 1_000, 1_500],
+  [true, 2_900, 4_000],
+])("waits for encoded output with voice processing %s and %i ms of startup", async (voiceProcessing, startupMs, cueMs) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100_000);
+  microphone();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048,
+      getFloatTimeDomainData: (samples: Float32Array) => samples.fill(Date.now() - 100_000 >= startupMs ? 0.04 : 0) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    start() {
+      this.state = "recording";
+      window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["early silent frames"]) }), 100);
+      window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["live frames"]) }), startupMs);
+    }
+    stop() { this.state = "inactive"; }
+  });
+  render(<RecorderPanel {...props} microphoneVoiceProcessing={voiceProcessing} onFileSelected={vi.fn()} goalSeconds={90} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(cueMs - 1); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+  expect(screen.getByRole("timer", { name: "speak.timer_label" })).toHaveTextContent("0:00");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(screen.getByRole("timer", { name: "speak.timer_label" })).toHaveTextContent("0:01");
+});
+it("cues a learner who stays quiet through voice-processing warm-up and rejects only a silent answer", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100_000);
+  microphone();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() {
+      this.state = "recording";
+      for (let second = 1; second <= 5; second++) {
+        window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["quiet encoded frames"]) }), second * 1_000);
+      }
+    }
+    requestData() { this.ondataavailable?.({ data: new Blob(["current frames"]) }); }
+    stop() { this.state = "inactive"; this.ondataavailable?.({ data: new Blob(["answer"]) }); this.onstop?.(); }
+  });
+  const selected = vi.fn();
+  const trimmed = vi.mocked(capture.trimRecordedTake);
+  trimmed.mockImplementation(async (file, postCueSeconds) => ({ file, duration: postCueSeconds, hasSignal: false }));
+  render(<RecorderPanel {...props} microphoneVoiceProcessing onFileSelected={selected} goalSeconds={90} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_999); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  expect(screen.getByRole("timer", { name: "speak.timer_label" })).toHaveTextContent("0:00");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  fireEvent.click(screen.getByTestId("speak.record_stop"));
+  await act(async () => { await Promise.resolve(); });
+  expect(trimmed).toHaveBeenCalledWith(expect.any(File), 2);
+  expect(selected).not.toHaveBeenCalled();
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_no_signal");
+});
+
+it("retries a live-input recorder that emits no bytes once before reporting failure", async () => {
+  vi.useFakeTimers();
+  const stopTrack = microphone();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  const requestData = vi.fn();
+  const stop = vi.fn();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    start() { this.state = "recording"; }
+    requestData = requestData;
+    stop() { this.state = "inactive"; stop(); }
+  });
+  const selected = vi.fn();
+  const onRecordingStarted = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={selected} onRecordingStarted={onRecordingStarted} goalSeconds={90} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+  expect(requestData).toHaveBeenCalledOnce();
+  expect(screen.getByRole("timer", { name: "speak.timer_label" })).toHaveTextContent("0:00");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+  expect(stop).toHaveBeenCalledOnce();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_500); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_no_data");
+  expect(screen.queryByTestId("speak.record_stop")).not.toBeInTheDocument();
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(stopTrack).toHaveBeenCalledTimes(2);
+  expect(selected).not.toHaveBeenCalled();
+  expect(onRecordingStarted).not.toHaveBeenCalled();
+});
+
+it("waits for the empty attempt to close before retrying without repeating preparation", async () => {
+  vi.useFakeTimers();
+  let finishClose!: () => void;
+  const close = vi.fn()
+    .mockImplementationOnce(() => new Promise<void>(resolve => { finishClose = resolve; }))
+    .mockResolvedValue(undefined);
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = close;
+    createAnalyser() { return { ...node(), fftSize: 2048,
+      getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  microphone();
+  let starts = 0;
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    start() {
+      this.state = "recording";
+      if (++starts === 2) window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["fresh audio"]) }), 100);
+    }
+    requestData() { /* The first encoder remains empty. */ }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  const beforeReplace = vi.fn(() => true);
+  const prepare = vi.fn().mockResolvedValue(true);
+  const started = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onBeforeReplace={beforeReplace}
+    onPrepareRecording={prepare} onRecordingStarted={started} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_500); });
+  expect(starts).toBe(1);
+  expect(close).toHaveBeenCalledOnce();
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+  await act(async () => { finishClose(); await Promise.resolve(); });
+  expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+  expect(starts).toBe(2);
+  expect(beforeReplace).toHaveBeenCalledOnce();
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(started).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  expect(started).toHaveBeenCalledOnce();
+});
+
+it("ignores the empty recorder's late data while retaining the automatic retry's final chunk", async () => {
+  vi.useFakeTimers();
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  vi.stubGlobal("AudioContext", undefined);
+  microphone();
+  const instances: DelayedRecorder[] = [];
+  class DelayedRecorder {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    requestData = vi.fn();
+    constructor() { instances.push(this); }
+    start() { this.state = "recording"; }
+    stop() { this.state = "inactive"; }
+  }
+  vi.stubGlobal("MediaRecorder", DelayedRecorder);
+  const selected = vi.fn();
+  try {
+    render(<RecorderPanel {...props} onFileSelected={selected} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_500); });
+    expect(instances).toHaveLength(2);
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
+    act(() => instances[0].ondataavailable?.({ data: new Blob(["stale-recording"]) }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+    expect(instances[1].requestData).toHaveBeenCalledOnce();
+    act(() => instances[1].ondataavailable?.({ data: new Blob(["fresh"]) }));
+    fireEvent.click(screen.getByTestId("speak.record_stop"));
+    act(() => {
+      instances[1].ondataavailable?.({ data: new Blob(["tail"]) });
+      instances[1].onstop?.();
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(selected).toHaveBeenCalledOnce();
+    expect((selected.mock.calls[0][0] as File).size).toBe(9);
+  } finally { decoded.mockRestore(); }
+});
+
+it("reports a microphone track that ends during capture immediately", async () => {
+  const input = microphoneWithTrack();
+  const stop = vi.fn();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    start() { this.state = "recording"; }
+    stop() { this.state = "inactive"; stop(); }
+  });
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await screen.findByTestId("speak.record_stop");
+  act(() => input.end());
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_input_lost");
+  expect(screen.queryByTestId("speak.record_stop")).not.toBeInTheDocument();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(input.track.stop).toHaveBeenCalledOnce();
+});
+
+it("marks a muted microphone unavailable when the first-chunk watchdog fires", async () => {
+  vi.useFakeTimers();
+  const input = microphoneWithTrack();
+  vi.stubGlobal("AudioContext", undefined);
+  const stop = vi.fn();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    start() { this.state = "recording"; }
+    requestData() { /* No encoder bytes. */ }
+    stop() { this.state = "inactive"; stop(); }
+  });
+  const status = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} onMicrophoneStatusChange={status} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  input.track.muted = true;
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_500); });
+  expect(status).toHaveBeenLastCalledWith("silent");
+  expect(stop).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_input_muted");
+});
+
+it.each([
+  ["ended", false, "lost", "missing"],
+  ["ended", true, "lost", "missing"],
+  ["auto-ended", true, "lost", "missing"],
+  ["muted", false, "muted", "silent"],
+] as const)("keeps encoded audio when the input is %s after the cue (recorder already inactive: %s)", async (event, autoStopped, reason, statusName) => {
+  vi.useFakeTimers();
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  const input = microphoneWithTrack();
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  let recorder: InterruptedRecorder;
+  class InterruptedRecorder {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    constructor() { recorder = this; }
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["recorded"]) }), 100); }
+    requestData() { /* Keep the queued terminal chunk for the stop event. */ }
+    stop() {
+      this.state = "inactive";
+      window.setTimeout(() => {
+        this.ondataavailable?.({ data: new Blob(["tail"]) });
+        this.onstop?.();
+      }, 50);
+    }
+  }
+  vi.stubGlobal("MediaRecorder", InterruptedRecorder);
+  const selected = vi.fn();
+  const status = vi.fn();
+  try {
+    const { rerender } = render(<RecorderPanel {...props} onFileSelected={selected} onMicrophoneStatusChange={status} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(35_100); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_live");
+    if (event === "ended" || event === "auto-ended") {
+      if (autoStopped) {
+        recorder!.state = "inactive";
+        window.setTimeout(() => {
+          recorder!.ondataavailable?.({ data: new Blob(["tail"]) });
+          recorder!.onstop?.();
+        }, 50);
+      }
+      if (event === "auto-ended") input.track.readyState = "ended";
+      else act(() => input.end());
+    } else {
+      input.track.muted = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_100); });
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+    expect(selected).toHaveBeenCalledOnce();
+    expect((selected.mock.calls[0][0] as File).size).toBe(12);
+    expect(selected.mock.calls[0][1]).toBe(35);
+    expect(status).toHaveBeenLastCalledWith(statusName);
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(`speak.recording_input_${reason}_saved`);
+    rerender(<RecorderPanel {...props} onFileSelected={selected} onMicrophoneStatusChange={status}
+      canRemove previewUrl="blob:saved-take" preferStatusMessage statusMessage="Saved on this Mac" />);
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(`Saved on this Mac speak.recording_input_${reason}_saved`);
+  } finally { decoded.mockRestore(); }
+});
+
+it("warns on a muted track, then stops if it never resumes", async () => {
+  vi.useFakeTimers();
+  const input = microphoneWithTrack();
+  input.track.muted = true;
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined);
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["early frames"]) }), 100); }
+    stop() { this.state = "inactive"; }
+  });
+  render(<RecorderPanel {...props} onFileSelected={vi.fn()} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(screen.getByTestId("speak.signal_warning")).toHaveTextContent("speak.recording_input_muted_warning");
+  await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_input_muted");
+  expect(screen.queryByTestId("speak.signal_warning")).not.toBeInTheDocument();
+});
+it("saves encoded audio when the track stays muted after the cue without a meter", async () => {
+  vi.useFakeTimers();
+  const decoded = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  vi.stubGlobal("AudioContext", undefined);
+  const input = microphoneWithTrack();
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["recorded"]) }), 100); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["tail"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  });
+  const selected = vi.fn();
+  const status = vi.fn();
+  try {
+    render(<RecorderPanel {...props} onFileSelected={selected} onMicrophoneStatusChange={status} />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+    input.track.muted = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_100); });
+    expect(selected).toHaveBeenCalledOnce();
+    expect((selected.mock.calls[0][0] as File).size).toBe(12);
+    expect(status).toHaveBeenLastCalledWith("silent");
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_input_muted_saved");
+  } finally { decoded.mockRestore(); }
+});
+
+it("keeps take playback disabled until tracks stop, the meter closes and WebKit settles", async () => {
+  vi.useFakeTimers();
+  const stopTrack = microphone();
+  const close = vi.fn().mockResolvedValue(undefined);
+  const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+  vi.stubGlobal("AudioContext", class {
+    state = "running"; destination = {};
+    resume = vi.fn().mockResolvedValue(undefined); close = close;
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
+    createMediaStreamSource() { return node(); }
+    createGain() { return { ...node(), gain: { value: 0 } }; }
+  });
+  class FakeRecorder {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    onstop?: () => void; ondataavailable?: (event: { data: Blob }) => void;
+    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["first frame"]) }); }
+    requestData() { this.ondataavailable?.({ data: new Blob(["last frame"]) }); }
+    stop() { this.state = "inactive"; this.onstop?.(); }
+  }
+  vi.stubGlobal("MediaRecorder", FakeRecorder);
+  const probe = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(32);
+  try {
+    const WithPreview = () => {
+      const [previewUrl, setPreviewUrl] = useState("");
+      return <RecorderPanel {...props} previewUrl={previewUrl} onFileSelected={() => setPreviewUrl("blob:take-preview")} />;
+    };
+    render(<WithPreview />);
+    await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+    fireEvent.click(screen.getByTestId("speak.record_stop"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(stopTrack).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    const player = document.querySelector("audio[src='blob:take-preview']") as HTMLAudioElement;
+    expect(player).not.toHaveAttribute("controls");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(player).not.toHaveAttribute("controls");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_830); });
+    expect(player).not.toHaveAttribute("controls");
+    await act(async () => { await vi.advanceTimersByTimeAsync(669); });
+    expect(player).not.toHaveAttribute("controls");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(player).toHaveAttribute("controls");
+  } finally { probe.mockRestore(); }
 });

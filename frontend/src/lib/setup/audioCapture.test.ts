@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { capturedAudioSeconds } from "./audioCapture";
+import { capturedAudioSeconds, trimRecordedTake } from "./audioCapture";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 it("returns the decoded duration rather than a wall-clock estimate without starting playback", async () => {
   const decode = vi.fn().mockResolvedValue({ duration: 29.4 });
@@ -50,4 +50,36 @@ it("uses metadata for a large upload without reading its contents", async () => 
   const read = vi.spyOn(file, "arrayBuffer");
   expect(await capturedAudioSeconds(file, true)).toBe(42);
   expect(read).not.toHaveBeenCalled();
+});
+it("cuts the warm-up at the cue and writes only the rendered answer as PCM WAV", async () => {
+  const start = vi.fn();
+  const output = new Float32Array(2 * 16_000);
+  output[0] = 0.5;
+  vi.stubGlobal("OfflineAudioContext", class {
+    destination = {};
+    constructor(_channels: number, public length: number) {}
+    decodeAudioData = vi.fn().mockResolvedValue({ duration: 6 });
+    createBufferSource = () => ({ connect: vi.fn(), start });
+    startRendering = async () => ({ duration: 2, getChannelData: () => output });
+  });
+  const take = new File(["encoded warm-up and answer"], "take.m4a", { type: "audio/mp4" });
+  const trimmed = await trimRecordedTake(take, 2);
+  expect(start).toHaveBeenCalledWith(0, 4);
+  expect(trimmed).toMatchObject({ duration: 2, hasSignal: true });
+  expect(trimmed.file.name).toBe("take.wav");
+  expect(trimmed.file.type).toBe("audio/wav");
+  const view = new DataView(await trimmed.file.arrayBuffer());
+  expect(view.getUint32(40, true)).toBe(output.length * 2);
+  expect(view.getInt16(44, true)).toBe(16384);
+});
+it("reports a take that has no nonzero samples after the cue", async () => {
+  vi.stubGlobal("OfflineAudioContext", class {
+    destination = {};
+    decodeAudioData = vi.fn().mockResolvedValue({ duration: 3 });
+    createBufferSource = () => ({ connect: vi.fn(), start: vi.fn() });
+    startRendering = async () => ({ duration: 1, getChannelData: () => new Float32Array(16_000) });
+  });
+  const trimmed = await trimRecordedTake(new File(["audio"], "take.webm", { type: "audio/webm" }), 1);
+  expect(trimmed.hasSignal).toBe(false);
+  expect(trimmed.duration).toBe(1);
 });

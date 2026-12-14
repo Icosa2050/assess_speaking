@@ -6,7 +6,8 @@ import { join } from "node:path";
 
 // Chromium's default fake input can be silent. Supply generated PCM audio so the
 // browser test exercises the real analyser and capture pipeline deterministically.
-const fixtureDir = mkdtempSync(join(tmpdir(), "vostavo-microphone-audio-"));
+const sessionPrefix = process.env.AO_SESSION_ID || "vostavo-local";
+const fixtureDir = mkdtempSync(join(tmpdir(), `${sessionPrefix}-microphone-audio-`));
 const audioPath = join(fixtureDir, "tone.wav");
 const sampleRate = 48_000;
 const samples = sampleRate * 2;
@@ -84,10 +85,10 @@ test("setup tests real browser audio and carries its result to Home without remo
   await confirmMicrophone(page);
   await expect(row).toHaveAttribute("data-status", "ready");
   await expect(page.getByTestId("microphone-test-status")).toContainText("setup complete");
-  await page.locator("#runtime-setup-microphone").screenshot({ path: "/tmp/vostavo-microphone-setup.png" });
+  await page.locator("#runtime-setup-microphone").screenshot({ path: join(tmpdir(), `${sessionPrefix}-microphone-setup.png`) });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.locator("#runtime-setup-microphone").screenshot({ path: "/tmp/vostavo-microphone-setup-mobile.png" });
+  await page.locator("#runtime-setup-microphone").screenshot({ path: join(tmpdir(), `${sessionPrefix}-microphone-setup-mobile.png`) });
   expect(await page.evaluate(() => (window as unknown as Window & { testedStream: MediaStream }).testedStream.getTracks().every(track => track.readyState === "ended"))).toBe(true);
   await page.getByRole("link", { name: "Practice", exact: true }).click();
   await expect(page.getByRole("progressbar", { name: "Practice readiness" })).toHaveAttribute("aria-valuenow", "100");
@@ -122,7 +123,8 @@ test(`${entry}-started recording requires the setup sample and playback confirma
   await expect(page.getByTestId("setup.speaker_id")).toHaveCount(0);
   await page.getByTestId("speak.record_start").click();
   await expect(page.getByTestId("speak.record_stop")).toBeVisible();
-  await page.waitForTimeout(1200); // Produce a real MediaRecorder chunk from synthetic browser audio.
+  await expect(page.getByTestId("speak.recording_timer")).toHaveAttribute("data-recording", "true", { timeout: 8_000 });
+  await page.waitForTimeout(1200); // Keep a short answer after the live-capture cue.
   await page.getByTestId("speak.record_stop").click();
   await expect(page.getByTestId("speak.recording_visualizer")).toHaveAttribute("data-recording-state", "ready");
   await expect(page.getByTestId("speak.submit")).toBeDisabled();
