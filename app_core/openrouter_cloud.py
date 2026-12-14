@@ -82,9 +82,10 @@ def paid_key_limit_status(api_key: str) -> str:
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
              json_object: bool = False) -> dict:
     model = connection.default_model
+    free_model = bool(model and model.endswith(':free'))
     if not model or not api_key or mode not in {'free', 'paid'}:
         raise OpenRouterError('Select an explicit OpenRouter access mode, model and saved key.')
-    if mode == 'free' and (not model.endswith(':free') or model.startswith('openrouter/')):
+    if mode == 'free' and (not free_model or model.startswith('openrouter/')):
         raise OpenRouterError('Free-only access requires a pinned :free model; paid models and automatic routers are disabled.')
     with httpx.Client(timeout=min(timeout, 120), follow_redirects=False) as client:
         catalog = request_json(client, 'GET', BASE + '/models', timeout=min(timeout, 20))
@@ -98,7 +99,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             raise OpenRouterError('The selected model does not advertise structured-output support.')
         payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': settings.max_output_tokens,
                    'provider': {'allow_fallbacks': False, 'require_parameters': True}, 'usage': {'include': True}}
-        if mode == 'paid':
+        if mode == 'paid' and not free_model:
             payload['provider'].update(PRIVATE_PROVIDER_POLICY)
         payload['provider']['max_price'] = {'prompt': float(money(prices['prompt']) * 1_000_000),
                                              'completion': float(money(prices['completion']) * 1_000_000),
@@ -122,7 +123,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 raise OpenRouterError('Provider-side remaining key budget is insufficient.')
             reservation = ledger.reserve(estimate, settings.monthly_budget_usd, connection.connection_id)
         try:
-            result = request_json(client, 'POST', BASE + '/chat/completions', private_model=model if mode == 'paid' else None,
+            result = request_json(client, 'POST', BASE + '/chat/completions', private_model=model if mode == 'paid' and not free_model else None,
                                   json=payload, headers={'Authorization': 'Bearer ' + api_key})
         except OpenRouterError as exc:
             if reservation and exc.status and 400 <= exc.status < 500 and exc.status != 408:
