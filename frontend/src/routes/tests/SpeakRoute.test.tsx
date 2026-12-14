@@ -1331,7 +1331,11 @@ describe("Speak route", () => {
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Manage saved drafts" }));
     fireEvent.click(await screen.findByRole("button", { name: "Try loading local drafts again" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("draft.entry")).toHaveTextContent("Take saved on this Mac");
+      expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac");
     expect(mockedUploadAudio).not.toHaveBeenCalled();
