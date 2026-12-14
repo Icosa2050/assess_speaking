@@ -343,6 +343,9 @@ fn main() {
                                 if payload.event() == PageLoadEvent::Finished {
                                     window.app_handle().state::<MainWindowRevealable>().mark();
                                     if window.show().is_ok() {
+                                        // Never touch the webview (with_webview/eval) directly in
+                                        // this callback: it runs on the main thread and deadlocked
+                                        // RC3 at launch. publish() defers that work off this stack.
                                         #[cfg(target_os = "macos")]
                                         native_occlusion::publish(window.clone());
                                         let _ = main_loaded.send(());
@@ -406,6 +409,23 @@ fn startup_failure(handle: &tauri::AppHandle, error: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regression guard for the RC3 launch hang. Page-load handlers run on the main thread
+    /// inside WebKit's navigation callback; direct with_webview/eval there self-deadlocks.
+    #[test]
+    fn page_load_handlers_do_not_touch_the_webview_directly() {
+        let source = include_str!("main.rs");
+        let handlers: Vec<&str> = source
+            .split(".on_page_load(")
+            .skip(1)
+            .map(|rest| rest.split(".build(").next().unwrap_or(rest))
+            .collect();
+        assert!(handlers.len() >= 2, "expected the loading and main page-load handlers");
+        for handler in handlers {
+            assert!(!handler.contains("with_webview("), "with_webview in on_page_load");
+            assert!(!handler.contains(".eval("), "eval in on_page_load");
+        }
+    }
 
     #[test]
     fn draft_confirmation_is_bounded_and_main_window_only() {
