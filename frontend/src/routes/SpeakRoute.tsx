@@ -1200,7 +1200,7 @@ export const SpeakRoute = () => {
   };
 
   return (
-    <div style={{ display: "grid", gap: "1rem" }}>
+    <div style={{ display: "grid", gap: "1rem", paddingBottom: "5rem" }}>
       {receiptSaveFailed && attachedFile && localSaveState === "saved" ? (
         <StatusBanner title={translate("draft.receipt_failed")} tone="warning">
           <Button onClick={draftRecovery.manageDrafts}>{translate("draft.manage_saved")}</Button>
