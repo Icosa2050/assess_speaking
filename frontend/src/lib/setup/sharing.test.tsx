@@ -24,7 +24,7 @@ describe("cloud consent route", () => {
     expect(cloudConsentKey({ ...route, fingerprint: "e".repeat(64) })).not.toBe(cloudConsentKey(route));
   });
 
-  it.each(["free", ""])("discloses free-route data use with access mode %s", mode => {
+  it.each(["free", "", "paid"])("discloses free-route data use with access mode %s", mode => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "f".repeat(64),
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model: "vendor/model:free", connection_id: "free", host: "openrouter.ai", local: false, mode },

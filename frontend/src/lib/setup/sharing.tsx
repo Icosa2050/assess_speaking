@@ -19,7 +19,7 @@ export function modelProviderName(model: string): string {
     || (provider ? provider[0].toUpperCase() + provider.slice(1) : "the model provider");
 }
 function openrouterDisclosureMode(destination: SharingDestination | null): "free" | "paid" {
-  return destination?.mode === "free" || (!destination?.mode && destination?.model.endsWith(":free")) ? "free" : "paid";
+  return destination?.model.endsWith(":free") || destination?.mode === "free" ? "free" : "paid";
 }
 export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {
   const t = createTranslator(locale);

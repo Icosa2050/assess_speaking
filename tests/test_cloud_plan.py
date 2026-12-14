@@ -127,13 +127,36 @@ def test_paid_route_enforces_private_provider_policy_with_price_caps(tmp_path, m
     assert result['text'] == '{}'
 
 
-@pytest.mark.parametrize(('mode', 'model'), [('paid', 'vendor/model'), ('free', 'vendor/model:free')])
-def test_connection_probe_uses_selected_openrouter_privacy_mode(tmp_path, monkeypatch, mode, model):
+def test_paid_access_with_free_model_keeps_private_policy_unset(tmp_path, monkeypatch):
+    model = 'vendor/model:free'
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(model))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        body = json.loads(request.content)
+        assert body['model'] == model
+        assert body['provider']['allow_fallbacks'] is False
+        assert body['provider']['require_parameters'] is True
+        assert 'zdr' not in body['provider'] and 'data_collection' not in body['provider']
+        return httpx.Response(200, json={'usage': {'cost': 0}, 'choices': [{'message': {'content': '{}'}}]})
+    transport(monkeypatch, handler)
+    result = complete(root=tmp_path, connection=connection(model), api_key='fixture-key', mode='paid',
+                      settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2)
+    assert result['text'] == '{}'
+
+
+@pytest.mark.parametrize(('mode', 'model', 'private'), [
+    ('paid', 'vendor/model', True),
+    ('paid', 'vendor/model:free', False),
+    ('free', 'vendor/model:free', False),
+])
+def test_connection_probe_uses_selected_openrouter_privacy_mode(tmp_path, monkeypatch, mode, model, private):
     write_settings(tmp_path, CloudSettings(openrouter_modes={'source': mode}))
     seen = []
     def handler(request):
         if request.url.path.endswith('/models'):
-            return httpx.Response(200, json=catalog(model, '.000001' if mode == 'paid' else '0', '.000002' if mode == 'paid' else '0'))
+            return httpx.Response(200, json=catalog(model, '.000001' if private else '0', '.000002' if private else '0'))
         if request.url.path.endswith('/key'):
             return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
         seen.append(json.loads(request.content)['provider'])
@@ -143,17 +166,18 @@ def test_connection_probe_uses_selected_openrouter_privacy_mode(tmp_path, monkey
     with probe_policy(tmp_path, 'source', model, 'fixture-key'):
         assert _chat_completion('openrouter', model, 'Connection probe', 2, 'fixture-key', require_json_object=True) == '{}'
     assert len(seen) == 1
-    if mode == 'paid':
+    if private:
         assert seen[0]['zdr'] is True and seen[0]['data_collection'] == 'deny'
     else:
         assert 'zdr' not in seen[0] and 'data_collection' not in seen[0]
 
 
-def test_unmanaged_free_connection_keeps_tutor_and_probe_on_free_route(tmp_path, monkeypatch):
+@pytest.mark.parametrize(('model', 'private'), [('vendor/model:free', False), ('vendor/model', True)])
+def test_unmanaged_connection_privacy_follows_model_for_tutor_and_probe(tmp_path, monkeypatch, model, private):
     from app_backend.cloud_runtime import CloudRuntime
     from assessment_runtime.llm_client import test_connection
 
-    conn = connection('vendor/model:free')
+    conn = connection(model)
     state = SimpleNamespace(prefs=AppPreferences(connections=[conn], active_connection_id=conn.connection_id))
     runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', settings=CloudSettings())
     seen = []
@@ -169,7 +193,12 @@ def test_unmanaged_free_connection_keeps_tutor_and_probe_on_free_route(tmp_path,
     with probe_policy(tmp_path, conn.connection_id, conn.default_model, 'fixture-key'):
         assert test_connection(provider='openrouter', model=conn.default_model, api_key='fixture-key')['ok']
     assert len(seen) == 2
-    assert all(payload['model'] == 'vendor/model:free' and 'provider' not in payload for payload in seen)
+    for payload in seen:
+        assert payload['model'] == model
+        if private:
+            assert payload['provider'] == {'zdr': True, 'data_collection': 'deny'}
+        else:
+            assert 'provider' not in payload
 
 
 @pytest.mark.parametrize(('reasons', 'expected'), [
