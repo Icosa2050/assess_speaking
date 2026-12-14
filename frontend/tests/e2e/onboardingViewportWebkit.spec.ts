@@ -47,6 +47,7 @@ test("browser login completes the primary Tutor connection without a model step"
   let model = "";
   let signInStarted = false;
   let polls = 0;
+  let limitChecks = 0;
   let paidModeSaved = false;
   const connection = () => ({
     connection_id: "browser-connection", provider_key: "openrouter", provider_choice: "openrouter",
@@ -84,6 +85,10 @@ test("browser login completes the primary Tutor connection without a model step"
     signInStarted = true;
     return route.fulfill({ json: { attempt_id: "fixture-login", authorization_url: "https://openrouter.ai/auth" } });
   });
+  await page.route("**/v1/runtime/cloud/openrouter/connections/browser-connection/paid-readiness", route => {
+    limitChecks += 1;
+    return route.fulfill({ json: { status: limitChecks === 1 ? "limit_required" : "ready" } });
+  });
   await page.route("**/v1/runtime/cloud/openrouter/attempts/fixture-login**", route => {
     if (route.request().url().endsWith("open-browser")) return route.fulfill({ json: { opened: true } });
     polls += 1;
@@ -95,8 +100,16 @@ test("browser login completes the primary Tutor connection without a model step"
   await page.getByTestId("primary_setup.connect").click();
   await expect(page.getByText("Finish signing in in your browser. This may take a moment.")).toBeVisible();
   await expect(page.getByTestId("primary_setup.connect")).toBeDisabled();
+  await expect(page.getByText("OpenRouter connected, but this key has no spending limit.", { exact: false })).toBeVisible();
+  await expect(page.getByTestId("primary_setup.choose_practice")).toHaveCount(0);
+  expect(model).toBe("");
+  await expect(page.getByRole("link", { name: "Open OpenRouter key settings" }))
+    .toHaveAttribute("href", "https://openrouter.ai/settings/keys");
+  await inViewport(page.getByTestId("primary_setup.check_limit"));
+  await page.getByTestId("primary_setup.check_limit").click();
   await expect(page.getByTestId("primary_setup.choose_practice")).toBeVisible();
   expect(polls).toBeGreaterThanOrEqual(2);
+  expect(limitChecks).toBe(2);
   expect(model).toBe(PRIMARY_TUTOR_ROUTE.model);
   expect(paidModeSaved).toBe(true);
   await expect(page.getByTestId("runtime_connection.model")).not.toBeVisible();
@@ -135,6 +148,8 @@ test("browser login retry configures the newly authorized account", async ({ pag
     signIns += 1;
     return route.fulfill({ json: { attempt_id: `attempt-${signIns}`, authorization_url: "https://openrouter.ai/auth" } });
   });
+  await page.route("**/v1/runtime/cloud/openrouter/connections/**/paid-readiness", route =>
+    route.fulfill({ json: { status: "ready" } }));
   await page.route("**/v1/runtime/cloud/openrouter/attempts/**", route => {
     if (route.request().url().endsWith("open-browser")) return route.fulfill({ json: { opened: true } });
     return route.fulfill({ json: { status: "connected", connection_id: signIns === 1 ? "account-a" : "account-b" } });
@@ -183,6 +198,8 @@ test("cancelled login does not save a model after a delayed settings read", asyn
   await page.route("**/v1/runtime/cloud/openrouter/sign-in", route => route.fulfill({ json: {
     attempt_id: "attempt-a", authorization_url: "https://openrouter.ai/auth",
   } }));
+  await page.route("**/v1/runtime/cloud/openrouter/connections/**/paid-readiness", route =>
+    route.fulfill({ json: { status: "ready" } }));
   await page.route("**/v1/runtime/cloud/openrouter/attempts/attempt-a**", route => {
     if (route.request().url().endsWith("open-browser")) return route.fulfill({ json: { opened: true } });
     connected = true;

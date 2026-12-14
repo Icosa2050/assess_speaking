@@ -29,6 +29,12 @@
     "cancel": "Anmeldung abbrechen",
     "login_failed": "Die Anmeldung wurde nicht abgeschlossen. Versuche es erneut.",
     "login_missing": "Die Anmeldung war erfolgreich, aber die neue Verbindung wurde nicht gefunden. Prüfe Andere Wege.",
+    "limit_required": "OpenRouter ist verbunden, aber dieser Schlüssel hat kein Ausgabenlimit. Lege für den neuen Schlüssel bei OpenRouter ein Limit fest und prüfe erneut.",
+    "limit_exhausted": "Das Ausgabenlimit dieses Schlüssels ist aufgebraucht. Erhöhe es bei OpenRouter und prüfe erneut.",
+    "reconnect": "Der neue OpenRouter-Schlüssel ist auf diesem Mac nicht verfügbar. Verbinde dich erneut.",
+    "limit_check_failed": "Das OpenRouter-Schlüssellimit konnte nicht geprüft werden. Versuche es erneut.",
+    "open_key_settings": "OpenRouter-Schlüsseleinstellungen öffnen",
+    "check_limit": "Limit erneut prüfen",
     "other_ways": "Andere Wege",
     "language_note": "App-Sprache: Deutsch. Die Übungssprache wählst du im nächsten Schritt.",
     "choose_practice": "Übung wählen"
