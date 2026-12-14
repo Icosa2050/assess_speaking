@@ -3612,5 +3612,4439 @@
     ],
     "cefr": "B1",
     "target_duration_sec": 90.0
+  },
+  {
+    "id": "it-video",
+    "language": "it",
+    "theme": "Il mio ultimo viaggio all'estero",
+    "transcript": "L'anno scorso ho andato a Verona con mia sorella. Volevamo passare una giornata insieme e visitare il centro senza usare il telefono. Alla stazione abbiamo preso il treno sbagliato e per un momento ho avuto paura. Per fortuna una signora molto gentile ci ha spiegato come tornare indietro. Quando siamo arrivati, nella piazza c'era tante persone e faceva molto caldo. Abbiamo comprato due gelato e poi abbiamo cercato un posto tranquillo vicino al fiume. Mia sorella mi ha raccontato una storia della nostra infanzia che avevo dimenticato. Dopo pranzo siamo entrati in una piccola libreria. Io ho prenduto un libro di fotografie per mia madre. Prima di partire abbiamo scritto una cartolina alla nonna. Le abbiamo promesso di tornare insieme per vedere il mercato e prendere un caffè. Alla fine eravamo stanchi, ma molto felici. Vorrei tornare a Verona in primavera perché mi è piaciuto camminare senza fretta e parlare con mia sorella. Di solito ci vediamo solo per pochi minuti e quel giorno è stato davvero speciale per me.",
+    "key": [
+      {
+        "id": "ho_andato",
+        "spoken": "ho andato",
+        "expected": "sono andato/a",
+        "rule": "'andare' (motion verb, intransitive) forms the passato prossimo with 'essere'; the participle agrees with the subject.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "cera",
+        "spoken": "c'era tante persone",
+        "expected": "c'erano tante persone",
+        "rule": "'esserci' agrees with its (postverbal) subject: plural 'tante persone' -> 'c'erano'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "gelato",
+        "spoken": "due gelato",
+        "expected": "due gelati",
+        "rule": "Numerals above one take the plural noun: gelato -> gelati.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "prenduto",
+        "spoken": "ho prenduto",
+        "expected": "ho preso",
+        "rule": "'prendere' has the irregular participle 'preso'.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "t0": 0.0,
+        "t1": 0.2,
+        "text": "l",
+        "probability": 0.9964788556098938
+      },
+      {
+        "t0": 0.2,
+        "t1": 0.4,
+        "text": "'anno",
+        "probability": 0.9995876550674438
+      },
+      {
+        "t0": 0.4,
+        "t1": 0.88,
+        "text": "scorso",
+        "probability": 0.9999738335609436
+      },
+      {
+        "t0": 0.88,
+        "t1": 1.02,
+        "text": "ho",
+        "probability": 0.9344893097877502
+      },
+      {
+        "t0": 1.02,
+        "t1": 1.32,
+        "text": "andato",
+        "probability": 0.9999017119407654
+      },
+      {
+        "t0": 1.32,
+        "t1": 1.46,
+        "text": "a",
+        "probability": 0.9998897314071655
+      },
+      {
+        "t0": 1.46,
+        "t1": 1.74,
+        "text": "verona",
+        "probability": 0.9980425238609314
+      },
+      {
+        "t0": 1.74,
+        "t1": 1.98,
+        "text": "con",
+        "probability": 0.9984544515609741
+      },
+      {
+        "t0": 1.98,
+        "t1": 2.12,
+        "text": "mia",
+        "probability": 0.9994497895240784
+      },
+      {
+        "t0": 2.12,
+        "t1": 2.64,
+        "text": "sorella.",
+        "probability": 0.999705046415329
+      },
+      {
+        "t0": 3.2,
+        "t1": 3.84,
+        "text": "volevamo",
+        "probability": 0.9997218251228333
+      },
+      {
+        "t0": 3.84,
+        "t1": 4.34,
+        "text": "passare",
+        "probability": 0.9999244213104248
+      },
+      {
+        "t0": 4.34,
+        "t1": 4.52,
+        "text": "una",
+        "probability": 0.9999402761459351
+      },
+      {
+        "t0": 4.52,
+        "t1": 5.04,
+        "text": "giornata",
+        "probability": 0.9999739527702332
+      },
+      {
+        "t0": 5.04,
+        "t1": 5.46,
+        "text": "insieme",
+        "probability": 0.9999827742576599
+      },
+      {
+        "t0": 5.46,
+        "t1": 5.62,
+        "text": "e",
+        "probability": 0.9998002648353577
+      },
+      {
+        "t0": 5.62,
+        "t1": 6.12,
+        "text": "visitare",
+        "probability": 0.99994295835495
+      },
+      {
+        "t0": 6.12,
+        "t1": 6.26,
+        "text": "il",
+        "probability": 0.9999858140945435
+      },
+      {
+        "t0": 6.26,
+        "t1": 6.64,
+        "text": "centro",
+        "probability": 0.9993686079978943
+      },
+      {
+        "t0": 6.64,
+        "t1": 7.06,
+        "text": "senza",
+        "probability": 0.9999887943267822
+      },
+      {
+        "t0": 7.06,
+        "t1": 7.46,
+        "text": "usare",
+        "probability": 0.9987339973449707
+      },
+      {
+        "t0": 7.46,
+        "t1": 7.58,
+        "text": "il",
+        "probability": 0.9999814033508301
+      },
+      {
+        "t0": 7.58,
+        "t1": 8.24,
+        "text": "telefono.",
+        "probability": 0.999951183795929
+      },
+      {
+        "t0": 8.68,
+        "t1": 9.16,
+        "text": "alla",
+        "probability": 0.9995191395282745
+      },
+      {
+        "t0": 9.16,
+        "t1": 9.58,
+        "text": "stazione",
+        "probability": 0.9996621012687683
+      },
+      {
+        "t0": 9.58,
+        "t1": 9.96,
+        "text": "abbiamo",
+        "probability": 0.9999703168869019
+      },
+      {
+        "t0": 9.96,
+        "t1": 10.36,
+        "text": "preso",
+        "probability": 0.9999644756317139
+      },
+      {
+        "t0": 10.36,
+        "t1": 10.5,
+        "text": "il",
+        "probability": 0.9999773502349854
+      },
+      {
+        "t0": 10.5,
+        "t1": 10.84,
+        "text": "treno",
+        "probability": 0.9999473690986633
+      },
+      {
+        "t0": 10.84,
+        "t1": 11.38,
+        "text": "sbagliato",
+        "probability": 0.9999414384365082
+      },
+      {
+        "t0": 11.38,
+        "t1": 11.48,
+        "text": "e",
+        "probability": 0.9999959468841553
+      },
+      {
+        "t0": 11.48,
+        "t1": 11.66,
+        "text": "per",
+        "probability": 0.9999873638153076
+      },
+      {
+        "t0": 11.66,
+        "t1": 11.76,
+        "text": "un",
+        "probability": 0.9999873638153076
+      },
+      {
+        "t0": 11.76,
+        "t1": 12.18,
+        "text": "momento",
+        "probability": 0.9998742341995239
+      },
+      {
+        "t0": 12.18,
+        "t1": 12.34,
+        "text": "ho",
+        "probability": 0.9622673392295837
+      },
+      {
+        "t0": 12.34,
+        "t1": 12.64,
+        "text": "avuto",
+        "probability": 0.9999812841415405
+      },
+      {
+        "t0": 12.64,
+        "t1": 13.04,
+        "text": "paura.",
+        "probability": 0.999971866607666
+      },
+      {
+        "t0": 13.58,
+        "t1": 13.94,
+        "text": "per",
+        "probability": 0.9999421834945679
+      },
+      {
+        "t0": 13.94,
+        "t1": 14.4,
+        "text": "fortuna",
+        "probability": 0.9998550713062286
+      },
+      {
+        "t0": 14.4,
+        "t1": 14.6,
+        "text": "una",
+        "probability": 0.999954104423523
+      },
+      {
+        "t0": 14.6,
+        "t1": 15.02,
+        "text": "signora",
+        "probability": 0.999703973531723
+      },
+      {
+        "t0": 15.02,
+        "t1": 15.4,
+        "text": "molto",
+        "probability": 0.9999762773513794
+      },
+      {
+        "t0": 15.4,
+        "t1": 15.92,
+        "text": "gentile",
+        "probability": 0.9999395608901978
+      },
+      {
+        "t0": 15.92,
+        "t1": 16.08,
+        "text": "ci",
+        "probability": 0.9999634027481079
+      },
+      {
+        "t0": 16.08,
+        "t1": 16.2,
+        "text": "ha",
+        "probability": 0.9999791383743286
+      },
+      {
+        "t0": 16.2,
+        "t1": 16.72,
+        "text": "spiegato",
+        "probability": 0.9999802112579346
+      },
+      {
+        "t0": 16.72,
+        "t1": 17.02,
+        "text": "come",
+        "probability": 0.9998831748962402
+      },
+      {
+        "t0": 17.02,
+        "t1": 17.52,
+        "text": "tornare",
+        "probability": 0.999965488910675
+      },
+      {
+        "t0": 17.52,
+        "t1": 18.14,
+        "text": "indietro.",
+        "probability": 0.9999004801114401
+      },
+      {
+        "t0": 18.36,
+        "t1": 19.1,
+        "text": "quando",
+        "probability": 0.999705970287323
+      },
+      {
+        "t0": 19.1,
+        "t1": 19.42,
+        "text": "siamo",
+        "probability": 0.9999452829360962
+      },
+      {
+        "t0": 19.42,
+        "t1": 20.1,
+        "text": "arrivati,",
+        "probability": 0.9999837875366211
+      },
+      {
+        "t0": 20.3,
+        "t1": 20.58,
+        "text": "nella",
+        "probability": 0.9999690055847168
+      },
+      {
+        "t0": 20.58,
+        "t1": 21.02,
+        "text": "piazza",
+        "probability": 0.9999013940493265
+      },
+      {
+        "t0": 21.02,
+        "t1": 21.22,
+        "text": "c",
+        "probability": 0.9999790191650391
+      },
+      {
+        "t0": 21.22,
+        "t1": 21.34,
+        "text": "'era",
+        "probability": 0.9989702105522156
+      },
+      {
+        "t0": 21.34,
+        "t1": 21.76,
+        "text": "tante",
+        "probability": 0.9999380111694336
+      },
+      {
+        "t0": 21.76,
+        "t1": 22.18,
+        "text": "persone",
+        "probability": 0.9999552965164185
+      },
+      {
+        "t0": 22.18,
+        "t1": 22.36,
+        "text": "e",
+        "probability": 0.9999886751174927
+      },
+      {
+        "t0": 22.36,
+        "t1": 22.8,
+        "text": "faceva",
+        "probability": 0.9998044967651367
+      },
+      {
+        "t0": 22.8,
+        "t1": 23.14,
+        "text": "molto",
+        "probability": 0.9999545812606812
+      },
+      {
+        "t0": 23.14,
+        "t1": 23.68,
+        "text": "caldo.",
+        "probability": 0.9999569654464722
+      },
+      {
+        "t0": 24.1,
+        "t1": 24.7,
+        "text": "abbiamo",
+        "probability": 0.9991844594478607
+      },
+      {
+        "t0": 24.7,
+        "t1": 25.28,
+        "text": "comprato",
+        "probability": 0.9998494684696198
+      },
+      {
+        "t0": 25.28,
+        "t1": 25.48,
+        "text": "due",
+        "probability": 0.9988068342208862
+      },
+      {
+        "t0": 25.48,
+        "t1": 25.92,
+        "text": "gelato",
+        "probability": 0.9995678961277008
+      },
+      {
+        "t0": 25.92,
+        "t1": 26.04,
+        "text": "e",
+        "probability": 0.9999867677688599
+      },
+      {
+        "t0": 26.04,
+        "t1": 26.26,
+        "text": "poi",
+        "probability": 0.9999692440032959
+      },
+      {
+        "t0": 26.26,
+        "t1": 26.6,
+        "text": "abbiamo",
+        "probability": 0.9999439716339111
+      },
+      {
+        "t0": 26.6,
+        "t1": 27.16,
+        "text": "cercato",
+        "probability": 0.9999182224273682
+      },
+      {
+        "t0": 27.16,
+        "t1": 27.32,
+        "text": "un",
+        "probability": 0.9999793767929077
+      },
+      {
+        "t0": 27.32,
+        "t1": 27.74,
+        "text": "posto",
+        "probability": 0.9998802840709686
+      },
+      {
+        "t0": 27.74,
+        "t1": 28.32,
+        "text": "tranquillo",
+        "probability": 0.9996430277824402
+      },
+      {
+        "t0": 28.32,
+        "t1": 28.76,
+        "text": "vicino",
+        "probability": 0.9998604953289032
+      },
+      {
+        "t0": 28.76,
+        "t1": 28.92,
+        "text": "al",
+        "probability": 0.9999545812606812
+      },
+      {
+        "t0": 28.92,
+        "t1": 29.34,
+        "text": "fiume.",
+        "probability": 0.9998257358868917
+      },
+      {
+        "t0": 30.0,
+        "t1": 30.18,
+        "text": "mia",
+        "probability": 0.984571099281311
+      },
+      {
+        "t0": 30.18,
+        "t1": 30.62,
+        "text": "sorella",
+        "probability": 0.9995550215244293
+      },
+      {
+        "t0": 30.62,
+        "t1": 30.78,
+        "text": "mi",
+        "probability": 0.9998807907104492
+      },
+      {
+        "t0": 30.78,
+        "t1": 30.84,
+        "text": "ha",
+        "probability": 0.9999454021453857
+      },
+      {
+        "t0": 30.84,
+        "t1": 31.46,
+        "text": "raccontato",
+        "probability": 0.9998821218808492
+      },
+      {
+        "t0": 31.46,
+        "t1": 31.66,
+        "text": "una",
+        "probability": 0.9999517202377319
+      },
+      {
+        "t0": 31.66,
+        "t1": 32.04,
+        "text": "storia",
+        "probability": 0.9999663829803467
+      },
+      {
+        "t0": 32.04,
+        "t1": 32.22,
+        "text": "della",
+        "probability": 0.999841570854187
+      },
+      {
+        "t0": 32.22,
+        "t1": 32.62,
+        "text": "nostra",
+        "probability": 0.9999376535415649
+      },
+      {
+        "t0": 32.62,
+        "t1": 33.2,
+        "text": "infanzia",
+        "probability": 0.9997173746426901
+      },
+      {
+        "t0": 33.2,
+        "t1": 33.36,
+        "text": "che",
+        "probability": 0.9999406337738037
+      },
+      {
+        "t0": 33.36,
+        "t1": 33.66,
+        "text": "avevo",
+        "probability": 0.9999554753303528
+      },
+      {
+        "t0": 33.66,
+        "t1": 34.54,
+        "text": "dimenticato.",
+        "probability": 0.9999611973762512
+      },
+      {
+        "t0": 34.96,
+        "t1": 35.56,
+        "text": "dopo",
+        "probability": 0.999735951423645
+      },
+      {
+        "t0": 35.56,
+        "t1": 35.96,
+        "text": "pranzo",
+        "probability": 0.9998905857404073
+      },
+      {
+        "t0": 35.96,
+        "t1": 36.24,
+        "text": "siamo",
+        "probability": 0.9997922778129578
+      },
+      {
+        "t0": 36.24,
+        "t1": 36.76,
+        "text": "entrati",
+        "probability": 0.9997442960739136
+      },
+      {
+        "t0": 36.76,
+        "t1": 36.88,
+        "text": "in",
+        "probability": 0.9999523162841797
+      },
+      {
+        "t0": 36.88,
+        "t1": 37.04,
+        "text": "una",
+        "probability": 0.9999678134918213
+      },
+      {
+        "t0": 37.04,
+        "t1": 37.5,
+        "text": "piccola",
+        "probability": 0.9999510844548544
+      },
+      {
+        "t0": 37.5,
+        "t1": 38.06,
+        "text": "libreria.",
+        "probability": 0.999469518661499
+      },
+      {
+        "t0": 38.48,
+        "t1": 38.9,
+        "text": "io",
+        "probability": 0.9997138381004333
+      },
+      {
+        "t0": 38.9,
+        "t1": 39.04,
+        "text": "ho",
+        "probability": 0.9929764866828918
+      },
+      {
+        "t0": 39.04,
+        "t1": 39.48,
+        "text": "prenduto",
+        "probability": 0.9872267544269562
+      },
+      {
+        "t0": 39.48,
+        "t1": 39.62,
+        "text": "un",
+        "probability": 0.9999719858169556
+      },
+      {
+        "t0": 39.62,
+        "t1": 39.92,
+        "text": "libro",
+        "probability": 0.9998528957366943
+      },
+      {
+        "t0": 39.92,
+        "t1": 40.08,
+        "text": "di",
+        "probability": 0.9999775886535645
+      },
+      {
+        "t0": 40.08,
+        "t1": 40.74,
+        "text": "fotografie",
+        "probability": 0.9998410642147064
+      },
+      {
+        "t0": 40.74,
+        "t1": 40.96,
+        "text": "per",
+        "probability": 0.9999480247497559
+      },
+      {
+        "t0": 40.96,
+        "t1": 41.14,
+        "text": "mia",
+        "probability": 0.9995670914649963
+      },
+      {
+        "t0": 41.14,
+        "t1": 41.56,
+        "text": "madre.",
+        "probability": 0.999416708946228
+      },
+      {
+        "t0": 42.0,
+        "t1": 42.52,
+        "text": "prima",
+        "probability": 0.9998021721839905
+      },
+      {
+        "t0": 42.52,
+        "t1": 42.68,
+        "text": "di",
+        "probability": 0.9999902248382568
+      },
+      {
+        "t0": 42.68,
+        "t1": 43.12,
+        "text": "partire",
+        "probability": 0.9999561309814453
+      },
+      {
+        "t0": 43.12,
+        "t1": 43.44,
+        "text": "abbiamo",
+        "probability": 0.9998929500579834
+      },
+      {
+        "t0": 43.44,
+        "t1": 43.94,
+        "text": "scritto",
+        "probability": 0.9999366998672485
+      },
+      {
+        "t0": 43.94,
+        "t1": 44.14,
+        "text": "una",
+        "probability": 0.9999358654022217
+      },
+      {
+        "t0": 44.14,
+        "t1": 44.68,
+        "text": "cartolina",
+        "probability": 0.999782145023346
+      },
+      {
+        "t0": 44.68,
+        "t1": 44.88,
+        "text": "alla",
+        "probability": 0.9997473359107971
+      },
+      {
+        "t0": 44.88,
+        "t1": 45.32,
+        "text": "nonna.",
+        "probability": 0.9997764527797699
+      },
+      {
+        "t0": 45.78,
+        "t1": 46.12,
+        "text": "le",
+        "probability": 0.9997391104698181
+      },
+      {
+        "t0": 46.12,
+        "t1": 46.42,
+        "text": "abbiamo",
+        "probability": 0.9998831748962402
+      },
+      {
+        "t0": 46.42,
+        "t1": 46.96,
+        "text": "promesso",
+        "probability": 0.9994568526744843
+      },
+      {
+        "t0": 46.96,
+        "t1": 47.14,
+        "text": "di",
+        "probability": 0.9999750852584839
+      },
+      {
+        "t0": 47.14,
+        "t1": 47.6,
+        "text": "tornare",
+        "probability": 0.9999537467956543
+      },
+      {
+        "t0": 47.6,
+        "t1": 48.04,
+        "text": "insieme",
+        "probability": 0.9999670386314392
+      },
+      {
+        "t0": 48.04,
+        "t1": 48.28,
+        "text": "per",
+        "probability": 0.9999645948410034
+      },
+      {
+        "t0": 48.28,
+        "t1": 48.6,
+        "text": "vedere",
+        "probability": 0.9998981952667236
+      },
+      {
+        "t0": 48.6,
+        "t1": 48.8,
+        "text": "il",
+        "probability": 0.9998881816864014
+      },
+      {
+        "t0": 48.8,
+        "t1": 49.26,
+        "text": "mercato",
+        "probability": 0.9998167753219604
+      },
+      {
+        "t0": 49.26,
+        "t1": 49.38,
+        "text": "e",
+        "probability": 0.9999698400497437
+      },
+      {
+        "t0": 49.38,
+        "t1": 49.8,
+        "text": "prendere",
+        "probability": 0.9996624886989594
+      },
+      {
+        "t0": 49.8,
+        "t1": 49.94,
+        "text": "un",
+        "probability": 0.9999216794967651
+      },
+      {
+        "t0": 49.94,
+        "t1": 50.3,
+        "text": "caffè.",
+        "probability": 0.998001495997111
+      },
+      {
+        "t0": 50.74,
+        "t1": 51.18,
+        "text": "alla",
+        "probability": 0.9993893504142761
+      },
+      {
+        "t0": 51.18,
+        "t1": 51.36,
+        "text": "fine",
+        "probability": 0.9996230602264404
+      },
+      {
+        "t0": 51.36,
+        "t1": 51.86,
+        "text": "eravamo",
+        "probability": 0.9992411931355795
+      },
+      {
+        "t0": 51.86,
+        "t1": 52.52,
+        "text": "stanchi,",
+        "probability": 0.999845027923584
+      },
+      {
+        "t0": 52.66,
+        "t1": 52.88,
+        "text": "ma",
+        "probability": 0.9998676776885986
+      },
+      {
+        "t0": 52.88,
+        "t1": 53.24,
+        "text": "molto",
+        "probability": 0.9998881816864014
+      },
+      {
+        "t0": 53.24,
+        "t1": 53.78,
+        "text": "felici.",
+        "probability": 0.9998456537723541
+      },
+      {
+        "t0": 54.26,
+        "t1": 54.82,
+        "text": "vorrei",
+        "probability": 0.9982283711433411
+      },
+      {
+        "t0": 54.82,
+        "t1": 55.32,
+        "text": "tornare",
+        "probability": 0.9998195767402649
+      },
+      {
+        "t0": 55.32,
+        "t1": 55.44,
+        "text": "a",
+        "probability": 0.999915599822998
+      },
+      {
+        "t0": 55.44,
+        "t1": 55.72,
+        "text": "verona",
+        "probability": 0.9990582466125488
+      },
+      {
+        "t0": 55.72,
+        "t1": 55.92,
+        "text": "in",
+        "probability": 0.9999170303344727
+      },
+      {
+        "t0": 55.92,
+        "t1": 56.48,
+        "text": "primavera",
+        "probability": 0.9994335571924845
+      },
+      {
+        "t0": 56.48,
+        "t1": 56.78,
+        "text": "perché",
+        "probability": 0.9991995692253113
+      },
+      {
+        "t0": 56.78,
+        "t1": 56.96,
+        "text": "mi",
+        "probability": 0.9996405839920044
+      },
+      {
+        "t0": 56.96,
+        "t1": 57.08,
+        "text": "è",
+        "probability": 0.9997602105140686
+      },
+      {
+        "t0": 57.08,
+        "t1": 57.54,
+        "text": "piaciuto",
+        "probability": 0.9997766613960266
+      },
+      {
+        "t0": 57.54,
+        "t1": 58.12,
+        "text": "camminare",
+        "probability": 0.9997195402781168
+      },
+      {
+        "t0": 58.12,
+        "t1": 58.5,
+        "text": "senza",
+        "probability": 0.9993355870246887
+      },
+      {
+        "t0": 58.5,
+        "t1": 59.02,
+        "text": "fretta",
+        "probability": 0.9968573749065399
+      },
+      {
+        "t0": 59.02,
+        "t1": 59.16,
+        "text": "e",
+        "probability": 0.9821088314056396
+      },
+      {
+        "t0": 59.16,
+        "t1": 59.56,
+        "text": "parlare",
+        "probability": 0.9994653165340424
+      },
+      {
+        "t0": 59.56,
+        "t1": 59.76,
+        "text": "con",
+        "probability": 0.9993411898612976
+      },
+      {
+        "t0": 59.76,
+        "t1": 59.92,
+        "text": "mia",
+        "probability": 0.9998118281364441
+      },
+      {
+        "t0": 59.92,
+        "t1": 60.44,
+        "text": "sorella.",
+        "probability": 0.9997938275337219
+      },
+      {
+        "t0": 60.78,
+        "t1": 61.26,
+        "text": "di",
+        "probability": 0.9992376565933228
+      },
+      {
+        "t0": 61.26,
+        "t1": 61.74,
+        "text": "solito",
+        "probability": 0.9999492168426514
+      },
+      {
+        "t0": 61.74,
+        "t1": 61.94,
+        "text": "ci",
+        "probability": 0.9999474287033081
+      },
+      {
+        "t0": 61.94,
+        "t1": 62.38,
+        "text": "vediamo",
+        "probability": 0.9999889135360718
+      },
+      {
+        "t0": 62.38,
+        "t1": 62.7,
+        "text": "solo",
+        "probability": 0.9999326467514038
+      },
+      {
+        "t0": 62.7,
+        "t1": 62.94,
+        "text": "per",
+        "probability": 0.9999654293060303
+      },
+      {
+        "t0": 62.94,
+        "t1": 63.26,
+        "text": "pochi",
+        "probability": 0.9999582171440125
+      },
+      {
+        "t0": 63.26,
+        "t1": 63.66,
+        "text": "minuti",
+        "probability": 0.9999522566795349
+      },
+      {
+        "t0": 63.66,
+        "t1": 63.74,
+        "text": "e",
+        "probability": 0.9998114705085754
+      },
+      {
+        "t0": 63.74,
+        "t1": 63.94,
+        "text": "quel",
+        "probability": 0.9996305704116821
+      },
+      {
+        "t0": 63.94,
+        "t1": 64.26,
+        "text": "giorno",
+        "probability": 0.999920129776001
+      },
+      {
+        "t0": 64.26,
+        "t1": 64.46,
+        "text": "è",
+        "probability": 0.9997606873512268
+      },
+      {
+        "t0": 64.46,
+        "t1": 64.7,
+        "text": "stato",
+        "probability": 0.9997698664665222
+      },
+      {
+        "t0": 64.7,
+        "t1": 65.16,
+        "text": "davvero",
+        "probability": 0.9999483823776245
+      },
+      {
+        "t0": 65.16,
+        "t1": 65.76,
+        "text": "speciale",
+        "probability": 0.9998997747898102
+      },
+      {
+        "t0": 65.76,
+        "t1": 65.94,
+        "text": "per",
+        "probability": 0.9998657703399658
+      },
+      {
+        "t0": 65.94,
+        "t1": 66.14,
+        "text": "me.",
+        "probability": 0.9998739957809448
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 60.0
+  },
+  {
+    "id": "it-control",
+    "language": "it",
+    "theme": "Il mio ultimo viaggio all'estero",
+    "transcript": "L'anno scorso ho andato a Verona con mia sorella. Volevamo passare una giornata insieme e visitare il centro senza usare il telefono. Alla stazione abbiamo preso il treno sbagliato e per un momento ho avuto paura. Per fortuna una signora molto gentile ci ha spiegato come tornare indietro. Quando siamo arrivati, nella piazza c'era tante persone e faceva molto caldo. Abbiamo comprato due gelato e poi abbiamo cercato un posto tranquillo vicino al fiume. Mia sorella mi ha raccontato una storia della nostra infanzia che avevo dimenticato. Dopo pranzo siamo entrati in una piccola libreria. Io ho prenduto un libro di fotografie per mia madre. Prima di partire abbiamo scritto una cartolina alla nonna. Le abbiamo promesso di tornare insieme per vedere il mercato e prendere un caffè. Alla fine eravamo stanchi, ma molto felici. Vorrei tornare a Verona in primavera perché mi è piaciuto camminare senza fretta e parlare con mia sorella. Di solito ci vediamo solo per pochi minuti e quel giorno è stato davvero speciale per me. Grazie. Grazie.",
+    "key": [
+      {
+        "id": "ho_andato",
+        "spoken": "ho andato",
+        "expected": "sono andato/a",
+        "rule": "'andare' (motion verb, intransitive) forms the passato prossimo with 'essere'; the participle agrees with the subject.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "cera",
+        "spoken": "c'era tante persone",
+        "expected": "c'erano tante persone",
+        "rule": "'esserci' agrees with its (postverbal) subject: plural 'tante persone' -> 'c'erano'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "gelato",
+        "spoken": "due gelato",
+        "expected": "due gelati",
+        "rule": "Numerals above one take the plural noun: gelato -> gelati.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "prenduto",
+        "spoken": "ho prenduto",
+        "expected": "ho preso",
+        "rule": "'prendere' has the irregular participle 'preso'.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [
+      "'Grazie. Grazie.' at the end is an ASR hallucination on trailing silence; it was not spoken."
+    ],
+    "asr_words": [
+      {
+        "t0": 0.0,
+        "t1": 0.12,
+        "text": "l",
+        "probability": 0.9953232407569885
+      },
+      {
+        "t0": 0.12,
+        "t1": 0.3,
+        "text": "'anno",
+        "probability": 0.999476820230484
+      },
+      {
+        "t0": 0.3,
+        "t1": 0.78,
+        "text": "scorso",
+        "probability": 0.9999697208404541
+      },
+      {
+        "t0": 0.78,
+        "t1": 0.92,
+        "text": "ho",
+        "probability": 0.9500812888145447
+      },
+      {
+        "t0": 0.92,
+        "t1": 1.22,
+        "text": "andato",
+        "probability": 0.9998936951160431
+      },
+      {
+        "t0": 1.22,
+        "t1": 1.36,
+        "text": "a",
+        "probability": 0.9997443556785583
+      },
+      {
+        "t0": 1.36,
+        "t1": 1.66,
+        "text": "verona",
+        "probability": 0.9977838099002838
+      },
+      {
+        "t0": 1.66,
+        "t1": 1.88,
+        "text": "con",
+        "probability": 0.9969179630279541
+      },
+      {
+        "t0": 1.88,
+        "t1": 2.02,
+        "text": "mia",
+        "probability": 0.9991017580032349
+      },
+      {
+        "t0": 2.02,
+        "t1": 2.54,
+        "text": "sorella.",
+        "probability": 0.9994446337223053
+      },
+      {
+        "t0": 3.16,
+        "t1": 3.74,
+        "text": "volevamo",
+        "probability": 0.9996652454137802
+      },
+      {
+        "t0": 3.74,
+        "t1": 4.24,
+        "text": "passare",
+        "probability": 0.9998694956302643
+      },
+      {
+        "t0": 4.24,
+        "t1": 4.42,
+        "text": "una",
+        "probability": 0.9998661279678345
+      },
+      {
+        "t0": 4.42,
+        "t1": 4.96,
+        "text": "giornata",
+        "probability": 0.999961256980896
+      },
+      {
+        "t0": 4.96,
+        "t1": 5.36,
+        "text": "insieme",
+        "probability": 0.999966561794281
+      },
+      {
+        "t0": 5.36,
+        "t1": 5.52,
+        "text": "e",
+        "probability": 0.9995643496513367
+      },
+      {
+        "t0": 5.52,
+        "t1": 6.02,
+        "text": "visitare",
+        "probability": 0.9997441172599792
+      },
+      {
+        "t0": 6.02,
+        "t1": 6.16,
+        "text": "il",
+        "probability": 0.9999629259109497
+      },
+      {
+        "t0": 6.16,
+        "t1": 6.56,
+        "text": "centro",
+        "probability": 0.9991555213928223
+      },
+      {
+        "t0": 6.56,
+        "t1": 6.96,
+        "text": "senza",
+        "probability": 0.9999758005142212
+      },
+      {
+        "t0": 6.96,
+        "t1": 7.36,
+        "text": "usare",
+        "probability": 0.9995327889919281
+      },
+      {
+        "t0": 7.36,
+        "t1": 7.5,
+        "text": "il",
+        "probability": 0.9999521970748901
+      },
+      {
+        "t0": 7.5,
+        "t1": 8.14,
+        "text": "telefono.",
+        "probability": 0.9999215602874756
+      },
+      {
+        "t0": 8.58,
+        "t1": 9.04,
+        "text": "alla",
+        "probability": 0.9994081258773804
+      },
+      {
+        "t0": 9.04,
+        "t1": 9.5,
+        "text": "stazione",
+        "probability": 0.999679446220398
+      },
+      {
+        "t0": 9.5,
+        "t1": 9.86,
+        "text": "abbiamo",
+        "probability": 0.9999384880065918
+      },
+      {
+        "t0": 9.86,
+        "t1": 10.26,
+        "text": "preso",
+        "probability": 0.9999370574951172
+      },
+      {
+        "t0": 10.26,
+        "t1": 10.4,
+        "text": "il",
+        "probability": 0.9999451637268066
+      },
+      {
+        "t0": 10.4,
+        "t1": 10.74,
+        "text": "treno",
+        "probability": 0.9999114871025085
+      },
+      {
+        "t0": 10.74,
+        "t1": 11.28,
+        "text": "sbagliato",
+        "probability": 0.9999026507139206
+      },
+      {
+        "t0": 11.28,
+        "t1": 11.4,
+        "text": "e",
+        "probability": 0.9999643564224243
+      },
+      {
+        "t0": 11.4,
+        "t1": 11.56,
+        "text": "per",
+        "probability": 0.9999616146087646
+      },
+      {
+        "t0": 11.56,
+        "t1": 11.66,
+        "text": "un",
+        "probability": 0.9999712705612183
+      },
+      {
+        "t0": 11.66,
+        "t1": 12.08,
+        "text": "momento",
+        "probability": 0.9994764924049377
+      },
+      {
+        "t0": 12.08,
+        "t1": 12.26,
+        "text": "ho",
+        "probability": 0.9639434814453125
+      },
+      {
+        "t0": 12.26,
+        "t1": 12.54,
+        "text": "avuto",
+        "probability": 0.9999704360961914
+      },
+      {
+        "t0": 12.54,
+        "t1": 12.94,
+        "text": "paura.",
+        "probability": 0.9999545812606812
+      },
+      {
+        "t0": 13.2,
+        "t1": 13.84,
+        "text": "per",
+        "probability": 0.9998095631599426
+      },
+      {
+        "t0": 13.84,
+        "t1": 14.3,
+        "text": "fortuna",
+        "probability": 0.9998590648174286
+      },
+      {
+        "t0": 14.3,
+        "t1": 14.5,
+        "text": "una",
+        "probability": 0.9999068975448608
+      },
+      {
+        "t0": 14.5,
+        "t1": 14.92,
+        "text": "signora",
+        "probability": 0.999645859003067
+      },
+      {
+        "t0": 14.92,
+        "t1": 15.3,
+        "text": "molto",
+        "probability": 0.9998904466629028
+      },
+      {
+        "t0": 15.3,
+        "t1": 15.82,
+        "text": "gentile",
+        "probability": 0.9998936355113983
+      },
+      {
+        "t0": 15.82,
+        "t1": 16.0,
+        "text": "ci",
+        "probability": 0.9998962879180908
+      },
+      {
+        "t0": 16.0,
+        "t1": 16.1,
+        "text": "ha",
+        "probability": 0.9999481439590454
+      },
+      {
+        "t0": 16.1,
+        "t1": 16.64,
+        "text": "spiegato",
+        "probability": 0.9999725421269735
+      },
+      {
+        "t0": 16.64,
+        "t1": 16.92,
+        "text": "come",
+        "probability": 0.9997614026069641
+      },
+      {
+        "t0": 16.92,
+        "t1": 17.42,
+        "text": "tornare",
+        "probability": 0.9999358057975769
+      },
+      {
+        "t0": 17.42,
+        "t1": 18.06,
+        "text": "indietro.",
+        "probability": 0.9998266895612081
+      },
+      {
+        "t0": 18.46,
+        "t1": 19.0,
+        "text": "quando",
+        "probability": 0.99947589635849
+      },
+      {
+        "t0": 19.0,
+        "t1": 19.32,
+        "text": "siamo",
+        "probability": 0.9998937845230103
+      },
+      {
+        "t0": 19.32,
+        "t1": 20.0,
+        "text": "arrivati,",
+        "probability": 0.9999761581420898
+      },
+      {
+        "t0": 20.2,
+        "t1": 20.48,
+        "text": "nella",
+        "probability": 0.9999085664749146
+      },
+      {
+        "t0": 20.48,
+        "t1": 20.92,
+        "text": "piazza",
+        "probability": 0.9998833934466044
+      },
+      {
+        "t0": 20.92,
+        "t1": 21.12,
+        "text": "c",
+        "probability": 0.999954342842102
+      },
+      {
+        "t0": 21.12,
+        "t1": 21.24,
+        "text": "'era",
+        "probability": 0.9987677335739136
+      },
+      {
+        "t0": 21.24,
+        "t1": 21.66,
+        "text": "tante",
+        "probability": 0.9999239444732666
+      },
+      {
+        "t0": 21.66,
+        "t1": 22.1,
+        "text": "persone",
+        "probability": 0.9999027252197266
+      },
+      {
+        "t0": 22.1,
+        "t1": 22.26,
+        "text": "e",
+        "probability": 0.9999679327011108
+      },
+      {
+        "t0": 22.26,
+        "t1": 22.7,
+        "text": "faceva",
+        "probability": 0.9997105598449707
+      },
+      {
+        "t0": 22.7,
+        "t1": 23.04,
+        "text": "molto",
+        "probability": 0.9998970031738281
+      },
+      {
+        "t0": 23.04,
+        "t1": 23.58,
+        "text": "caldo.",
+        "probability": 0.9999211430549622
+      },
+      {
+        "t0": 24.04,
+        "t1": 24.62,
+        "text": "abbiamo",
+        "probability": 0.9987563490867615
+      },
+      {
+        "t0": 24.62,
+        "t1": 25.18,
+        "text": "comprato",
+        "probability": 0.9997691810131073
+      },
+      {
+        "t0": 25.18,
+        "t1": 25.4,
+        "text": "due",
+        "probability": 0.9978078007698059
+      },
+      {
+        "t0": 25.4,
+        "t1": 25.82,
+        "text": "gelato",
+        "probability": 0.9995406568050385
+      },
+      {
+        "t0": 25.82,
+        "t1": 25.94,
+        "text": "e",
+        "probability": 0.99996018409729
+      },
+      {
+        "t0": 25.94,
+        "t1": 26.16,
+        "text": "poi",
+        "probability": 0.9999371767044067
+      },
+      {
+        "t0": 26.16,
+        "t1": 26.5,
+        "text": "abbiamo",
+        "probability": 0.9998816251754761
+      },
+      {
+        "t0": 26.5,
+        "t1": 27.08,
+        "text": "cercato",
+        "probability": 0.9999123215675354
+      },
+      {
+        "t0": 27.08,
+        "t1": 27.22,
+        "text": "un",
+        "probability": 0.9999639987945557
+      },
+      {
+        "t0": 27.22,
+        "t1": 27.64,
+        "text": "posto",
+        "probability": 0.9997976720333099
+      },
+      {
+        "t0": 27.64,
+        "t1": 28.22,
+        "text": "tranquillo",
+        "probability": 0.9996531903743744
+      },
+      {
+        "t0": 28.22,
+        "t1": 28.68,
+        "text": "vicino",
+        "probability": 0.9996761381626129
+      },
+      {
+        "t0": 28.68,
+        "t1": 28.82,
+        "text": "al",
+        "probability": 0.9998928308486938
+      },
+      {
+        "t0": 28.82,
+        "t1": 29.24,
+        "text": "fiume.",
+        "probability": 0.9997336069742838
+      },
+      {
+        "t0": 29.69,
+        "t1": 30.06,
+        "text": "mia",
+        "probability": 0.9590113162994385
+      },
+      {
+        "t0": 30.06,
+        "t1": 30.52,
+        "text": "sorella",
+        "probability": 0.9996998310089111
+      },
+      {
+        "t0": 30.52,
+        "t1": 30.68,
+        "text": "mi",
+        "probability": 0.9997921586036682
+      },
+      {
+        "t0": 30.68,
+        "t1": 30.76,
+        "text": "ha",
+        "probability": 0.9999076128005981
+      },
+      {
+        "t0": 30.76,
+        "t1": 31.36,
+        "text": "raccontato",
+        "probability": 0.9998838702837626
+      },
+      {
+        "t0": 31.36,
+        "t1": 31.56,
+        "text": "una",
+        "probability": 0.9998760223388672
+      },
+      {
+        "t0": 31.56,
+        "t1": 31.94,
+        "text": "storia",
+        "probability": 0.9999555349349976
+      },
+      {
+        "t0": 31.94,
+        "t1": 32.14,
+        "text": "della",
+        "probability": 0.9997326731681824
+      },
+      {
+        "t0": 32.14,
+        "t1": 32.52,
+        "text": "nostra",
+        "probability": 0.9999339580535889
+      },
+      {
+        "t0": 32.52,
+        "t1": 33.1,
+        "text": "infanzia",
+        "probability": 0.9997320175170898
+      },
+      {
+        "t0": 33.1,
+        "t1": 33.26,
+        "text": "che",
+        "probability": 0.9999239444732666
+      },
+      {
+        "t0": 33.26,
+        "t1": 33.56,
+        "text": "avevo",
+        "probability": 0.9999590516090393
+      },
+      {
+        "t0": 33.56,
+        "t1": 34.44,
+        "text": "dimenticato.",
+        "probability": 0.9999575018882751
+      },
+      {
+        "t0": 34.78,
+        "t1": 35.46,
+        "text": "dopo",
+        "probability": 0.9997130334377289
+      },
+      {
+        "t0": 35.46,
+        "t1": 35.86,
+        "text": "pranzo",
+        "probability": 0.9999068776766459
+      },
+      {
+        "t0": 35.86,
+        "t1": 36.14,
+        "text": "siamo",
+        "probability": 0.9997910857200623
+      },
+      {
+        "t0": 36.14,
+        "t1": 36.66,
+        "text": "entrati",
+        "probability": 0.9997415939966837
+      },
+      {
+        "t0": 36.66,
+        "t1": 36.78,
+        "text": "in",
+        "probability": 0.9999532699584961
+      },
+      {
+        "t0": 36.78,
+        "t1": 36.94,
+        "text": "una",
+        "probability": 0.999969482421875
+      },
+      {
+        "t0": 36.94,
+        "t1": 37.4,
+        "text": "piccola",
+        "probability": 0.9999534289042155
+      },
+      {
+        "t0": 37.4,
+        "t1": 37.96,
+        "text": "libreria.",
+        "probability": 0.9994204938411713
+      },
+      {
+        "t0": 38.36,
+        "t1": 38.82,
+        "text": "io",
+        "probability": 0.9997418522834778
+      },
+      {
+        "t0": 38.82,
+        "t1": 38.94,
+        "text": "ho",
+        "probability": 0.9934123158454895
+      },
+      {
+        "t0": 38.94,
+        "t1": 39.38,
+        "text": "prenduto",
+        "probability": 0.9872620105743408
+      },
+      {
+        "t0": 39.38,
+        "t1": 39.52,
+        "text": "un",
+        "probability": 0.9999704360961914
+      },
+      {
+        "t0": 39.52,
+        "t1": 39.82,
+        "text": "libro",
+        "probability": 0.9998738765716553
+      },
+      {
+        "t0": 39.82,
+        "t1": 39.98,
+        "text": "di",
+        "probability": 0.9999784231185913
+      },
+      {
+        "t0": 39.98,
+        "t1": 40.64,
+        "text": "fotografie",
+        "probability": 0.9998363554477692
+      },
+      {
+        "t0": 40.64,
+        "t1": 40.86,
+        "text": "per",
+        "probability": 0.9999467134475708
+      },
+      {
+        "t0": 40.86,
+        "t1": 41.06,
+        "text": "mia",
+        "probability": 0.999658465385437
+      },
+      {
+        "t0": 41.06,
+        "t1": 41.46,
+        "text": "madre.",
+        "probability": 0.9993698000907898
+      },
+      {
+        "t0": 41.92,
+        "t1": 42.44,
+        "text": "prima",
+        "probability": 0.999791830778122
+      },
+      {
+        "t0": 42.44,
+        "t1": 42.58,
+        "text": "di",
+        "probability": 0.9999909400939941
+      },
+      {
+        "t0": 42.58,
+        "t1": 43.02,
+        "text": "partire",
+        "probability": 0.9999591708183289
+      },
+      {
+        "t0": 43.02,
+        "t1": 43.34,
+        "text": "abbiamo",
+        "probability": 0.9998974800109863
+      },
+      {
+        "t0": 43.34,
+        "t1": 43.84,
+        "text": "scritto",
+        "probability": 0.9999386072158813
+      },
+      {
+        "t0": 43.84,
+        "t1": 44.04,
+        "text": "una",
+        "probability": 0.9999480247497559
+      },
+      {
+        "t0": 44.04,
+        "t1": 44.6,
+        "text": "cartolina",
+        "probability": 0.9997879266738892
+      },
+      {
+        "t0": 44.6,
+        "t1": 44.78,
+        "text": "alla",
+        "probability": 0.9997605681419373
+      },
+      {
+        "t0": 44.78,
+        "t1": 45.22,
+        "text": "nonna.",
+        "probability": 0.9998071491718292
+      },
+      {
+        "t0": 45.64,
+        "t1": 46.02,
+        "text": "le",
+        "probability": 0.9997575879096985
+      },
+      {
+        "t0": 46.02,
+        "t1": 46.32,
+        "text": "abbiamo",
+        "probability": 0.9998873472213745
+      },
+      {
+        "t0": 46.32,
+        "t1": 46.86,
+        "text": "promesso",
+        "probability": 0.9995173513889313
+      },
+      {
+        "t0": 46.86,
+        "t1": 47.04,
+        "text": "di",
+        "probability": 0.9999706745147705
+      },
+      {
+        "t0": 47.04,
+        "t1": 47.52,
+        "text": "tornare",
+        "probability": 0.9999507069587708
+      },
+      {
+        "t0": 47.52,
+        "t1": 47.94,
+        "text": "insieme",
+        "probability": 0.9999701976776123
+      },
+      {
+        "t0": 47.94,
+        "t1": 48.18,
+        "text": "per",
+        "probability": 0.9999649524688721
+      },
+      {
+        "t0": 48.18,
+        "t1": 48.52,
+        "text": "vedere",
+        "probability": 0.9998977184295654
+      },
+      {
+        "t0": 48.52,
+        "t1": 48.7,
+        "text": "il",
+        "probability": 0.9998910427093506
+      },
+      {
+        "t0": 48.7,
+        "t1": 49.16,
+        "text": "mercato",
+        "probability": 0.9998413324356079
+      },
+      {
+        "t0": 49.16,
+        "t1": 49.28,
+        "text": "e",
+        "probability": 0.9999700784683228
+      },
+      {
+        "t0": 49.28,
+        "t1": 49.72,
+        "text": "prendere",
+        "probability": 0.9997611045837402
+      },
+      {
+        "t0": 49.72,
+        "t1": 49.84,
+        "text": "un",
+        "probability": 0.9999490976333618
+      },
+      {
+        "t0": 49.84,
+        "t1": 50.2,
+        "text": "caffè.",
+        "probability": 0.9985503156979879
+      },
+      {
+        "t0": 50.44,
+        "t1": 51.08,
+        "text": "alla",
+        "probability": 0.9994966387748718
+      },
+      {
+        "t0": 51.08,
+        "t1": 51.28,
+        "text": "fine",
+        "probability": 0.9997066855430603
+      },
+      {
+        "t0": 51.28,
+        "t1": 51.78,
+        "text": "eravamo",
+        "probability": 0.9995380441347758
+      },
+      {
+        "t0": 51.78,
+        "t1": 52.42,
+        "text": "stanchi,",
+        "probability": 0.999846895535787
+      },
+      {
+        "t0": 52.54,
+        "t1": 52.78,
+        "text": "ma",
+        "probability": 0.9998694658279419
+      },
+      {
+        "t0": 52.78,
+        "t1": 53.14,
+        "text": "molto",
+        "probability": 0.9998906850814819
+      },
+      {
+        "t0": 53.14,
+        "t1": 53.68,
+        "text": "felici.",
+        "probability": 0.9998347461223602
+      },
+      {
+        "t0": 53.68,
+        "t1": 54.74,
+        "text": "vorrei",
+        "probability": 0.9931784272193909
+      },
+      {
+        "t0": 54.74,
+        "t1": 55.22,
+        "text": "tornare",
+        "probability": 0.999905914068222
+      },
+      {
+        "t0": 55.22,
+        "t1": 55.34,
+        "text": "a",
+        "probability": 0.9999604225158691
+      },
+      {
+        "t0": 55.34,
+        "t1": 55.64,
+        "text": "verona",
+        "probability": 0.9994560182094574
+      },
+      {
+        "t0": 55.64,
+        "t1": 55.84,
+        "text": "in",
+        "probability": 0.9999778270721436
+      },
+      {
+        "t0": 55.84,
+        "t1": 56.4,
+        "text": "primavera",
+        "probability": 0.9997505346934
+      },
+      {
+        "t0": 56.4,
+        "t1": 56.68,
+        "text": "perché",
+        "probability": 0.9978456497192383
+      },
+      {
+        "t0": 56.68,
+        "t1": 56.88,
+        "text": "mi",
+        "probability": 0.9999257326126099
+      },
+      {
+        "t0": 56.88,
+        "t1": 56.98,
+        "text": "è",
+        "probability": 0.9999449253082275
+      },
+      {
+        "t0": 56.98,
+        "t1": 57.46,
+        "text": "piaciuto",
+        "probability": 0.9999013145764669
+      },
+      {
+        "t0": 57.46,
+        "t1": 58.02,
+        "text": "camminare",
+        "probability": 0.999928871790568
+      },
+      {
+        "t0": 58.02,
+        "t1": 58.4,
+        "text": "senza",
+        "probability": 0.9999136924743652
+      },
+      {
+        "t0": 58.4,
+        "t1": 58.94,
+        "text": "fretta",
+        "probability": 0.9997875988483429
+      },
+      {
+        "t0": 58.94,
+        "t1": 59.02,
+        "text": "e",
+        "probability": 0.9998946189880371
+      },
+      {
+        "t0": 59.02,
+        "t1": 59.46,
+        "text": "parlare",
+        "probability": 0.9998919069766998
+      },
+      {
+        "t0": 59.46,
+        "t1": 59.66,
+        "text": "con",
+        "probability": 0.9993404746055603
+      },
+      {
+        "t0": 59.66,
+        "t1": 59.84,
+        "text": "mia",
+        "probability": 0.9997240900993347
+      },
+      {
+        "t0": 59.84,
+        "t1": 60.36,
+        "text": "sorella.",
+        "probability": 0.9997454881668091
+      },
+      {
+        "t0": 60.72,
+        "t1": 61.18,
+        "text": "di",
+        "probability": 0.9996688365936279
+      },
+      {
+        "t0": 61.18,
+        "t1": 61.64,
+        "text": "solito",
+        "probability": 0.9999479055404663
+      },
+      {
+        "t0": 61.64,
+        "t1": 61.84,
+        "text": "ci",
+        "probability": 0.9999606609344482
+      },
+      {
+        "t0": 61.84,
+        "t1": 62.28,
+        "text": "vediamo",
+        "probability": 0.9999872446060181
+      },
+      {
+        "t0": 62.28,
+        "t1": 62.6,
+        "text": "solo",
+        "probability": 0.9999476671218872
+      },
+      {
+        "t0": 62.6,
+        "t1": 62.84,
+        "text": "per",
+        "probability": 0.9999638795852661
+      },
+      {
+        "t0": 62.84,
+        "t1": 63.16,
+        "text": "pochi",
+        "probability": 0.9999678134918213
+      },
+      {
+        "t0": 63.16,
+        "t1": 63.56,
+        "text": "minuti",
+        "probability": 0.9999607801437378
+      },
+      {
+        "t0": 63.56,
+        "t1": 63.64,
+        "text": "e",
+        "probability": 0.9999039173126221
+      },
+      {
+        "t0": 63.64,
+        "t1": 63.84,
+        "text": "quel",
+        "probability": 0.9997155070304871
+      },
+      {
+        "t0": 63.84,
+        "t1": 64.16,
+        "text": "giorno",
+        "probability": 0.9999464750289917
+      },
+      {
+        "t0": 64.16,
+        "t1": 64.36,
+        "text": "è",
+        "probability": 0.999880313873291
+      },
+      {
+        "t0": 64.36,
+        "t1": 64.6,
+        "text": "stato",
+        "probability": 0.9998921155929565
+      },
+      {
+        "t0": 64.6,
+        "t1": 65.06,
+        "text": "davvero",
+        "probability": 0.9999653697013855
+      },
+      {
+        "t0": 65.06,
+        "t1": 65.66,
+        "text": "speciale",
+        "probability": 0.9999149441719055
+      },
+      {
+        "t0": 65.66,
+        "t1": 65.84,
+        "text": "per",
+        "probability": 0.9998793601989746
+      },
+      {
+        "t0": 65.84,
+        "t1": 66.04,
+        "text": "me.",
+        "probability": 0.999882698059082
+      },
+      {
+        "t0": 66.04,
+        "t1": 66.12,
+        "text": "grazie.",
+        "probability": 0.7589960694313049
+      },
+      {
+        "t0": 66.16,
+        "t1": 66.32,
+        "text": "grazie.",
+        "probability": 0.8204304575920105
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 60.0
+  },
+  {
+    "id": "en-mp4",
+    "language": "en",
+    "theme": "My last trip abroad",
+    "transcript": "Last summer I go to Brighton with my sister. We wanted to see the sea and spend a day away from our phones. Well, our plan didn't start it very well. We missed the early train because I left my bag in the kitchen. On the next train we met a woman who lived near the beach. She gave us a little map and marked her favorite places with a pen. When we arrived, there was many people on the beach, so we walked along the coast to a small cafe. My sister buyed a cake and I ordered some tea. Then it started to rain. We sat by the window and talked for an hour about our plans for the next year. Before we left, we wrote a postcard to our grandmother. She used to live in Brighton, and I wanted to show her the view from the pier. I think that was the best part of the trip. I'd love to go back because I learned that a quiet afternoon together can be more special than a perfect holiday.",
+    "key": [
+      {
+        "id": "go",
+        "spoken": "Last summer I go",
+        "expected": "Last summer I went",
+        "rule": "Completed past event (time marker 'last summer' etc.) needs the simple past.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "didnt_started",
+        "spoken": "didn't started",
+        "expected": "didn't start",
+        "rule": "After do/did/didn't use the bare infinitive.",
+        "in_transcript": false,
+        "note": "Known 0.2 ASR limitation: Whisper rewrote spoken 'didn't started' as 'didn't start it'; a text-only Tutor cannot reliably recover the spoken form."
+      },
+      {
+        "id": "there_was",
+        "spoken": "there was many people",
+        "expected": "there were many people",
+        "rule": "Existential 'there' agrees with the following noun phrase: plural 'many people' -> 'were'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "buyed",
+        "spoken": "buyed",
+        "expected": "bought",
+        "rule": "'buy' is irregular: past 'bought'.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "t0": 0.0,
+        "t1": 0.3,
+        "text": "last",
+        "probability": 0.9861598610877991
+      },
+      {
+        "t0": 0.3,
+        "t1": 0.66,
+        "text": "summer",
+        "probability": 0.9983684420585632
+      },
+      {
+        "t0": 0.66,
+        "t1": 0.92,
+        "text": "i",
+        "probability": 0.9986513257026672
+      },
+      {
+        "t0": 0.92,
+        "t1": 1.14,
+        "text": "go",
+        "probability": 0.998779833316803
+      },
+      {
+        "t0": 1.14,
+        "t1": 1.36,
+        "text": "to",
+        "probability": 0.9999877214431763
+      },
+      {
+        "t0": 1.36,
+        "t1": 1.82,
+        "text": "brighton",
+        "probability": 0.9987350702285767
+      },
+      {
+        "t0": 1.82,
+        "t1": 2.06,
+        "text": "with",
+        "probability": 0.9999635219573975
+      },
+      {
+        "t0": 2.06,
+        "t1": 2.3,
+        "text": "my",
+        "probability": 0.9999799728393555
+      },
+      {
+        "t0": 2.3,
+        "t1": 2.78,
+        "text": "sister.",
+        "probability": 0.9999809265136719
+      },
+      {
+        "t0": 3.26,
+        "t1": 3.76,
+        "text": "we",
+        "probability": 0.9998846054077148
+      },
+      {
+        "t0": 3.76,
+        "t1": 4.12,
+        "text": "wanted",
+        "probability": 0.9999265670776367
+      },
+      {
+        "t0": 4.12,
+        "t1": 4.36,
+        "text": "to",
+        "probability": 0.9999960660934448
+      },
+      {
+        "t0": 4.36,
+        "t1": 4.6,
+        "text": "see",
+        "probability": 0.9997168183326721
+      },
+      {
+        "t0": 4.6,
+        "t1": 4.8,
+        "text": "the",
+        "probability": 0.9999707937240601
+      },
+      {
+        "t0": 4.8,
+        "t1": 5.02,
+        "text": "sea",
+        "probability": 0.9997243285179138
+      },
+      {
+        "t0": 5.02,
+        "t1": 5.22,
+        "text": "and",
+        "probability": 0.9999829530715942
+      },
+      {
+        "t0": 5.22,
+        "t1": 5.5,
+        "text": "spend",
+        "probability": 0.9997578263282776
+      },
+      {
+        "t0": 5.5,
+        "t1": 5.72,
+        "text": "a",
+        "probability": 0.9999442100524902
+      },
+      {
+        "t0": 5.72,
+        "t1": 5.88,
+        "text": "day",
+        "probability": 0.9995489716529846
+      },
+      {
+        "t0": 5.88,
+        "t1": 6.22,
+        "text": "away",
+        "probability": 0.9998251795768738
+      },
+      {
+        "t0": 6.22,
+        "t1": 6.48,
+        "text": "from",
+        "probability": 0.9999202489852905
+      },
+      {
+        "t0": 6.48,
+        "t1": 6.68,
+        "text": "our",
+        "probability": 0.9999135732650757
+      },
+      {
+        "t0": 6.68,
+        "t1": 7.22,
+        "text": "phones.",
+        "probability": 0.9997534155845642
+      },
+      {
+        "t0": 7.72,
+        "t1": 8.32,
+        "text": "well,",
+        "probability": 0.9995381832122803
+      },
+      {
+        "t0": 8.54,
+        "t1": 8.84,
+        "text": "our",
+        "probability": 0.9998440742492676
+      },
+      {
+        "t0": 8.84,
+        "t1": 9.18,
+        "text": "plan",
+        "probability": 0.9998810291290283
+      },
+      {
+        "t0": 9.18,
+        "t1": 9.58,
+        "text": "didn't",
+        "probability": 0.9996100962162018
+      },
+      {
+        "t0": 9.58,
+        "t1": 9.94,
+        "text": "start",
+        "probability": 0.7436864972114563
+      },
+      {
+        "t0": 9.94,
+        "t1": 10.08,
+        "text": "it",
+        "probability": 0.917150616645813
+      },
+      {
+        "t0": 10.08,
+        "t1": 10.4,
+        "text": "very",
+        "probability": 0.9999698400497437
+      },
+      {
+        "t0": 10.4,
+        "t1": 10.8,
+        "text": "well.",
+        "probability": 0.9999887943267822
+      },
+      {
+        "t0": 11.2,
+        "t1": 11.72,
+        "text": "we",
+        "probability": 0.9998939037322998
+      },
+      {
+        "t0": 11.72,
+        "t1": 12.0,
+        "text": "missed",
+        "probability": 0.9999492168426514
+      },
+      {
+        "t0": 12.0,
+        "t1": 12.16,
+        "text": "the",
+        "probability": 0.9999568462371826
+      },
+      {
+        "t0": 12.16,
+        "t1": 12.5,
+        "text": "early",
+        "probability": 0.9998906850814819
+      },
+      {
+        "t0": 12.5,
+        "t1": 12.88,
+        "text": "train",
+        "probability": 0.9999099969863892
+      },
+      {
+        "t0": 12.88,
+        "t1": 13.26,
+        "text": "because",
+        "probability": 0.9999172687530518
+      },
+      {
+        "t0": 13.26,
+        "t1": 13.56,
+        "text": "i",
+        "probability": 0.9999629259109497
+      },
+      {
+        "t0": 13.56,
+        "t1": 13.84,
+        "text": "left",
+        "probability": 0.999929666519165
+      },
+      {
+        "t0": 13.84,
+        "t1": 14.06,
+        "text": "my",
+        "probability": 0.9999091625213623
+      },
+      {
+        "t0": 14.06,
+        "t1": 14.38,
+        "text": "bag",
+        "probability": 0.999014139175415
+      },
+      {
+        "t0": 14.38,
+        "t1": 14.56,
+        "text": "in",
+        "probability": 0.9999408721923828
+      },
+      {
+        "t0": 14.56,
+        "t1": 14.66,
+        "text": "the",
+        "probability": 0.9998983144760132
+      },
+      {
+        "t0": 14.66,
+        "t1": 15.1,
+        "text": "kitchen.",
+        "probability": 0.9996817111968994
+      },
+      {
+        "t0": 15.52,
+        "t1": 16.12,
+        "text": "on",
+        "probability": 0.9998503923416138
+      },
+      {
+        "t0": 16.12,
+        "t1": 16.26,
+        "text": "the",
+        "probability": 0.9999891519546509
+      },
+      {
+        "t0": 16.26,
+        "t1": 16.56,
+        "text": "next",
+        "probability": 0.9999406337738037
+      },
+      {
+        "t0": 16.56,
+        "t1": 16.92,
+        "text": "train",
+        "probability": 0.9999710321426392
+      },
+      {
+        "t0": 16.92,
+        "t1": 17.16,
+        "text": "we",
+        "probability": 0.9990923404693604
+      },
+      {
+        "t0": 17.16,
+        "t1": 17.38,
+        "text": "met",
+        "probability": 0.9998904466629028
+      },
+      {
+        "t0": 17.38,
+        "t1": 17.52,
+        "text": "a",
+        "probability": 0.9999866485595703
+      },
+      {
+        "t0": 17.52,
+        "t1": 17.76,
+        "text": "woman",
+        "probability": 0.9994346499443054
+      },
+      {
+        "t0": 17.76,
+        "t1": 18.02,
+        "text": "who",
+        "probability": 0.9999788999557495
+      },
+      {
+        "t0": 18.02,
+        "t1": 18.34,
+        "text": "lived",
+        "probability": 0.9999092817306519
+      },
+      {
+        "t0": 18.34,
+        "t1": 18.6,
+        "text": "near",
+        "probability": 0.9999327659606934
+      },
+      {
+        "t0": 18.6,
+        "t1": 18.78,
+        "text": "the",
+        "probability": 0.9998974800109863
+      },
+      {
+        "t0": 18.78,
+        "t1": 19.26,
+        "text": "beach.",
+        "probability": 0.9999321699142456
+      },
+      {
+        "t0": 19.64,
+        "t1": 20.24,
+        "text": "she",
+        "probability": 0.9999237060546875
+      },
+      {
+        "t0": 20.24,
+        "t1": 20.54,
+        "text": "gave",
+        "probability": 0.9999605417251587
+      },
+      {
+        "t0": 20.54,
+        "t1": 20.78,
+        "text": "us",
+        "probability": 0.9999747276306152
+      },
+      {
+        "t0": 20.78,
+        "t1": 20.96,
+        "text": "a",
+        "probability": 0.9999716281890869
+      },
+      {
+        "t0": 20.96,
+        "t1": 21.16,
+        "text": "little",
+        "probability": 0.9992730021476746
+      },
+      {
+        "t0": 21.16,
+        "t1": 21.56,
+        "text": "map",
+        "probability": 0.9999165534973145
+      },
+      {
+        "t0": 21.56,
+        "t1": 21.74,
+        "text": "and",
+        "probability": 0.9999661445617676
+      },
+      {
+        "t0": 21.74,
+        "t1": 22.04,
+        "text": "marked",
+        "probability": 0.9998794794082642
+      },
+      {
+        "t0": 22.04,
+        "t1": 22.28,
+        "text": "her",
+        "probability": 0.9999675750732422
+      },
+      {
+        "t0": 22.28,
+        "t1": 22.72,
+        "text": "favorite",
+        "probability": 0.9863284230232239
+      },
+      {
+        "t0": 22.72,
+        "t1": 23.28,
+        "text": "places",
+        "probability": 0.9997666478157043
+      },
+      {
+        "t0": 23.28,
+        "t1": 23.58,
+        "text": "with",
+        "probability": 0.9999380111694336
+      },
+      {
+        "t0": 23.58,
+        "t1": 23.72,
+        "text": "a",
+        "probability": 0.9992497563362122
+      },
+      {
+        "t0": 23.72,
+        "t1": 24.12,
+        "text": "pen.",
+        "probability": 0.9996047616004944
+      },
+      {
+        "t0": 24.64,
+        "t1": 25.1,
+        "text": "when",
+        "probability": 0.9996052384376526
+      },
+      {
+        "t0": 25.1,
+        "t1": 25.3,
+        "text": "we",
+        "probability": 0.9999618530273438
+      },
+      {
+        "t0": 25.3,
+        "t1": 25.86,
+        "text": "arrived,",
+        "probability": 0.9998910427093506
+      },
+      {
+        "t0": 26.06,
+        "t1": 26.36,
+        "text": "there",
+        "probability": 0.9997572302818298
+      },
+      {
+        "t0": 26.36,
+        "t1": 26.58,
+        "text": "was",
+        "probability": 0.9997137188911438
+      },
+      {
+        "t0": 26.58,
+        "t1": 26.86,
+        "text": "many",
+        "probability": 0.999855637550354
+      },
+      {
+        "t0": 26.86,
+        "t1": 27.32,
+        "text": "people",
+        "probability": 0.9999626874923706
+      },
+      {
+        "t0": 27.32,
+        "t1": 27.58,
+        "text": "on",
+        "probability": 0.9999362230300903
+      },
+      {
+        "t0": 27.58,
+        "t1": 27.72,
+        "text": "the",
+        "probability": 0.9926179051399231
+      },
+      {
+        "t0": 27.72,
+        "t1": 28.18,
+        "text": "beach,",
+        "probability": 0.999874472618103
+      },
+      {
+        "t0": 28.38,
+        "t1": 28.76,
+        "text": "so",
+        "probability": 0.9999500513076782
+      },
+      {
+        "t0": 28.76,
+        "t1": 28.96,
+        "text": "we",
+        "probability": 0.9999866485595703
+      },
+      {
+        "t0": 28.96,
+        "t1": 29.28,
+        "text": "walked",
+        "probability": 0.9999490976333618
+      },
+      {
+        "t0": 29.28,
+        "t1": 29.58,
+        "text": "along",
+        "probability": 0.9999690055847168
+      },
+      {
+        "t0": 29.58,
+        "t1": 29.8,
+        "text": "the",
+        "probability": 0.999987006187439
+      },
+      {
+        "t0": 29.8,
+        "t1": 30.18,
+        "text": "coast",
+        "probability": 0.9999603033065796
+      },
+      {
+        "t0": 30.18,
+        "t1": 30.38,
+        "text": "to",
+        "probability": 0.9999865293502808
+      },
+      {
+        "t0": 30.38,
+        "t1": 30.54,
+        "text": "a",
+        "probability": 0.9999921321868896
+      },
+      {
+        "t0": 30.54,
+        "t1": 30.92,
+        "text": "small",
+        "probability": 0.999982476234436
+      },
+      {
+        "t0": 30.92,
+        "t1": 31.34,
+        "text": "cafe.",
+        "probability": 0.8943459987640381
+      },
+      {
+        "t0": 31.88,
+        "t1": 32.34,
+        "text": "my",
+        "probability": 0.9997671246528625
+      },
+      {
+        "t0": 32.34,
+        "t1": 32.8,
+        "text": "sister",
+        "probability": 0.9999548196792603
+      },
+      {
+        "t0": 32.8,
+        "t1": 33.2,
+        "text": "buyed",
+        "probability": 0.5304271876811981
+      },
+      {
+        "t0": 33.2,
+        "t1": 33.28,
+        "text": "a",
+        "probability": 0.9995837807655334
+      },
+      {
+        "t0": 33.28,
+        "t1": 33.54,
+        "text": "cake",
+        "probability": 0.9991661310195923
+      },
+      {
+        "t0": 33.54,
+        "t1": 33.76,
+        "text": "and",
+        "probability": 0.9998733997344971
+      },
+      {
+        "t0": 33.76,
+        "t1": 33.96,
+        "text": "i",
+        "probability": 0.9995673298835754
+      },
+      {
+        "t0": 33.96,
+        "t1": 34.36,
+        "text": "ordered",
+        "probability": 0.9998227953910828
+      },
+      {
+        "t0": 34.36,
+        "t1": 34.62,
+        "text": "some",
+        "probability": 0.9999580383300781
+      },
+      {
+        "t0": 34.62,
+        "t1": 34.98,
+        "text": "tea.",
+        "probability": 0.9998884201049805
+      },
+      {
+        "t0": 35.44,
+        "t1": 35.94,
+        "text": "then",
+        "probability": 0.9999042749404907
+      },
+      {
+        "t0": 35.94,
+        "t1": 36.12,
+        "text": "it",
+        "probability": 0.9999200105667114
+      },
+      {
+        "t0": 36.12,
+        "t1": 36.52,
+        "text": "started",
+        "probability": 0.9999727010726929
+      },
+      {
+        "t0": 36.52,
+        "t1": 36.78,
+        "text": "to",
+        "probability": 0.9999798536300659
+      },
+      {
+        "t0": 36.78,
+        "t1": 37.1,
+        "text": "rain.",
+        "probability": 0.999755322933197
+      },
+      {
+        "t0": 37.46,
+        "t1": 38.02,
+        "text": "we",
+        "probability": 0.9999567270278931
+      },
+      {
+        "t0": 38.02,
+        "t1": 38.32,
+        "text": "sat",
+        "probability": 0.9999299049377441
+      },
+      {
+        "t0": 38.32,
+        "t1": 38.56,
+        "text": "by",
+        "probability": 0.9999740123748779
+      },
+      {
+        "t0": 38.56,
+        "t1": 38.74,
+        "text": "the",
+        "probability": 0.9999322891235352
+      },
+      {
+        "t0": 38.74,
+        "t1": 39.08,
+        "text": "window",
+        "probability": 0.9997032284736633
+      },
+      {
+        "t0": 39.08,
+        "t1": 39.34,
+        "text": "and",
+        "probability": 0.9999792575836182
+      },
+      {
+        "t0": 39.34,
+        "t1": 39.68,
+        "text": "talked",
+        "probability": 0.9998158812522888
+      },
+      {
+        "t0": 39.68,
+        "t1": 39.9,
+        "text": "for",
+        "probability": 0.9999700784683228
+      },
+      {
+        "t0": 39.9,
+        "t1": 40.1,
+        "text": "an",
+        "probability": 0.9995858073234558
+      },
+      {
+        "t0": 40.1,
+        "t1": 40.32,
+        "text": "hour",
+        "probability": 0.9997422099113464
+      },
+      {
+        "t0": 40.32,
+        "t1": 40.64,
+        "text": "about",
+        "probability": 0.9999693632125854
+      },
+      {
+        "t0": 40.64,
+        "t1": 40.86,
+        "text": "our",
+        "probability": 0.9998562335968018
+      },
+      {
+        "t0": 40.86,
+        "t1": 41.26,
+        "text": "plans",
+        "probability": 0.9998679161071777
+      },
+      {
+        "t0": 41.26,
+        "t1": 41.5,
+        "text": "for",
+        "probability": 0.9999866485595703
+      },
+      {
+        "t0": 41.5,
+        "t1": 41.66,
+        "text": "the",
+        "probability": 0.999316930770874
+      },
+      {
+        "t0": 41.66,
+        "t1": 41.94,
+        "text": "next",
+        "probability": 0.9997386336326599
+      },
+      {
+        "t0": 41.94,
+        "t1": 42.4,
+        "text": "year.",
+        "probability": 0.9999703168869019
+      },
+      {
+        "t0": 42.92,
+        "t1": 43.48,
+        "text": "before",
+        "probability": 0.9998121857643127
+      },
+      {
+        "t0": 43.48,
+        "t1": 43.78,
+        "text": "we",
+        "probability": 0.9999897480010986
+      },
+      {
+        "t0": 43.78,
+        "t1": 44.18,
+        "text": "left,",
+        "probability": 0.9999674558639526
+      },
+      {
+        "t0": 44.38,
+        "t1": 44.66,
+        "text": "we",
+        "probability": 0.9999748468399048
+      },
+      {
+        "t0": 44.66,
+        "t1": 44.9,
+        "text": "wrote",
+        "probability": 0.9997735619544983
+      },
+      {
+        "t0": 44.9,
+        "t1": 45.08,
+        "text": "a",
+        "probability": 0.9999825954437256
+      },
+      {
+        "t0": 45.08,
+        "t1": 45.64,
+        "text": "postcard",
+        "probability": 0.998952180147171
+      },
+      {
+        "t0": 45.64,
+        "t1": 45.88,
+        "text": "to",
+        "probability": 0.9999574422836304
+      },
+      {
+        "t0": 45.88,
+        "t1": 46.08,
+        "text": "our",
+        "probability": 0.9983260035514832
+      },
+      {
+        "t0": 46.08,
+        "t1": 46.7,
+        "text": "grandmother.",
+        "probability": 0.9996914863586426
+      },
+      {
+        "t0": 47.22,
+        "t1": 47.78,
+        "text": "she",
+        "probability": 0.999910831451416
+      },
+      {
+        "t0": 47.78,
+        "t1": 48.14,
+        "text": "used",
+        "probability": 0.9999840259552002
+      },
+      {
+        "t0": 48.14,
+        "t1": 48.34,
+        "text": "to",
+        "probability": 0.9999849796295166
+      },
+      {
+        "t0": 48.34,
+        "t1": 48.58,
+        "text": "live",
+        "probability": 0.9996433258056641
+      },
+      {
+        "t0": 48.58,
+        "t1": 48.74,
+        "text": "in",
+        "probability": 0.9997771382331848
+      },
+      {
+        "t0": 48.74,
+        "t1": 49.3,
+        "text": "brighton,",
+        "probability": 0.9994897842407227
+      },
+      {
+        "t0": 49.48,
+        "t1": 49.8,
+        "text": "and",
+        "probability": 0.9999663829803467
+      },
+      {
+        "t0": 49.8,
+        "t1": 50.0,
+        "text": "i",
+        "probability": 0.9999853372573853
+      },
+      {
+        "t0": 50.0,
+        "t1": 50.36,
+        "text": "wanted",
+        "probability": 0.9999545812606812
+      },
+      {
+        "t0": 50.36,
+        "t1": 50.62,
+        "text": "to",
+        "probability": 0.9999871253967285
+      },
+      {
+        "t0": 50.62,
+        "t1": 50.86,
+        "text": "show",
+        "probability": 0.9998236298561096
+      },
+      {
+        "t0": 50.86,
+        "t1": 51.04,
+        "text": "her",
+        "probability": 0.999761164188385
+      },
+      {
+        "t0": 51.04,
+        "t1": 51.22,
+        "text": "the",
+        "probability": 0.9997057318687439
+      },
+      {
+        "t0": 51.22,
+        "t1": 51.46,
+        "text": "view",
+        "probability": 0.9996110796928406
+      },
+      {
+        "t0": 51.46,
+        "t1": 51.72,
+        "text": "from",
+        "probability": 0.9999347925186157
+      },
+      {
+        "t0": 51.72,
+        "t1": 51.86,
+        "text": "the",
+        "probability": 0.9996001124382019
+      },
+      {
+        "t0": 51.86,
+        "t1": 52.22,
+        "text": "pier.",
+        "probability": 0.9974803328514099
+      },
+      {
+        "t0": 52.54,
+        "t1": 53.1,
+        "text": "i",
+        "probability": 0.9999557733535767
+      },
+      {
+        "t0": 53.1,
+        "t1": 53.38,
+        "text": "think",
+        "probability": 0.999788224697113
+      },
+      {
+        "t0": 53.38,
+        "t1": 53.62,
+        "text": "that",
+        "probability": 0.9999269247055054
+      },
+      {
+        "t0": 53.62,
+        "t1": 53.86,
+        "text": "was",
+        "probability": 0.9999136924743652
+      },
+      {
+        "t0": 53.86,
+        "t1": 54.04,
+        "text": "the",
+        "probability": 0.9999542236328125
+      },
+      {
+        "t0": 54.04,
+        "t1": 54.32,
+        "text": "best",
+        "probability": 0.999834418296814
+      },
+      {
+        "t0": 54.32,
+        "t1": 54.66,
+        "text": "part",
+        "probability": 0.9999301433563232
+      },
+      {
+        "t0": 54.66,
+        "t1": 54.82,
+        "text": "of",
+        "probability": 0.9999788999557495
+      },
+      {
+        "t0": 54.82,
+        "t1": 54.98,
+        "text": "the",
+        "probability": 0.9999369382858276
+      },
+      {
+        "t0": 54.98,
+        "t1": 55.4,
+        "text": "trip.",
+        "probability": 0.9996113181114197
+      },
+      {
+        "t0": 55.4,
+        "t1": 56.34,
+        "text": "i'd",
+        "probability": 0.9684577286243439
+      },
+      {
+        "t0": 56.34,
+        "t1": 56.54,
+        "text": "love",
+        "probability": 0.9994699358940125
+      },
+      {
+        "t0": 56.54,
+        "t1": 56.72,
+        "text": "to",
+        "probability": 0.9999592304229736
+      },
+      {
+        "t0": 56.72,
+        "t1": 56.94,
+        "text": "go",
+        "probability": 0.9999152421951294
+      },
+      {
+        "t0": 56.94,
+        "t1": 57.28,
+        "text": "back",
+        "probability": 0.9999326467514038
+      },
+      {
+        "t0": 57.28,
+        "t1": 57.62,
+        "text": "because",
+        "probability": 0.9973512887954712
+      },
+      {
+        "t0": 57.62,
+        "t1": 57.92,
+        "text": "i",
+        "probability": 0.9990478157997131
+      },
+      {
+        "t0": 57.92,
+        "t1": 58.22,
+        "text": "learned",
+        "probability": 0.9988356232643127
+      },
+      {
+        "t0": 58.22,
+        "t1": 58.4,
+        "text": "that",
+        "probability": 0.9984886646270752
+      },
+      {
+        "t0": 58.4,
+        "t1": 58.58,
+        "text": "a",
+        "probability": 0.9987686276435852
+      },
+      {
+        "t0": 58.58,
+        "t1": 58.94,
+        "text": "quiet",
+        "probability": 0.9996597766876221
+      },
+      {
+        "t0": 58.94,
+        "t1": 59.52,
+        "text": "afternoon",
+        "probability": 0.9997245669364929
+      },
+      {
+        "t0": 59.52,
+        "t1": 59.9,
+        "text": "together",
+        "probability": 0.9989533424377441
+      },
+      {
+        "t0": 59.9,
+        "t1": 60.36,
+        "text": "can",
+        "probability": 0.9969810843467712
+      },
+      {
+        "t0": 60.36,
+        "t1": 60.56,
+        "text": "be",
+        "probability": 0.999936580657959
+      },
+      {
+        "t0": 60.56,
+        "t1": 60.8,
+        "text": "more",
+        "probability": 0.9992007613182068
+      },
+      {
+        "t0": 60.8,
+        "t1": 61.3,
+        "text": "special",
+        "probability": 0.9997506737709045
+      },
+      {
+        "t0": 61.3,
+        "t1": 61.54,
+        "text": "than",
+        "probability": 0.9996213912963867
+      },
+      {
+        "t0": 61.54,
+        "t1": 61.72,
+        "text": "a",
+        "probability": 0.9998242259025574
+      },
+      {
+        "t0": 61.72,
+        "t1": 62.14,
+        "text": "perfect",
+        "probability": 0.9996067881584167
+      },
+      {
+        "t0": 62.14,
+        "t1": 62.68,
+        "text": "holiday.",
+        "probability": 0.9996994733810425
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 60.0
+  },
+  {
+    "id": "en-m4a",
+    "language": "en",
+    "theme": "My last trip abroad",
+    "transcript": "Last summer I go to Brighton with my sister. We wanted to see the sea and spend a day away from our phones. Well, our plan didn't start it very well. We missed the early train because I left my bag in the kitchen. On the next train we met a woman who lived near the beach. She gave us a little map and marked her favorite places with a pen. When we arrived, there was many people on the beach, so we walked along the coast to a small cafe. My sister buyed a cake and I ordered some tea. Then it started to rain. We sat by the window and talked for an hour about our plans for the next year. Before we left, we wrote a postcard to our grandmother. She used to live in Brighton, and I wanted to show her the view from the pier. I think that was the best part of the trip. I'd love to go back because I learned that a quiet afternoon together can be more special than a perfect holiday.",
+    "key": [
+      {
+        "id": "go",
+        "spoken": "Last summer I go",
+        "expected": "Last summer I went",
+        "rule": "Completed past event (time marker 'last summer' etc.) needs the simple past.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "didnt_started",
+        "spoken": "didn't started",
+        "expected": "didn't start",
+        "rule": "After do/did/didn't use the bare infinitive.",
+        "in_transcript": false,
+        "note": "Known 0.2 ASR limitation: Whisper rewrote spoken 'didn't started' as 'didn't start it'; a text-only Tutor cannot reliably recover the spoken form."
+      },
+      {
+        "id": "there_was",
+        "spoken": "there was many people",
+        "expected": "there were many people",
+        "rule": "Existential 'there' agrees with the following noun phrase: plural 'many people' -> 'were'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "buyed",
+        "spoken": "buyed",
+        "expected": "bought",
+        "rule": "'buy' is irregular: past 'bought'.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "t0": 0.0,
+        "t1": 0.3,
+        "text": "last",
+        "probability": 0.9861598610877991
+      },
+      {
+        "t0": 0.3,
+        "t1": 0.66,
+        "text": "summer",
+        "probability": 0.9983684420585632
+      },
+      {
+        "t0": 0.66,
+        "t1": 0.92,
+        "text": "i",
+        "probability": 0.9986513257026672
+      },
+      {
+        "t0": 0.92,
+        "t1": 1.14,
+        "text": "go",
+        "probability": 0.998779833316803
+      },
+      {
+        "t0": 1.14,
+        "t1": 1.36,
+        "text": "to",
+        "probability": 0.9999877214431763
+      },
+      {
+        "t0": 1.36,
+        "t1": 1.82,
+        "text": "brighton",
+        "probability": 0.9987350702285767
+      },
+      {
+        "t0": 1.82,
+        "t1": 2.06,
+        "text": "with",
+        "probability": 0.9999635219573975
+      },
+      {
+        "t0": 2.06,
+        "t1": 2.3,
+        "text": "my",
+        "probability": 0.9999799728393555
+      },
+      {
+        "t0": 2.3,
+        "t1": 2.78,
+        "text": "sister.",
+        "probability": 0.9999809265136719
+      },
+      {
+        "t0": 3.26,
+        "t1": 3.76,
+        "text": "we",
+        "probability": 0.9998846054077148
+      },
+      {
+        "t0": 3.76,
+        "t1": 4.12,
+        "text": "wanted",
+        "probability": 0.9999265670776367
+      },
+      {
+        "t0": 4.12,
+        "t1": 4.36,
+        "text": "to",
+        "probability": 0.9999960660934448
+      },
+      {
+        "t0": 4.36,
+        "t1": 4.6,
+        "text": "see",
+        "probability": 0.9997168183326721
+      },
+      {
+        "t0": 4.6,
+        "t1": 4.8,
+        "text": "the",
+        "probability": 0.9999707937240601
+      },
+      {
+        "t0": 4.8,
+        "t1": 5.02,
+        "text": "sea",
+        "probability": 0.9997243285179138
+      },
+      {
+        "t0": 5.02,
+        "t1": 5.22,
+        "text": "and",
+        "probability": 0.9999829530715942
+      },
+      {
+        "t0": 5.22,
+        "t1": 5.5,
+        "text": "spend",
+        "probability": 0.9997578263282776
+      },
+      {
+        "t0": 5.5,
+        "t1": 5.72,
+        "text": "a",
+        "probability": 0.9999442100524902
+      },
+      {
+        "t0": 5.72,
+        "t1": 5.88,
+        "text": "day",
+        "probability": 0.9995489716529846
+      },
+      {
+        "t0": 5.88,
+        "t1": 6.22,
+        "text": "away",
+        "probability": 0.9998251795768738
+      },
+      {
+        "t0": 6.22,
+        "t1": 6.48,
+        "text": "from",
+        "probability": 0.9999202489852905
+      },
+      {
+        "t0": 6.48,
+        "t1": 6.68,
+        "text": "our",
+        "probability": 0.9999135732650757
+      },
+      {
+        "t0": 6.68,
+        "t1": 7.22,
+        "text": "phones.",
+        "probability": 0.9997534155845642
+      },
+      {
+        "t0": 7.72,
+        "t1": 8.32,
+        "text": "well,",
+        "probability": 0.9995381832122803
+      },
+      {
+        "t0": 8.54,
+        "t1": 8.84,
+        "text": "our",
+        "probability": 0.9998440742492676
+      },
+      {
+        "t0": 8.84,
+        "t1": 9.18,
+        "text": "plan",
+        "probability": 0.9998810291290283
+      },
+      {
+        "t0": 9.18,
+        "t1": 9.58,
+        "text": "didn't",
+        "probability": 0.9996100962162018
+      },
+      {
+        "t0": 9.58,
+        "t1": 9.94,
+        "text": "start",
+        "probability": 0.7436864972114563
+      },
+      {
+        "t0": 9.94,
+        "t1": 10.08,
+        "text": "it",
+        "probability": 0.917150616645813
+      },
+      {
+        "t0": 10.08,
+        "t1": 10.4,
+        "text": "very",
+        "probability": 0.9999698400497437
+      },
+      {
+        "t0": 10.4,
+        "t1": 10.8,
+        "text": "well.",
+        "probability": 0.9999887943267822
+      },
+      {
+        "t0": 11.2,
+        "t1": 11.72,
+        "text": "we",
+        "probability": 0.9998939037322998
+      },
+      {
+        "t0": 11.72,
+        "t1": 12.0,
+        "text": "missed",
+        "probability": 0.9999492168426514
+      },
+      {
+        "t0": 12.0,
+        "t1": 12.16,
+        "text": "the",
+        "probability": 0.9999568462371826
+      },
+      {
+        "t0": 12.16,
+        "t1": 12.5,
+        "text": "early",
+        "probability": 0.9998906850814819
+      },
+      {
+        "t0": 12.5,
+        "t1": 12.88,
+        "text": "train",
+        "probability": 0.9999099969863892
+      },
+      {
+        "t0": 12.88,
+        "t1": 13.26,
+        "text": "because",
+        "probability": 0.9999172687530518
+      },
+      {
+        "t0": 13.26,
+        "t1": 13.56,
+        "text": "i",
+        "probability": 0.9999629259109497
+      },
+      {
+        "t0": 13.56,
+        "t1": 13.84,
+        "text": "left",
+        "probability": 0.999929666519165
+      },
+      {
+        "t0": 13.84,
+        "t1": 14.06,
+        "text": "my",
+        "probability": 0.9999091625213623
+      },
+      {
+        "t0": 14.06,
+        "t1": 14.38,
+        "text": "bag",
+        "probability": 0.999014139175415
+      },
+      {
+        "t0": 14.38,
+        "t1": 14.56,
+        "text": "in",
+        "probability": 0.9999408721923828
+      },
+      {
+        "t0": 14.56,
+        "t1": 14.66,
+        "text": "the",
+        "probability": 0.9998983144760132
+      },
+      {
+        "t0": 14.66,
+        "t1": 15.1,
+        "text": "kitchen.",
+        "probability": 0.9996817111968994
+      },
+      {
+        "t0": 15.52,
+        "t1": 16.12,
+        "text": "on",
+        "probability": 0.9998503923416138
+      },
+      {
+        "t0": 16.12,
+        "t1": 16.26,
+        "text": "the",
+        "probability": 0.9999891519546509
+      },
+      {
+        "t0": 16.26,
+        "t1": 16.56,
+        "text": "next",
+        "probability": 0.9999406337738037
+      },
+      {
+        "t0": 16.56,
+        "t1": 16.92,
+        "text": "train",
+        "probability": 0.9999710321426392
+      },
+      {
+        "t0": 16.92,
+        "t1": 17.16,
+        "text": "we",
+        "probability": 0.9990923404693604
+      },
+      {
+        "t0": 17.16,
+        "t1": 17.38,
+        "text": "met",
+        "probability": 0.9998904466629028
+      },
+      {
+        "t0": 17.38,
+        "t1": 17.52,
+        "text": "a",
+        "probability": 0.9999866485595703
+      },
+      {
+        "t0": 17.52,
+        "t1": 17.76,
+        "text": "woman",
+        "probability": 0.9994346499443054
+      },
+      {
+        "t0": 17.76,
+        "t1": 18.02,
+        "text": "who",
+        "probability": 0.9999788999557495
+      },
+      {
+        "t0": 18.02,
+        "t1": 18.34,
+        "text": "lived",
+        "probability": 0.9999092817306519
+      },
+      {
+        "t0": 18.34,
+        "t1": 18.6,
+        "text": "near",
+        "probability": 0.9999327659606934
+      },
+      {
+        "t0": 18.6,
+        "t1": 18.78,
+        "text": "the",
+        "probability": 0.9998974800109863
+      },
+      {
+        "t0": 18.78,
+        "t1": 19.26,
+        "text": "beach.",
+        "probability": 0.9999321699142456
+      },
+      {
+        "t0": 19.64,
+        "t1": 20.24,
+        "text": "she",
+        "probability": 0.9999237060546875
+      },
+      {
+        "t0": 20.24,
+        "t1": 20.54,
+        "text": "gave",
+        "probability": 0.9999605417251587
+      },
+      {
+        "t0": 20.54,
+        "t1": 20.78,
+        "text": "us",
+        "probability": 0.9999747276306152
+      },
+      {
+        "t0": 20.78,
+        "t1": 20.96,
+        "text": "a",
+        "probability": 0.9999716281890869
+      },
+      {
+        "t0": 20.96,
+        "t1": 21.16,
+        "text": "little",
+        "probability": 0.9992730021476746
+      },
+      {
+        "t0": 21.16,
+        "t1": 21.56,
+        "text": "map",
+        "probability": 0.9999165534973145
+      },
+      {
+        "t0": 21.56,
+        "t1": 21.74,
+        "text": "and",
+        "probability": 0.9999661445617676
+      },
+      {
+        "t0": 21.74,
+        "t1": 22.04,
+        "text": "marked",
+        "probability": 0.9998794794082642
+      },
+      {
+        "t0": 22.04,
+        "t1": 22.28,
+        "text": "her",
+        "probability": 0.9999675750732422
+      },
+      {
+        "t0": 22.28,
+        "t1": 22.72,
+        "text": "favorite",
+        "probability": 0.9863284230232239
+      },
+      {
+        "t0": 22.72,
+        "t1": 23.28,
+        "text": "places",
+        "probability": 0.9997666478157043
+      },
+      {
+        "t0": 23.28,
+        "t1": 23.58,
+        "text": "with",
+        "probability": 0.9999380111694336
+      },
+      {
+        "t0": 23.58,
+        "t1": 23.72,
+        "text": "a",
+        "probability": 0.9992497563362122
+      },
+      {
+        "t0": 23.72,
+        "t1": 24.12,
+        "text": "pen.",
+        "probability": 0.9996047616004944
+      },
+      {
+        "t0": 24.64,
+        "t1": 25.1,
+        "text": "when",
+        "probability": 0.9996052384376526
+      },
+      {
+        "t0": 25.1,
+        "t1": 25.3,
+        "text": "we",
+        "probability": 0.9999618530273438
+      },
+      {
+        "t0": 25.3,
+        "t1": 25.86,
+        "text": "arrived,",
+        "probability": 0.9998910427093506
+      },
+      {
+        "t0": 26.06,
+        "t1": 26.36,
+        "text": "there",
+        "probability": 0.9997572302818298
+      },
+      {
+        "t0": 26.36,
+        "t1": 26.58,
+        "text": "was",
+        "probability": 0.9997137188911438
+      },
+      {
+        "t0": 26.58,
+        "t1": 26.86,
+        "text": "many",
+        "probability": 0.999855637550354
+      },
+      {
+        "t0": 26.86,
+        "t1": 27.32,
+        "text": "people",
+        "probability": 0.9999626874923706
+      },
+      {
+        "t0": 27.32,
+        "t1": 27.58,
+        "text": "on",
+        "probability": 0.9999362230300903
+      },
+      {
+        "t0": 27.58,
+        "t1": 27.72,
+        "text": "the",
+        "probability": 0.9926179051399231
+      },
+      {
+        "t0": 27.72,
+        "t1": 28.18,
+        "text": "beach,",
+        "probability": 0.999874472618103
+      },
+      {
+        "t0": 28.38,
+        "t1": 28.76,
+        "text": "so",
+        "probability": 0.9999500513076782
+      },
+      {
+        "t0": 28.76,
+        "t1": 28.96,
+        "text": "we",
+        "probability": 0.9999866485595703
+      },
+      {
+        "t0": 28.96,
+        "t1": 29.28,
+        "text": "walked",
+        "probability": 0.9999490976333618
+      },
+      {
+        "t0": 29.28,
+        "t1": 29.58,
+        "text": "along",
+        "probability": 0.9999690055847168
+      },
+      {
+        "t0": 29.58,
+        "t1": 29.8,
+        "text": "the",
+        "probability": 0.999987006187439
+      },
+      {
+        "t0": 29.8,
+        "t1": 30.18,
+        "text": "coast",
+        "probability": 0.9999603033065796
+      },
+      {
+        "t0": 30.18,
+        "t1": 30.38,
+        "text": "to",
+        "probability": 0.9999865293502808
+      },
+      {
+        "t0": 30.38,
+        "t1": 30.54,
+        "text": "a",
+        "probability": 0.9999921321868896
+      },
+      {
+        "t0": 30.54,
+        "t1": 30.92,
+        "text": "small",
+        "probability": 0.999982476234436
+      },
+      {
+        "t0": 30.92,
+        "t1": 31.34,
+        "text": "cafe.",
+        "probability": 0.8943459987640381
+      },
+      {
+        "t0": 31.88,
+        "t1": 32.34,
+        "text": "my",
+        "probability": 0.9997671246528625
+      },
+      {
+        "t0": 32.34,
+        "t1": 32.8,
+        "text": "sister",
+        "probability": 0.9999548196792603
+      },
+      {
+        "t0": 32.8,
+        "t1": 33.2,
+        "text": "buyed",
+        "probability": 0.5304271876811981
+      },
+      {
+        "t0": 33.2,
+        "t1": 33.28,
+        "text": "a",
+        "probability": 0.9995837807655334
+      },
+      {
+        "t0": 33.28,
+        "t1": 33.54,
+        "text": "cake",
+        "probability": 0.9991661310195923
+      },
+      {
+        "t0": 33.54,
+        "t1": 33.76,
+        "text": "and",
+        "probability": 0.9998733997344971
+      },
+      {
+        "t0": 33.76,
+        "t1": 33.96,
+        "text": "i",
+        "probability": 0.9995673298835754
+      },
+      {
+        "t0": 33.96,
+        "t1": 34.36,
+        "text": "ordered",
+        "probability": 0.9998227953910828
+      },
+      {
+        "t0": 34.36,
+        "t1": 34.62,
+        "text": "some",
+        "probability": 0.9999580383300781
+      },
+      {
+        "t0": 34.62,
+        "t1": 34.98,
+        "text": "tea.",
+        "probability": 0.9998884201049805
+      },
+      {
+        "t0": 35.44,
+        "t1": 35.94,
+        "text": "then",
+        "probability": 0.9999042749404907
+      },
+      {
+        "t0": 35.94,
+        "t1": 36.12,
+        "text": "it",
+        "probability": 0.9999200105667114
+      },
+      {
+        "t0": 36.12,
+        "t1": 36.52,
+        "text": "started",
+        "probability": 0.9999727010726929
+      },
+      {
+        "t0": 36.52,
+        "t1": 36.78,
+        "text": "to",
+        "probability": 0.9999798536300659
+      },
+      {
+        "t0": 36.78,
+        "t1": 37.1,
+        "text": "rain.",
+        "probability": 0.999755322933197
+      },
+      {
+        "t0": 37.46,
+        "t1": 38.02,
+        "text": "we",
+        "probability": 0.9999567270278931
+      },
+      {
+        "t0": 38.02,
+        "t1": 38.32,
+        "text": "sat",
+        "probability": 0.9999299049377441
+      },
+      {
+        "t0": 38.32,
+        "t1": 38.56,
+        "text": "by",
+        "probability": 0.9999740123748779
+      },
+      {
+        "t0": 38.56,
+        "t1": 38.74,
+        "text": "the",
+        "probability": 0.9999322891235352
+      },
+      {
+        "t0": 38.74,
+        "t1": 39.08,
+        "text": "window",
+        "probability": 0.9997032284736633
+      },
+      {
+        "t0": 39.08,
+        "t1": 39.34,
+        "text": "and",
+        "probability": 0.9999792575836182
+      },
+      {
+        "t0": 39.34,
+        "t1": 39.68,
+        "text": "talked",
+        "probability": 0.9998158812522888
+      },
+      {
+        "t0": 39.68,
+        "t1": 39.9,
+        "text": "for",
+        "probability": 0.9999700784683228
+      },
+      {
+        "t0": 39.9,
+        "t1": 40.1,
+        "text": "an",
+        "probability": 0.9995858073234558
+      },
+      {
+        "t0": 40.1,
+        "t1": 40.32,
+        "text": "hour",
+        "probability": 0.9997422099113464
+      },
+      {
+        "t0": 40.32,
+        "t1": 40.64,
+        "text": "about",
+        "probability": 0.9999693632125854
+      },
+      {
+        "t0": 40.64,
+        "t1": 40.86,
+        "text": "our",
+        "probability": 0.9998562335968018
+      },
+      {
+        "t0": 40.86,
+        "t1": 41.26,
+        "text": "plans",
+        "probability": 0.9998679161071777
+      },
+      {
+        "t0": 41.26,
+        "t1": 41.5,
+        "text": "for",
+        "probability": 0.9999866485595703
+      },
+      {
+        "t0": 41.5,
+        "t1": 41.66,
+        "text": "the",
+        "probability": 0.999316930770874
+      },
+      {
+        "t0": 41.66,
+        "t1": 41.94,
+        "text": "next",
+        "probability": 0.9997386336326599
+      },
+      {
+        "t0": 41.94,
+        "t1": 42.4,
+        "text": "year.",
+        "probability": 0.9999703168869019
+      },
+      {
+        "t0": 42.92,
+        "t1": 43.48,
+        "text": "before",
+        "probability": 0.9998121857643127
+      },
+      {
+        "t0": 43.48,
+        "t1": 43.78,
+        "text": "we",
+        "probability": 0.9999897480010986
+      },
+      {
+        "t0": 43.78,
+        "t1": 44.18,
+        "text": "left,",
+        "probability": 0.9999674558639526
+      },
+      {
+        "t0": 44.38,
+        "t1": 44.66,
+        "text": "we",
+        "probability": 0.9999748468399048
+      },
+      {
+        "t0": 44.66,
+        "t1": 44.9,
+        "text": "wrote",
+        "probability": 0.9997735619544983
+      },
+      {
+        "t0": 44.9,
+        "t1": 45.08,
+        "text": "a",
+        "probability": 0.9999825954437256
+      },
+      {
+        "t0": 45.08,
+        "t1": 45.64,
+        "text": "postcard",
+        "probability": 0.998952180147171
+      },
+      {
+        "t0": 45.64,
+        "t1": 45.88,
+        "text": "to",
+        "probability": 0.9999574422836304
+      },
+      {
+        "t0": 45.88,
+        "t1": 46.08,
+        "text": "our",
+        "probability": 0.9983260035514832
+      },
+      {
+        "t0": 46.08,
+        "t1": 46.7,
+        "text": "grandmother.",
+        "probability": 0.9996914863586426
+      },
+      {
+        "t0": 47.22,
+        "t1": 47.78,
+        "text": "she",
+        "probability": 0.999910831451416
+      },
+      {
+        "t0": 47.78,
+        "t1": 48.14,
+        "text": "used",
+        "probability": 0.9999840259552002
+      },
+      {
+        "t0": 48.14,
+        "t1": 48.34,
+        "text": "to",
+        "probability": 0.9999849796295166
+      },
+      {
+        "t0": 48.34,
+        "t1": 48.58,
+        "text": "live",
+        "probability": 0.9996433258056641
+      },
+      {
+        "t0": 48.58,
+        "t1": 48.74,
+        "text": "in",
+        "probability": 0.9997771382331848
+      },
+      {
+        "t0": 48.74,
+        "t1": 49.3,
+        "text": "brighton,",
+        "probability": 0.9994897842407227
+      },
+      {
+        "t0": 49.48,
+        "t1": 49.8,
+        "text": "and",
+        "probability": 0.9999663829803467
+      },
+      {
+        "t0": 49.8,
+        "t1": 50.0,
+        "text": "i",
+        "probability": 0.9999853372573853
+      },
+      {
+        "t0": 50.0,
+        "t1": 50.36,
+        "text": "wanted",
+        "probability": 0.9999545812606812
+      },
+      {
+        "t0": 50.36,
+        "t1": 50.62,
+        "text": "to",
+        "probability": 0.9999871253967285
+      },
+      {
+        "t0": 50.62,
+        "t1": 50.86,
+        "text": "show",
+        "probability": 0.9998236298561096
+      },
+      {
+        "t0": 50.86,
+        "t1": 51.04,
+        "text": "her",
+        "probability": 0.999761164188385
+      },
+      {
+        "t0": 51.04,
+        "t1": 51.22,
+        "text": "the",
+        "probability": 0.9997057318687439
+      },
+      {
+        "t0": 51.22,
+        "t1": 51.46,
+        "text": "view",
+        "probability": 0.9996110796928406
+      },
+      {
+        "t0": 51.46,
+        "t1": 51.72,
+        "text": "from",
+        "probability": 0.9999347925186157
+      },
+      {
+        "t0": 51.72,
+        "t1": 51.86,
+        "text": "the",
+        "probability": 0.9996001124382019
+      },
+      {
+        "t0": 51.86,
+        "t1": 52.22,
+        "text": "pier.",
+        "probability": 0.9974803328514099
+      },
+      {
+        "t0": 52.54,
+        "t1": 53.1,
+        "text": "i",
+        "probability": 0.9999557733535767
+      },
+      {
+        "t0": 53.1,
+        "t1": 53.38,
+        "text": "think",
+        "probability": 0.999788224697113
+      },
+      {
+        "t0": 53.38,
+        "t1": 53.62,
+        "text": "that",
+        "probability": 0.9999269247055054
+      },
+      {
+        "t0": 53.62,
+        "t1": 53.86,
+        "text": "was",
+        "probability": 0.9999136924743652
+      },
+      {
+        "t0": 53.86,
+        "t1": 54.04,
+        "text": "the",
+        "probability": 0.9999542236328125
+      },
+      {
+        "t0": 54.04,
+        "t1": 54.32,
+        "text": "best",
+        "probability": 0.999834418296814
+      },
+      {
+        "t0": 54.32,
+        "t1": 54.66,
+        "text": "part",
+        "probability": 0.9999301433563232
+      },
+      {
+        "t0": 54.66,
+        "t1": 54.82,
+        "text": "of",
+        "probability": 0.9999788999557495
+      },
+      {
+        "t0": 54.82,
+        "t1": 54.98,
+        "text": "the",
+        "probability": 0.9999369382858276
+      },
+      {
+        "t0": 54.98,
+        "t1": 55.4,
+        "text": "trip.",
+        "probability": 0.9996113181114197
+      },
+      {
+        "t0": 55.4,
+        "t1": 56.34,
+        "text": "i'd",
+        "probability": 0.9684577286243439
+      },
+      {
+        "t0": 56.34,
+        "t1": 56.54,
+        "text": "love",
+        "probability": 0.9994699358940125
+      },
+      {
+        "t0": 56.54,
+        "t1": 56.72,
+        "text": "to",
+        "probability": 0.9999592304229736
+      },
+      {
+        "t0": 56.72,
+        "t1": 56.94,
+        "text": "go",
+        "probability": 0.9999152421951294
+      },
+      {
+        "t0": 56.94,
+        "t1": 57.28,
+        "text": "back",
+        "probability": 0.9999326467514038
+      },
+      {
+        "t0": 57.28,
+        "t1": 57.62,
+        "text": "because",
+        "probability": 0.9973512887954712
+      },
+      {
+        "t0": 57.62,
+        "t1": 57.92,
+        "text": "i",
+        "probability": 0.9990478157997131
+      },
+      {
+        "t0": 57.92,
+        "t1": 58.22,
+        "text": "learned",
+        "probability": 0.9988356232643127
+      },
+      {
+        "t0": 58.22,
+        "t1": 58.4,
+        "text": "that",
+        "probability": 0.9984886646270752
+      },
+      {
+        "t0": 58.4,
+        "t1": 58.58,
+        "text": "a",
+        "probability": 0.9987686276435852
+      },
+      {
+        "t0": 58.58,
+        "t1": 58.94,
+        "text": "quiet",
+        "probability": 0.9996597766876221
+      },
+      {
+        "t0": 58.94,
+        "t1": 59.52,
+        "text": "afternoon",
+        "probability": 0.9997245669364929
+      },
+      {
+        "t0": 59.52,
+        "t1": 59.9,
+        "text": "together",
+        "probability": 0.9989533424377441
+      },
+      {
+        "t0": 59.9,
+        "t1": 60.36,
+        "text": "can",
+        "probability": 0.9969810843467712
+      },
+      {
+        "t0": 60.36,
+        "t1": 60.56,
+        "text": "be",
+        "probability": 0.999936580657959
+      },
+      {
+        "t0": 60.56,
+        "t1": 60.8,
+        "text": "more",
+        "probability": 0.9992007613182068
+      },
+      {
+        "t0": 60.8,
+        "t1": 61.3,
+        "text": "special",
+        "probability": 0.9997506737709045
+      },
+      {
+        "t0": 61.3,
+        "t1": 61.54,
+        "text": "than",
+        "probability": 0.9996213912963867
+      },
+      {
+        "t0": 61.54,
+        "t1": 61.72,
+        "text": "a",
+        "probability": 0.9998242259025574
+      },
+      {
+        "t0": 61.72,
+        "t1": 62.14,
+        "text": "perfect",
+        "probability": 0.9996067881584167
+      },
+      {
+        "t0": 62.14,
+        "t1": 62.68,
+        "text": "holiday.",
+        "probability": 0.9996994733810425
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 60.0
   }
 ]

@@ -142,7 +142,10 @@ def fmt(v, pct=False, d=2):
     return f"{100*v:.0f}%" if pct else f"{v:.{d}f}"
 
 
-for label, real in (("Synthetic set (8 cases, 47 planted errors, 3 runs)", False), ("Real P2 takes (3 cases, 8 spoken errors, 3 runs)", True)):
+for real in (False, True):
+    subset = [case for case in cases.values() if case["real"] == real]
+    kind = "Real P2 takes" if real else "Synthetic set"
+    label = f"{kind} ({len(subset)} cases, {sum(len(case['key']) for case in subset)} planted spoken errors, 3 runs)"
     res = summarize(real)
     print(f"\n### {label}\n")
     print("| Arm | Spoken errors found | Of errors in transcript | Correct fix | Fully correct (fix+rule) | Wrong rule (of found) | Other false claims / output | Needless edits / output | ASR artefact blamed | Actionability 0–2 | Level fit 0–2 | Run-to-run consistency | Verbatim kept (audio) | Median latency s | Cost / session $ | No feedback |")
@@ -151,6 +154,11 @@ for label, real in (("Synthetic set (8 cases, 47 planted errors, 3 runs)", False
         print(f"| {arm} | {fmt(s['spoken_found'],1)} | {fmt(s['in_tx_found'],1)} | {fmt(s['fix_ok'],1)} | {fmt(s['fully_correct'],1)} | {fmt(s['exp_wrong'],1)} | {fmt(s['wrong_claims'])} | {fmt(s['needless'])} | {fmt(s['asr_blamed'],1)} | {fmt(s['action'])} | {fmt(s['level'])} | {fmt(s['consistency'],1)} | {fmt(s['verbatim'],1)} | {s['latency_med']:.0f} | {fmt(s['cost_mean'],d=3)} | {s['failed']}/{s['n']} |")
 print("\nInter-judge agreement:", {k: f"{v[0]}/{v[1]} = {100*v[0]/max(1,v[1]):.0f}%" for k, v in agree.items()})
 
+hidden = [
+    {"case": case_id, "error": error["id"], "note": error["note"]}
+    for case_id, case in cases.items() if not case["real"]
+    for error in case["key"] if not error["in_transcript"]
+]
 print("\n### 0.1.0 default Tutor release gate\n")
 arm = "vostavo:tutor:openrouter:google/gemini-3.8-flash"
 result = summarize(False).get(arm)
@@ -175,5 +183,6 @@ checks = {
 print(json.dumps({"arm": arm, "sessions": len(arm_rows), "input_error_recall": result["in_tx_found"],
                   "fully_correct_of_found": conditional_fully, "false_claims_per_session": result["wrong_claims"],
                   "asr_artifact_blamed_rate": result["asr_blamed"], "no_feedback_sessions": result["failed"],
+                  "asr_hidden_spoken_errors": hidden,
                   "checks": checks}, indent=2))
 raise SystemExit(0 if all(checks.values()) else 1)

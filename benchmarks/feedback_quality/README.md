@@ -2,10 +2,32 @@
 
 This is the synthetic-only corpus, head-to-head harness, blind two-judge rubric,
 and scorer from the 2026-12-13 feedback investigation. No learner recordings or
-personal data are included. `corpus_synthetic.json` contains eight cases, 47
-planted spoken errors, answer keys and known ASR traps. The synthetic
-`asr_words` supply word confidences, including one deliberately low-confidence
-error word, so the real cloud validation path is exercised.
+personal data are included. `corpus_synthetic.json` contains 12 cases, 63
+planted spoken errors (60 visible in the ASR input), answer keys and known ASR
+traps. The original cases include synthetic word confidences, including one
+deliberately low-confidence error word. The four P3 media-kit cases retain the
+local ASR word confidences, so the real cloud validation path is exercised.
+
+The P3 cases are `it-video`, `it-control`, `en-mp4` and `en-m4a`, derived from
+the synthetic 2026-12-13 P3 media kit. Its Italian video and audio control
+share the planted script; only the control transcript adds the unspoken
+`Grazie. Grazie.` ASR hallucination. The English MP4 and M4A share the same
+planted script and ASR transcript. No media file or owner recording is stored
+in this repository. The source kit's SHA-256 values are:
+
+| Case | Source file | SHA-256 |
+|---|---|---|
+| `it-video` | `Italian-video.mp4` | `aba64598df229f72092c9dad43a89663a93db31cea99e32bfd0f4ae3479f55e9` |
+| `it-control` | `Italian-control.m4a` | `ddec16e0b25887015cd71e4327b4b2709e3e5dcc9b5b8a96af083cdac236adbf` |
+| `en-mp4` | `English-audio.mp4` | `1efc5283ef3a8d5afd796a9cdbf36f635f9efe810325548dcb9389a7c78a516b` |
+| `en-m4a` | `English-control.m4a` | `b667bc14fbf7cecf25d49e0203a4f5b3c9528d202e74d98eca8834d50b6c997b` |
+
+In both English P3 clips, the spoken error `didn't started` is rewritten by
+Whisper as `didn't start it`. The answer key marks it `in_transcript: false`:
+this is a known 0.2 ASR limitation, not a Tutor recall miss for 0.1.0. The
+scorer still reports spoken-error recall, but the release recall threshold
+uses only errors present in the input transcript. False claims and needless
+edits remain counted, including any unnecessary article before `Mia sorella`.
 
 The `vostavo:tutor:*` arm calls `assessment_runtime.llm_client.generate_tutor`
 and `assessment_runtime.tutor.tutor_prompt`. It passes the corpus transcript and
@@ -40,7 +62,7 @@ set and case material they saw; rerun both judges after a harness output
 changes. The scorer ignores superseded judgments, requires two distinct
 judge identities, and displays cost as unavailable when usage is incomplete.
 
-The final scorer exits nonzero unless each synthetic case has at least three
+The final scorer exits nonzero unless each of the 12 synthetic cases has at least three
 distinct runs with both blind judges, input-error recall is at least 95%, at least 90% of found errors have
 both a correct fix and rule, false claims average at most 0.3 per session,
 known ASR artefacts are never blamed, and no session lacks feedback.
