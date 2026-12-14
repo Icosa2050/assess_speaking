@@ -297,10 +297,11 @@ export const SetupRoute = () => {
     : runtimeSettings?.asr_provider === "groq");
   useEffect(() => {
     const status = whisperStatusQuery.data;
-    if (cloudAsr || autoWhisperStarted.current || !status || status.cached || status.download || whisperDownload.view.phase !== "idle") return;
+    if (!runtimeSettings || !readinessQuery.data || cloudAsr || autoWhisperStarted.current || !status ||
+        status.cached || status.download || whisperDownload.view.phase !== "idle") return;
     autoWhisperStarted.current = true;
     void whisperDownload.start();
-  }, [cloudAsr, whisperStatusQuery.data, whisperDownload.start, whisperDownload.view.phase]);
+  }, [runtimeSettings, readinessQuery.data, cloudAsr, whisperStatusQuery.data, whisperDownload.start, whisperDownload.view.phase]);
   const cloudDisclosureOpen = cloudAsr || hash === "#runtime-setup-cloud" || cloudOptionsOpen;
   useEffect(() => {
     if (cloudDisclosureOpen) setCloudPanelOpened(true);
