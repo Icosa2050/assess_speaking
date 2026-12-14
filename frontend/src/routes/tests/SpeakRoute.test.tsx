@@ -2145,6 +2145,7 @@ describe("Speak route", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
     await stopRecordedTake();
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds before requesting a review."));
 
     const statusPanel = await screen.findByTestId("speak.status_panel");
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
@@ -2176,7 +2177,7 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
     await stopRecordedTake();
 
-    expect(await screen.findByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds");
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
   });
 
@@ -2185,13 +2186,14 @@ describe("Speak route", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
     await stopRecordedTake();
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
     expect(window.localStorage.getItem("assess-speaking.first-take-recorded")).toBeNull();
 
     fireEvent.click(await screen.findByRole("button", { name: "Remove recording" }));
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
     await stopRecordedTake();
-    expect(await screen.findByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds");
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
   }, 15_000);
 
@@ -2279,6 +2281,11 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
     await screen.findByRole("button", { name: "Stop recording" });
     await stopRecordedTake();
+    if (duration < 31) {
+      await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
+    } else {
+      await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    }
     await waitFor(() => expect(store.getState().recording.status).toBe(duration < 31 ? "idle" : "ready"));
     const submit = screen.getByTestId("speak.submit");
     if (duration < 31) expect(submit).toBeDisabled();
@@ -2299,6 +2306,7 @@ describe("Speak route", () => {
     expect(await screen.findByRole("button", { name: "Stop recording" })).toBeVisible();
 
     await stopRecordedTake();
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds before requesting a review."));
 
     expect(stopTrack).toHaveBeenCalled();
     expect(FakeMediaRecorder.instances[0]?.mimeType).toBe("audio/webm;codecs=opus");
