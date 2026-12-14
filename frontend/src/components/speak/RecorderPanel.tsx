@@ -393,7 +393,7 @@ export const RecorderPanel = ({
       setRecorderPhase("finalizing");
       let trimmed: Awaited<ReturnType<typeof trimRecordedTake>>;
       try {
-        trimmed = await trimRecordedTake(encodedFile, postCueSeconds);
+        trimmed = await trimRecordedTake(encodedFile, postCueSeconds, 0.05, 0.15);
       } catch {
         if (mountedRef.current && requestIdRef.current === finalizationId) {
           setRecorderPhase("error");

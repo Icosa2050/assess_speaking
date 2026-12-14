@@ -1,11 +1,13 @@
 import "@testing-library/jest-dom/vitest";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import controlStyles from "@/components/ui/controls.module.css";
-import { createAppStore } from "@/lib/state/appStore";
+import { AppStoreProvider, createAppStore } from "@/lib/state/appStore";
 import { MicrophoneTestPanel, useMicrophoneTest } from "./MicrophoneTestPanel";
 import * as capture from "@/lib/setup/audioCapture";
+import { persistMicrophoneChoice } from "@/lib/setup/microphoneCheck";
+import { clearMicrophoneCaptures, readMicrophoneCaptures } from "@/lib/setup/microphoneDiagnostics";
 
 const getUserMedia = vi.fn();
 const track = { label: "Test Mic", stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), getSettings: () => ({ deviceId: "tested-mic" }) };
@@ -36,6 +38,7 @@ const confirm = () => {
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); amplitude = 0; encoderStalled = false; firstChunkDelay = 100;
   firstChunkDelays = []; recorderStarts = 0; emptyAttempts = new Set(); resumeGate = undefined;
+  clearMicrophoneCaptures();
   close.mockReset().mockResolvedValue(undefined);
   vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(5);
   // jsdom cannot decode audio: the cut sample keeps the recorded file and the mocked length.
@@ -499,6 +502,50 @@ it("fails the test instead of playing the warm-up when the sample cannot be cut"
   expect(store.getState()).toMatchObject({ microphoneStatus: "error", microphoneSetupPassed: false });
   expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
   expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
+it("uses a full live PCM sample when WebKit cannot decode the recorder file", async () => {
+  amplitude = 0.04;
+  const pcm = new File(["full PCM sample"], "microphone-test.wav", { type: "audio/wav" });
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: pcm, seconds: 5 }), disconnect: vi.fn(),
+  });
+  vi.mocked(capture.trimRecordedTake).mockRejectedValueOnce(new Error("decode failed"));
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState().microphoneStatus).toBe("needs_review");
+  expect(URL.createObjectURL).toHaveBeenCalledWith(pcm);
+  expect(readMicrophoneCaptures().at(-1)).toMatchObject({ outcome: "pcm", pcmSeconds: 5, wallSeconds: 5,
+    blobBytes: expect.any(Number), mimeType: "audio/webm", chunkCount: 2 });
+});
+
+it("rejects a short live PCM capture even if the recorder claims five seconds", async () => {
+  amplitude = 0.04;
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: new File(["short"], "short.wav"), seconds: 3 }), disconnect: vi.fn(),
+  });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState().microphoneStatus).toBe("short");
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_recover_processing");
+  expect(screen.getByTestId("microphone-enable-processing")).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("microphone-enable-processing"));
+  expect(store.getState().microphoneVoiceProcessing).toBe(true);
+});
+
+it("shows the saved microphone and its level before the first test when WebKit hides device IDs", async () => {
+  persistMicrophoneChoice({ deviceId: "tested-mic", voiceProcessing: false, label: "Studio Display XDR Microphone" });
+  const read = vi.fn(async () => ({ volume: 0.7, device: "Studio Display XDR Microphone" }));
+  desktop({ microphoneInputVolume: read });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+    getUserMedia, enumerateDevices: vi.fn(async () => [{ kind: "audioinput", deviceId: "", label: "" }]),
+  } });
+  render(<AppStoreProvider store={createAppStore({ microphoneDeviceId: "tested-mic", microphoneVoiceProcessing: false })}><Test /></AppStoreProvider>);
+  await tick(0);
+  expect((screen.getByTestId("microphone-device") as HTMLSelectElement).value).toBe("tested-mic");
+  expect(screen.getByTestId("microphone-device")).toHaveTextContent("Studio Display XDR Microphone");
+  expect(read).toHaveBeenCalledWith("Studio Display XDR Microphone");
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("70");
 });
 
 it("starts the sample at once without voice processing, which has no gain ramp", async () => {

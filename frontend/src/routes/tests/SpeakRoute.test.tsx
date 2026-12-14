@@ -1669,7 +1669,7 @@ describe("Speak route", () => {
     await stopRecordedTake();
     await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toBeVisible());
     expect(FakeMediaRecorder.instances[0].mimeType).toBe("audio/mp4");
-    expect(vi.mocked(trimRecordedTake)).toHaveBeenCalledWith(expect.objectContaining({ type: "audio/mp4" }), expect.any(Number));
+    expect(vi.mocked(trimRecordedTake)).toHaveBeenCalledWith(expect.objectContaining({ type: "audio/mp4" }), expect.any(Number), 0.05, 0.15);
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
@@ -1690,7 +1690,7 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByTestId("speak.record_start"));
     await stopRecordedTake();
     await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
-    expect(vi.mocked(trimRecordedTake)).toHaveBeenCalledWith(expect.objectContaining({ type: canonical }), expect.any(Number));
+    expect(vi.mocked(trimRecordedTake)).toHaveBeenCalledWith(expect.objectContaining({ type: canonical }), expect.any(Number), 0.05, 0.15);
     expect(vi.mocked(adapter.saveTake).mock.calls[0][1].type).toBe("audio/wav");
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());

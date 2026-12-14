@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import json
 import hashlib
 import logging
+import math
 import platform
 from pathlib import Path
 import re
@@ -202,6 +203,24 @@ def _safe_client_snapshot(value: Any) -> dict[str, Any]:
         safe["route"] = "settings"
     if value.get("ui_locale") in ("en", "it", "de", "fr", "es"):
         safe["ui_locale"] = value["ui_locale"]
+    captures = value.get("microphone_captures")
+    if isinstance(captures, list):
+        safe_captures = []
+        for capture in captures[-5:]:
+            if not isinstance(capture, dict) or capture.get("outcome") not in ("encoded", "pcm", "short", "error"):
+                continue
+            item = {"outcome": capture["outcome"]}
+            for key, maximum in (("decodedSeconds", 60), ("pcmSeconds", 60), ("wallSeconds", 60),
+                                 ("blobBytes", 16 * 1024 * 1024), ("chunkCount", 1000),
+                                 ("sampleRate", 384000), ("channelCount", 32)):
+                number = capture.get(key)
+                if isinstance(number, (int, float)) and not isinstance(number, bool) and math.isfinite(number) and 0 <= number <= maximum:
+                    item[key] = number
+            mime = capture.get("mimeType")
+            if mime in ("audio/webm", "audio/webm;codecs=opus", "audio/mp4", "audio/ogg", "audio/wav"):
+                item["mimeType"] = mime
+            safe_captures.append(item)
+        safe["microphone_captures"] = safe_captures
     if "llm_api_key" in value:
         safe["llm_api_key"] = REDACTED_VALUE
     return safe
