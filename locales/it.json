@@ -53,8 +53,8 @@
     "consent_audio_groq": "L’audio viene inviato a {provider} per il riconoscimento vocale.",
     "consent_text_local": "Le parole trascritte e l’esercizio restano su questo Mac per il feedback locale.",
     "consent_fallback": "Se il Tutor principale non funziona, lo stesso testo può essere inviato a {provider} ({host}) e {recipient}. Anche questo percorso è incluso nel consenso.",
-    "consent_openrouter_free": "Con un percorso OpenRouter gratuito, il fornitore del modello può conservare la trascrizione e usarla per addestrare i modelli.",
-    "consent_openrouter_paid": "Con un percorso OpenRouter a pagamento, Vostavo richiede l'instradamento senza conservazione dei dati e vieta la raccolta dei dati al fornitore. Se le impostazioni OpenRouter consentono la conservazione per motivi di sicurezza, il fornitore può comunque conservare il testo per prevenire gli abusi.",
+    "consent_openrouter_free": "Con un percorso OpenRouter gratuito, il fornitore del modello può conservare la trascrizione e la risposta del Tutor, usarle per addestrare modelli e pubblicarle in dataset pubblici.",
+    "consent_openrouter_paid": "Con un percorso OpenRouter a pagamento, Vostavo richiede l'instradamento senza conservazione dei dati e vieta al fornitore la raccolta dei dati e l'addestramento sulla trascrizione. Se le impostazioni OpenRouter consentono la conservazione per motivi di sicurezza, il fornitore può comunque conservare il testo per prevenire gli abusi.",
     "consent_under_18": "Hai meno di 18 anni? Chiedi a un genitore o tutore di leggere e approvare questo passaggio.",
     "consent_confirm": "Acconsento e ricevo il feedback",
     "consent_cancel": "Non ora",
@@ -299,8 +299,8 @@
     "text_remote": "Trascrizione e contesto vengono inviati a {provider} su {host} ({model}).",
     "fallback": "Alternativa abilitata: il testo può essere inviato a {provider} su {host} ({model}, {mode}).",
     "openrouter": "OpenRouter inoltra il testo al fornitore del modello selezionato.",
-    "openrouter_free": "Con i percorsi gratuiti, il fornitore del modello può conservare la trascrizione e usarla per addestrare i modelli.",
-    "openrouter_paid": "Con i percorsi a pagamento, Vostavo richiede l'instradamento senza conservazione dei dati e vieta la raccolta dei dati. La conservazione per motivi di sicurezza può comunque essere consentita dalle impostazioni OpenRouter."
+    "openrouter_free": "Con i percorsi gratuiti, il fornitore del modello può conservare la trascrizione e la risposta del Tutor, usarle per addestrare modelli e pubblicarle in dataset pubblici.",
+    "openrouter_paid": "Con i percorsi a pagamento, Vostavo richiede l'instradamento senza conservazione dei dati e vieta la raccolta dei dati e l'addestramento sulla trascrizione. Le impostazioni OpenRouter possono comunque consentire la conservazione per motivi di sicurezza."
   },
   "runtime_setup": {
     "microphone_test_title": "Test del microfono",

@@ -18,20 +18,20 @@ describe("cloud consent route", () => {
     expect(screen.getByText(/OpenRouter \(openrouter.ai\) and Vendor/i)).toBeVisible();
     expect(screen.getByText(/recording and audio stay on this Mac/i)).toBeVisible();
     expect(screen.getByText(/Under 18\? Ask a parent or guardian/i)).toBeVisible();
-    expect(screen.getByText(/paid OpenRouter route.*zero-data-retention/i)).toBeVisible();
+    expect(screen.getByText(/paid OpenRouter route.*zero-data-retention routing.*training on your transcript/i)).toBeVisible();
     expect(requiresCloudConsent(route)).toBe(true);
     expect(cloudConsentKey(route)).toMatch(/^vostavo\.tutor\.cloud-consent\.v2:/);
     expect(cloudConsentKey({ ...route, fingerprint: "e".repeat(64) })).not.toBe(cloudConsentKey(route));
   });
 
-  it("discloses storage and training on a free OpenRouter route in consent and sharing", () => {
+  it("discloses storage, training, and publication on a free OpenRouter route in consent and sharing", () => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "f".repeat(64),
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model: "vendor/model:free", connection_id: "free", host: "openrouter.ai", local: false, mode: "free" },
       fallback: null,
     };
     render(<><CloudConsentDetails route={route} locale="en" /><SharingSummary route={route} locale="en" /></>);
-    expect(screen.getAllByText(/may store (your |the )?transcript and use it to train models/i)).toHaveLength(2);
+    expect(screen.getAllByText(/may store, train on, and publish (your |the )transcript and Tutor response in public datasets/i)).toHaveLength(2);
     expect(screen.queryByText(/zero-data-retention/i)).not.toBeInTheDocument();
   });
 });

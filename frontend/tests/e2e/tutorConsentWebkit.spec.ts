@@ -61,7 +61,7 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   const consent = page.getByTestId("speak-cloud-tutor-consent");
   await expect(consent).toBeFocused();
   await expect(consent).toContainText("OpenRouter (openrouter.ai), which sends them to Google");
-  await expect(consent).toContainText("requests zero-data-retention routing and denies provider data collection");
+  await expect(consent).toContainText("requires zero-data-retention routing and denies provider data collection, including training on your transcript");
   await expect(consent).toContainText("audio stay on this Mac");
   await expect(consent).toContainText("Under 18? Ask a parent or guardian");
   expect(requests.uploads).toBe(0);
