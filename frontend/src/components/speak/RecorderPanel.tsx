@@ -643,13 +643,13 @@ export const RecorderPanel = ({
         () => undefined,
       );
       const stream = await Promise.race([streamPromise, requestDeadline.timeout]);
-      requestDeadline.dispose();
-      requestDeadlineRef.current = null;
-      setWindowCovered(false);
       if (requestIdRef.current !== requestId) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
+      requestDeadline.dispose();
+      requestDeadlineRef.current = null;
+      setWindowCovered(false);
       const mimeType = preferredRecordingMimeType();
       streamRef.current = stream;
       rememberInputSettings(stream);
@@ -843,11 +843,11 @@ export const RecorderPanel = ({
         }, CAPTURE_READY_TIMEOUT_MS - fallbackWarmupMs);
       }, fallbackWarmupMs);
     } catch (error) {
-      requestDeadlineRef.current?.dispose();
-      requestDeadlineRef.current = null;
       if (requestIdRef.current !== requestId) {
         return;
       }
+      requestDeadlineRef.current?.dispose();
+      requestDeadlineRef.current = null;
       const graphFailed = error instanceof Error && error.name === "AudioGraphError";
       requestIdRef.current += 1;
       const closed = cleanupRecorder();

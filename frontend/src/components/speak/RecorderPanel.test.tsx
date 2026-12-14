@@ -426,6 +426,31 @@ it("times out an unanswered microphone request and stops a late grant", async ()
   expect(stop).toHaveBeenCalledOnce();
 });
 
+it("keeps the replacement deadline when an abandoned microphone request rejects", async () => {
+  vi.useFakeTimers();
+  const rejectRequests: Array<(reason: Error) => void> = [];
+  const getUserMedia = vi.fn(() => new Promise<MediaStream>((_, reject) => { rejectRequests.push(reject); }));
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = vi.fn().mockResolvedValue(undefined); });
+  vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
+  const onMode = vi.fn();
+  const status = vi.fn();
+  const panel = { ...props, onInputModeChange: onMode, onFileSelected: vi.fn(), onMicrophoneStatusChange: status };
+  const { rerender } = render(<RecorderPanel {...panel} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByTestId("speak.input_mode_upload"));
+  rerender(<RecorderPanel {...panel} inputMode="upload" />);
+  fireEvent.click(screen.getByTestId("speak.input_mode_record"));
+  rerender(<RecorderPanel {...panel} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+  await act(async () => rejectRequests[0](new DOMException("cancelled", "NotAllowedError")));
+  await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+  expect(status).toHaveBeenLastCalledWith("timeout");
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_permission_timeout");
+});
+
 it("keeps a pending recording request alive while covered and resumes on reveal", async () => {
   vi.useFakeTimers();
   let grant!: (stream: MediaStream) => void;
