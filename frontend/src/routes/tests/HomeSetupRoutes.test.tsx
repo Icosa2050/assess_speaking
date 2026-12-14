@@ -899,10 +899,36 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Choose a practice task" })).not.toBeInTheDocument();
     expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action")).toHaveTextContent("Configure cloud transcription");
     const cloud = document.getElementById("runtime-setup-cloud");
+    const otherWays = screen.getByText("Other ways", { exact: true }).closest("details");
+    expect(otherWays).not.toHaveAttribute("open");
+    expect(cloud).not.toBeVisible();
     const scrollCloud = vi.fn();
     cloud!.scrollIntoView = scrollCloud;
     fireEvent.click(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action"));
+    await waitFor(() => expect(otherWays).toHaveAttribute("open"));
+    expect(cloud).toBeVisible();
     expect(scrollCloud).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+  });
+
+  it("opens Other ways before showing the AI connection checklist target", async () => {
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+    mockedGetWhisperModelStatus.mockResolvedValue({
+      model: "large-v3-turbo", repo_id: "mobiuslabsgmbh/faster-whisper-large-v3-turbo",
+      cached: true, cached_path: "/tmp/large-v3-turbo", recommended: true, recommendation_reason: "Practice tier",
+    });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    const action = await screen.findByTestId("runtime_setup.setup_guide.ai_tutor.action");
+    await waitFor(() => expect(action).toBeEnabled());
+    const otherWays = screen.getByText("Other ways", { exact: true }).closest("details");
+    const connection = document.getElementById("runtime-setup-connection");
+    expect(otherWays).not.toHaveAttribute("open");
+    expect(connection).not.toBeVisible();
+    const scrollConnection = vi.fn();
+    connection!.scrollIntoView = scrollConnection;
+    fireEvent.click(action);
+    await waitFor(() => expect(otherWays).toHaveAttribute("open"));
+    expect(connection).toBeVisible();
+    expect(scrollConnection).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
   });
 
   it("marks Groq transcription ready only with its selected saved account and key", async () => {

@@ -151,6 +151,7 @@ export const SetupRoute = () => {
   const returningToSettings = navigation?.returnTo === "/settings";
   const requestedConnectionId = returningToSettings ? navigation?.connectionId || "__new__" : null;
   const [otherWaysOpen, setOtherWaysOpen] = useState(Boolean(hash) || returningToSettings);
+  const [pendingOtherWaysTarget, setPendingOtherWaysTarget] = useState<string | null>(null);
   useEffect(() => { if (hash || returningToSettings) setOtherWaysOpen(true); }, [hash, returningToSettings]);
   useEffect(() => {
     if (hash === "#runtime-setup-microphone" || hash === "#runtime-setup-cloud" || hash === "#runtime-setup-connection") {
@@ -402,6 +403,16 @@ export const SetupRoute = () => {
       behavior: "smooth",
     });
   };
+  useEffect(() => {
+    if (!otherWaysOpen || !pendingOtherWaysTarget) return;
+    document.getElementById(pendingOtherWaysTarget)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    setPendingOtherWaysTarget(null);
+  }, [otherWaysOpen, pendingOtherWaysTarget]);
+
+  const revealOtherWaysSection = (id: string) => {
+    setOtherWaysOpen(true);
+    setPendingOtherWaysTarget(id);
+  };
 
   const handleSetupReadinessAction = (key: SetupReadinessKey) => {
     if (key === "microphone") {
@@ -409,14 +420,15 @@ export const SetupRoute = () => {
       if (microphoneTest.phase === "idle") void microphoneTest.start();
       return;
     }
-    if (key === "speech_recognition" && cloudAsr) { scrollToSetupSection("runtime-setup-cloud"); return; }
+    if (key === "speech_recognition" && cloudAsr) { revealOtherWaysSection("runtime-setup-cloud"); return; }
     if (key === "speech_recognition" && !whisperDownload.isBusy && !whisperStatusQuery.data?.cached) {
       void whisperDownload.start();
     }
     const target = resolveSetupReadinessAction(key);
     if (target.kind === "refresh") { void readinessQuery.refetch(); return; }
     if (target.kind === "section") {
-      scrollToSetupSection(target.value);
+      if (target.value === "runtime-setup-connection") revealOtherWaysSection(target.value);
+      else scrollToSetupSection(target.value);
       return;
     }
     navigate(target.value);
