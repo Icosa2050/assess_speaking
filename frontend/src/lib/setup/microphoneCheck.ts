@@ -58,11 +58,14 @@ export const MICROPHONE_CHOICE_STORAGE_KEY = "vostavo.microphone-choice.v1";
 export interface MicrophoneChoice {
   deviceId: string;
   voiceProcessing: boolean;
+  label?: string;
 }
 
 export const persistMicrophoneChoice = (choice: MicrophoneChoice): void => {
   try {
-    window.localStorage.setItem(MICROPHONE_CHOICE_STORAGE_KEY, JSON.stringify({ version: 1, ...choice }));
+    const previous = readMicrophoneChoice();
+    const label = choice.label ?? (previous?.deviceId === choice.deviceId ? previous.label : undefined);
+    window.localStorage.setItem(MICROPHONE_CHOICE_STORAGE_KEY, JSON.stringify({ version: 1, ...choice, ...(label ? { label } : {}) }));
   } catch { /* Keep the choice for this visit if storage is unavailable. */ }
 };
 
@@ -74,7 +77,8 @@ export const readMicrophoneChoice = (): MicrophoneChoice | null => {
     const value = JSON.parse(raw) as Record<string, unknown> | null;
     if (value && value.version === 1 && typeof value.deviceId === "string" && value.deviceId.length <= 512 &&
       typeof value.voiceProcessing === "boolean") {
-      return { deviceId: value.deviceId, voiceProcessing: value.voiceProcessing };
+      return { deviceId: value.deviceId, voiceProcessing: value.voiceProcessing,
+        ...(typeof value.label === "string" && value.label.length <= 256 ? { label: value.label } : {}) };
     }
   } catch { /* Fall through and discard the unreadable record. */ }
   try { window.localStorage.removeItem(MICROPHONE_CHOICE_STORAGE_KEY); } catch { /* Storage may be disabled. */ }

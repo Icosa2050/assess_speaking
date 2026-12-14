@@ -139,9 +139,9 @@ test("WebKit stops a live microphone whose recorder produces no bytes", async ({
   await expect(page.getByTestId("speak.download_recording")).toHaveCount(0);
 });
 
-for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 440]] as const) {
+for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 440], ["boundary warm-up", 440]] as const) {
   test(`WebKit cues after live encoded frames and excludes ${name} from the take`, async ({ page }) => {
-    await page.addInitScript((warmupHz: number) => {
+    await page.addInitScript(({ warmupHz, boundary }: { warmupHz: number; boundary: boolean }) => {
       localStorage.setItem("vostavo.microphone-check.v1", JSON.stringify({
         version: 1, deviceId: "", voiceProcessing: true, passedAt: Date.now(),
       }));
@@ -161,7 +161,7 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
       view.setUint16(32, 2, true); view.setUint16(34, 16, true);
       label(36, "data"); view.setUint32(40, 0xffffffff, true);
       for (let i = 0; i < count; i++) {
-        const frequency = i < rate * 3 ? warmupHz : i >= rate * 4 ? 880 : 0;
+        const frequency = i < rate * (boundary ? 4 : 3) ? warmupHz : i >= rate * (boundary ? 4.2 : 4) ? 880 : 0;
         view.setInt16(44 + i * 2, Math.round(5000 * Math.sin(2 * Math.PI * frequency * i / rate)), true);
       }
       const wave = new Uint8Array(bytes);
@@ -214,7 +214,7 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
         },
         enumerateDevices: async () => [], addEventListener: () => undefined, removeEventListener: () => undefined,
       } });
-    }, warmupFrequency);
+    }, { warmupHz: warmupFrequency, boundary: name === "boundary warm-up" });
     await injectDraftBridge(page);
     await backend(page, { uploads: 0, assessments: 0 });
     await page.goto("/session-setup");
@@ -265,11 +265,87 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
     expect(saved.type).toBe("audio/wav");
     expect(saved.duration).toBeGreaterThan(1.7);
     expect(saved.duration).toBeLessThan(5.5); // Still rejects the untrimmed 6.8 s+ fixture despite cue polling lag.
-    expect(saved.firstHalfCrossings).toBeGreaterThan(350); // Answer begins at the cue.
+    expect(saved.firstHalfCrossings).toBeGreaterThan(name === "boundary warm-up" ? 150 : 350);
     expect(saved.answerPeak).toBeGreaterThan(100);
     expect(saved.warmupPeak / saved.answerPeak).toBeLessThan(0.1); // No spoken warm-up anywhere in the take.
   });
 }
+
+test("WebKit restores the saved mic and level, then previews PCM without passing a broken recorder", async ({ page }) => {
+  await stubReadyReadiness(page);
+  await page.addInitScript(({ apiBaseUrl }: { apiBaseUrl: string }) => {
+    localStorage.setItem("vostavo.microphone-choice.v1", JSON.stringify({
+      version: 1, deviceId: "studio-mic", voiceProcessing: false, label: "Studio Display XDR Microphone",
+    }));
+    (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__ = {
+      apiBaseUrl, deploymentMode: "local", launchMode: "packaged",
+      microphoneInputVolume: async () => ({ volume: 0.7, device: "Studio Display XDR Microphone" }),
+    };
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {
+      static isTypeSupported() { return true; }
+      state = "inactive"; mimeType = "audio/webm";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() { this.state = "recording"; window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["invalid webm frame"]) }), 100); }
+      stop() { this.state = "inactive"; this.ondataavailable?.({ data: new Blob(["invalid webm end"]) }); this.onstop?.(); }
+    } });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      enumerateDevices: async () => [{ kind: "audioinput", deviceId: "", label: "" }],
+      addEventListener: () => undefined, removeEventListener: () => undefined,
+      getUserMedia: async () => {
+        const context = new AudioContext();
+        const oscillator = context.createOscillator(); oscillator.frequency.value = 440;
+        const gain = context.createGain(); gain.gain.value = 0.1;
+        const output = context.createMediaStreamDestination();
+        oscillator.connect(gain); gain.connect(output); oscillator.start();
+        await context.resume();
+        const track = output.stream.getAudioTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => { stop(); oscillator.stop(); void context.close(); };
+        return output.stream;
+      },
+    } });
+  }, { apiBaseUrl: process.env.VOSTAVO_FIXTURE_BACKEND_URL || "http://127.0.0.1:8800" });
+  await page.goto("/runtime-setup");
+  await expect(page.getByTestId("microphone-device")).toHaveValue("studio-mic");
+  await expect(page.getByTestId("microphone-device")).toContainText("Studio Display XDR Microphone");
+  await expect(page.getByTestId("microphone-input-volume")).toHaveValue("70");
+  await page.getByTestId("microphone-test-start").click();
+  await expect(page.getByTestId("microphone-test-status")).toContainText("Turn on Voice processing", { timeout: 15_000 });
+  await expect(page.getByTestId("microphone-enable-processing")).toBeVisible();
+  await expect(page.getByTestId("microphone-test-confirm")).toHaveCount(0);
+  const playback = page.getByTestId("microphone-test-playback");
+  await expect(playback).toBeVisible();
+  const sample = await playback.evaluate(async element => {
+    const blob = await fetch((element as HTMLAudioElement).src).then(response => response.blob());
+    const context = new OfflineAudioContext(1, 1, 16_000);
+    const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+    return { type: blob.type, duration: decoded.duration };
+  });
+  expect(sample.type).toBe("audio/wav");
+  expect(sample.duration).toBeGreaterThanOrEqual(4.5);
+});
+
+test("WebKit keeps a generic VP-off opening failure on the ordinary retry path", async ({ page }) => {
+  await stubReadyReadiness(page);
+  await page.addInitScript(() => {
+    // Linux WebKit may omit MediaRecorder entirely. Supply the API so this
+    // case reaches the injected opening error instead of "unsupported".
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {} });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      getUserMedia: async () => { throw new DOMException("Capture could not start", "AbortError"); },
+      enumerateDevices: async () => [],
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    } });
+  });
+  await page.goto("/runtime-setup");
+  await page.getByTestId("microphone-processing").uncheck();
+  await page.getByTestId("microphone-test-start").click();
+  await expect(page.getByTestId("microphone-test-status")).toContainText("The microphone test failed. Check your input device and try again.");
+  await expect(page.getByTestId("microphone-enable-processing")).toHaveCount(0);
+  await expect(page.getByTestId("microphone-test-start")).toHaveText("Try again");
+});
 
 test("WebKit explains a too-quiet sample and offers the level slider, Sound settings and Test again", async ({ page }) => {
   await stubReadyReadiness(page);

@@ -48,9 +48,87 @@ export async function capturedAudioSeconds(file: Blob, metadataFallback = false)
   finally { if (timer) clearTimeout(timer); }
 }
 
+/** A second, sample-counted path for a five-second microphone check. Some
+ * WebKit MediaRecorder/device combinations produce a short or undecodable
+ * container even while the live Web Audio input keeps delivering samples. */
+export function createMicrophonePcmCapture(context: AudioContext, stream: MediaStream) {
+  if (!context.createScriptProcessor) return null;
+  const source = context.createMediaStreamSource(stream);
+  const processor = context.createScriptProcessor(2048, 1, 1);
+  const sink = context.createGain();
+  sink.gain.value = 0;
+  source.connect(processor); processor.connect(sink); sink.connect(context.destination);
+  const chunks: Float32Array[] = [];
+  let frames = 0;
+  let listening = false;
+  processor.onaudioprocess = event => {
+    if (!listening || frames >= context.sampleRate * 6) return;
+    const input = event.inputBuffer;
+    const data = new Float32Array(input.length);
+    for (let channel = 0; channel < input.numberOfChannels; channel += 1) {
+      const samples = input.getChannelData(channel);
+      for (let i = 0; i < samples.length; i += 1) data[i] += samples[i] / input.numberOfChannels;
+    }
+    chunks.push(data);
+    frames += data.length;
+  };
+  return {
+    begin: () => { chunks.length = 0; frames = 0; listening = true; },
+    finish: () => {
+      listening = false;
+      const samples = new Float32Array(frames);
+      let offset = 0;
+      for (const chunk of chunks) { samples.set(chunk, offset); offset += chunk.length; }
+      return { file: pcmWaveFile(samples, context.sampleRate, "microphone-test.wav"), seconds: frames / context.sampleRate };
+    },
+    disconnect: () => {
+      listening = false;
+      processor.onaudioprocess = null;
+      source.disconnect(); processor.disconnect(); sink.disconnect();
+    },
+  };
+}
+
+/** Wall time alone is never proof of a complete sample. Prefer the decoded
+ * recording, or independently counted PCM frames when its container fails. */
+export function selectMicrophoneTestSample(
+  encoded: { file: File; duration: number } | undefined,
+  pcm: { file: File; seconds: number } | undefined,
+  wallSeconds: number,
+): { file: File; source: "encoded" | "pcm" } | undefined {
+  if (!Number.isFinite(wallSeconds) || wallSeconds < 4.5) return undefined;
+  // The decoded/rendered file proves its own length. The live Web Audio tap can
+  // miss callbacks on a raw Studio Display input even when MediaRecorder has
+  // the complete sample, so it must not veto an independently full recording.
+  if (encoded && Number.isFinite(encoded.duration) && encoded.duration >= 4.5) return { file: encoded.file, source: "encoded" };
+  if (pcm && (!Number.isFinite(pcm.seconds) || pcm.seconds < 4.5)) return undefined;
+  if (pcm && pcm.seconds >= 4.5) return { file: pcm.file, source: "pcm" };
+  return undefined;
+}
+
+function pcmWaveFile(samples: Float32Array, sampleRate: number, name: string, lastModified = Date.now()): File {
+  const bytes = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(bytes);
+  const label = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+  };
+  label(0, "RIFF"); view.setUint32(4, bytes.byteLength - 8, true);
+  label(8, "WAVEfmt "); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  label(36, "data"); view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const sample = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
+  }
+  return new File([bytes], name, { type: "audio/wav", lastModified });
+}
+
 /** Remove encoder warm-up from a recorded take before it can be attached or submitted. */
-export async function trimRecordedTake(file: File, postCueSeconds: number): Promise<{ file: File; duration: number; hasSignal: boolean }> {
-  if (typeof OfflineAudioContext === "undefined" || !Number.isFinite(postCueSeconds) || postCueSeconds <= 0) {
+export async function trimRecordedTake(file: File, postCueSeconds: number, cueGuardSeconds = 0, fadeInSeconds = 0): Promise<{ file: File; duration: number; hasSignal: boolean; decodedSeconds?: number }> {
+  if (typeof OfflineAudioContext === "undefined" || !Number.isFinite(postCueSeconds) || postCueSeconds <= 0 ||
+      !Number.isFinite(cueGuardSeconds) || cueGuardSeconds < 0 || !Number.isFinite(fadeInSeconds) || fadeInSeconds < 0) {
     throw new Error("Recorded audio cannot be trimmed");
   }
   const bounded = async <T>(work: Promise<T>): Promise<T> => {
@@ -66,7 +144,7 @@ export async function trimRecordedTake(file: File, postCueSeconds: number): Prom
   const decoded = await bounded(file.arrayBuffer().then(bytes => decoder.decodeAudioData(bytes)));
   // Align from the end: VPIO may start producing encoded frames after the
   // encoder clock starts, so wall-clock warm-up is not always media time.
-  const trimAt = Math.max(0, decoded.duration - postCueSeconds);
+  const trimAt = Math.max(0, decoded.duration - postCueSeconds + cueGuardSeconds);
   const duration = decoded.duration - trimAt;
   if (!Number.isFinite(duration) || duration <= 0) throw new Error("No audio after recording cue");
   const sampleRate = 16_000;
@@ -77,27 +155,19 @@ export async function trimRecordedTake(file: File, postCueSeconds: number): Prom
   source.start(0, trimAt);
   const rendered = await bounded(renderer.startRendering());
   const samples = rendered.getChannelData(0);
-  const bytes = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(bytes);
-  const label = (offset: number, value: string) => {
-    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
-  };
-  label(0, "RIFF"); view.setUint32(4, bytes.byteLength - 8, true);
-  label(8, "WAVEfmt "); view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-  label(36, "data"); view.setUint32(40, samples.length * 2, true);
+  // An encoder frame can straddle the cue. Ease in the first few samples so a
+  // warm-up word ending at that boundary cannot make a sharp transient.
+  const fadeFrames = Math.min(samples.length, Math.ceil(fadeInSeconds * sampleRate));
+  for (let i = 0; i < fadeFrames; i++) samples[i] *= (i / fadeFrames) ** 2;
   let hasSignal = false;
   for (let i = 0; i < samples.length; i++) {
     const sample = Math.max(-1, Math.min(1, samples[i]));
-    const value = Math.round(sample * (sample < 0 ? 32768 : 32767));
-    if (value !== 0) hasSignal = true;
-    view.setInt16(44 + i * 2, value, true);
+    if (Math.round(sample * (sample < 0 ? 32768 : 32767)) !== 0) hasSignal = true;
   }
   return {
-    file: new File([bytes], file.name.replace(/\.[^.]+$/, "") + ".wav", { type: "audio/wav", lastModified: file.lastModified }),
+    file: pcmWaveFile(samples, sampleRate, file.name.replace(/\.[^.]+$/, "") + ".wav", file.lastModified),
     duration: rendered.duration,
     hasSignal,
+    decodedSeconds: decoded.duration,
   };
 }

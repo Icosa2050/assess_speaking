@@ -186,6 +186,21 @@
     [
       "e2e/recordingPipelineWebkit.spec.ts",
       "",
+      "WebKit cues after live encoded frames and excludes boundary warm-up from the take"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
+      "WebKit restores the saved mic and level, then previews PCM without passing a broken recorder"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
+      "WebKit keeps a generic VP-off opening failure on the ordinary retry path"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
       "WebKit explains a too-quiet sample and offers the level slider, Sound settings and Test again"
     ],
     [

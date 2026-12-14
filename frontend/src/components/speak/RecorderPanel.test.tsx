@@ -1082,7 +1082,7 @@ it("cues a learner who stays quiet through voice-processing warm-up and rejects 
   await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
   fireEvent.click(screen.getByTestId("speak.record_stop"));
   await act(async () => { await Promise.resolve(); });
-  expect(trimmed).toHaveBeenCalledWith(expect.any(File), 2);
+  expect(trimmed).toHaveBeenCalledWith(expect.any(File), 2, 0.05, 0.15);
   expect(selected).not.toHaveBeenCalled();
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_no_signal");
 });

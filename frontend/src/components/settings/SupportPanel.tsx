@@ -1,5 +1,6 @@
 import { isDesktopRuntime, readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
 import { readInputSettings } from "@/lib/setup/audioMeter";
+import { readMicrophoneCaptures } from "@/lib/setup/microphoneDiagnostics";
 import { useMemo, useState } from "react";
 
 import { apiClient } from "@/lib/api/client";
@@ -179,7 +180,7 @@ export const SupportPanel = ({
         include_reports: includeReports, include_recordings: includeRecordings,
         include_runtime_health: includeRuntimeHealth, include_uploads: includeUploads,
         client_snapshot: { active_connection_id: activeConnectionId, route: "settings", ui_locale: locale,
-          microphone_settings: readInputSettings() },
+          microphone_settings: readInputSettings(), microphone_captures: readMicrophoneCaptures() },
       };
       const created = reuse && bundle ? bundle : await apiClient.createSupportBundle(request);
       setBundle(created);

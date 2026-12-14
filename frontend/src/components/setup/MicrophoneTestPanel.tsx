@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAppStore, useAppStoreApi } from "@/lib/state/appStore";
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
-import { deviceChangeInvalidates, listAudioInputs, MICROPHONE_CHECK_MAX_AGE_DAYS } from "@/lib/setup/microphoneCheck";
+import { deviceChangeInvalidates, listAudioInputs, MICROPHONE_CHECK_MAX_AGE_DAYS, persistMicrophoneChoice, readMicrophoneChoice } from "@/lib/setup/microphoneCheck";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
-import { preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
+import { createMicrophonePcmCapture, preferredRecordingMimeType, selectMicrophoneTestSample, trimRecordedTake } from "@/lib/setup/audioCapture";
+import { rememberMicrophoneCapture, type MicrophoneCaptureDiagnostic } from "@/lib/setup/microphoneDiagnostics";
 import { addSettledRead, emptyLevels, inputSettled, rememberRead, SETTLE_MAX_MS, settledVerdict, SIGNAL_RMS } from "@/lib/setup/inputSettle";
 import { visibleDeadline } from "@/lib/setup/windowVisibility";
 import { desktopBridge, type MicrophoneInputVolume } from "@/lib/runtime/desktopBridge";
@@ -35,6 +36,7 @@ export const useMicrophoneTest = () => {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [windowCovered, setWindowCovered] = useState(false);
   const [inUse, setInUse] = useState<{ label: string; fellBack: boolean } | null>(null);
+  const [captureDiagnostic, setCaptureDiagnostic] = useState<MicrophoneCaptureDiagnostic | null>(null);
   const generation = useRef(0);
   const mounted = useRef(true);
   const previewRef = useRef("");
@@ -43,7 +45,7 @@ export const useMicrophoneTest = () => {
   const retryNoDataRef = useRef<() => void>(() => undefined);
   const resources = useRef<{
     stream?: MediaStream; context?: AudioContext; recorder?: MediaRecorder;
-    meter?: ReturnType<typeof connectInputMeter>; onEnded?: () => void;
+    meter?: ReturnType<typeof connectInputMeter>; pcm?: ReturnType<typeof createMicrophonePcmCapture>; onEnded?: () => void;
     deadline?: number; interval?: number; onVisibility?: () => void;
     requestDeadline?: ReturnType<typeof visibleDeadline>;
   }>({});
@@ -59,7 +61,7 @@ export const useMicrophoneTest = () => {
     generation.current += 1;
     if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
     playbackTimer.current = null;
-    const { stream, context, recorder, meter, onEnded, deadline, interval, onVisibility, requestDeadline } = resources.current;
+    const { stream, context, recorder, meter, pcm, onEnded, deadline, interval, onVisibility, requestDeadline } = resources.current;
     resources.current = {};
     window.clearTimeout(deadline);
     window.clearInterval(interval);
@@ -71,6 +73,7 @@ export const useMicrophoneTest = () => {
       if (recorder.state !== "inactive") { try { recorder.stop(); } catch { /* Already stopped. */ } }
     }
     meter?.disconnect();
+    pcm?.disconnect();
     stream?.getTracks().forEach(track => track.stop());
     if (context && context.state !== "closed") {
       const closing = context.close().catch(() => undefined);
@@ -98,6 +101,7 @@ export const useMicrophoneTest = () => {
 
   const stop = useCallback(() => {
     release(); clearPreview();
+    setCaptureDiagnostic(null);
     setPhase("idle"); setLevel(0); setPeak(0);
     setStatus("unknown"); setPassed(false);
   }, [release, clearPreview, setStatus, setPassed]);
@@ -131,6 +135,7 @@ export const useMicrophoneTest = () => {
   const start = useCallback(async (retrying = false) => {
     const previousClosed = release(); clearPreview();
     const current = generation.current;
+    setCaptureDiagnostic(null);
     setLevel(0); setPeak(0); setRemaining(5); setPlaybackReady(false); setStatus("unknown"); setPassed(false);
     const finish = (result: MicrophoneStatus, lastLevel = 0, lastPeak = 0) => {
       if (current !== generation.current) return;
@@ -178,10 +183,15 @@ export const useMicrophoneTest = () => {
       const fellBack = Boolean(deviceId && actualDeviceId && actualDeviceId !== deviceId);
       if (fellBack) setDeviceId(actualDeviceId!);
       setInUse({ label: track.label || "", fellBack });
+      if (track.label && (deviceId || fellBack)) persistMicrophoneChoice({
+        deviceId: fellBack ? actualDeviceId! : deviceId, voiceProcessing, label: track.label,
+      });
       void refreshDevices();
       rememberInputSettings(stream);
       const meter = connectInputMeter(context, stream);
       resources.current.meter = meter;
+      const pcm = createMicrophonePcmCapture(context, stream);
+      resources.current.pcm = pcm;
       let levels = emptyLevels(); let maxPeak = 0; let maxLevel = 0; let recentRms: number[] = [];
       let settleStartedAt = 0; let captureStartedAt = 0; let captureDeadline = 0; let listenStartedAt = 0; let stopRequestedAt = 0;
       const mimeType = preferredRecordingMimeType();
@@ -210,6 +220,7 @@ export const useMicrophoneTest = () => {
         if (captureStartedAt || current !== generation.current || recorder.state !== "recording") return;
         captureStartedAt = context.currentTime || 0.000001;
         listenStartedAt = Date.now();
+        pcm?.begin();
         captureDeadline = listenStartedAt + 5_000;
         setRemaining(5);
         setPhase("listening");
@@ -230,22 +241,49 @@ export const useMicrophoneTest = () => {
         if (current !== generation.current) return;
         window.clearTimeout(resources.current.deadline);
         const result = !captureStartedAt || context.currentTime - captureStartedAt < 0.5 ? "error" : settledVerdict(levels);
-        if (!chunks.length) { retryNoData(maxLevel, maxPeak); return; }
         const blob = new File(chunks, "microphone-test.webm", { type: recorder.mimeType || mimeType || "audio/webm" });
+        const pcmSample = pcm?.finish();
+        const wallSeconds = listenStartedAt ? Math.max(0, ((stopRequestedAt || Date.now()) - listenStartedAt) / 1000) : 0;
+        const settings = track.getSettings?.();
+        let decodedSeconds: number | undefined;
+        let outcome: "encoded" | "pcm" | "short" | "error" = "error";
+        const diagnostic = () => {
+          const fact: MicrophoneCaptureDiagnostic = { decodedSeconds: decodedSeconds ?? null, pcmSeconds: pcmSample?.seconds ?? null, wallSeconds,
+            blobBytes: blob.size, mimeType: blob.type, chunkCount: chunks.length,
+            sampleRate: settings?.sampleRate, channelCount: settings?.channelCount, outcome };
+          rememberMicrophoneCapture(fact);
+          setCaptureDiagnostic(fact);
+        };
         // Play and judge only the settled five seconds, never the warm-up and gain
-        // ramp before them. A sample that cannot be cut is a failed test, as in the recorder.
-        let sample: File;
-        try {
-          const trimmed = await trimRecordedTake(blob, ((stopRequestedAt || Date.now()) - listenStartedAt) / 1000);
-          if (current !== generation.current) return;
-          if (trimmed.duration < 4.5) { finish("short", maxLevel, maxPeak); return; }
-          sample = trimmed.file;
-        } catch {
-          finish("error", maxLevel, maxPeak); return;
+        // ramp before them. Sample-counted PCM is the fallback when WebKit's
+        // encoded container is truncated or cannot be decoded for this input.
+        let encoded: { file: File; duration: number } | undefined;
+        if (chunks.length) {
+          try {
+            const trimmed = await trimRecordedTake(blob, wallSeconds);
+            if (current !== generation.current) return;
+            decodedSeconds = trimmed.decodedSeconds;
+            encoded = trimmed;
+          } catch { /* The independent PCM capture may still contain the full sample. */ }
         }
-        const url = URL.createObjectURL(sample);
+        if (current !== generation.current) return;
+        const selected = selectMicrophoneTestSample(encoded, pcmSample ?? undefined, wallSeconds);
+        if (!selected) {
+          outcome = wallSeconds < 4.5 || (pcmSample && pcmSample.seconds < 4.5) ||
+            (encoded && encoded.duration < 4.5) || (decodedSeconds !== undefined && decodedSeconds < 4.5)
+            ? "short" : "error";
+          diagnostic();
+          if (!chunks.length && !pcmSample?.seconds) { retryNoData(maxLevel, maxPeak); return; }
+          finish(outcome === "short" ? "short" : "error", maxLevel, maxPeak); return;
+        }
+        outcome = selected.source;
+        diagnostic();
+        const url = URL.createObjectURL(selected.file);
         previewRef.current = url; setPreview(url);
-        finish(result, maxLevel, maxPeak);
+        // Practice takes depend on MediaRecorder and the same decoder. A full
+        // live PCM sample is useful to listen to, but cannot prove that path
+        // works when the encoded test file could not be trimmed at all.
+        finish(selected.source === "pcm" && !encoded ? "error" : result, maxLevel, maxPeak);
       };
       const onEnded = () => finish("missing");
       resources.current.onEnded = onEnded;
@@ -286,7 +324,9 @@ export const useMicrophoneTest = () => {
   // The macOS level of the selected input. It is read here and written only by
   // the learner's own slider move; the app never changes it by itself.
   const bridge = useMemo(() => desktopBridge.readRuntime(), []);
-  const selectedLabel = deviceId ? devices.find(device => device.deviceId === deviceId)?.label || undefined : null;
+  const rememberedChoice = readMicrophoneChoice();
+  const selectedLabel = deviceId ? devices.find(device => device.deviceId === deviceId)?.label ||
+    (rememberedChoice?.deviceId === deviceId ? rememberedChoice.label : undefined) : null;
   // A level belongs to the input it was read for. After a new pick the slider
   // stays hidden until that input's own read arrives, so it can never move
   // one input while still showing another's level.
@@ -345,10 +385,16 @@ export const useMicrophoneTest = () => {
     setStatus("ready"); setPassed(true);
   };
   const reject = () => { setPassed(false); setStatus("distorted"); setListened(false); };
-  const selectDevice = (id: string) => { stop(); setInUse(null); setDeviceId(id); };
+  const selectDevice = (id: string) => {
+    stop(); setInUse(null);
+    persistMicrophoneChoice({ deviceId: id, voiceProcessing, label: devices.find(device => device.deviceId === id)?.label });
+    setDeviceId(id);
+  };
   const changeProcessing = (enabled: boolean) => { stop(); setVoiceProcessing(enabled); };
+  const enableProcessing = () => changeProcessing(true);
   return { status, passed, phase, windowCovered, level, peak, remaining, playbackReady, preview, listened, devices, deviceId, voiceProcessing,
-    inUse, inputVolume, changeInputVolume, openSoundSettings,
+    selectedLabel, captureDiagnostic,
+    inUse, inputVolume, changeInputVolume, enableProcessing, openSoundSettings,
     start: () => { void start(false); }, stop, confirm, reject, selectDevice, changeProcessing, markListened: () => setListened(true) };
 };
 
@@ -368,7 +414,11 @@ export const MicrophoneTestPanel = ({ test, translate }: {
     : test.preview || test.status !== "unknown" ? "microphone_test_again"
     : null;
   // One filled button at a time: confirming a sample outranks testing again, and a pass needs no action.
-  const startVariant = active || reviewable || test.passed ? "secondary" : "primary";
+  const processingRecovery = !active && !test.voiceProcessing && ["short", "error", "no_data"].includes(test.status) &&
+    (test.status !== "error" || Boolean(test.captureDiagnostic));
+  const captureDiagnostic = !active && ["short", "error", "no_data"].includes(test.status)
+    ? test.captureDiagnostic : null;
+  const startVariant = active || reviewable || test.passed || processingRecovery ? "secondary" : "primary";
   const help = test.phase === "requesting" && test.windowCovered ? translate("runtime_setup.microphone_window_covered")
     : test.phase === "requesting" ? translate("runtime_setup.microphone_permission_waiting_help")
     : !active && PERMISSION_STATUSES.has(test.status) ? translate("runtime_setup.microphone_permission_blocked_help")
@@ -379,6 +429,7 @@ export const MicrophoneTestPanel = ({ test, translate }: {
   // Too quiet says what to change: the level slider when this input has one, else Sound settings.
   const statusKey = test.phase === "requesting" && test.windowCovered ? "runtime_setup.microphone_test_covered"
     : active ? `runtime_setup.microphone_test_${test.phase}`
+    : processingRecovery ? "runtime_setup.microphone_test_recover_processing"
     : test.status === "quiet" && !test.inputVolume ? "runtime_setup.microphone_test_quiet_settings"
     : `runtime_setup.microphone_test_${test.status}`;
   const showSoundSettings = Boolean(test.openSoundSettings) && (!test.inputVolume || tooQuiet);
@@ -392,6 +443,8 @@ export const MicrophoneTestPanel = ({ test, translate }: {
         <Select label={translate("runtime_setup.microphone_device")} id="microphone-device" data-testid="microphone-device" value={test.deviceId} disabled={active}
           onChange={event => test.selectDevice(event.target.value)}>
           <option value="">{translate("runtime_setup.microphone_default_device")}</option>
+          {test.deviceId && !test.devices.some(device => device.deviceId === test.deviceId) ?
+            <option value={test.deviceId}>{test.selectedLabel || translate("runtime_setup.microphone_saved_device")}</option> : null}
           {test.devices.filter(device => device.deviceId).map((device, index) => (
             <option key={device.deviceId} value={device.deviceId}>{device.label || `${translate("runtime_setup.microphone_device")} ${index + 1}`}</option>
           ))}
@@ -426,7 +479,14 @@ export const MicrophoneTestPanel = ({ test, translate }: {
           </p>
           {test.phase === "listening" ? <p data-testid="microphone-test-countdown" role="timer">{translate("runtime_setup.microphone_test_countdown", { seconds: test.remaining })}</p> : null}
           {help ? <p className={panelStyles.help} data-testid="microphone-test-help">{help}</p> : null}
+          {captureDiagnostic ? <details data-testid="microphone-capture-details">
+            <summary>{translate("runtime_setup.microphone_capture_details")}</summary>
+            <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(captureDiagnostic, null, 2)}</pre>
+          </details> : null}
           <div className={panelStyles.actions}>
+            {processingRecovery ? <Button variant="primary" type="button" data-testid="microphone-enable-processing" onClick={test.enableProcessing}>
+              {translate("runtime_setup.microphone_enable_processing")}
+            </Button> : null}
             {reviewable ? <>
               <Button variant="primary" type="button" data-testid="microphone-test-confirm" disabled={!test.listened}
                 aria-describedby={awaitingPlayback ? "microphone-confirm-hint" : undefined} onClick={test.confirm}>

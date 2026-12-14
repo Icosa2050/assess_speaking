@@ -1,11 +1,13 @@
 import "@testing-library/jest-dom/vitest";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import controlStyles from "@/components/ui/controls.module.css";
-import { createAppStore } from "@/lib/state/appStore";
+import { AppStoreProvider, createAppStore } from "@/lib/state/appStore";
 import { MicrophoneTestPanel, useMicrophoneTest } from "./MicrophoneTestPanel";
 import * as capture from "@/lib/setup/audioCapture";
+import { persistMicrophoneChoice } from "@/lib/setup/microphoneCheck";
+import { clearMicrophoneCaptures, readMicrophoneCaptures } from "@/lib/setup/microphoneDiagnostics";
 
 const getUserMedia = vi.fn();
 const track = { label: "Test Mic", stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), getSettings: () => ({ deviceId: "tested-mic" }) };
@@ -36,6 +38,7 @@ const confirm = () => {
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); amplitude = 0; encoderStalled = false; firstChunkDelay = 100;
   firstChunkDelays = []; recorderStarts = 0; emptyAttempts = new Set(); resumeGate = undefined;
+  clearMicrophoneCaptures();
   close.mockReset().mockResolvedValue(undefined);
   vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(5);
   // jsdom cannot decode audio: the cut sample keeps the recorded file and the mocked length.
@@ -313,8 +316,20 @@ it("does not misreport a stalled audio engine as silence", async () => {
 });
 it("bounds an encoder that never returns a final sample", async () => {
   encoderStalled = true; amplitude = 0.04;
-  const { store } = renderWithProviders(<Test />); click(); await tick(7100 + SETTLE);
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } }); click(); await tick(7100);
   expect(store.getState().microphoneStatus).toBe("error"); expect(track.stop).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_error");
+  expect(screen.queryByTestId("microphone-enable-processing")).not.toBeInTheDocument();
+});
+
+it("keeps a generic microphone opening error on the ordinary retry path", async () => {
+  getUserMedia.mockRejectedValueOnce(new DOMException("test", "AbortError"));
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(0);
+  expect(store.getState().microphoneStatus).toBe("error");
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_error");
+  expect(screen.queryByTestId("microphone-enable-processing")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("microphone-capture-details")).not.toBeInTheDocument();
 });
 
 it.each([["NotAllowedError", "denied"], ["NotFoundError", "missing"], ["NotReadableError", "busy"]])(
@@ -499,6 +514,112 @@ it("fails the test instead of playing the warm-up when the sample cannot be cut"
   expect(store.getState()).toMatchObject({ microphoneStatus: "error", microphoneSetupPassed: false });
   expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
   expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
+it("keeps a full PCM preview but blocks readiness when WebKit cannot decode the recorder file", async () => {
+  amplitude = 0.04;
+  const pcm = new File(["full PCM sample"], "microphone-test.wav", { type: "audio/wav" });
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: pcm, seconds: 5 }), disconnect: vi.fn(),
+  });
+  vi.mocked(capture.trimRecordedTake).mockRejectedValueOnce(new Error("decode failed"));
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState()).toMatchObject({ microphoneStatus: "error", microphoneSetupPassed: false });
+  expect(URL.createObjectURL).toHaveBeenCalledWith(pcm);
+  expect(screen.getByTestId("microphone-test-playback")).toBeInTheDocument();
+  expect(screen.queryByTestId("microphone-test-confirm")).not.toBeInTheDocument();
+  expect(screen.getByTestId("microphone-enable-processing")).toBeInTheDocument();
+  expect(readMicrophoneCaptures().at(-1)).toMatchObject({ outcome: "pcm", pcmSeconds: 5, wallSeconds: 5,
+    blobBytes: expect.any(Number), mimeType: "audio/webm", chunkCount: 2 });
+});
+
+it("blocks readiness with no MediaRecorder chunks even when the PCM preview is complete", async () => {
+  amplitude = 0.04; emptyAttempts.add(0);
+  const pcm = new File(["full PCM sample"], "microphone-test.wav", { type: "audio/wav" });
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: pcm, seconds: 5 }), disconnect: vi.fn(),
+  });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState()).toMatchObject({ microphoneStatus: "error", microphoneSetupPassed: false });
+  expect(URL.createObjectURL).toHaveBeenCalledWith(pcm);
+  expect(screen.queryByTestId("microphone-test-confirm")).not.toBeInTheDocument();
+  expect(readMicrophoneCaptures().at(-1)).toMatchObject({ outcome: "pcm", chunkCount: 0 });
+});
+
+it("allows a full PCM sample when the encoded test file decoded but was short", async () => {
+  amplitude = 0.04;
+  const pcm = new File(["full PCM sample"], "microphone-test.wav", { type: "audio/wav" });
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: pcm, seconds: 5 }), disconnect: vi.fn(),
+  });
+  vi.mocked(capture.trimRecordedTake).mockResolvedValueOnce({ file: new File(["short"], "short.wav"), duration: 3, hasSignal: true });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState().microphoneStatus).toBe("needs_review");
+  expect(URL.createObjectURL).toHaveBeenCalledWith(pcm);
+});
+
+it("does not publish a PCM fallback after a canceled decode fails", async () => {
+  amplitude = 0.04;
+  let rejectDecode!: (error: Error) => void;
+  vi.mocked(capture.trimRecordedTake).mockImplementationOnce(() => new Promise((_, reject) => { rejectDecode = reject; }));
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: new File(["full"], "sample.wav"), seconds: 5 }), disconnect: vi.fn(),
+  });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(capture.trimRecordedTake).toHaveBeenCalledOnce();
+  click();
+  await act(async () => { rejectDecode(new Error("decode failed")); await Promise.resolve(); });
+  expect(store.getState().microphoneStatus).toBe("unknown");
+  expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
+it("keeps a fully decoded sample when WebKit's separate PCM tap misses callbacks", async () => {
+  amplitude = 0.04;
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: new File(["short"], "short.wav"), seconds: 4.01 }), disconnect: vi.fn(),
+  });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState().microphoneStatus).toBe("needs_review");
+  expect(readMicrophoneCaptures().at(-1)).toMatchObject({ outcome: "encoded", pcmSeconds: 4.01, wallSeconds: 5 });
+  expect(screen.getByTestId("microphone-test-playback")).toBeInTheDocument();
+});
+
+it("rejects a short live PCM capture when the recorder cannot be decoded", async () => {
+  amplitude = 0.04;
+  vi.mocked(capture.trimRecordedTake).mockRejectedValueOnce(new Error("decode failed"));
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: new File(["short"], "short.wav"), seconds: 3 }), disconnect: vi.fn(),
+  });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState().microphoneStatus).toBe("short");
+  expect(screen.getByTestId("microphone-test-status")).toHaveTextContent("runtime_setup.microphone_test_recover_processing");
+  expect(screen.getByTestId("microphone-capture-details")).toHaveTextContent('"pcmSeconds": 3');
+  expect(screen.getByTestId("microphone-enable-processing")).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("microphone-enable-processing"));
+  expect(store.getState().microphoneVoiceProcessing).toBe(true);
+  expect(screen.queryByTestId("microphone-capture-details")).not.toBeInTheDocument();
+});
+
+it("shows the saved microphone and its level before the first test when WebKit hides device IDs", async () => {
+  persistMicrophoneChoice({ deviceId: "tested-mic", voiceProcessing: false, label: "Studio Display XDR Microphone" });
+  const read = vi.fn(async () => ({ volume: 0.7, device: "Studio Display XDR Microphone" }));
+  desktop({ microphoneInputVolume: read });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+    getUserMedia, enumerateDevices: vi.fn(async () => [{ kind: "audioinput", deviceId: "", label: "" }]),
+  } });
+  render(<AppStoreProvider store={createAppStore({ microphoneDeviceId: "tested-mic", microphoneVoiceProcessing: false })}><Test /></AppStoreProvider>);
+  await tick(0);
+  expect((screen.getByTestId("microphone-device") as HTMLSelectElement).value).toBe("tested-mic");
+  expect(screen.getByTestId("microphone-device")).toHaveTextContent("Studio Display XDR Microphone");
+  expect(read).toHaveBeenCalledWith("Studio Display XDR Microphone");
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("70");
 });
 
 it("starts the sample at once without voice processing, which has no gain ramp", async () => {

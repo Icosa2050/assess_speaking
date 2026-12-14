@@ -105,6 +105,13 @@ describe("remembered microphone check", () => {
 });
 
 describe("remembered microphone choice", () => {
+  it("keeps the selected device label when processing changes before a test", async () => {
+    persistMicrophoneChoice({ deviceId: "usb-mic", voiceProcessing: true, label: "Studio Display XDR Microphone" });
+    await launch();
+    act(() => api.getState().setMicrophoneVoiceProcessing(false));
+    expect(readMicrophoneChoice()).toEqual({ deviceId: "usb-mic", voiceProcessing: false, label: "Studio Display XDR Microphone" });
+  });
+
   it("keeps the learner's pick across a relaunch before any test passes", async () => {
     const first = await launch();
     act(() => { api.getState().setMicrophoneDeviceId("usb-mic"); api.getState().setMicrophoneVoiceProcessing(false); });

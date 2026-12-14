@@ -26,3 +26,18 @@ def test_all_default_diagnostics_and_nested_text_are_redacted_and_media_is_opt_i
         assert 'learner-private' not in str(archive.namelist())
         audio=next(name for name in archive.namelist() if name.startswith('recordings/'))
         assert archive.read(audio)==b'fixture-only'
+
+
+def test_microphone_capture_diagnostics_keep_only_bounded_non_identifying_facts(tmp_path):
+    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path/'cache', port=8765)
+    capture = {'decodedSeconds': None, 'pcmSeconds': 5.0, 'wallSeconds': 5.0,
+               'blobBytes': 12345, 'mimeType': 'audio/mp4;codecs="mp4a.40.2"', 'chunkCount': 6,
+               'sampleRate': 48000, 'channelCount': 2, 'outcome': 'pcm',
+               'deviceId': 'private-device', 'label': 'private-owner-mic', 'audio': 'private-audio'}
+    oversized = {**capture, 'wallSeconds': 10**400, 'blobBytes': 10**400, 'sampleRate': 10**400}
+    created = create_support_bundle(config, SupportBundleCreateRequest(client_snapshot={'microphone_captures': [capture, oversized]}))
+    with zipfile.ZipFile(config.app_data.temp_dir/'support-bundles'/f'{created.bundle_id}.zip') as archive:
+        snapshot = json.loads(archive.read('client/client_snapshot.json'))
+    safe = {key: value for key, value in capture.items() if key not in ('deviceId', 'label', 'audio')}
+    assert snapshot['microphone_captures'] == [safe, {key: value for key, value in safe.items()
+                                                    if key not in ('wallSeconds', 'blobBytes', 'sampleRate')}]
