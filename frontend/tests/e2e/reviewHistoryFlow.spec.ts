@@ -254,6 +254,9 @@ const installDeterministicBackend = async (page: Page) => {
       payload: reportPayload(attempt, previousSessionId),
     });
   });
+  await page.route("**/v1/history/*/audio", (route) => route.fulfill({
+    contentType: "audio/wav", body: testWav(90),
+  }));
 };
 
 const installReadyEmptyBackend = async (page: Page) => {

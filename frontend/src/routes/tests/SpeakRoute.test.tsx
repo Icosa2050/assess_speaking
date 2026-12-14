@@ -14,12 +14,21 @@ import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 import { cloudConsentKey } from "@/lib/setup/sharing";
+import { trimRecordedTake } from "@/lib/setup/audioCapture";
 
 vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/setup/audioCapture")>();
-  return { ...original, capturedAudioSeconds: async (file: Blob, fallback?: boolean) =>
+  const capturedAudioSeconds = async (file: Blob, fallback?: boolean) =>
     file instanceof File && ["attempt.wav", "retry.wav", "saved.wav"].includes(file.name)
-      ? 40 : original.capturedAudioSeconds(file, fallback) };
+      ? 40 : original.capturedAudioSeconds(file, fallback);
+  return { ...original, capturedAudioSeconds,
+    // The route tests use placeholder encoder bytes. Real trimming is tested
+    // against decoded samples and through the WebKit recording journey.
+    trimRecordedTake: vi.fn(async (file: File, postCueSeconds: number) => ({
+      file: new File([file], file.name.replace(/\.[^.]+$/, "") + ".wav", { type: "audio/wav", lastModified: file.lastModified }),
+      duration: (await capturedAudioSeconds(file)) ?? Math.max(0.01, postCueSeconds - 1),
+      hasSignal: true,
+    })) };
 });
 
 vi.mock("@/lib/api/client", () => ({
@@ -82,6 +91,7 @@ class FakeMediaRecorder {
   onerror: ((event: { error?: Error }) => void) | null = null;
   onstop: (() => void) | null = null;
   state: "inactive" | "recording" = "inactive";
+  private frameTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     readonly stream: MediaStream,
@@ -93,10 +103,16 @@ class FakeMediaRecorder {
 
   start() {
     this.state = "recording";
+    this.ondataavailable?.({ data: new Blob(["first browser frame"], { type: this.mimeType }) });
+    this.frameTimer = setInterval(() => {
+      if (this.state === "recording") this.ondataavailable?.({ data: new Blob(["browser frame"], { type: this.mimeType }) });
+    }, 1_000);
   }
 
   stop() {
     this.state = "inactive";
+    if (this.frameTimer) clearInterval(this.frameTimer);
+    this.frameTimer = null;
     this.ondataavailable?.({
       data: new Blob(["browser audio"], { type: this.mimeType }),
     });
@@ -106,6 +122,9 @@ class FakeMediaRecorder {
 
 const validDraftState = {
   microphoneSetupPassed: true,
+  // Most route cases exercise attachment and submission, not VPIO startup.
+  // Keep the longer voice-processing warm-up in dedicated recorder tests.
+  microphoneVoiceProcessing: false,
   draft: {
     speakerId: "bern",
     learningLanguage: "en",
@@ -138,6 +157,11 @@ const acceptDraftConfirmation = async () => {
 
 const cancelDraftConfirmation = async () => {
   fireEvent.click(await screen.findByTestId("local-confirm-cancel"));
+};
+
+const stopRecordedTake = async () => {
+  await waitFor(() => expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-recording", "true"), { timeout: 6_000 });
+  fireEvent.click(screen.getByTestId("speak.record_stop"));
 };
 
 describe("Speak route", () => {
@@ -459,7 +483,7 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByTestId("speak.record_start"));
     await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
-    fireEvent.click(await screen.findByTestId("speak.record_stop"));
+    await stopRecordedTake();
     await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
     const [createdSetup, recordedFile] = adapter.saveTake.mock.calls[0];
@@ -474,7 +498,7 @@ describe("Speak route", () => {
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 32 }); });
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.record_start"));
-    fireEvent.click(await screen.findByTestId("speak.record_stop"));
+    await stopRecordedTake();
     const retry = await screen.findByRole("button", { name: "Try saving this recording again" });
     expect(screen.getByTestId("speak.recording_status")).not.toHaveTextContent("Saved on this Mac");
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
@@ -494,7 +518,7 @@ describe("Speak route", () => {
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 1 }); });
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.record_start"));
-    fireEvent.click(await screen.findByTestId("speak.record_stop"));
+    await stopRecordedTake();
     await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
     expect(adapter.saveTake).not.toHaveBeenCalled();
     expect(screen.getByTestId("speak.recording_status")).not.toHaveTextContent("Saved on this Mac");
@@ -590,7 +614,7 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
     await waitFor(() => expect(goalField).toBeDisabled());
     expect(clearGoal).toBeDisabled();
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
+    await stopRecordedTake();
     await waitFor(() => expect(goalField).toBeEnabled());
     expect(clearGoal).toBeEnabled();
   });
@@ -1226,6 +1250,8 @@ describe("Speak route", () => {
   it("continues assessment when pre-submit local save fails", async () => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValueOnce(new Error("disk unavailable"));
+    let finishAssessment!: (status: Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>) => void;
+    mockedGetAssessmentStatus.mockImplementationOnce(() => new Promise(resolve => { finishAssessment = resolve; }));
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
@@ -1236,6 +1262,19 @@ describe("Speak route", () => {
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
     expect(apiClient.getUploadByRequest).not.toHaveBeenCalled();
+    expect(adapter.saveTake).toHaveBeenCalledOnce();
+    const player = document.querySelector("audio[src]") as HTMLAudioElement;
+    fireEvent.play(player);
+    await waitFor(() => expect(typeof finishAssessment).toBe("function"));
+    await act(async () => finishAssessment({ assessment_id: "asmt-1", status: "completed", phase: "finalizing_report",
+      progress: 1, error: null, report_path: "/tmp/report.json", payload: { metrics: { duration_sec: 40 },
+        report: { session_id: "report-1", scores: { final: 3.5, band: 4, mode: "hybrid" },
+          checks: { language_pass: true, topic_pass: true, content_validity_pass: true, duration_pass: true, min_words_pass: true },
+          transcript: { text: "A recorded answer." }, coaching: { coach_summary: "Clear structure." } } },
+      summary: { score_overall: 3.5, band: "4", next_focus: "Clear structure." } }));
+    expect(await screen.findByTestId("speak.view_result")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Keep this selected file as the local take" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
     expect(adapter.saveTake).toHaveBeenCalledOnce();
   });
 
@@ -1561,16 +1600,17 @@ describe("Speak route", () => {
     expect(screen.getByRole("dialog")).not.toHaveTextContent("La valutazione può continuare");
   });
 
-  it("submits a WebKit MP4 recording when local recovery fails", async () => {
+  it("submits a trimmed WebKit MP4 recording when local recovery fails", async () => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValue(new DraftStoreError("format", "raw recording MIME error"));
     FakeMediaRecorder.isTypeSupported.mockImplementation(type => type === "audio/mp4");
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "it", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.record_start"));
-    fireEvent.click(await screen.findByTestId("speak.record_stop"));
+    await stopRecordedTake();
     await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toBeVisible());
     expect(FakeMediaRecorder.instances[0].mimeType).toBe("audio/mp4");
+    expect(vi.mocked(trimRecordedTake)).toHaveBeenCalledWith(expect.objectContaining({ type: "audio/mp4" }), expect.any(Number));
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
@@ -1582,16 +1622,17 @@ describe("Speak route", () => {
     ["video/webm", "audio/webm"],
     ['audio/mp4;codecs="mp4a.40.2"', "audio/mp4"],
     ["", "audio/mp4"],
-  ])("canonicalizes WebKit recorder MIME %s before saving and assessing", async (reported, canonical) => {
+  ])("canonicalizes WebKit recorder MIME %s before trimming and assessing", async (reported, canonical) => {
     const adapter = draftAdapterFixture();
     FakeMediaRecorder.isTypeSupported.mockImplementation(type => type === "audio/mp4");
     FakeMediaRecorder.reportedMimeType = reported;
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.record_start"));
-    fireEvent.click(await screen.findByTestId("speak.record_stop"));
+    await stopRecordedTake();
     await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
-    expect(vi.mocked(adapter.saveTake).mock.calls[0][1].type).toBe(canonical);
+    expect(vi.mocked(trimRecordedTake)).toHaveBeenCalledWith(expect.objectContaining({ type: canonical }), expect.any(Number));
+    expect(vi.mocked(adapter.saveTake).mock.calls[0][1].type).toBe("audio/wav");
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
   });
@@ -1947,9 +1988,10 @@ describe("Speak route", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
 
-    const visualizer = await screen.findByRole("img", { name: "Recording... 0 s" });
+    const visualizer = screen.getByTestId("speak.recording_visualizer");
+    await waitFor(() => expect(visualizer).toHaveAttribute("data-recording-state", "recording"), { timeout: 6_000 });
+    expect(visualizer).toHaveAccessibleName("Speak now — recording has started.");
     const stopButton = screen.getByRole("button", { name: "Stop recording" });
-    expect(visualizer).toHaveAttribute("data-recording-state", "recording");
     expect(stopButton).toHaveAttribute("data-semantic-id", "speak.record_stop");
     expectDecorativeIcon(stopButton);
     expect(stopButton).toBeVisible();
@@ -2102,7 +2144,8 @@ describe("Speak route", () => {
     });
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
+    await stopRecordedTake();
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds before requesting a review."));
 
     const statusPanel = await screen.findByTestId("speak.status_panel");
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
@@ -2132,9 +2175,9 @@ describe("Speak route", () => {
     rerender(<AppFrame />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
+    await stopRecordedTake();
 
-    expect(await screen.findByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds");
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
   });
 
@@ -2142,16 +2185,17 @@ describe("Speak route", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
+    await stopRecordedTake();
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
     expect(window.localStorage.getItem("assess-speaking.first-take-recorded")).toBeNull();
 
     fireEvent.click(await screen.findByRole("button", { name: "Remove recording" }));
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Stop recording" }));
-    expect(await screen.findByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds");
+    await stopRecordedTake();
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
     expect(screen.queryByTestId("speak.first_take_milestone")).not.toBeInTheDocument();
-  });
+  }, 15_000);
 
   it("removes an uploaded recording and returns to the idle state", async () => {
     renderWithProviders(<AppFrame />, {
@@ -2227,37 +2271,42 @@ describe("Speak route", () => {
     expect(mockedUploadAudio).not.toHaveBeenCalled();
   });
 
-  it.each([29, 30, 31])("requires the encoder margin when recorded audio cannot be decoded (recorded: %s)", async (duration) => {
-    const clock = vi.spyOn(Date, "now").mockReturnValue(100_000);
-    try {
-      const {store} = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
-      fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
-      await screen.findByRole("button", { name: "Stop recording" });
-      clock.mockReturnValue(100_000 + duration * 1000);
-      fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-      await waitFor(() => expect(store.getState().recording.status).toBe(duration < 31 ? "idle" : "ready"));
-      const submit = screen.getByTestId("speak.submit");
-      if (duration < 31) expect(submit).toBeDisabled();
-      else await waitFor(() => expect(submit).toBeEnabled());
-      expect(mockedCreateAssessment).not.toHaveBeenCalled();
-    } finally {
-      clock.mockRestore();
+  it.each([29, 30, 31])("uses the trimmed duration to block a short recorded take (wall estimate: %s)", async (duration) => {
+    vi.mocked(trimRecordedTake).mockResolvedValueOnce({
+      file: new File(["answer"], "answer.wav", { type: "audio/wav" }),
+      duration: duration - 1,
+      hasSignal: true,
+    });
+    const {store} = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
+    await screen.findByRole("button", { name: "Stop recording" });
+    await stopRecordedTake();
+    if (duration < 31) {
+      await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds"));
+    } else {
+      await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     }
+    await waitFor(() => expect(store.getState().recording.status).toBe(duration < 31 ? "idle" : "ready"));
+    const submit = screen.getByTestId("speak.submit");
+    if (duration < 31) expect(submit).toBeDisabled();
+    else await waitFor(() => expect(submit).toBeEnabled());
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
   });
 
   it("keeps short browser audio for playback while blocking assessment", async () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
-      appState: validDraftState,
+      appState: { ...validDraftState, microphoneVoiceProcessing: true },
     });
 
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
 
-    expect(getUserMedia).toHaveBeenCalledWith({ audio: { autoGainControl: false, echoCancellation: true, noiseSuppression: true } });
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledWith({ audio: { autoGainControl: false, echoCancellation: true, noiseSuppression: true } }));
     expect(await screen.findByRole("button", { name: "Stop recording" })).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    await stopRecordedTake();
+    await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Record at least 30 seconds before requesting a review."));
 
     expect(stopTrack).toHaveBeenCalled();
     expect(FakeMediaRecorder.instances[0]?.mimeType).toBe("audio/webm;codecs=opus");
@@ -2294,11 +2343,8 @@ describe("Speak route", () => {
         await vi.advanceTimersByTimeAsync(8_000);
       });
 
-      expect(
-        screen.getByText(
-          "Microphone access is still pending. Check the permission prompt in your browser or upload an audio file.",
-        ),
-      ).toBeVisible();
+      expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("The microphone did not respond in time.");
+      expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("turn off Voice processing");
 
       fireEvent.click(screen.getByRole("button", { name: "Upload" }));
 
@@ -2465,6 +2511,7 @@ describe("Speak route", () => {
   });
 
   it("shows explicit failure handling and automatically hands completed work to Review", async () => {
+    let finishAssessment!: (status: Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>) => void;
     mockedCreateAssessment
       .mockResolvedValueOnce({
         assessment_id: "asmt-1",
@@ -2488,7 +2535,8 @@ describe("Speak route", () => {
         payload: null,
         summary: null,
       })
-      .mockResolvedValueOnce({
+      .mockImplementationOnce(() => new Promise(resolve => { finishAssessment = resolve; }));
+    const completedStatus = {
         assessment_id: "asmt-2",
         status: "completed",
         phase: "finalizing_report",
@@ -2514,12 +2562,13 @@ describe("Speak route", () => {
           band: "4",
           next_focus: "Focus on connectors.",
         },
-      });
+      } as Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>;
 
-    const { rerender } = renderWithProviders(<AppFrame />, {
+    const { rerender, store } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
-      appState: validDraftState,
+      appState: { ...validDraftState, draft: { ...validDraftState.draft,
+        retryOfSessionId: "first", coachingGoal: "Keep the ending clear", retryGoalEligible: true } },
     });
 
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
@@ -2544,6 +2593,33 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     rerender(<AppFrame />);
+
+    const player = document.querySelector("audio[src]") as HTMLAudioElement;
+    fireEvent.play(player);
+    await waitFor(() => expect(typeof finishAssessment).toBe("function"), { timeout: 5_000 });
+    const pendingKeys = () => Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
+      .filter(key => key.startsWith("vostavo.pending-submission.v1."));
+    expect(pendingKeys()).toHaveLength(1);
+    await act(async () => finishAssessment(completedStatus));
+    expect(await screen.findByText("Your result is ready")).toBeVisible();
+    expect(screen.getByTestId("speak.view_result")).toHaveTextContent("View result");
+    expect(screen.queryByTestId("review-summary")).not.toBeInTheDocument();
+    expect(player).toHaveAttribute("controls");
+    expect(screen.getByTestId("speak.input_mode_record")).toBeDisabled();
+    expect(screen.getByTestId("speak.input_mode_upload")).toBeDisabled();
+    expect(screen.getByTestId("speak.upload_input")).toBeDisabled();
+    expect(screen.getByTestId("speak.remove_recording")).toBeDisabled();
+    expect(screen.getByTestId("speak.submit")).toBeDisabled();
+    const brief = screen.getByTestId("speak-retry-brief");
+    expect(screen.getByTestId("speak-retry-goal")).toBeDisabled();
+    expect(within(brief).getByRole("button", { name: "Clear goal" })).toBeDisabled();
+    fireEvent.change(screen.getByTestId("speak-retry-goal"), { target: { value: "Overwrite goal" } });
+    fireEvent.click(within(brief).getByRole("button", { name: "Clear goal" }));
+    expect(store.getState().draft.coachingGoal).toBe("Keep the ending clear");
+    expect(pendingKeys()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(mockedCreateAssessment).toHaveBeenCalledTimes(2);
+    fireEvent.ended(player);
 
     expect(await screen.findByTestId("review-summary")).toBeVisible();
     expect(screen.getByTestId("review-estimate-text")).toHaveTextContent("3.5/5");
