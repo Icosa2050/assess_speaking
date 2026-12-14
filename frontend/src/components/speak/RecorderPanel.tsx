@@ -5,6 +5,7 @@ import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } f
 import { preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
 import { normalizeTakeMime } from "@/lib/state/draftStore";
 import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
+import { visibleDeadline } from "@/lib/setup/windowVisibility";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -194,6 +195,7 @@ export const RecorderPanel = ({
   const [levels, setLevels] = useState(idleLevels);
   const [signalWarning, setSignalWarning] = useState("");
   const [playbackReady, setPlaybackReady] = useState(true);
+  const [windowCovered, setWindowCovered] = useState(false);
   const playbackTimer = useRef<number | null>(null);
   const playbackGeneration = useRef(0);
   const playbackNotBefore = useRef(0);
@@ -216,6 +218,7 @@ export const RecorderPanel = ({
   const recordingMimeTypeRef = useRef("audio/webm");
   const recorderRef = useRef<MediaRecorder | null>(null);
   const requestIdRef = useRef(0);
+  const requestDeadlineRef = useRef<ReturnType<typeof visibleDeadline> | null>(null);
   const startAttemptRef = useRef(0);
   const inputModeRef = useRef(inputMode);
   const takeChangesDisabledRef = useRef(takeChangesDisabled);
@@ -283,6 +286,8 @@ export const RecorderPanel = ({
   }, []);
 
   const cleanupRecorder = useCallback(() => {
+    requestDeadlineRef.current?.dispose();
+    requestDeadlineRef.current = null;
     clearCaptureWatchdogs();
     detachTrackEnd.current?.();
     detachTrackEnd.current = null;
@@ -607,7 +612,6 @@ export const RecorderPanel = ({
     setElapsedSeconds(0);
     chunksRef.current = [];
     setLevels(idleLevels); signal.current = null;
-    let requestTimeoutId: number | null = null;
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     if (!attemptIsCurrent()) { cancelStart(); return; }
@@ -629,6 +633,8 @@ export const RecorderPanel = ({
         if (closeTimeoutId !== null) window.clearTimeout(closeTimeoutId);
       }
       if (requestIdRef.current !== requestId) return;
+      const requestDeadline = visibleDeadline(MEDIA_PERMISSION_TIMEOUT_MS, setWindowCovered);
+      requestDeadlineRef.current = requestDeadline;
       const streamPromise = navigator.mediaDevices.getUserMedia(microphoneConstraints(microphoneDeviceId, microphoneVoiceProcessing));
       streamPromise.then(
         (stream) => {
@@ -636,19 +642,10 @@ export const RecorderPanel = ({
         },
         () => undefined,
       );
-      const stream = await Promise.race([
-        streamPromise,
-        new Promise<never>((_, reject) => {
-          requestTimeoutId = window.setTimeout(() => {
-            const error = new Error("Microphone permission did not resolve.");
-            error.name = "TimeoutError";
-            reject(error);
-          }, MEDIA_PERMISSION_TIMEOUT_MS);
-        }),
-      ]);
-      if (requestTimeoutId !== null) {
-        window.clearTimeout(requestTimeoutId);
-      }
+      const stream = await Promise.race([streamPromise, requestDeadline.timeout]);
+      requestDeadline.dispose();
+      requestDeadlineRef.current = null;
+      setWindowCovered(false);
       if (requestIdRef.current !== requestId) {
         stream.getTracks().forEach((track) => track.stop());
         return;
@@ -846,9 +843,8 @@ export const RecorderPanel = ({
         }, CAPTURE_READY_TIMEOUT_MS - fallbackWarmupMs);
       }, fallbackWarmupMs);
     } catch (error) {
-      if (requestTimeoutId !== null) {
-        window.clearTimeout(requestTimeoutId);
-      }
+      requestDeadlineRef.current?.dispose();
+      requestDeadlineRef.current = null;
       if (requestIdRef.current !== requestId) {
         return;
       }
@@ -878,7 +874,7 @@ export const RecorderPanel = ({
       : recorderPhase === "finalizing"
       ? translate("speak.recording_checking")
       : recorderPhase === "requesting"
-      ? translate("speak.recording_requesting")
+      ? translate(windowCovered ? "speak.recording_window_covered" : "speak.recording_requesting")
       : recorderPhase === "warming"
       ? translate("speak.recording_warming")
       : recorderPhase === "recording"
