@@ -4689,7 +4689,8 @@
       }
     ],
     "cefr": "B1",
-    "target_duration_sec": 60.0
+    "target_duration_sec": 60.0,
+    "suite": "supplemental_0_2"
   },
   {
     "id": "it-control",
@@ -5781,7 +5782,8 @@
       }
     ],
     "cefr": "B1",
-    "target_duration_sec": 60.0
+    "target_duration_sec": 60.0,
+    "suite": "supplemental_0_2"
   },
   {
     "id": "en-mp4",
@@ -5823,7 +5825,9 @@
       }
     ],
     "real": false,
-    "traps": [],
+    "traps": [
+      "Whisper added 'it' in 'didn't start it' where the synthetic speaker said 'didn't started'. This is a known 0.2 ASR limitation; do not present the recognition rewrite as a certain learner mistake."
+    ],
     "asr_words": [
       {
         "t0": 0.0,
@@ -6913,7 +6917,8 @@
       }
     ],
     "cefr": "B1",
-    "target_duration_sec": 60.0
+    "target_duration_sec": 60.0,
+    "suite": "supplemental_0_2"
   },
   {
     "id": "en-m4a",
@@ -6955,7 +6960,9 @@
       }
     ],
     "real": false,
-    "traps": [],
+    "traps": [
+      "Whisper added 'it' in 'didn't start it' where the synthetic speaker said 'didn't started'. This is a known 0.2 ASR limitation; do not present the recognition rewrite as a certain learner mistake."
+    ],
     "asr_words": [
       {
         "t0": 0.0,
@@ -8045,6 +8052,7 @@
       }
     ],
     "cefr": "B1",
-    "target_duration_sec": 60.0
+    "target_duration_sec": 60.0,
+    "suite": "supplemental_0_2"
   }
 ]

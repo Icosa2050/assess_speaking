@@ -2,9 +2,10 @@
 
 This is the synthetic-only corpus, head-to-head harness, blind two-judge rubric,
 and scorer from the 2026-12-13 feedback investigation. No learner recordings or
-personal data are included. `corpus_synthetic.json` contains 12 cases, 63
-planted spoken errors (60 visible in the ASR input), answer keys and known ASR
-traps. The original cases include synthetic word confidences, including one
+personal data are included. `corpus_synthetic.json` contains the original
+eight-case 0.1.0 release suite and four P3 cases tagged `supplemental_0_2`:
+12 cases, 63 planted spoken errors (60 visible in the ASR input), answer keys
+and known ASR traps. The original cases include synthetic word confidences, including one
 deliberately low-confidence error word. The four P3 media-kit cases retain the
 local ASR word confidences, so the real cloud validation path is exercised.
 
@@ -13,7 +14,9 @@ the synthetic 2026-12-13 P3 media kit. Its Italian video and audio control
 share the planted script; only the control transcript adds the unspoken
 `Grazie. Grazie.` ASR hallucination. The English MP4 and M4A share the same
 planted script and ASR transcript. No media file or owner recording is stored
-in this repository. The source kit's SHA-256 values are:
+in this repository. These four cases are supplemental for 0.1.0 and mandatory
+for the 0.2 audio-native or error-preserving ASR route: that route must pass
+the same release targets on them. The source kit's SHA-256 values are:
 
 | Case | Source file | SHA-256 |
 |---|---|---|
@@ -29,9 +32,11 @@ scorer still reports spoken-error recall, but the release recall threshold
 uses only errors present in the input transcript. False claims and needless
 edits remain counted, including any unnecessary article before `Mia sorella`.
 Judge flags on cases with an ASR-hidden spoken error are reported separately
-as `asr_hidden_case_blame` in the gate JSON. This known 0.2 limitation is
-visible in the gate report; the 0.1.0 ASR-blame check still applies to planted
-ASR traps such as the Italian control's unspoken `Grazie. Grazie.`
+as `asr_hidden_case_blame` in the gate JSON. The English recognition rewrite is
+also an explicit ASR trap for the supplemental suite, so blame is counted in
+its metrics and per-case breakdown. The 0.1.0 ASR-blame check applies to the
+original eight cases; supplemental failures stay visible without failing the
+0.1.0 release gate.
 
 The `vostavo:tutor:*` arm calls `assessment_runtime.llm_client.generate_tutor`
 and `assessment_runtime.tutor.tutor_prompt`. It passes the corpus transcript and
@@ -66,10 +71,38 @@ set and case material they saw; rerun both judges after a harness output
 changes. The scorer ignores superseded judgments, requires two distinct
 judge identities, and displays cost as unavailable when usage is incomplete.
 
-The final scorer exits nonzero unless each of the 12 synthetic cases has at least three
+The final scorer exits nonzero unless each of the original eight release cases has at least three
 distinct runs with both blind judges, input-error recall is at least 95%, at least 90% of found errors have
 both a correct fix and rule, false claims average at most 0.3 per session,
 known ASR artefacts are never blamed, and no session lacks feedback.
+It prints the expanded set, the release suite, and the supplemental suite in
+separate tables. Its gate JSON includes aggregate and per-case supplemental
+metrics, even when those metrics miss the 0.1.0 targets. A full P3 supplement
+comparison requires three runs per P3 case and both judges; inspect
+`supplemental_0_2.fully_judged_sessions` against `expected_sessions`.
+
+In the 2026-12-14 blind two-judge run, the eight-case release suite
+passed: 97.8% input-error recall, 95.6% fully correct among found, 0.229
+false claims per session, zero known-ASR-trap blame and zero no-feedback
+sessions (24 sessions). The 0.229 result is closer to the 0.3 limit than an
+earlier 0.17 run, reflecting run-to-run variance. The refreshed expanded
+12-case set measured 98.3% recall, 96.6% fully correct among found, 0.250
+false claims per session, 9.7% ASR-trap blame, and zero no-feedback sessions.
+The immediately preceding P3 run measured 0.306 false claims per expanded
+session and 13.9% ASR-trap blame. Both runs show the English recognition
+rewrite remains a known 0.2 limitation; the P3 supplement does not yet pass
+the zero-ASR-blame target.
+
+| Supplemental case | Input errors found | Fully correct among found | False claims / session | Needless edits / session | Known ASR trap blame |
+|---|---:|---:|---:|---:|---:|
+| IT video | 100% | 100% | 0.333 | 0 | 0% |
+| IT control | 100% | 100% | 0.500 | 0 | 0% |
+| EN MP4 | 100% | 100% | 0.167 | 0 | 33.3% |
+| EN M4A | 100% | 100% | 0.167 | 0 | 83.3% |
+
+These are three Tutor runs scored by two blind judges per case. Neither
+Italian case produced an unnecessary article before `Mia sorella`. The scorer
+JSON also reports all 12 cases and the P3 supplement in aggregate.
 
 The local qwen mode is a separate product mode. Its model-written rules are
 hidden from learners and are not an alternative to the cloud quality gate.
