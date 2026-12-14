@@ -951,6 +951,25 @@ describe("Home and Runtime Setup routes", () => {
     expect(scrollConnection).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
   });
 
+  it("waits for speech settings before starting a local Whisper download", async () => {
+    let releaseSettings: (value: Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>) => void = () => undefined;
+    let releaseReadiness: (value: Awaited<ReturnType<typeof apiClient.getReadiness>>) => void = () => undefined;
+    mockedGetRuntimeSettings.mockImplementation(() => new Promise(resolve => { releaseSettings = resolve; }));
+    mockedGetReadiness.mockImplementation(() => new Promise(resolve => { releaseReadiness = resolve; }));
+    const cloudReady = structuredClone(readyReadiness);
+    cloudReady.checks[0].detail_args = { provider: "groq", model: "whisper-large-v3" };
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    await waitFor(() => expect(queryClient.getQueryData(["runtime", "whisper", "large-v3-turbo"])).toMatchObject({ cached: false }));
+    expect(mockedPostWhisperModelDownload).not.toHaveBeenCalled();
+    await act(async () => {
+      releaseSettings({ ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "",
+        connections: [], asr_provider: "groq" });
+      releaseReadiness(cloudReady);
+    });
+    await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition")).toHaveAttribute("data-status", "ready"));
+    expect(mockedPostWhisperModelDownload).not.toHaveBeenCalled();
+  });
+
   it("marks Groq transcription ready only with its selected saved account and key", async () => {
     const cloudReady = structuredClone(readyReadiness);
     cloudReady.checks[0].detail_args = { provider: "groq", model: "whisper-large-v3" };
@@ -1217,8 +1236,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     const speech = await screen.findByTestId("runtime_setup.setup_guide.speech_recognition");
     await waitFor(() => expect(speech).toHaveAttribute("data-status", "setup"));
-    expect(await screen.findByText(/Disk space: 10 GB free; 1.6 GB download needs 2.1 GB free/)).toBeVisible();
-    fireEvent.click(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action"));
+    // Missing local speech models start downloading without an extra setup step.
     await waitFor(() => expect(mockedPostWhisperModelDownload).toHaveBeenCalledTimes(1));
     // The mocked download can complete before the transient progress bar is queried.
     await waitFor(() => expect(speech).toHaveAttribute("data-status", "ready"), DOWNLOAD_POLL_WAIT);
@@ -1254,7 +1272,6 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
     expect(await screen.findByText("Whisper model: large-v3-turbo")).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "Whisper model" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("runtime_setup.download_model"));
     await waitFor(() => expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("large-v3-turbo"));
     await waitFor(() => expect(screen.getByTestId("runtime_setup.whisper_status")).toHaveTextContent("/tmp/large-v3-turbo"), DOWNLOAD_POLL_WAIT);
     expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();

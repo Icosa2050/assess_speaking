@@ -60,8 +60,9 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   await page.getByTestId("speak.submit").click();
   const consent = page.getByTestId("speak-cloud-tutor-consent");
   await expect(consent).toBeFocused();
-  await expect(consent).toContainText("openrouter.ai (google/gemini-3.8-flash)");
-  await expect(consent).toContainText("audio stay on this device");
+  await expect(consent).toContainText("OpenRouter (openrouter.ai), which sends them to Google");
+  await expect(consent).toContainText("audio stay on this Mac");
+  await expect(consent).toContainText("Under 18? Ask a parent or guardian");
   expect(requests.uploads).toBe(0);
   expect(requests.assessments).toBe(0);
   await consent.getByRole("button", { name: "Not now" }).click();
@@ -129,8 +130,8 @@ test("WebKit asks before sending a saved Rehearsal take to cloud Tutor", async (
   await page.getByRole("button", { name: /EN.*Synthetic learner/ }).click();
   await page.getByTestId("rehearsal-analyse").click();
   const consent = page.getByTestId("rehearsal-cloud-tutor-consent");
-  await expect(consent).toContainText("openrouter.ai (google/gemini-3.8-flash)");
-  await expect(consent).toContainText("audio stay on this device");
+  await expect(consent).toContainText("OpenRouter (openrouter.ai), which sends them to Google");
+  await expect(consent).toContainText("audio stay on this Mac");
   expect(requests.uploads).toBe(0);
   expect(requests.assessments).toBe(0);
   await consent.getByRole("button", { name: "Not now" }).click();

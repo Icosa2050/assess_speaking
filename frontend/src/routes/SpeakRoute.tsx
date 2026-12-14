@@ -260,6 +260,7 @@ export const SpeakRoute = () => {
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const handoffWaitingForPlayback = lifecycleState === "completed" && previewPlaying;
   const [localSaveState, setLocalSaveState] = useState<"none" | "saving" | "saved" | "failed">(draftRecovery.recoveredFile ? "saved" : "none");
+  const [localSaveUncertain, setLocalSaveUncertain] = useState(false);
   const [receiptSaveFailed, setReceiptSaveFailed] = useState(false);
   const [localSaveProgress, setLocalSaveProgress] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -327,6 +328,7 @@ export const SpeakRoute = () => {
     setDurationChecking(false);
     setFirstTakeJustRecorded(false);
     setLocalSaveState("none");
+    setLocalSaveUncertain(false);
     setReceiptSaveFailed(false);
     clearRecording({ preserveInputs: true });
   };
@@ -355,6 +357,7 @@ export const SpeakRoute = () => {
     setInputMode(draftRecovery.active?.take?.inputMethod || "record");
     setRecordedDurationSec(draftRecovery.active?.take?.durationSec ?? null);
     setLocalSaveState("saved");
+    setLocalSaveUncertain(false);
     updateRecording({ status: isReviewableTake(draftRecovery.active?.take?.durationSec ?? 0) ? "ready" : "idle", ...(["queued", "running", "uncertain", "failed", "cancelled"].includes(lifecycleState) ? {} : { assessmentState: "idle" }), audioPath: url,
       durationSec: draftRecovery.active?.take?.durationSec ?? 0,
       inputDigest: `${file.name}:${file.size}:${file.lastModified}`,
@@ -463,17 +466,23 @@ export const SpeakRoute = () => {
     if (!draftRecovery.active?.take) clearAttachment();
     setInputMode(nextMode);
   };
-  const saveRecordedTake = async (file: File, durationSec: number) => {
-    if (!draftRecovery.supported || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current || !isReviewableTake(durationSec)) return;
+  const saveSelectedTake = async (file: File, durationSec: number, method: "record" | "upload") => {
+    if (!draftRecovery.supported || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current ||
+        durationSec <= 0 || (method === "record" && !isReviewableTake(durationSec))) return;
     saveInFlight.current = true;
     setLocalSaveState("saving");
+    setLocalSaveUncertain(false);
     try {
       if (!activeMatches) await draftRecovery.saveSetup(draft);
-      await draftRecovery.saveTake(draft, file, durationSec, "record", setLocalSaveProgress);
+      await draftRecovery.saveTake(draft, file, durationSec, method, setLocalSaveProgress);
       setLocalSaveState("saved");
-    } catch { setLocalSaveState("failed"); }
+    } catch (error) {
+      setLocalSaveState("failed");
+      setLocalSaveUncertain(error instanceof DraftStoreError && error.kind === "uncertain");
+    }
     finally { saveInFlight.current = false; }
   };
+  const saveRecordedTake = (file: File, durationSec: number) => saveSelectedTake(file, durationSec, "record");
 
   const handleFileSelected = async (file: File | null, durationSec?: number) => {
     if (!file || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
@@ -523,23 +532,30 @@ export const SpeakRoute = () => {
     if (inputMode === "record" && draftRecovery.supported && measuredDuration !== undefined && isReviewableTake(measuredDuration)) {
       await saveRecordedTake(file, measuredDuration);
     }
+    if (inputMode === "upload" && draftRecovery.supported && !unsupportedCaf) {
+      if (measuredDuration && measuredDuration > 0) await saveSelectedTake(file, measuredDuration, "upload");
+      else setLocalSaveState("failed");
+    }
   };
 
   const keepSelectedFile = async () => {
     if (!attachedFile || normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf" ||
-        !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
-    saveInFlight.current = true;
-    setLocalSaveState("saving");
+        !draftRecovery.supported || inputMode !== "upload" || assessmentLocksTake || handoffWaitingForPlayback ||
+        saveInFlight.current || durationChecking) return;
+    const file = attachedFile;
+    const selectionId = selectionIdRef.current;
+    if (recordedDurationSec === null) setDurationChecking(true);
     try {
-      const duration = recordedDurationSec ?? await capturedAudioSeconds(attachedFile, true);
+      const duration = recordedDurationSec ?? await capturedAudioSeconds(file, true);
+      if (selectionId !== selectionIdRef.current) return;
+      setDurationChecking(false);
       if (!duration) throw new Error("Could not decode duration");
-      if (!activeMatches) await draftRecovery.saveSetup(draft);
-      await draftRecovery.saveTake(draft, attachedFile, duration, "upload", setLocalSaveProgress);
+      await saveSelectedTake(file, duration, "upload");
+      if (selectionId !== selectionIdRef.current) return;
       setRecordedDurationSec(duration);
       updateRecording({ durationSec: duration, status: isReviewableTake(duration) ? "ready" : "idle" });
-      setLocalSaveState("saved");
-    } catch { setLocalSaveState("failed"); }
-    finally { saveInFlight.current = false; }
+    } catch { if (selectionId === selectionIdRef.current) setLocalSaveState("failed"); }
+    finally { if (selectionId === selectionIdRef.current) setDurationChecking(false); }
   };
 
   const sharingSelection = { provider: runtimeQuery.data?.provider || "", llm_model: runtimeQuery.data?.model || "", llm_base_url: runtimeQuery.data?.base_url || "", whisper: effectiveWhisperModel };
@@ -651,7 +667,7 @@ export const SpeakRoute = () => {
   const selectedCaf = attachedFile !== null && normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf";
   const canSubmitLiveAttachment = !handoffWaitingForPlayback && !readinessBlocked && !recordingActive && !draftRecovery.retryParentCheckPending &&
     canSubmitAssessment && Boolean(attachedFile) && !selectedCaf &&
-    localSaveState !== "saving" && isReviewableTake(recordedDurationSec ?? 0) && Boolean(sharingQuery.data?.available);
+    localSaveState !== "saving" && !localSaveUncertain && isReviewableTake(recordedDurationSec ?? 0) && Boolean(sharingQuery.data?.available);
   const statusMessage = cancelError ? translate("speak.wait_cancel_failed", { detail: cancelError })
     : retryError ? translate(retryResponseUnknown && !recording.job.assessmentId ? "draft.submit_uncertain"
       : retryResponseUnknown ? "speak.wait_retry_unconfirmed" : "speak.wait_retry_not_ready", { detail: retryError })
@@ -723,7 +739,7 @@ export const SpeakRoute = () => {
         : "";
 
   const handleSubmit = async (resumeAssessmentId?: string, consentConfirmed = false) => {
-    if (handoffWaitingForPlayback || draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
+    if (handoffWaitingForPlayback || draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || localSaveUncertain || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
       return;
     }
     const cloudFeedback = requiresCloudConsent(sharingQuery.data);
@@ -1212,9 +1228,9 @@ export const SpeakRoute = () => {
           <Button onClick={draftRecovery.manageDrafts}>{translate("draft.manage_saved")}</Button>
         </StatusBanner>
       ) : null}
-      {draftRecovery.supported && draftRecovery.error && !receiptSaveFailed && !(attachedFile && localSaveState === "failed") ? (
+      {draftRecovery.supported && draftRecovery.error && !receiptSaveFailed && (localSaveUncertain || !(attachedFile && localSaveState === "failed")) ? (
         <StatusBanner title={translate(draftStoreErrorKey(draftRecovery.error.kind))} tone="warning">
-          <p>{translate(draftRecovery.error.kind === "uncertain" ? "draft.save_uncertain" : "draft.save_failed")}</p>
+          {draftRecovery.error.kind !== "uncertain" ? <p>{translate("draft.save_failed")}</p> : null}
           <Button onClick={draftRecovery.manageDrafts}>{translate("draft.manage_saved")}</Button>
         </StatusBanner>
       ) : null}
@@ -1359,11 +1375,8 @@ export const SpeakRoute = () => {
             <p role="note" data-testid="speak.local_recovery_notice">{translate(selectedCaf
               ? "draft.format_caf_error" : "draft.recovery_unavailable_notice")}</p> : null}
           {draftRecovery.browserOnly && attachedFile ? <p role="note">{translate("draft.browser_unsupported")}</p> : null}
-          {draftRecovery.supported && inputMode === "upload" && attachedFile && !selectedCaf && localSaveState !== "saved" && localSaveState !== "saving" ? (
-            <div style={{ display: "grid", gap: "var(--space-2)" }}>
-              <p>{translate("draft.save_upload_note")}</p>
-              <Button disabled={handoffWaitingForPlayback} onClick={() => void keepSelectedFile()}>{translate("draft.save_upload_action")}</Button>
-            </div>
+          {draftRecovery.supported && inputMode === "upload" && attachedFile && !selectedCaf && localSaveState === "failed" && !localSaveUncertain ? (
+            <Button disabled={handoffWaitingForPlayback || durationChecking} onClick={() => void keepSelectedFile()}>{translate("draft.retry_save_action")}</Button>
           ) : null}
           {draftRecovery.supported && inputMode === "record" && attachedFile && localSaveState === "failed" && recordedDurationSec !== null ? (
             <Button disabled={handoffWaitingForPlayback} onClick={() => void saveRecordedTake(attachedFile, recordedDurationSec)}>{translate("draft.retry_save_action")}</Button>
@@ -1386,11 +1399,16 @@ export const SpeakRoute = () => {
           ) : null}
           {cloudConsentPending && (
             <Card as="section" data-testid="speak-cloud-tutor-consent" tabIndex={-1}
-              aria-labelledby="speak-cloud-tutor-consent-title" style={{ display: "grid", gap: "0.75rem" }}>
+              aria-labelledby="speak-cloud-tutor-consent-title" style={{
+              display: "grid", gap: "0.75rem", position: "fixed", zIndex: 20,
+              right: "max(1rem, calc((100vw - 1200px) / 2))", bottom: "1rem",
+              width: "min(34rem, calc(100vw - 2rem))", maxHeight: "calc(100vh - 2rem)", overflowY: "auto",
+              boxShadow: "0 18px 40px var(--color-shadow-ambient)",
+            }}>
               <h2 id="speak-cloud-tutor-consent-title" style={{ margin: 0 }}>{translate("tutor.consent_title")}</h2>
               <CloudConsentDetails route={sharingQuery.data} locale={locale} />
               <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-                <Button variant="primary" onClick={() => {
+                <Button size="large" variant="primary" onClick={() => {
                   const route = sharingQuery.data;
                   if (!route?.available) return;
                   const key = cloudConsentKey(route);

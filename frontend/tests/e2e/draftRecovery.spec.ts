@@ -21,9 +21,8 @@ const save = async (page: Page) => {
   await page.getByTestId("setup.continue").click();
   await page.getByTestId("speak.input_mode_upload").click();
   await page.getByTestId("speak.upload_input").setInputFiles({ name: "take.wav", mimeType: "audio/wav", buffer: wav() });
-  await expect(page.getByText("Saved on this Mac.")).toHaveCount(0);
-  await page.getByRole("button", { name: "Keep this selected file as the local take" }).click();
   await expect(page.getByTestId("speak.recording_status")).toContainText("Saved on this Mac", { timeout: 20000 });
+  await expect(page.getByRole("button", { name: "Keep this selected file as the local take" })).toHaveCount(0);
 };
 
 for (const [label, viewport] of [["1360x900", { width: 1360, height: 900 }], ["1100x760", { width: 1100, height: 760 }]] as const) {

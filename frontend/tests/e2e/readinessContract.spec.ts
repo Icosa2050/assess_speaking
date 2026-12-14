@@ -1,7 +1,7 @@
 import { expect, test } from "../fixtures";
 import { readyReadiness } from "../readinessStub";
 
-test("uncached local speech opens the one-time turbo download step", async ({ page }) => {
+test("uncached local speech starts the turbo download automatically", async ({ page }) => {
   let downloaded = false;
   const model = "large-v3-turbo";
   await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
@@ -27,11 +27,8 @@ test("uncached local speech opens the one-time turbo download step", async ({ pa
 
   await page.goto("/runtime-setup");
   const speech = page.getByTestId("runtime_setup.setup_guide.speech_recognition");
-  await expect(speech).toContainText("Go to Download speech model (1.6 GB)");
-  await expect(page.getByRole("heading", { name: "Section A · Download speech model (1.6 GB)" })).toBeVisible();
+  await expect.poll(() => downloaded).toBe(true);
   await expect(page.getByRole("combobox", { name: "Whisper model" })).toHaveCount(0);
-  await page.getByTestId("runtime_setup.download_model").click();
-  await expect(page.getByTestId("runtime_setup.whisper_status")).toContainText("/tmp/turbo");
   await expect(speech).toHaveAttribute("data-status", "ready");
 });
 

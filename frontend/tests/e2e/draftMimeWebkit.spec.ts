@@ -34,7 +34,7 @@ test.describe("WebKit picker MIME and local recovery", () => {
         });
         const reportedType = await page.getByTestId("speak.upload_input").evaluate((input: HTMLInputElement) => input.files?.[0]?.type);
         expect(reportedType).toBe(pickerMime);
-        await page.getByRole("button", { name: "Keep this selected file as the local take" }).click();
+        await expect(page.getByRole("button", { name: "Keep this selected file as the local take" })).toHaveCount(0);
         await expect(page.getByTestId("speak.recording_status")).toContainText("Saved on this Mac", { timeout: 20000 });
         await expect(page.getByText("This audio format cannot be saved for local recovery", { exact: false })).toHaveCount(0);
         expect(await page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1") || "[]")[0].manifest.take.mime)).toBe(storedMime);
@@ -102,7 +102,7 @@ test.describe("WebKit picker MIME and local recovery", () => {
     await page.waitForTimeout(32_000);
     await page.getByTestId("speak.record_stop").click();
     await expect(page.getByTestId("speak.recording_status")).toContainText("Saved on this Mac", { timeout: 20_000 });
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1") || "[]")[0].manifest.take.mime)).toMatch(/^audio\/(webm|mp4|ogg)$/);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1") || "[]")[0].manifest.take.mime)).toBe("audio/wav");
     await expect(page.getByTestId("speak.local_recovery_notice")).toHaveCount(0);
     await page.getByTestId("speak.submit").click();
     await expect.poll(() => requests.assessments).toBe(1);

@@ -8,19 +8,19 @@ import { renderWithProviders } from "@/test/renderWithProviders";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
 import { queryKeys } from "@/lib/query/queryClient";
 import { draftAdapterFixture, savedDraftFixture } from "@/test/draftAdapterFixture";
-import { desktopBridge } from "@/lib/runtime/desktopBridge";
+import { desktopBridge, type SavedDraft } from "@/lib/runtime/desktopBridge";
 import { DraftStoreError } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 import { cloudConsentKey } from "@/lib/setup/sharing";
-import { trimRecordedTake } from "@/lib/setup/audioCapture";
+import { capturedAudioSeconds, trimRecordedTake } from "@/lib/setup/audioCapture";
 
 vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/setup/audioCapture")>();
-  const capturedAudioSeconds = async (file: Blob, fallback?: boolean) =>
+  const capturedAudioSeconds = vi.fn(async (file: Blob, fallback?: boolean) =>
     file instanceof File && ["attempt.wav", "retry.wav", "saved.wav"].includes(file.name)
-      ? 40 : original.capturedAudioSeconds(file, fallback);
+      ? 40 : original.capturedAudioSeconds(file, fallback));
   return { ...original, capturedAudioSeconds,
     // The route tests use placeholder encoder bytes. Real trimming is tested
     // against decoded samples and through the WebKit recording journey.
@@ -386,7 +386,6 @@ describe("Speak route", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [audio("first.wav")] } });
-    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
     await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
     expect(screen.getByTestId("speak.recording_status")).not.toHaveTextContent("Saved on this Mac");
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [audio("second.wav")] } });
@@ -398,6 +397,43 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "first.wav");
   });
 
+  it("does not save an old upload when its duration retry finishes after replacement", async () => {
+    const adapter = draftAdapterFixture();
+    const durationCheck = vi.mocked(capturedAudioSeconds);
+    const defaultCheck = durationCheck.getMockImplementation()!;
+    let checks = 0;
+    let finishRetry: (duration: number) => void = () => undefined;
+    durationCheck.mockImplementation((file, fallback) => {
+      if (file instanceof File && file.name === "race.wav") {
+        checks += 1;
+        return checks === 1 ? Promise.resolve(undefined) : new Promise(resolve => { finishRetry = resolve; });
+      }
+      return defaultCheck(file, fallback);
+    });
+    try {
+      const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState,
+        draftAdapter: adapter });
+      fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+      fireEvent.change(screen.getByTestId("speak.upload_input"), {
+        target: { files: [new File(["audio"], "race.wav", { type: "audio/wav" })] },
+      });
+      const retry = await screen.findByRole("button", { name: "Try saving this recording again" });
+      fireEvent.click(retry);
+      await waitFor(() => expect(checks).toBe(2));
+      expect(retry).toBeDisabled();
+      fireEvent.change(screen.getByTestId("speak.upload_input"), {
+        target: { files: [new File(["audio"], "attempt.wav", { type: "audio/wav" })] },
+      });
+      await acceptDraftConfirmation();
+      await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
+      await act(async () => { finishRetry(40); await Promise.resolve(); });
+      expect(adapter.saveTake).toHaveBeenCalledOnce();
+      expect(adapter.saveTake.mock.calls[0][1].name).toBe("attempt.wav");
+      expect(store.getState().recording.inputDigest).toContain("attempt.wav");
+      expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "attempt.wav");
+    } finally { durationCheck.mockImplementation(defaultCheck); }
+  });
+
   it("keeps the local audio download usable after a draft save fails", async () => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValue(new Error("Disk unavailable"));
@@ -405,7 +441,6 @@ describe("Speak route", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
     await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be kept for recovery"));
     const download = screen.getByTestId("speak.download_recording");
     expect(download).toHaveAttribute("download", "attempt.wav");
@@ -454,7 +489,6 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
     await acceptDraftConfirmation();
-    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
     await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be kept for recovery"));
     fireEvent.click(screen.getByTestId("speak.remove_recording"));
     await waitFor(() => expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "saved.wav"));
@@ -1262,7 +1296,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
     expect(apiClient.getUploadByRequest).not.toHaveBeenCalled();
-    expect(adapter.saveTake).toHaveBeenCalledOnce();
+    expect(adapter.saveTake).toHaveBeenCalledTimes(2);
     const player = document.querySelector("audio[src]") as HTMLAudioElement;
     fireEvent.play(player);
     await waitFor(() => expect(typeof finishAssessment).toBe("function"));
@@ -1273,23 +1307,38 @@ describe("Speak route", () => {
           transcript: { text: "A recorded answer." }, coaching: { coach_summary: "Clear structure." } } },
       summary: { score_overall: 3.5, band: "4", next_focus: "Clear structure." } }));
     expect(await screen.findByTestId("speak.view_result")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Keep this selected file as the local take" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
-    expect(adapter.saveTake).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Keep this selected file as the local take" })).not.toBeInTheDocument();
+    expect(adapter.saveTake).toHaveBeenCalledTimes(2);
   });
 
   it("does not POST when a local save is uncertain and may already be resumable", async () => {
     const adapter = draftAdapterFixture();
-    adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("uncertain", "save may have published"));
+    let published: SavedDraft | null = null;
+    adapter.list.mockImplementation(async () => ({ drafts: published ? [published] : [], unreadableIds: [] }));
+    adapter.saveTake.mockImplementationOnce(async (draft, file) => {
+      published = { ...draft, revision: draft.revision + 1, status: "take_ready",
+        take: { ...savedDraftFixture().take!, originalFilename: file.name, size: file.size } };
+      throw new DraftStoreError("uncertain", "save may have published");
+    });
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
-    fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
+    expect(screen.getByTestId("speak.submit")).toBeDisabled();
+    expect(screen.getByText(/local save may have completed/i)).toBeVisible();
     expect(mockedUploadAudio).not.toHaveBeenCalled();
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Manage saved drafts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try loading local drafts again" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("draft.entry")).toHaveTextContent("Take saved on this Mac");
+      expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac");
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
   });
 
   it("reconciles a lost assessment response after reload when the take could not be saved", async () => {
@@ -1327,6 +1376,7 @@ describe("Speak route", () => {
   it("persists upload uncertainty before reconciling a lost upload response after storage recovers", async () => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
+      .mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
       .mockImplementationOnce(async (draft, file) => ({ ...draft, revision: draft.revision + 1,
         status: "take_ready" as const, take: { ...savedDraftFixture().take!, originalFilename: file.name,
           size: file.size, sha256: await sha256File(file) } }));
@@ -1343,7 +1393,8 @@ describe("Speak route", () => {
     const first = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedUploadAudio).toHaveBeenCalledOnce());
     const uploadId = mockedUploadAudio.mock.calls[0][1]?.requestId;
     const pending = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
@@ -1357,7 +1408,8 @@ describe("Speak route", () => {
     for (const [key, value] of pending) window.localStorage.setItem(key, value);
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(vi.mocked(adapter.markSubmission).mock.calls.map(call => call[1])).toEqual([
       "upload_uncertain", "uploaded", "assessment_uncertain", "assessing",
@@ -1370,6 +1422,7 @@ describe("Speak route", () => {
   it.each(["queued", "failed"] as const)("attaches a lost-response %s assessment to a take saved after storage recovers", async (status) => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
+      .mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
       .mockImplementationOnce(async (draft, file) => ({ ...draft, revision: draft.revision + 1,
         status: "take_ready" as const, take: { ...savedDraftFixture().take!, originalFilename: file.name,
           size: file.size, sha256: await sha256File(file) } }));
@@ -1378,7 +1431,8 @@ describe("Speak route", () => {
     const first = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     const requestId = mockedCreateAssessment.mock.calls[0][0].request_id;
     const pending = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
@@ -1396,7 +1450,8 @@ describe("Speak route", () => {
     for (const [key, value] of pending) window.localStorage.setItem(key, value);
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledTimes(4));
     expect(vi.mocked(adapter.markSubmission).mock.calls.map(call => call[1])).toEqual([
       "upload_uncertain", "uploaded", "assessment_uncertain", "assessing",
@@ -1422,6 +1477,7 @@ describe("Speak route", () => {
   it.each(["uploaded", "assessment_uncertain"] as const)("reconciles a pending assessment after the adopted %s receipt fails once", async (failedReceipt) => {
     const adapter = draftAdapterFixture();
     adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
+      .mockRejectedValueOnce(new DraftStoreError("storage", "disk unavailable"))
       .mockImplementationOnce(async (draft, file) => ({ ...draft, revision: draft.revision + 1,
         status: "take_ready" as const, take: { ...savedDraftFixture().take!, originalFilename: file.name,
           size: file.size, sha256: await sha256File(file) } }));
@@ -1443,7 +1499,8 @@ describe("Speak route", () => {
     const first = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     const requestId = mockedCreateAssessment.mock.calls[0][0].request_id;
     const pending = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
@@ -1457,7 +1514,8 @@ describe("Speak route", () => {
     for (const [key, value] of pending) window.localStorage.setItem(key, value);
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledWith(expect.anything(), failedReceipt, expect.anything()));
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     expect(window.localStorage.getItem(pending[0][0])).not.toBeNull();
@@ -1478,7 +1536,8 @@ describe("Speak route", () => {
     const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    fireEvent.click(await screen.findByTestId("speak.submit"));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
     await screen.findByTestId("speak.cancel_assessment");
     act(() => { queryClient.setQueryData(queryKeys.assessment("asmt-1"), {
       assessment_id: "asmt-1", status, phase: status, last_phase: "scoring_rubric", progress: 1,
@@ -1658,7 +1717,6 @@ describe("Speak route", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "take.wav", { type: "audio/x-wav" })] } });
-    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
     await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toBeVisible());
     fireEvent.click(screen.getByTestId("speak.remove_recording"));
     await waitFor(() => expect(screen.queryByTestId("speak.local_recovery_notice")).not.toBeInTheDocument());
@@ -2088,7 +2146,6 @@ describe("Speak route", () => {
     });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    fireEvent.click(screen.getByRole("button", { name: "Keep this selected file as the local take" }));
     await waitFor(() => expect(screen.getByTestId("speak.local_recovery_notice")).toHaveTextContent("cannot be kept for recovery"));
 
     const failedReadiness = readinessWith("ai_tutor", "local_service_unreachable", "unavailable");
@@ -2453,7 +2510,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
-    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toHaveTextContent("openrouter.ai (google/gemini-3.1-pro-preview)");
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toHaveTextContent("OpenRouter (openrouter.ai), which sends them to Google");
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));

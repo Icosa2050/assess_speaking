@@ -136,7 +136,7 @@
     [
       "e2e/p3RcWebkit.spec.ts",
       "",
-      "label entered before a take survives keeping it and relaunching"
+      "label entered before a take survives automatic saving and relaunching"
     ],
     [
       "e2e/p3RcWebkit.spec.ts",
@@ -151,7 +151,7 @@
     [
       "e2e/p3RcWebkit.spec.ts",
       "",
-      "leaving with an attached take asks before discarding it"
+      "leaving with an auto-saved take keeps it available"
     ],
     [
       "e2e/p3RcWebkit.spec.ts",
@@ -196,7 +196,7 @@
     [
       "e2e/readinessContract.spec.ts",
       "",
-      "uncached local speech opens the one-time turbo download step"
+      "uncached local speech starts the turbo download automatically"
     ],
     [
       "e2e/readinessContract.spec.ts",
