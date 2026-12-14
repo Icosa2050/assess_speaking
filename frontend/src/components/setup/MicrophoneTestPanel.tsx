@@ -280,7 +280,10 @@ export const useMicrophoneTest = () => {
         diagnostic();
         const url = URL.createObjectURL(selected.file);
         previewRef.current = url; setPreview(url);
-        finish(result, maxLevel, maxPeak);
+        // Practice takes depend on MediaRecorder and the same decoder. A full
+        // live PCM sample is useful to listen to, but cannot prove that path
+        // works when the encoded test file could not be trimmed at all.
+        finish(selected.source === "pcm" && !encoded ? "error" : result, maxLevel, maxPeak);
       };
       const onEnded = () => finish("missing");
       resources.current.onEnded = onEnded;

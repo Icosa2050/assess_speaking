@@ -504,7 +504,7 @@ it("fails the test instead of playing the warm-up when the sample cannot be cut"
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
 
-it("uses a full live PCM sample when WebKit cannot decode the recorder file", async () => {
+it("keeps a full PCM preview but blocks readiness when WebKit cannot decode the recorder file", async () => {
   amplitude = 0.04;
   const pcm = new File(["full PCM sample"], "microphone-test.wav", { type: "audio/wav" });
   vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
@@ -513,10 +513,40 @@ it("uses a full live PCM sample when WebKit cannot decode the recorder file", as
   vi.mocked(capture.trimRecordedTake).mockRejectedValueOnce(new Error("decode failed"));
   const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
   click(); await tick(5_100);
-  expect(store.getState().microphoneStatus).toBe("needs_review");
+  expect(store.getState()).toMatchObject({ microphoneStatus: "error", microphoneSetupPassed: false });
   expect(URL.createObjectURL).toHaveBeenCalledWith(pcm);
+  expect(screen.getByTestId("microphone-test-playback")).toBeInTheDocument();
+  expect(screen.queryByTestId("microphone-test-confirm")).not.toBeInTheDocument();
+  expect(screen.getByTestId("microphone-enable-processing")).toBeInTheDocument();
   expect(readMicrophoneCaptures().at(-1)).toMatchObject({ outcome: "pcm", pcmSeconds: 5, wallSeconds: 5,
     blobBytes: expect.any(Number), mimeType: "audio/webm", chunkCount: 2 });
+});
+
+it("blocks readiness with no MediaRecorder chunks even when the PCM preview is complete", async () => {
+  amplitude = 0.04; emptyAttempts.add(0);
+  const pcm = new File(["full PCM sample"], "microphone-test.wav", { type: "audio/wav" });
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: pcm, seconds: 5 }), disconnect: vi.fn(),
+  });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState()).toMatchObject({ microphoneStatus: "error", microphoneSetupPassed: false });
+  expect(URL.createObjectURL).toHaveBeenCalledWith(pcm);
+  expect(screen.queryByTestId("microphone-test-confirm")).not.toBeInTheDocument();
+  expect(readMicrophoneCaptures().at(-1)).toMatchObject({ outcome: "pcm", chunkCount: 0 });
+});
+
+it("allows a full PCM sample when the encoded test file decoded but was short", async () => {
+  amplitude = 0.04;
+  const pcm = new File(["full PCM sample"], "microphone-test.wav", { type: "audio/wav" });
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: pcm, seconds: 5 }), disconnect: vi.fn(),
+  });
+  vi.mocked(capture.trimRecordedTake).mockResolvedValueOnce({ file: new File(["short"], "short.wav"), duration: 3, hasSignal: true });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(store.getState().microphoneStatus).toBe("needs_review");
+  expect(URL.createObjectURL).toHaveBeenCalledWith(pcm);
 });
 
 it("does not publish a PCM fallback after a canceled decode fails", async () => {

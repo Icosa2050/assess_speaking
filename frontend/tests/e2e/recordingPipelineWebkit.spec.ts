@@ -271,7 +271,7 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
   });
 }
 
-test("WebKit restores the saved mic and level before capture, then uses full PCM when its encoded blob fails", async ({ page }) => {
+test("WebKit restores the saved mic and level, then previews PCM without passing a broken recorder", async ({ page }) => {
   await stubReadyReadiness(page);
   await page.addInitScript(({ apiBaseUrl }: { apiBaseUrl: string }) => {
     localStorage.setItem("vostavo.microphone-choice.v1", JSON.stringify({
@@ -311,8 +311,11 @@ test("WebKit restores the saved mic and level before capture, then uses full PCM
   await expect(page.getByTestId("microphone-device")).toContainText("Studio Display XDR Microphone");
   await expect(page.getByTestId("microphone-input-volume")).toHaveValue("70");
   await page.getByTestId("microphone-test-start").click();
-  await expect(page.getByTestId("microphone-test-status")).toContainText("Listen to the sample", { timeout: 15_000 });
+  await expect(page.getByTestId("microphone-test-status")).toContainText("Turn on Voice processing", { timeout: 15_000 });
+  await expect(page.getByTestId("microphone-enable-processing")).toBeVisible();
+  await expect(page.getByTestId("microphone-test-confirm")).toHaveCount(0);
   const playback = page.getByTestId("microphone-test-playback");
+  await expect(playback).toBeVisible();
   const sample = await playback.evaluate(async element => {
     const blob = await fetch((element as HTMLAudioElement).src).then(response => response.blob());
     const context = new OfflineAudioContext(1, 1, 16_000);
