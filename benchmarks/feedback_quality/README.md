@@ -28,6 +28,10 @@ this is a known 0.2 ASR limitation, not a Tutor recall miss for 0.1.0. The
 scorer still reports spoken-error recall, but the release recall threshold
 uses only errors present in the input transcript. False claims and needless
 edits remain counted, including any unnecessary article before `Mia sorella`.
+Judge flags on cases with an ASR-hidden spoken error are reported separately
+as `asr_hidden_case_blame` in the gate JSON. This known 0.2 limitation is
+visible in the gate report; the 0.1.0 ASR-blame check still applies to planted
+ASR traps such as the Italian control's unspoken `Grazie. Grazie.`
 
 The `vostavo:tutor:*` arm calls `assessment_runtime.llm_client.generate_tutor`
 and `assessment_runtime.tutor.tutor_prompt`. It passes the corpus transcript and

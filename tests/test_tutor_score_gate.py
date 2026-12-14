@@ -57,3 +57,48 @@ def test_tutor_gate_preserves_zero_false_claims_and_requires_every_case(tmp_path
             assert '"all sessions have two blind judges": false' in result.stdout
         else:
             assert '"at least three judged runs per synthetic case": false' in result.stdout
+
+
+def test_tutor_gate_reports_asr_hidden_blame_without_counting_an_unseen_error_as_a_miss(tmp_path):
+    case = {
+        "id": "asr-rewrite", "real": False, "language": "en", "transcript": "I go home.",
+        "key": [
+            {"id": "visible", "in_transcript": True, "note": ""},
+            {"id": "hidden", "in_transcript": False, "note": "Known 0.2 ASR rewrite"},
+        ], "traps": [],
+    }
+    corpus = tmp_path / "corpus.json"
+    corpus.write_text(json.dumps([case]))
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir()
+    judges = [[], []]
+    runs = []
+    for run in range(1, 4):
+        row = {"arm": ARM, "case": case["id"], "run": run, "output": "feedback", "latency_s": 1}
+        runs.append(row)
+        score = {
+            "errors": {"visible": {"found": True, "correction_ok": True, "explanation": "right"},
+                       "hidden": {"found": False, "correction_ok": False, "explanation": "none"}},
+            "wrong_claims": [], "needless_edits": 0, "extra_valid": 0,
+            "asr_artifact_blamed": True, "actionability": 2, "level_fit": 2,
+        }
+        for index, records in enumerate(judges):
+            records.append({"case": case["id"], "run": run,
+                            "judge": ("claude:opus", "codex:gpt-6.2-sol")[index],
+                            "labels": {"A": ARM}, "scores": {"A": score},
+                            "input_hash": judge_input_hash(case, [row])})
+    (runs_dir / "default.jsonl").write_text("\n".join(json.dumps(row) for row in runs) + "\n")
+    judge_paths = []
+    for index, records in enumerate(judges):
+        path = tmp_path / f"judge{index}.jsonl"
+        path.write_text("\n".join(json.dumps(row) for row in records) + "\n")
+        judge_paths.append(path)
+
+    result = subprocess.run([sys.executable, "-I", str(SCORER), str(runs_dir), str(corpus),
+                             "--judges", *(str(path) for path in judge_paths)],
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
+    gate = json.loads(result.stdout.split("### 0.1.0 default Tutor release gate", 1)[1])
+    assert gate["input_error_recall"] == 1
+    assert gate["asr_hidden_case_blame"] == {"flagged_judgments": 6, "judge_responses": 6}
+    assert gate["asr_hidden_spoken_errors"] == [{"case": case["id"], "error": "hidden", "note": "Known 0.2 ASR rewrite"}]

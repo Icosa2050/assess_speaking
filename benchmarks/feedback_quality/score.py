@@ -119,6 +119,8 @@ def summarize(subset_real):
             m["extra"].append(mean([s.get("extra_valid") or 0 for s in ss]))
             # A judge flag on a case with no planted trap cannot be blame of a known ASR artefact.
             m["asr_blamed"].append(mean([bool(s.get("asr_artifact_blamed")) for s in ss]) if c["traps"] else 0)
+            if any(not e["in_transcript"] for e in c["key"]):
+                m["asr_hidden_blame_votes"].extend(bool(s.get("asr_artifact_blamed")) for s in ss)
             m["action"].append(mean([s.get("actionability") for s in ss]))
             m["level"].append(mean([s.get("level_fit") for s in ss]))
         cons = [len(set(v)) == 1 for v in found_by_err.values() if len(v) >= 2]
@@ -129,6 +131,8 @@ def summarize(subset_real):
             "fully_correct": mean(m["fully"]), "exp_right": mean(m["exp_right"]), "exp_wrong": mean(m["exp_wrong"]),
             "exp_vague": mean(m["exp_vague"]), "wrong_claims": mean(m["wrong_claims"]), "needless": mean(m["needless"]),
             "extra_valid": mean(m["extra"]), "asr_blamed": mean(m["asr_blamed"]), "action": mean(m["action"]),
+            "asr_hidden_blame_votes": sum(m["asr_hidden_blame_votes"]),
+            "asr_hidden_judgments": len(m["asr_hidden_blame_votes"]),
             "level": mean(m["level"]), "consistency": mean(cons), "verbatim": mean(m["verbatim"]),
             "latency_med": statistics.median(m["latency"]), "cost_mean": mean(m["cost"]) if all(value is not None for value in m["cost"]) else None, "failed": sum(m["failed"]),
             "n_errors_judged": len(m["spoken"]),
@@ -184,5 +188,7 @@ print(json.dumps({"arm": arm, "sessions": len(arm_rows), "input_error_recall": r
                   "fully_correct_of_found": conditional_fully, "false_claims_per_session": result["wrong_claims"],
                   "asr_artifact_blamed_rate": result["asr_blamed"], "no_feedback_sessions": result["failed"],
                   "asr_hidden_spoken_errors": hidden,
+                  "asr_hidden_case_blame": {"flagged_judgments": result["asr_hidden_blame_votes"],
+                                            "judge_responses": result["asr_hidden_judgments"]},
                   "checks": checks}, indent=2))
 raise SystemExit(0 if all(checks.values()) else 1)
