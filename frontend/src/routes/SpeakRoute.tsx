@@ -351,6 +351,7 @@ export const SpeakRoute = () => {
     setInputMode(draftRecovery.active?.take?.inputMethod || "record");
     setRecordedDurationSec(draftRecovery.active?.take?.durationSec ?? null);
     setLocalSaveState("saved");
+    setLocalSaveUncertain(false);
     updateRecording({ status: isReviewableTake(draftRecovery.active?.take?.durationSec ?? 0) ? "ready" : "idle", ...(["queued", "running", "uncertain", "failed", "cancelled"].includes(lifecycleState) ? {} : { assessmentState: "idle" }), audioPath: url,
       durationSec: draftRecovery.active?.take?.durationSec ?? 0,
       inputDigest: `${file.name}:${file.size}:${file.lastModified}`,

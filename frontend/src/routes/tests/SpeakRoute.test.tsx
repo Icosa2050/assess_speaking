@@ -8,7 +8,7 @@ import { renderWithProviders } from "@/test/renderWithProviders";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
 import { queryKeys } from "@/lib/query/queryClient";
 import { draftAdapterFixture, savedDraftFixture } from "@/test/draftAdapterFixture";
-import { desktopBridge } from "@/lib/runtime/desktopBridge";
+import { desktopBridge, type SavedDraft } from "@/lib/runtime/desktopBridge";
 import { DraftStoreError } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
@@ -1276,7 +1276,13 @@ describe("Speak route", () => {
 
   it("does not POST when a local save is uncertain and may already be resumable", async () => {
     const adapter = draftAdapterFixture();
-    adapter.saveTake.mockRejectedValueOnce(new DraftStoreError("uncertain", "save may have published"));
+    let published: SavedDraft | null = null;
+    adapter.list.mockImplementation(async () => ({ drafts: published ? [published] : [], unreadableIds: [] }));
+    adapter.saveTake.mockImplementationOnce(async (draft, file) => {
+      published = { ...draft, revision: draft.revision + 1, status: "take_ready",
+        take: { ...savedDraftFixture().take!, originalFilename: file.name, size: file.size } };
+      throw new DraftStoreError("uncertain", "save may have published");
+    });
     vi.stubGlobal("OfflineAudioContext", class { decodeAudioData = async () => ({ duration: 40 }); });
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
@@ -1284,9 +1290,14 @@ describe("Speak route", () => {
     await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
     expect(screen.getByTestId("speak.submit")).toBeDisabled();
     expect(screen.getByText(/local save may have completed/i)).toBeVisible();
-    await waitFor(() => expect(adapter.saveTake).toHaveBeenCalledOnce());
     expect(mockedUploadAudio).not.toHaveBeenCalled();
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Manage saved drafts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try loading local drafts again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac");
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
   });
 
   it("reconciles a lost assessment response after reload when the take could not be saved", async () => {
