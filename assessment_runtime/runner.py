@@ -44,6 +44,7 @@ class AssessmentRunRequest:
     stage_cache_dir: Path | None = None
     cloud_asr: Callable[[], dict] | None = None
     llm_connection_id: str = ""
+    cloud_broker: bool = False
     coaching_resume_payload: dict[str, Any] | None = None
 
 
@@ -213,6 +214,7 @@ def _execute_assessment_run(
         feedback_enabled=request.feedback_enabled,
         train_dir=request.train_dir,
         target_cefr=request.target_cefr,
+        history_path=Path(request.log_dir) / "history.csv",
         theme=request.theme,
         task_family=request.task_family,
         speaker_id=request.speaker_id,
@@ -232,6 +234,7 @@ def _execute_assessment_run(
         **({"stage_cache_dir": request.stage_cache_dir} if request.stage_cache_dir else {}),
         **({"cloud_asr": request.cloud_asr} if request.cloud_asr else {}),
         **({"llm_connection_id": request.llm_connection_id} if request.llm_connection_id else {}),
+        cloud_broker=request.cloud_broker,
     )
 
     from assessment_runtime.eligibility import annotate_report
@@ -326,7 +329,7 @@ def _execute_assessment_run(
             "top_priority_1": padded_priorities[0],
             "top_priority_2": padded_priorities[1],
             "top_priority_3": padded_priorities[2],
-            "grammar_error_categories": assess_cli._extract_issue_categories(rubric_obj, "recurring_grammar_errors"),
+            "grammar_error_categories": assess_cli._report_grammar_categories(report),
             "coherence_issue_categories": assess_cli._extract_issue_categories(rubric_obj, "coherence_issues"),
             "report_path": str(report_path.resolve()),
         },

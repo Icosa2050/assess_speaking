@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { RehearsalRoute } from "../RehearsalRoute";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { createRehearsal } from "@/lib/rehearsal/session";
-import { getRehearsal, listRehearsals } from "@/lib/rehearsal/storage";
+import { getRehearsal, listRehearsals, loadPartRecording, saveRehearsal, withJournalLock } from "@/lib/rehearsal/storage";
 import { apiClient } from "@/lib/api/client";
 
 const assessableChecks = { language_pass: true, topic_pass: true, content_validity_pass: true,
@@ -20,6 +20,9 @@ vi.mock("@/lib/rehearsal/storage", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/rehearsal/storage")>(),
   listRehearsals: vi.fn(),
   getRehearsal: vi.fn(),
+  loadPartRecording: vi.fn(),
+  saveRehearsal: vi.fn(),
+  withJournalLock: vi.fn(),
 }));
 vi.mock("@/components/speak/RecorderPanel", () => ({
   RecorderPanel: ({ onFileSelected, onRecordingStarted, onRecordingActiveChange, previewUrl }: {
@@ -44,6 +47,10 @@ vi.mock("@/lib/api/client", () => ({
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
     getHistoryDetail: vi.fn(),
+    getUploadLimits: vi.fn(),
+    uploadAudio: vi.fn(),
+    createAssessment: vi.fn(),
+    getAssessmentStatus: vi.fn(),
   },
 }));
 
@@ -54,6 +61,78 @@ beforeEach(() => {
   }), phase: "speaking" as const };
   vi.mocked(listRehearsals).mockResolvedValue([session]);
   vi.mocked(getRehearsal).mockResolvedValue(session);
+});
+
+it("asks before uploading a cloud rehearsal and submits the confirmed consent", async () => {
+  const session = createRehearsal("en", "B1", "Alex", {
+    provider: "openrouter", model: "google/gemini-3.8-flash", baseUrl: "", whisper: "small", feedbackLanguage: "en",
+  });
+  session.phase = "review";
+  session.parts = [{ ...session.parts[0], recorded: true }];
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "b".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "", host: "openrouter.ai", local: false, mode: "" }, fallback: null });
+  vi.mocked(loadPartRecording).mockResolvedValue(new Blob(["audio"], { type: "audio/webm" }));
+  vi.mocked(apiClient.getUploadLimits).mockResolvedValue({ available_bytes: 1000 } as Awaited<ReturnType<typeof apiClient.getUploadLimits>>);
+  vi.mocked(apiClient.uploadAudio).mockResolvedValue({ audio_id: "uploaded" } as Awaited<ReturnType<typeof apiClient.uploadAudio>>);
+  vi.mocked(apiClient.createAssessment).mockResolvedValue({ assessment_id: "job" } as Awaited<ReturnType<typeof apiClient.createAssessment>>);
+  vi.mocked(apiClient.getAssessmentStatus).mockResolvedValue({ assessment_id: "job", phase: "completed", progress: 1,
+    status: "completed", payload: { report: { session_id: "report" } } } as Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>);
+  vi.mocked(saveRehearsal).mockImplementation(async next => next);
+  vi.mocked(withJournalLock).mockImplementation(async action => action({} as Parameters<typeof action>[0]));
+  Object.defineProperty(navigator, "locks", { configurable: true, value: {
+    request: vi.fn(async (_key: string, _options: unknown, action: (lock: object) => Promise<unknown>) => action({})),
+  } });
+
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale: "en",
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
+  expect(apiClient.uploadAudio).not.toHaveBeenCalled();
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
+  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));
+  expect(apiClient.uploadAudio).toHaveBeenCalledTimes(1);
+});
+
+it("rechecks consent against a reloaded rehearsal before a cross-tab upload", async () => {
+  const stale = createRehearsal("en", "B1", "Alex", {
+    provider: "openrouter", model: "google/gemini-3.8-flash", baseUrl: "", whisper: "small", feedbackLanguage: "en",
+  });
+  stale.phase = "review";
+  stale.parts = [{ ...stale.parts[0], recorded: true, jobId: "old-job" }];
+  const current = structuredClone(stale);
+  current.parts[0].jobId = undefined;
+  vi.mocked(listRehearsals).mockResolvedValue([stale]);
+  vi.mocked(getRehearsal).mockResolvedValueOnce(stale).mockResolvedValue(current);
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "b".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "", host: "openrouter.ai", local: false, mode: "" }, fallback: null });
+  vi.mocked(loadPartRecording).mockResolvedValue(new Blob(["audio"], { type: "audio/webm" }));
+  vi.mocked(apiClient.getUploadLimits).mockResolvedValue({ available_bytes: 1000 } as Awaited<ReturnType<typeof apiClient.getUploadLimits>>);
+  vi.mocked(apiClient.uploadAudio).mockResolvedValue({ audio_id: "uploaded" } as Awaited<ReturnType<typeof apiClient.uploadAudio>>);
+  vi.mocked(apiClient.createAssessment).mockResolvedValue({ assessment_id: "job" } as Awaited<ReturnType<typeof apiClient.createAssessment>>);
+  vi.mocked(apiClient.getAssessmentStatus).mockResolvedValue({ assessment_id: "job", phase: "completed", progress: 1,
+    status: "completed", payload: { report: { session_id: "report" } } } as Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>);
+  vi.mocked(saveRehearsal).mockImplementation(async next => next);
+  vi.mocked(withJournalLock).mockImplementation(async action => action({} as Parameters<typeof action>[0]));
+  Object.defineProperty(navigator, "locks", { configurable: true, value: {
+    request: vi.fn(async (_key: string, _options: unknown, action: (lock: object) => Promise<unknown>) => action({})),
+  } });
+
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale: "en",
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
+  expect(apiClient.uploadAudio).not.toHaveBeenCalled();
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
+  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));
+  expect(apiClient.uploadAudio).toHaveBeenCalledTimes(1);
 });
 
 it("clears an old rehearsal part and disables Save part when re-recording begins", async () => {

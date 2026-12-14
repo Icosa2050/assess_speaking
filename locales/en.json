@@ -19,6 +19,28 @@
     "settings": "Settings",
     "reload_page": "Reload this page to continue"
   },
+  "tutor": {
+    "setup_intro": "Cloud Tutor uses your selected OpenRouter model after you consent to share the transcript. Choose Ollama local for offline corrections without model-written rules.",
+    "consent_title": "Cloud Tutor: confirm sharing",
+    "consent_body": "Your automatic transcript, task/topic, target CEFR level and recent recurring errors will be sent for Tutor feedback to the destinations shown below. This may incur a charge.",
+    "consent_audio_local": "Your recording and audio stay on this device. Transcription runs locally.",
+    "consent_audio_groq": "Your audio will also go to Groq for cloud transcription under your selected speech setting.",
+    "consent_confirm": "Agree and get Tutor feedback",
+    "consent_cancel": "Not now",
+    "mode_cloud": "Cloud Tutor",
+    "mode_offline": "Offline corrections (rules hidden)",
+    "choose_model": "Choose a model",
+    "custom_model": "Custom model ID",
+    "errors_title": "Every correction",
+    "correction_label": "Correction",
+    "rule_label": "Rule",
+    "possible_asr": "Possible ASR artefact",
+    "listen_to_check": "Uncertain — listen to check",
+    "priorities_title": "Your practice priorities",
+    "retry_title": "Retry task",
+    "level_title": "CEFR comment",
+    "no_errors": "No errors found in this transcript."
+  },
   "shell": {
     "helper_unreachable_title": "Cannot reach the local helper",
     "helper_unreachable_body": "Vostavo's helper on this Mac is not answering, so setup checks, practice and saved results cannot load. If you closed Vostavo or its Terminal window, start it again, then choose Retry.",

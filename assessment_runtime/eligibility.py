@@ -19,6 +19,8 @@ def eligibility(report: dict, metrics: dict | None = None) -> dict:
         state='insufficient_speech';reasons.append('recording_too_short' if duration_known and duration<30 else 'minimum_words')
     elif any(checks.get(key) is False for key in ('language_pass','topic_pass','content_validity_pass')):
         state='invalid_content';reasons.extend(key for key in ('language_pass','topic_pass','content_validity_pass') if checks.get(key) is False)
+    elif 'transcript_uncertain' in (report.get('warnings') or []):
+        state='content_unverified';reasons.append('transcript_uncertain')
     elif not duration_known or any(checks.get(key) is not True for key in ('min_words_pass','language_pass','content_validity_pass')):
         state='content_unverified'
         if not duration_known: reasons.append('duration_unknown')

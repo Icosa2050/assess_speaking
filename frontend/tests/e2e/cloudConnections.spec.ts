@@ -246,7 +246,8 @@ test("first run still creates a provider in Setup", async ({page}) => {
     await r.fulfill({json: settings()});
   });
   await page.goto("/runtime-setup");
-  await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
+  await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
+  await page.getByTestId("runtime_connection.provider").selectOption("ollama_local");
   await page.getByTestId("runtime_connection.connection_label").fill("First provider");
   await page.getByTestId("runtime_connection.model").fill("fixture-model");
   await page.getByTestId("runtime_connection.save_connection").click();
@@ -258,7 +259,7 @@ test("Session-only provider save returns to Settings with a credential warning",
   let saved = false;
   const record = () => ({
     connection_id: "session-key", provider_key: "openrouter", provider_choice: "openrouter",
-    provider_label: "OpenRouter", label: "Session key", model: "fixture/model",
+    provider_label: "OpenRouter", label: "Session key", model: "google/gemini-3.8-flash",
     base_url: "https://openrouter.ai/api/v1", is_default: true, is_local: false,
     requires_api_key: true, has_api_key: true, secret_state: "present",
     last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
@@ -271,7 +272,7 @@ test("Session-only provider save returns to Settings with a credential warning",
   await page.goto("/settings");
   await page.getByTestId("settings.open_setup").click();
   await page.getByTestId("runtime_connection.provider").selectOption("openrouter");
-  await page.getByTestId("runtime_connection.model").fill("fixture/model");
+  await page.getByTestId("runtime_connection.model").selectOption("google/gemini-3.8-flash");
   await page.getByTestId("runtime_connection.api_key").fill("fixture-key");
   await page.getByTestId("runtime_connection.save_connection").click();
   await expect(page).toHaveURL(/\/settings$/);

@@ -52,3 +52,13 @@ def test_legacy_reports_are_annotated_without_overwriting_saved_observations():
 def test_unknown_duration_is_not_inferred_from_an_old_target_pass():
     report=assessable();report['metrics']={};report['checks']['duration_pass']=True
     assert eligibility(report)['state']=='content_unverified'
+
+
+def test_uncertain_transcript_with_valid_tutor_content_remains_unverified():
+    report=assessable()
+    report['warnings']=['transcript_uncertain']
+    result=eligibility(report)
+    assert result['state']=='content_unverified'
+    assert result['reasons']==['transcript_uncertain']
+    assert result['metrics_reliable'] is False
+    assert comparison_key(report,{}) is None

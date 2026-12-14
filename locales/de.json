@@ -19,6 +19,28 @@
     "settings": "Einstellungen",
     "reload_page": "Seite neu laden und fortfahren"
   },
+  "tutor": {
+    "setup_intro": "Der Cloud-Tutor verwendet nach deiner Einwilligung das gewählte OpenRouter-Modell für dein Transkript. Wähle Ollama lokal für Offline-Korrekturen ohne modellgeschriebene Regeln.",
+    "consent_title": "Cloud-Tutor: Weitergabe bestätigen",
+    "consent_body": "Dein automatisches Transkript, Aufgabe/Thema, CEFR-Ziel und letzte wiederkehrende Fehler werden für Tutor-Feedback an die unten angezeigten Ziele gesendet. Dabei können Kosten entstehen.",
+    "consent_audio_local": "Deine Aufnahme und Audiodaten bleiben auf diesem Gerät. Die Transkription erfolgt lokal.",
+    "consent_audio_groq": "Deine Audiodaten werden gemäß deiner Spracheinstellung auch an Groq zur Cloud-Transkription gesendet.",
+    "consent_confirm": "Zustimmen und Tutor-Feedback erhalten",
+    "consent_cancel": "Jetzt nicht",
+    "mode_cloud": "Cloud-Tutor",
+    "mode_offline": "Offline-Korrekturen (Regeln ausgeblendet)",
+    "choose_model": "Modell auswählen",
+    "custom_model": "Eigene Modell-ID",
+    "errors_title": "Alle Korrekturen",
+    "correction_label": "Korrektur",
+    "rule_label": "Regel",
+    "possible_asr": "Mögliches ASR-Artefakt",
+    "listen_to_check": "Unsicher – zum Prüfen anhören",
+    "priorities_title": "Deine Übungsschwerpunkte",
+    "retry_title": "Wiederholungsaufgabe",
+    "level_title": "CEFR-Einschätzung",
+    "no_errors": "In diesem Transkript wurden keine Fehler gefunden."
+  },
   "shell": {
     "helper_unreachable_title": "Der lokale Helfer ist nicht erreichbar",
     "helper_unreachable_body": "Der Vostavo-Helfer auf diesem Mac antwortet nicht. Deshalb können Einrichtung, Übungen und gespeicherte Ergebnisse nicht laden. Wenn du Vostavo oder sein Terminal-Fenster geschlossen hast, starte es neu und wähle dann „Erneut versuchen“.",

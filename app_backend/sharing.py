@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from app_core.runtime_resolver import active_connection
 from app_core.runtime_providers import normalize_provider, runtime_base_url, SUPPORTED_PROVIDERS, SETUP_PROVIDER_CHOICES, provider_kind_from_choice
 from app_core.state import DEFAULT_WHISPER_MODEL
+from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
 
 
 def destination(provider, model, connection_id='', base_url='', mode=''):
@@ -35,6 +36,8 @@ def assessment_route(state, settings, selection):
     raw_provider = selection.get('provider') or (selected.provider_kind if selected else state.prefs.provider)
     provider = provider_kind_from_choice(raw_provider)
     model = selection.get('llm_model') or (selected.default_model if selected else '')
+    if model in CLOUD_TUTOR_MODELS:
+        settings = settings.model_copy(update={'asr_provider': 'local'})
     base = selection.get('llm_base_url') or (selected.base_url if selected else '')
     whisper = DEFAULT_WHISPER_MODEL
     route = {'version': 1, 'available': False, 'audio': None, 'analysis': None, 'fallback': None, 'fingerprint': ''}

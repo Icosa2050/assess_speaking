@@ -208,6 +208,20 @@ def test_active_local_download_does_not_block_cloud_asr(readiness_env, monkeypat
     assert (speech["state"], speech["detail_args"]["provider"]) == ("available", "groq")
 
 
+@pytest.mark.parametrize("model", ["google/gemini-3.8-flash", "anthropic/claude-sonnet-5.5"])
+def test_cloud_tutor_readiness_requires_local_asr_even_with_saved_groq(readiness_env, model):
+    config, client, secrets, _, cached = readiness_env
+    save_selection(config, provider="openrouter", model=model, asr="groq")
+    secrets.pop("asr-secret")
+    cached.return_value = {"cached": False}
+
+    response = client.get("/v1/readiness").json()
+    speech = next(check for check in response["checks"] if check["key"] == "speech_recognition")
+    assert (speech["state"], speech["reason"]) == ("needs_setup", "model_not_cached")
+    assert speech["detail_args"] == {"provider": "local", "model": "large-v3-turbo"}
+    cached.assert_called_once_with("large-v3-turbo")
+
+
 @pytest.mark.parametrize("provider,models", [
     ("ollama", {"models": [{"name": "other-model"}]}),
     ("lmstudio", {"data": [{"id": "other-model"}]}),

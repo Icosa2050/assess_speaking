@@ -135,6 +135,9 @@ describe("Review route", () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null });
     mockedGetDiagnostics.mockResolvedValue({ items: [] });
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en", whisper_model: "small", active_connection_id: "conn-primary", connections: [], asr_provider: "local",
@@ -252,6 +255,30 @@ describe("Review route", () => {
       "Sharing destinations changed. Review the updated summary, then submit again.",
     ));
     expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
+  it("asks before resuming a retained assessment through a cloud provider", async () => {
+    const cloudRoute = { version: 1 as const, available: true, fingerprint: "f".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "chatgpt", model: "gpt-test", connection_id: "account", host: "chatgpt.com", local: false, mode: "" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(cloudRoute);
+    mockedResumeHistory.mockResolvedValue({ assessment_id: "asmt-cloud", status: "queued" });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    const consent = await screen.findByTestId("review-cloud-tutor-consent");
+    expect(consent).toHaveTextContent("chatgpt at chatgpt.com (gpt-test)");
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+    fireEvent.click(within(consent).getByRole("button", { name: "Not now" }));
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+    fireEvent.click(resume);
+    fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent")).getByRole("button", { name: "Agree and get Tutor feedback" }));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledWith("report-1", expect.any(String), cloudRoute.fingerprint, true));
   });
 
   it("keeps polling a graded result until resumed coaching completes", async () => {

@@ -148,6 +148,34 @@ def test_managed_probe_does_not_bypass_free_policy(tmp_path,monkeypatch):
             _chat_completion('openrouter','vendor/model:free','test',2,'fixture')
     assert calls==['GET']
 
+@pytest.mark.parametrize('supports_json', [False, True])
+def test_managed_tutor_probe_requires_and_forwards_json_mode(tmp_path, monkeypatch, supports_json):
+    from app_core.openrouter_cloud import probe_policy
+    from assessment_runtime.llm_client import LLMClientError, test_connection
+
+    write_settings(tmp_path, CloudSettings(openrouter_modes={'free': 'free'}))
+    seen = []
+    def handler(request):
+        seen.append(request.url.path)
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json={'data': [{
+                'id': 'vendor/model:free', 'pricing': {'prompt': '0', 'completion': '0'},
+                'supported_parameters': ['response_format'] if supports_json else [],
+            }]})
+        request_payload = json.loads(request.content)
+        assert request_payload['response_format'] == {'type': 'json_object'}
+        example = request_payload['messages'][0]['content'].split('exactly: ', 1)[1]
+        return httpx.Response(200, json={'choices': [{'message': {'content': example}}]})
+
+    mock_transport(monkeypatch, handler)
+    with probe_policy(tmp_path, 'free', 'vendor/model:free', 'fixture'):
+        if supports_json:
+            assert test_connection(provider='openrouter', model='vendor/model:free', api_key='fixture')['ok']
+        else:
+            with pytest.raises(LLMClientError, match='does not advertise structured-output support'):
+                test_connection(provider='openrouter', model='vendor/model:free', api_key='fixture')
+    assert seen == (['/api/v1/models', '/api/v1/chat/completions'] if supports_json else ['/api/v1/models'])
+
 def test_actual_managed_paid_broker_dispatch_and_cost(tmp_path,monkeypatch):
     from app_backend.cloud_runtime import CloudRuntime
     conn=ProviderConnection(connection_id='paid',provider_kind='openrouter',default_model='vendor/model',secret_ref='fixture')

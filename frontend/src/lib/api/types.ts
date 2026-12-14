@@ -288,6 +288,7 @@ export interface AssessmentCreateRequest {
   theme: string;
   target_duration_sec: number;
   target_cefr?: string | null;
+  cloud_feedback_consent?: boolean;
   prompt_id?: string;
   prompt_text?: string;
   retry_of_session_id?: string;

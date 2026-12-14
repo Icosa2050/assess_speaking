@@ -11,6 +11,7 @@ import assess_speaking
 from assessment_runtime.asr import _build_transcription_result, _merge_chunk_transcriptions
 from assessment_runtime.comparison import comparison_key
 from assessment_runtime.transcript_quality import transcript_quality
+from assessment_runtime.tutor import TutorFeedback
 from test_assess_speaking import _sample_report
 
 
@@ -92,24 +93,42 @@ def test_language_confidence_is_not_transcript_confidence():
     assert transcript_quality({"words": [{"probability": .9}]})["status"] == "no_review_trigger"
 
 
-def test_observed_weak_transcript_skips_criticism_even_with_confident_language():
+def test_observed_weak_transcript_keeps_tutor_feedback_provisional():
     audio = dict(duration_sec=30., pause_count=1, pause_total_sec=1., speaking_time_sec=29., pauses=[(1., 2., 1.)])
     words = [dict(text="ciao", t0=i*.5, t1=i*.5+.4, probability=.2) for i in range(40)]
     result = dict(text=" ".join(w["text"] for w in words), words=words,
                   detected_language="it", language_probability=.999)
+    tutor_payload = {
+        "scores": {key: 3 for key in ("fluency", "cohesion", "accuracy", "range", "overall", "topic_relevance_score")},
+        "on_topic": True, "language_ok": True,
+        "errors": [{"quote": "ciao", "correction": "Ciao", "rule": "Start the sentence with a capital letter.",
+                    "category": "other", "certainty": "sure", "asr_artifact": False}],
+        "summary": "Practise starting each sentence clearly.",
+        "priorities": [{"pattern": "Sentence opening", "explanation": "Use an initial capital.", "practice": ["Ciao."]},
+                       {"pattern": "Clear ending", "explanation": "Finish the thought.", "practice": ["Ciao."]}],
+        "retry_task": "Try the same topic again for 90 seconds.",
+        "level_comment": "This attempt needs clearer evidence for B1.",
+    }
+    tutor = TutorFeedback.from_dict(tutor_payload, result["text"], words)
     with mock.patch.object(assess_speaking, "load_audio_features", return_value=audio), \
          mock.patch.object(assess_speaking, "transcribe", return_value=result), \
-         mock.patch.object(assess_speaking, "generate_rubric") as rubric, \
-         mock.patch.object(assess_speaking, "generate_coaching_summary") as coach:
-        output = assess_speaking.run_assessment(Path("sample.wav"), provider="ollama", llm_model="small", expected_language="it")
-    rubric.assert_not_called()
-    coach.assert_not_called()
+         mock.patch.object(assess_speaking, "generate_tutor", return_value=(tutor, json.dumps(tutor_payload))) as complete:
+        output = assess_speaking.run_assessment(Path("sample.wav"), provider="ollama", llm_model="small",
+                                                expected_language="it", target_cefr="B1", min_word_count=1)
+    complete.assert_called_once()
     report = output["report"]
-    assert report["rubric"] is None
-    assert report["scores"]["mode"] == "deterministic_only"
+    assert len(report["tutor"]["errors"]) == 1
+    assert report["tutor"]["errors"][0]["certainty"] == "possible_asr_artifact"
+    assert report["tutor"]["errors"][0]["listen_to_check"] is True
+    assert report["rubric"] is not None
+    assert report["scores"]["status"] == "provisional_observations"
+    assert report["eligibility"]["state"] == "content_unverified"
+    assert report["eligibility"]["reasons"] == ["transcript_uncertain"]
     assert report["requires_human_review"] is True
     assert "transcript_uncertain" in report["warnings"]
     assert report["input"]["transcript_quality"]["status"] == "uncertain"
+    assert "baseline_comparison" not in output
+    assert comparison_key(report, context()) is None
 
 
 def test_saved_runner_comparisons_match_history_provenance(tmp_path):
@@ -141,6 +160,15 @@ def test_saved_runner_comparisons_match_history_provenance(tmp_path):
     with mock.patch.object(assess_speaking, "run_assessment", return_value=output("different", "other")):
         third = execute_assessment_run(request)
     assert third.report.get("progress_delta") is None
+    weak = output("weak-transcript", "small")
+    weak["report"]["warnings"] = ["transcript_uncertain"]
+    with mock.patch.object(assess_speaking, "run_assessment", return_value=weak):
+        provisional = execute_assessment_run(request)
+    assert provisional.report["eligibility"]["state"] == "content_unverified"
+    assert provisional.report.get("progress_delta") is None
+    with (tmp_path / "history.csv").open(newline="") as handle:
+        weak_row = next(row for row in csv.DictReader(handle) if row["session_id"] == "weak-transcript")
+    assert weak_row["final_score"] == weak_row["overall"] == weak_row["band"] == ""
     assert json.loads(first.report_path.read_text())["report"]["session_id"] == "parent"
 
 
@@ -180,27 +208,33 @@ def test_ungrounded_rubric_exhaustion_discards_scores_and_history_categories():
     assert assess_speaking._extract_issue_categories(report["rubric"], "recurring_grammar_errors") == ""
 
 
-def test_issue_on_uncertain_asr_span_fails_closed_below_global_threshold():
+def test_issue_on_uncertain_asr_span_is_flagged_per_item_below_global_threshold():
     from assessment_runtime import llm_client
     tokens = ["Sono", "andato", "a", "casa.", "Poi", "ho", "visitato", "mia", "sorella.", "Tutto", "bene."]
     words = [dict(text=text, t0=i*.3, t1=i*.3+.2, probability=.2 if i == 1 else .95) for i, text in enumerate(tokens)]
     transcription = dict(text=" ".join(tokens), words=words, detected_language="it", language_probability=.99)
     assert transcript_quality(transcription)["status"] == "no_review_trigger"
-    rubric = _sample_report()["rubric"]
-    rubric["evidence_quotes"] = ["Sono andato a casa."]
-    rubric["recurring_grammar_errors"] = [dict(category="verb_conjugation_past", explanation="Uncertain diagnosis", examples=["Sono andato"])]
+    tutor = {
+        "scores": {key: 3 for key in ("fluency", "cohesion", "accuracy", "range", "overall", "topic_relevance_score")},
+        "on_topic": True, "language_ok": True,
+        "errors": [{"quote": "Sono andato a casa.", "correction": "Sono andata a casa.",
+                    "rule": "The participle agrees with a female speaker.", "category": "gender_agreement",
+                    "certainty": "sure", "asr_artifact": False}],
+        "summary": "A connected answer.",
+        "priorities": [{"pattern": "Agreement", "explanation": "Practise agreement.", "practice": ["Sono andata a casa."]},
+                       {"pattern": "Sequence", "explanation": "Connect events.", "practice": ["Poi ho visitato mia sorella."]}],
+        "retry_task": "Retell the trip using the corrected forms.", "level_comment": "Check agreement for B1.",
+    }
     with mock.patch.object(assess_speaking, "load_audio_features", return_value=dict(duration_sec=30., pauses=[])), \
          mock.patch.object(assess_speaking, "transcribe", return_value=transcription), \
-         mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(rubric)) as chat:
+         mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(tutor)) as chat:
         output = assess_speaking.run_assessment(Path("sample.wav"), provider="ollama", llm_model="small", expected_language="it", min_word_count=1)
-    assert chat.call_count == 2
+    assert chat.call_count == 1
     report = output["report"]
-    assert report["rubric"] is None
-    assert report["scores"]["mode"] == "deterministic_only"
-    assert report["requires_human_review"] is True
-    assert "transcript_uncertain" in report["warnings"]
-    assert report["input"]["transcript_quality"]["trigger"] == "quoted_asr_evidence_uncertain"
-    assert report["input"]["transcript_quality"]["low_confidence_spans"][0]["text"] == "andato"
+    assert report["rubric"] is not None
+    assert report["tutor"]["errors"][0]["listen_to_check"] is True
+    assert report["tutor"]["errors"][0]["certainty"] == "possible_asr_artifact"
+    assert report["input"]["transcript_quality"]["status"] == "no_review_trigger"
 
 
 @pytest.mark.parametrize("score,expected_delta", [(2, -1), (3, 0), (4, 1)])

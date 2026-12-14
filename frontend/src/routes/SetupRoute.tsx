@@ -95,10 +95,10 @@ const renderDiagnosticText = (
 const buildDefaultDraft = (
   translate: ReturnType<typeof createTranslator>,
 ): RuntimeConnectionDraft => ({
-  provider_choice: "ollama_local",
-  label: translate("runtime_setup.provider_options.ollama_local.label"),
-  model: defaultModelForProvider("ollama_local"),
-  base_url: "http://localhost:11434",
+  provider_choice: "openrouter",
+  label: translate("runtime_setup.provider_options.openrouter.label"),
+  model: defaultModelForProvider("openrouter"),
+  base_url: "https://openrouter.ai/api/v1",
   api_key: "",
   openrouter_http_referer: "",
   openrouter_app_title: "",
@@ -201,21 +201,8 @@ export const SetupRoute = () => {
     queryFn: () => apiClient.getRuntimeSettings(),
   });
 
-  const whisperDownload = useWhisperModelDownload(selectedWhisperModel, {
-    enabled: runtimeSettingsQuery.data?.asr_provider !== "groq",
-  });
-  const whisperStatusQuery = whisperDownload.statusQuery;
-
-  useEffect(() => {
-    setCurrentPage("runtime_setup");
-  }, [setCurrentPage]);
-
-  const diagnosticsItems = diagnosticsQuery.data?.items ?? [];
-  const whisperItem = findDiagnostic(diagnosticsItems, "whisper");
   const runtime = runtimeQuery.data;
   const runtimeSettings = runtimeSettingsQuery.data;
-  const readinessQuery = useReadiness();
-
   const activeConnection = useMemo(() => {
     if (!runtimeSettings) {
       return null;
@@ -228,6 +215,20 @@ export const SetupRoute = () => {
       null
     );
   }, [runtimeSettings]);
+  const localTutorAsr = activeConnection?.model === "google/gemini-3.8-flash" ||
+    activeConnection?.model === "anthropic/claude-sonnet-5.5";
+  const whisperDownload = useWhisperModelDownload(selectedWhisperModel, {
+    enabled: runtimeSettings?.asr_provider !== "groq" || localTutorAsr,
+  });
+  const whisperStatusQuery = whisperDownload.statusQuery;
+
+  useEffect(() => {
+    setCurrentPage("runtime_setup");
+  }, [setCurrentPage]);
+
+  const diagnosticsItems = diagnosticsQuery.data?.items ?? [];
+  const whisperItem = findDiagnostic(diagnosticsItems, "whisper");
+  const readinessQuery = useReadiness();
   const [connectionDraft, setConnectionDraft] = useState<RuntimeConnectionDraft | null>(null);
   const editingConnection = requestedConnectionId && requestedConnectionId !== "__new__"
     ? runtimeSettings?.connections.find((connection) => connection.connection_id === requestedConnectionId) ?? null
@@ -282,15 +283,15 @@ export const SetupRoute = () => {
   });
 
   const readinessSpeechProvider = readinessQuery.data?.checks.find((check) => check.key === "speech_recognition")?.detail_args.provider;
-  const cloudAsr = readinessSpeechProvider
+  const cloudAsr = !localTutorAsr && (readinessSpeechProvider
     ? readinessSpeechProvider === "groq"
-    : runtimeSettings?.asr_provider === "groq";
+    : runtimeSettings?.asr_provider === "groq");
   const cloudDisclosureOpen = cloudAsr || hash === "#runtime-setup-cloud" || cloudOptionsOpen;
   useEffect(() => {
     if (cloudDisclosureOpen) setCloudPanelOpened(true);
   }, [cloudDisclosureOpen]);
-  const recommendedLocalPath = !cloudAsr && (!runtime?.configured ||
-    ["ollama", "ollama_local"].includes(activeConnection?.provider_choice ?? runtime.provider));
+  const recommendedLocalPath = !cloudAsr &&
+    ["ollama", "ollama_local"].includes(activeConnection?.provider_choice ?? runtime?.provider ?? "");
   const canPullRecommendedModel = Boolean(activeConnection && connectionDraft &&
     editingConnection?.connection_id === activeConnection.connection_id &&
     connectionDraft.connection_id === activeConnection.connection_id &&

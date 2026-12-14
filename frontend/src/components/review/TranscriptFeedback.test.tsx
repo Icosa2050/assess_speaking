@@ -34,6 +34,21 @@ describe("TranscriptFeedback", () => {
     expect(phrases[1]).toHaveAttribute("aria-expanded", "true");
     expect(phrases[0]).toHaveAttribute("aria-expanded", "false");
   });
+  it("keeps every overlapping Tutor correction on the same transcript span", () => {
+    const transcript = "There was many people.";
+    const overlapping = [
+      { original: "There was many people", suggestion: "There were many people", explanation: "Plural agreement." },
+      { original: "was many", suggestion: "were many", explanation: "Use were.", listenToCheck: true },
+    ];
+    const segments = transcriptSegments(transcript, overlapping);
+    expect(segments.map(part => part.text).join("")).toBe(transcript);
+    expect(segments.find(part => part.suggestions?.length === 2)).toBeDefined();
+    render(<TranscriptFeedback transcript={transcript} suggestions={overlapping} translate={createTranslator("en")} />);
+    fireEvent.click(screen.getByRole("button", { name: "Feedback for “There was many people”" }));
+    expect(screen.getByText(/There were many people/)).toBeVisible();
+    expect(screen.getByText(/Suggestion: were many/)).toBeVisible();
+    expect(screen.getByText(/Uncertain — listen to check/)).toBeVisible();
+  });
   it("offers a named, described, focusable phrase control", () => {
     render(<TranscriptFeedback transcript="I goes home." suggestions={suggestions} translate={createTranslator("en")} />);
     const phrase = screen.getByRole("button", { name: "Feedback for “I goes”" });

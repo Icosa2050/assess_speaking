@@ -7,6 +7,20 @@ import type { UiLocale } from "@/lib/state/sessionDraft";
 export function useSharingRoute(selection?: SharingSelection, enabled = true) {
   return useQuery({ queryKey: ["runtime", "sharing", selection ?? null], queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
 }
+export function cloudConsentKey(route: SharingRoute): string {
+  return `vostavo.tutor.cloud-consent.v1:${route.fingerprint}`;
+}
+export function requiresCloudConsent(route?: SharingRoute): boolean {
+  return Boolean(route?.available && [route.audio, route.analysis, route.fallback].some(destination => destination && !destination.local));
+}
+export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {
+  const t = createTranslator(locale);
+  return <>
+    <p style={{ margin: 0 }}>{t("tutor.consent_body")}</p>
+    <SharingSummary route={route} locale={locale} />
+    <p style={{ margin: 0 }}>{t(route?.audio?.provider === "groq" ? "tutor.consent_audio_groq" : "tutor.consent_audio_local")}</p>
+  </>;
+}
 export function SharingSummary({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {
   const t = createTranslator(locale);
   if (!route?.available) return <p role="status" data-testid="sharing-summary">{t("sharing.unavailable")}</p>;

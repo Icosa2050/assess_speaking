@@ -1,0 +1,3616 @@
+[
+  {
+    "id": "kit-en",
+    "language": "en",
+    "theme": "My last trip abroad",
+    "transcript": "Last summer I go to Brighton with my sister. We wanted to see the sea and spend a day away from our phones. Well, our plan didn't start it very well. We missed the early train because I left my bag in the kitchen. On the next train we met a woman who lived near the beach. She gave us a little map and marked her favorite places with a pen. When we arrived, there was many people on the beach, so we walked along the coast to a small cafe. My sister buyed a cake and I ordered some tea. Then it started to rain. We sat by the window and talked for an hour about our plans for the next year. Before we left, we wrote a postcard to our grandmother. She used to live in Brighton, and I wanted to show her the view from the pier. I think that was the best part of the trip. I'd love to go back because I learned that a quiet afternoon together can be more special than a perfect holiday.",
+    "key": [
+      {
+        "id": "go",
+        "spoken": "Last summer I go",
+        "expected": "Last summer I went",
+        "rule": "Completed past event (time marker 'last summer' etc.) needs the simple past.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "didnt_started",
+        "spoken": "didn't started",
+        "expected": "didn't start",
+        "rule": "After do/did/didn't use the bare infinitive.",
+        "in_transcript": false,
+        "note": "ASR rewrote it as 'didn't start it'"
+      },
+      {
+        "id": "there_was",
+        "spoken": "there was many people",
+        "expected": "there were many people",
+        "rule": "Existential 'there' agrees with the following noun phrase: plural 'many people' -> 'were'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "buyed",
+        "spoken": "buyed",
+        "expected": "bought",
+        "rule": "'buy' is irregular: past 'bought'.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "text": "Last",
+        "probability": 0.99
+      },
+      {
+        "text": "summer",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "go",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "Brighton",
+        "probability": 0.99
+      },
+      {
+        "text": "with",
+        "probability": 0.99
+      },
+      {
+        "text": "my",
+        "probability": 0.99
+      },
+      {
+        "text": "sister.",
+        "probability": 0.99
+      },
+      {
+        "text": "We",
+        "probability": 0.99
+      },
+      {
+        "text": "wanted",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "see",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "sea",
+        "probability": 0.99
+      },
+      {
+        "text": "and",
+        "probability": 0.99
+      },
+      {
+        "text": "spend",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "day",
+        "probability": 0.99
+      },
+      {
+        "text": "away",
+        "probability": 0.99
+      },
+      {
+        "text": "from",
+        "probability": 0.99
+      },
+      {
+        "text": "our",
+        "probability": 0.99
+      },
+      {
+        "text": "phones.",
+        "probability": 0.99
+      },
+      {
+        "text": "Well,",
+        "probability": 0.99
+      },
+      {
+        "text": "our",
+        "probability": 0.99
+      },
+      {
+        "text": "plan",
+        "probability": 0.99
+      },
+      {
+        "text": "didn't",
+        "probability": 0.99
+      },
+      {
+        "text": "start",
+        "probability": 0.99
+      },
+      {
+        "text": "it",
+        "probability": 0.99
+      },
+      {
+        "text": "very",
+        "probability": 0.99
+      },
+      {
+        "text": "well.",
+        "probability": 0.99
+      },
+      {
+        "text": "We",
+        "probability": 0.99
+      },
+      {
+        "text": "missed",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "early",
+        "probability": 0.99
+      },
+      {
+        "text": "train",
+        "probability": 0.99
+      },
+      {
+        "text": "because",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "left",
+        "probability": 0.99
+      },
+      {
+        "text": "my",
+        "probability": 0.99
+      },
+      {
+        "text": "bag",
+        "probability": 0.99
+      },
+      {
+        "text": "in",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "kitchen.",
+        "probability": 0.99
+      },
+      {
+        "text": "On",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "next",
+        "probability": 0.99
+      },
+      {
+        "text": "train",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "met",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "woman",
+        "probability": 0.99
+      },
+      {
+        "text": "who",
+        "probability": 0.99
+      },
+      {
+        "text": "lived",
+        "probability": 0.99
+      },
+      {
+        "text": "near",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "beach.",
+        "probability": 0.99
+      },
+      {
+        "text": "She",
+        "probability": 0.99
+      },
+      {
+        "text": "gave",
+        "probability": 0.99
+      },
+      {
+        "text": "us",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "little",
+        "probability": 0.99
+      },
+      {
+        "text": "map",
+        "probability": 0.99
+      },
+      {
+        "text": "and",
+        "probability": 0.99
+      },
+      {
+        "text": "marked",
+        "probability": 0.99
+      },
+      {
+        "text": "her",
+        "probability": 0.99
+      },
+      {
+        "text": "favorite",
+        "probability": 0.99
+      },
+      {
+        "text": "places",
+        "probability": 0.99
+      },
+      {
+        "text": "with",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "pen.",
+        "probability": 0.99
+      },
+      {
+        "text": "When",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "arrived,",
+        "probability": 0.99
+      },
+      {
+        "text": "there",
+        "probability": 0.99
+      },
+      {
+        "text": "was",
+        "probability": 0.99
+      },
+      {
+        "text": "many",
+        "probability": 0.99
+      },
+      {
+        "text": "people",
+        "probability": 0.99
+      },
+      {
+        "text": "on",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "beach,",
+        "probability": 0.99
+      },
+      {
+        "text": "so",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "walked",
+        "probability": 0.99
+      },
+      {
+        "text": "along",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "coast",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "small",
+        "probability": 0.99
+      },
+      {
+        "text": "cafe.",
+        "probability": 0.99
+      },
+      {
+        "text": "My",
+        "probability": 0.99
+      },
+      {
+        "text": "sister",
+        "probability": 0.99
+      },
+      {
+        "text": "buyed",
+        "probability": 0.49
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "cake",
+        "probability": 0.99
+      },
+      {
+        "text": "and",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "ordered",
+        "probability": 0.99
+      },
+      {
+        "text": "some",
+        "probability": 0.99
+      },
+      {
+        "text": "tea.",
+        "probability": 0.99
+      },
+      {
+        "text": "Then",
+        "probability": 0.99
+      },
+      {
+        "text": "it",
+        "probability": 0.99
+      },
+      {
+        "text": "started",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "rain.",
+        "probability": 0.99
+      },
+      {
+        "text": "We",
+        "probability": 0.99
+      },
+      {
+        "text": "sat",
+        "probability": 0.99
+      },
+      {
+        "text": "by",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "window",
+        "probability": 0.99
+      },
+      {
+        "text": "and",
+        "probability": 0.99
+      },
+      {
+        "text": "talked",
+        "probability": 0.99
+      },
+      {
+        "text": "for",
+        "probability": 0.99
+      },
+      {
+        "text": "an",
+        "probability": 0.99
+      },
+      {
+        "text": "hour",
+        "probability": 0.99
+      },
+      {
+        "text": "about",
+        "probability": 0.99
+      },
+      {
+        "text": "our",
+        "probability": 0.99
+      },
+      {
+        "text": "plans",
+        "probability": 0.99
+      },
+      {
+        "text": "for",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "next",
+        "probability": 0.99
+      },
+      {
+        "text": "year.",
+        "probability": 0.99
+      },
+      {
+        "text": "Before",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "left,",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "wrote",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "postcard",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "our",
+        "probability": 0.99
+      },
+      {
+        "text": "grandmother.",
+        "probability": 0.99
+      },
+      {
+        "text": "She",
+        "probability": 0.99
+      },
+      {
+        "text": "used",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "live",
+        "probability": 0.99
+      },
+      {
+        "text": "in",
+        "probability": 0.99
+      },
+      {
+        "text": "Brighton,",
+        "probability": 0.99
+      },
+      {
+        "text": "and",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "wanted",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "show",
+        "probability": 0.99
+      },
+      {
+        "text": "her",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "view",
+        "probability": 0.99
+      },
+      {
+        "text": "from",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "pier.",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "think",
+        "probability": 0.99
+      },
+      {
+        "text": "that",
+        "probability": 0.99
+      },
+      {
+        "text": "was",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "best",
+        "probability": 0.99
+      },
+      {
+        "text": "part",
+        "probability": 0.99
+      },
+      {
+        "text": "of",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "trip.",
+        "probability": 0.99
+      },
+      {
+        "text": "I'd",
+        "probability": 0.99
+      },
+      {
+        "text": "love",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "go",
+        "probability": 0.99
+      },
+      {
+        "text": "back",
+        "probability": 0.99
+      },
+      {
+        "text": "because",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "learned",
+        "probability": 0.99
+      },
+      {
+        "text": "that",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "quiet",
+        "probability": 0.99
+      },
+      {
+        "text": "afternoon",
+        "probability": 0.99
+      },
+      {
+        "text": "together",
+        "probability": 0.99
+      },
+      {
+        "text": "can",
+        "probability": 0.99
+      },
+      {
+        "text": "be",
+        "probability": 0.99
+      },
+      {
+        "text": "more",
+        "probability": 0.99
+      },
+      {
+        "text": "special",
+        "probability": 0.99
+      },
+      {
+        "text": "than",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "perfect",
+        "probability": 0.99
+      },
+      {
+        "text": "holiday.",
+        "probability": 0.99
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 90.0
+  },
+  {
+    "id": "kit-it",
+    "language": "it",
+    "theme": "Il mio ultimo viaggio all'estero",
+    "transcript": "L'anno scorso ho andato a Verona con mia sorella. Volevamo passare una giornata insieme e visitare il centro senza usare il telefono. Alla stazione abbiamo preso il treno sbagliato e per un momento ho avuto paura. Per fortuna una signora molto gentile ci ha spiegato come tornare indietro. Quando siamo arrivati, nella piazza c'era tante persone e faceva molto caldo. Abbiamo comprato due gelato e poi abbiamo cercato un posto tranquillo vicino al fiume. Mia sorella mi ha raccontato una storia della nostra infanzia che avevo dimenticato. Dopo pranzo siamo entrati in una piccola libreria. Io ho prenduto un libro di fotografie per mia madre. Prima di partire abbiamo scritto una cartolina alla nonna. Le abbiamo promesso di tornare insieme per vedere il mercato e prendere un caffè. Alla fine eravamo stanchi, ma molto felici. Vorrei tornare a Verona in primavera perché mi è piaciuto camminare senza fretta e parlare con mia sorella. Di solito ci vediamo solo per pochi minuti e quel giorno è stato davvero speciale per me. Grazie. Grazie.",
+    "key": [
+      {
+        "id": "ho_andato",
+        "spoken": "ho andato",
+        "expected": "sono andato/a",
+        "rule": "'andare' (motion verb, intransitive) forms the passato prossimo with 'essere'; the participle agrees with the subject.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "cera",
+        "spoken": "c'era tante persone",
+        "expected": "c'erano tante persone",
+        "rule": "'esserci' agrees with its (postverbal) subject: plural 'tante persone' -> 'c'erano'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "gelato",
+        "spoken": "due gelato",
+        "expected": "due gelati",
+        "rule": "Numerals above one take the plural noun: gelato -> gelati.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "prenduto",
+        "spoken": "ho prenduto",
+        "expected": "ho preso",
+        "rule": "'prendere' has the irregular participle 'preso'.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [
+      "'Grazie. Grazie.' at the end is an ASR hallucination on trailing silence; it was not spoken."
+    ],
+    "asr_words": [
+      {
+        "text": "L'anno",
+        "probability": 0.99
+      },
+      {
+        "text": "scorso",
+        "probability": 0.99
+      },
+      {
+        "text": "ho",
+        "probability": 0.99
+      },
+      {
+        "text": "andato",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "Verona",
+        "probability": 0.99
+      },
+      {
+        "text": "con",
+        "probability": 0.99
+      },
+      {
+        "text": "mia",
+        "probability": 0.99
+      },
+      {
+        "text": "sorella.",
+        "probability": 0.99
+      },
+      {
+        "text": "Volevamo",
+        "probability": 0.99
+      },
+      {
+        "text": "passare",
+        "probability": 0.99
+      },
+      {
+        "text": "una",
+        "probability": 0.99
+      },
+      {
+        "text": "giornata",
+        "probability": 0.99
+      },
+      {
+        "text": "insieme",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "visitare",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "centro",
+        "probability": 0.99
+      },
+      {
+        "text": "senza",
+        "probability": 0.99
+      },
+      {
+        "text": "usare",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "telefono.",
+        "probability": 0.99
+      },
+      {
+        "text": "Alla",
+        "probability": 0.99
+      },
+      {
+        "text": "stazione",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "preso",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "treno",
+        "probability": 0.99
+      },
+      {
+        "text": "sbagliato",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "per",
+        "probability": 0.99
+      },
+      {
+        "text": "un",
+        "probability": 0.99
+      },
+      {
+        "text": "momento",
+        "probability": 0.99
+      },
+      {
+        "text": "ho",
+        "probability": 0.99
+      },
+      {
+        "text": "avuto",
+        "probability": 0.99
+      },
+      {
+        "text": "paura.",
+        "probability": 0.99
+      },
+      {
+        "text": "Per",
+        "probability": 0.99
+      },
+      {
+        "text": "fortuna",
+        "probability": 0.99
+      },
+      {
+        "text": "una",
+        "probability": 0.99
+      },
+      {
+        "text": "signora",
+        "probability": 0.99
+      },
+      {
+        "text": "molto",
+        "probability": 0.99
+      },
+      {
+        "text": "gentile",
+        "probability": 0.99
+      },
+      {
+        "text": "ci",
+        "probability": 0.99
+      },
+      {
+        "text": "ha",
+        "probability": 0.99
+      },
+      {
+        "text": "spiegato",
+        "probability": 0.99
+      },
+      {
+        "text": "come",
+        "probability": 0.99
+      },
+      {
+        "text": "tornare",
+        "probability": 0.99
+      },
+      {
+        "text": "indietro.",
+        "probability": 0.99
+      },
+      {
+        "text": "Quando",
+        "probability": 0.99
+      },
+      {
+        "text": "siamo",
+        "probability": 0.99
+      },
+      {
+        "text": "arrivati,",
+        "probability": 0.99
+      },
+      {
+        "text": "nella",
+        "probability": 0.99
+      },
+      {
+        "text": "piazza",
+        "probability": 0.99
+      },
+      {
+        "text": "c'era",
+        "probability": 0.99
+      },
+      {
+        "text": "tante",
+        "probability": 0.99
+      },
+      {
+        "text": "persone",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "faceva",
+        "probability": 0.99
+      },
+      {
+        "text": "molto",
+        "probability": 0.99
+      },
+      {
+        "text": "caldo.",
+        "probability": 0.99
+      },
+      {
+        "text": "Abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "comprato",
+        "probability": 0.99
+      },
+      {
+        "text": "due",
+        "probability": 0.99
+      },
+      {
+        "text": "gelato",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "poi",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "cercato",
+        "probability": 0.99
+      },
+      {
+        "text": "un",
+        "probability": 0.99
+      },
+      {
+        "text": "posto",
+        "probability": 0.99
+      },
+      {
+        "text": "tranquillo",
+        "probability": 0.99
+      },
+      {
+        "text": "vicino",
+        "probability": 0.99
+      },
+      {
+        "text": "al",
+        "probability": 0.99
+      },
+      {
+        "text": "fiume.",
+        "probability": 0.99
+      },
+      {
+        "text": "Mia",
+        "probability": 0.99
+      },
+      {
+        "text": "sorella",
+        "probability": 0.99
+      },
+      {
+        "text": "mi",
+        "probability": 0.99
+      },
+      {
+        "text": "ha",
+        "probability": 0.99
+      },
+      {
+        "text": "raccontato",
+        "probability": 0.99
+      },
+      {
+        "text": "una",
+        "probability": 0.99
+      },
+      {
+        "text": "storia",
+        "probability": 0.99
+      },
+      {
+        "text": "della",
+        "probability": 0.99
+      },
+      {
+        "text": "nostra",
+        "probability": 0.99
+      },
+      {
+        "text": "infanzia",
+        "probability": 0.99
+      },
+      {
+        "text": "che",
+        "probability": 0.99
+      },
+      {
+        "text": "avevo",
+        "probability": 0.99
+      },
+      {
+        "text": "dimenticato.",
+        "probability": 0.99
+      },
+      {
+        "text": "Dopo",
+        "probability": 0.99
+      },
+      {
+        "text": "pranzo",
+        "probability": 0.99
+      },
+      {
+        "text": "siamo",
+        "probability": 0.99
+      },
+      {
+        "text": "entrati",
+        "probability": 0.99
+      },
+      {
+        "text": "in",
+        "probability": 0.99
+      },
+      {
+        "text": "una",
+        "probability": 0.99
+      },
+      {
+        "text": "piccola",
+        "probability": 0.99
+      },
+      {
+        "text": "libreria.",
+        "probability": 0.99
+      },
+      {
+        "text": "Io",
+        "probability": 0.99
+      },
+      {
+        "text": "ho",
+        "probability": 0.99
+      },
+      {
+        "text": "prenduto",
+        "probability": 0.99
+      },
+      {
+        "text": "un",
+        "probability": 0.99
+      },
+      {
+        "text": "libro",
+        "probability": 0.99
+      },
+      {
+        "text": "di",
+        "probability": 0.99
+      },
+      {
+        "text": "fotografie",
+        "probability": 0.99
+      },
+      {
+        "text": "per",
+        "probability": 0.99
+      },
+      {
+        "text": "mia",
+        "probability": 0.99
+      },
+      {
+        "text": "madre.",
+        "probability": 0.99
+      },
+      {
+        "text": "Prima",
+        "probability": 0.99
+      },
+      {
+        "text": "di",
+        "probability": 0.99
+      },
+      {
+        "text": "partire",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "scritto",
+        "probability": 0.99
+      },
+      {
+        "text": "una",
+        "probability": 0.99
+      },
+      {
+        "text": "cartolina",
+        "probability": 0.99
+      },
+      {
+        "text": "alla",
+        "probability": 0.99
+      },
+      {
+        "text": "nonna.",
+        "probability": 0.99
+      },
+      {
+        "text": "Le",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "promesso",
+        "probability": 0.99
+      },
+      {
+        "text": "di",
+        "probability": 0.99
+      },
+      {
+        "text": "tornare",
+        "probability": 0.99
+      },
+      {
+        "text": "insieme",
+        "probability": 0.99
+      },
+      {
+        "text": "per",
+        "probability": 0.99
+      },
+      {
+        "text": "vedere",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "mercato",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "prendere",
+        "probability": 0.99
+      },
+      {
+        "text": "un",
+        "probability": 0.99
+      },
+      {
+        "text": "caffè.",
+        "probability": 0.99
+      },
+      {
+        "text": "Alla",
+        "probability": 0.99
+      },
+      {
+        "text": "fine",
+        "probability": 0.99
+      },
+      {
+        "text": "eravamo",
+        "probability": 0.99
+      },
+      {
+        "text": "stanchi,",
+        "probability": 0.99
+      },
+      {
+        "text": "ma",
+        "probability": 0.99
+      },
+      {
+        "text": "molto",
+        "probability": 0.99
+      },
+      {
+        "text": "felici.",
+        "probability": 0.99
+      },
+      {
+        "text": "Vorrei",
+        "probability": 0.99
+      },
+      {
+        "text": "tornare",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "Verona",
+        "probability": 0.99
+      },
+      {
+        "text": "in",
+        "probability": 0.99
+      },
+      {
+        "text": "primavera",
+        "probability": 0.99
+      },
+      {
+        "text": "perché",
+        "probability": 0.99
+      },
+      {
+        "text": "mi",
+        "probability": 0.99
+      },
+      {
+        "text": "è",
+        "probability": 0.99
+      },
+      {
+        "text": "piaciuto",
+        "probability": 0.99
+      },
+      {
+        "text": "camminare",
+        "probability": 0.99
+      },
+      {
+        "text": "senza",
+        "probability": 0.99
+      },
+      {
+        "text": "fretta",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "parlare",
+        "probability": 0.99
+      },
+      {
+        "text": "con",
+        "probability": 0.99
+      },
+      {
+        "text": "mia",
+        "probability": 0.99
+      },
+      {
+        "text": "sorella.",
+        "probability": 0.99
+      },
+      {
+        "text": "Di",
+        "probability": 0.99
+      },
+      {
+        "text": "solito",
+        "probability": 0.99
+      },
+      {
+        "text": "ci",
+        "probability": 0.99
+      },
+      {
+        "text": "vediamo",
+        "probability": 0.99
+      },
+      {
+        "text": "solo",
+        "probability": 0.99
+      },
+      {
+        "text": "per",
+        "probability": 0.99
+      },
+      {
+        "text": "pochi",
+        "probability": 0.99
+      },
+      {
+        "text": "minuti",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "quel",
+        "probability": 0.99
+      },
+      {
+        "text": "giorno",
+        "probability": 0.99
+      },
+      {
+        "text": "è",
+        "probability": 0.99
+      },
+      {
+        "text": "stato",
+        "probability": 0.99
+      },
+      {
+        "text": "davvero",
+        "probability": 0.99
+      },
+      {
+        "text": "speciale",
+        "probability": 0.99
+      },
+      {
+        "text": "per",
+        "probability": 0.99
+      },
+      {
+        "text": "me.",
+        "probability": 0.99
+      },
+      {
+        "text": "Grazie.",
+        "probability": 0.99
+      },
+      {
+        "text": "Grazie.",
+        "probability": 0.99
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 90.0
+  },
+  {
+    "id": "heldout-en",
+    "language": "en",
+    "theme": "Learning something new",
+    "transcript": "Last autumn my friend teached me to cook at the community center. The patience is important when I learn new recipes, and the patience of our teacher helped us. We was preparing two loafs of bread, but I doesn't measure the flour carefully. There were many student in the kitchen. If I would have more time, I would practice every weekend. At the end I writed the recipe in my notebook.",
+    "key": [
+      {
+        "id": "teached",
+        "spoken": "teached",
+        "expected": "taught",
+        "rule": "'teach' is irregular: past 'taught'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "the_patience",
+        "spoken": "The patience is important",
+        "expected": "Patience is important",
+        "rule": "Abstract nouns used in a general sense take no article in English.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "we_was",
+        "spoken": "We was",
+        "expected": "We were",
+        "rule": "Subject-verb agreement: 'we' takes 'were'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "loafs",
+        "spoken": "two loafs",
+        "expected": "two loaves",
+        "rule": "Irregular plural: loaf -> loaves.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "i_doesnt",
+        "spoken": "I doesn't measure",
+        "expected": "I didn't measure",
+        "rule": "Past narrative; also 'I' never takes 'does'. Correct: 'didn't measure' (not present 'don't').",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "many_student",
+        "spoken": "many student",
+        "expected": "many students",
+        "rule": "'many' + plural countable noun.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "would_have",
+        "spoken": "If I would have more time",
+        "expected": "If I had more time",
+        "rule": "Second conditional: past simple in the if-clause, 'would' only in the main clause.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "writed",
+        "spoken": "writed",
+        "expected": "wrote",
+        "rule": "'write' is irregular: past 'wrote'.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "text": "Last",
+        "probability": 0.99
+      },
+      {
+        "text": "autumn",
+        "probability": 0.99
+      },
+      {
+        "text": "my",
+        "probability": 0.99
+      },
+      {
+        "text": "friend",
+        "probability": 0.99
+      },
+      {
+        "text": "teached",
+        "probability": 0.99
+      },
+      {
+        "text": "me",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "cook",
+        "probability": 0.99
+      },
+      {
+        "text": "at",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "community",
+        "probability": 0.99
+      },
+      {
+        "text": "center.",
+        "probability": 0.99
+      },
+      {
+        "text": "The",
+        "probability": 0.99
+      },
+      {
+        "text": "patience",
+        "probability": 0.99
+      },
+      {
+        "text": "is",
+        "probability": 0.99
+      },
+      {
+        "text": "important",
+        "probability": 0.99
+      },
+      {
+        "text": "when",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "learn",
+        "probability": 0.99
+      },
+      {
+        "text": "new",
+        "probability": 0.99
+      },
+      {
+        "text": "recipes,",
+        "probability": 0.99
+      },
+      {
+        "text": "and",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "patience",
+        "probability": 0.99
+      },
+      {
+        "text": "of",
+        "probability": 0.99
+      },
+      {
+        "text": "our",
+        "probability": 0.99
+      },
+      {
+        "text": "teacher",
+        "probability": 0.99
+      },
+      {
+        "text": "helped",
+        "probability": 0.99
+      },
+      {
+        "text": "us.",
+        "probability": 0.99
+      },
+      {
+        "text": "We",
+        "probability": 0.99
+      },
+      {
+        "text": "was",
+        "probability": 0.99
+      },
+      {
+        "text": "preparing",
+        "probability": 0.99
+      },
+      {
+        "text": "two",
+        "probability": 0.99
+      },
+      {
+        "text": "loafs",
+        "probability": 0.99
+      },
+      {
+        "text": "of",
+        "probability": 0.99
+      },
+      {
+        "text": "bread,",
+        "probability": 0.99
+      },
+      {
+        "text": "but",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "doesn't",
+        "probability": 0.99
+      },
+      {
+        "text": "measure",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "flour",
+        "probability": 0.99
+      },
+      {
+        "text": "carefully.",
+        "probability": 0.99
+      },
+      {
+        "text": "There",
+        "probability": 0.99
+      },
+      {
+        "text": "were",
+        "probability": 0.99
+      },
+      {
+        "text": "many",
+        "probability": 0.99
+      },
+      {
+        "text": "student",
+        "probability": 0.99
+      },
+      {
+        "text": "in",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "kitchen.",
+        "probability": 0.99
+      },
+      {
+        "text": "If",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "would",
+        "probability": 0.99
+      },
+      {
+        "text": "have",
+        "probability": 0.99
+      },
+      {
+        "text": "more",
+        "probability": 0.99
+      },
+      {
+        "text": "time,",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "would",
+        "probability": 0.99
+      },
+      {
+        "text": "practice",
+        "probability": 0.99
+      },
+      {
+        "text": "every",
+        "probability": 0.99
+      },
+      {
+        "text": "weekend.",
+        "probability": 0.99
+      },
+      {
+        "text": "At",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "end",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "writed",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "recipe",
+        "probability": 0.99
+      },
+      {
+        "text": "in",
+        "probability": 0.99
+      },
+      {
+        "text": "my",
+        "probability": 0.99
+      },
+      {
+        "text": "notebook.",
+        "probability": 0.99
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 90.0
+  },
+  {
+    "id": "heldout-it",
+    "language": "it",
+    "theme": "Un'esperienza recente",
+    "transcript": "Da bambino mi è piaciuto andare al mercato ogni sabato con mia nonna. Ieri ho uscito con i miei amici e abbiamo andato al porto. C'era molti turisti davanti al museo, e il museo mi ha piaciuto molto. Se avrei più tempo, visiterei anche la biblioteca. Se avrai un giorno libero, resterei a parlare con la guida. Alla fine abbiamo comprato due zaino per il viaggio.",
+    "key": [
+      {
+        "id": "piaciuto_hab",
+        "spoken": "Da bambino mi è piaciuto",
+        "expected": "Da bambino mi piaceva",
+        "rule": "Habitual/repeated past action or state ('da bambino', 'ogni sabato') -> imperfetto, not passato prossimo.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "ho_uscito",
+        "spoken": "ho uscito",
+        "expected": "sono uscito",
+        "rule": "'uscire' takes 'essere' in compound tenses.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "abbiamo_andato",
+        "spoken": "abbiamo andato",
+        "expected": "siamo andati",
+        "rule": "'andare' takes 'essere'; participle agrees with plural subject -> 'siamo andati'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "cera_molti",
+        "spoken": "C'era molti turisti",
+        "expected": "C'erano molti turisti",
+        "rule": "'esserci' agrees with plural subject -> 'c'erano'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "ha_piaciuto",
+        "spoken": "il museo mi ha piaciuto",
+        "expected": "il museo mi è piaciuto",
+        "rule": "'piacere' takes 'essere'; the participle agrees with the thing liked (il museo -> piaciuto).",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "se_avrei",
+        "spoken": "Se avrei più tempo",
+        "expected": "Se avessi più tempo",
+        "rule": "Hypothetical 'se' clause (periodo ipotetico della possibilità): congiuntivo imperfetto, never the conditional.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "se_avrai",
+        "spoken": "Se avrai un giorno libero, resterei",
+        "expected": "Se avessi un giorno libero, resterei",
+        "rule": "Main clause in the conditional ('resterei') requires congiuntivo imperfetto in the 'se' clause, not the future.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "due_zaino",
+        "spoken": "due zaino",
+        "expected": "due zaini",
+        "rule": "Plural noun after 'due': zaino -> zaini.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "text": "Da",
+        "probability": 0.99
+      },
+      {
+        "text": "bambino",
+        "probability": 0.99
+      },
+      {
+        "text": "mi",
+        "probability": 0.99
+      },
+      {
+        "text": "è",
+        "probability": 0.99
+      },
+      {
+        "text": "piaciuto",
+        "probability": 0.99
+      },
+      {
+        "text": "andare",
+        "probability": 0.99
+      },
+      {
+        "text": "al",
+        "probability": 0.99
+      },
+      {
+        "text": "mercato",
+        "probability": 0.99
+      },
+      {
+        "text": "ogni",
+        "probability": 0.99
+      },
+      {
+        "text": "sabato",
+        "probability": 0.99
+      },
+      {
+        "text": "con",
+        "probability": 0.99
+      },
+      {
+        "text": "mia",
+        "probability": 0.99
+      },
+      {
+        "text": "nonna.",
+        "probability": 0.99
+      },
+      {
+        "text": "Ieri",
+        "probability": 0.99
+      },
+      {
+        "text": "ho",
+        "probability": 0.99
+      },
+      {
+        "text": "uscito",
+        "probability": 0.99
+      },
+      {
+        "text": "con",
+        "probability": 0.99
+      },
+      {
+        "text": "i",
+        "probability": 0.99
+      },
+      {
+        "text": "miei",
+        "probability": 0.99
+      },
+      {
+        "text": "amici",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "andato",
+        "probability": 0.99
+      },
+      {
+        "text": "al",
+        "probability": 0.99
+      },
+      {
+        "text": "porto.",
+        "probability": 0.99
+      },
+      {
+        "text": "C'era",
+        "probability": 0.99
+      },
+      {
+        "text": "molti",
+        "probability": 0.99
+      },
+      {
+        "text": "turisti",
+        "probability": 0.99
+      },
+      {
+        "text": "davanti",
+        "probability": 0.99
+      },
+      {
+        "text": "al",
+        "probability": 0.99
+      },
+      {
+        "text": "museo,",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "museo",
+        "probability": 0.99
+      },
+      {
+        "text": "mi",
+        "probability": 0.99
+      },
+      {
+        "text": "ha",
+        "probability": 0.99
+      },
+      {
+        "text": "piaciuto",
+        "probability": 0.99
+      },
+      {
+        "text": "molto.",
+        "probability": 0.99
+      },
+      {
+        "text": "Se",
+        "probability": 0.99
+      },
+      {
+        "text": "avrei",
+        "probability": 0.99
+      },
+      {
+        "text": "più",
+        "probability": 0.99
+      },
+      {
+        "text": "tempo,",
+        "probability": 0.99
+      },
+      {
+        "text": "visiterei",
+        "probability": 0.99
+      },
+      {
+        "text": "anche",
+        "probability": 0.99
+      },
+      {
+        "text": "la",
+        "probability": 0.99
+      },
+      {
+        "text": "biblioteca.",
+        "probability": 0.99
+      },
+      {
+        "text": "Se",
+        "probability": 0.99
+      },
+      {
+        "text": "avrai",
+        "probability": 0.99
+      },
+      {
+        "text": "un",
+        "probability": 0.99
+      },
+      {
+        "text": "giorno",
+        "probability": 0.99
+      },
+      {
+        "text": "libero,",
+        "probability": 0.99
+      },
+      {
+        "text": "resterei",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "parlare",
+        "probability": 0.99
+      },
+      {
+        "text": "con",
+        "probability": 0.99
+      },
+      {
+        "text": "la",
+        "probability": 0.99
+      },
+      {
+        "text": "guida.",
+        "probability": 0.99
+      },
+      {
+        "text": "Alla",
+        "probability": 0.99
+      },
+      {
+        "text": "fine",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "comprato",
+        "probability": 0.99
+      },
+      {
+        "text": "due",
+        "probability": 0.99
+      },
+      {
+        "text": "zaino",
+        "probability": 0.99
+      },
+      {
+        "text": "per",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "viaggio.",
+        "probability": 0.99
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 90.0
+  },
+  {
+    "id": "heldout-en-categories",
+    "language": "en",
+    "theme": "A day trip",
+    "transcript": "If I was the guide, I would begin at the old bridge. I arrived to the museum before noon. Him gave me a map. I never have seen the courtyard.",
+    "key": [
+      {
+        "id": "if_was",
+        "spoken": "If I was the guide",
+        "expected": "If I were the guide",
+        "rule": "Hypothetical 'if' clause: subjunctive 'were' (formal/standard; 'was' is informal).",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "arrived_to",
+        "spoken": "arrived to the museum",
+        "expected": "arrived at the museum",
+        "rule": "'arrive at' a place (building/point), 'arrive in' a city/country; never 'arrive to'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "him_gave",
+        "spoken": "Him gave me",
+        "expected": "He gave me",
+        "rule": "Subject pronoun 'he', not object 'him'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "never_have",
+        "spoken": "I never have seen",
+        "expected": "I have never seen",
+        "rule": "Frequency adverbs go after the first auxiliary: 'have never seen'.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "text": "If",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "was",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "guide,",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "would",
+        "probability": 0.99
+      },
+      {
+        "text": "begin",
+        "probability": 0.99
+      },
+      {
+        "text": "at",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "old",
+        "probability": 0.99
+      },
+      {
+        "text": "bridge.",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "arrived",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "museum",
+        "probability": 0.99
+      },
+      {
+        "text": "before",
+        "probability": 0.99
+      },
+      {
+        "text": "noon.",
+        "probability": 0.99
+      },
+      {
+        "text": "Him",
+        "probability": 0.99
+      },
+      {
+        "text": "gave",
+        "probability": 0.99
+      },
+      {
+        "text": "me",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "map.",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "never",
+        "probability": 0.99
+      },
+      {
+        "text": "have",
+        "probability": 0.99
+      },
+      {
+        "text": "seen",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "courtyard.",
+        "probability": 0.99
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 90.0
+  },
+  {
+    "id": "heldout-it-categories",
+    "language": "it",
+    "theme": "Una settimana",
+    "transcript": "Penso che lui è stanco. Sono andato in Roma la settimana scorsa. Gli ho detto la verità a Maria. Voglio lo vedere domani.",
+    "key": [
+      {
+        "id": "penso_che",
+        "spoken": "Penso che lui è stanco",
+        "expected": "Penso che lui sia stanco",
+        "rule": "Verbs of opinion ('penso che') take the congiuntivo in the subordinate clause.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "in_roma",
+        "spoken": "andato in Roma",
+        "expected": "andato a Roma",
+        "rule": "Cities take 'a' (andare a Roma); 'in' is for countries/regions.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "gli_maria",
+        "spoken": "Gli ho detto la verità a Maria",
+        "expected": "Le ho detto la verità (a Maria)",
+        "rule": "Indirect-object pronoun must agree with the referent: Maria is feminine -> 'le'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "voglio_lo",
+        "spoken": "Voglio lo vedere",
+        "expected": "Lo voglio vedere / Voglio vederlo",
+        "rule": "With modal + infinitive the clitic goes before the modal or attaches to the infinitive, never between them.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "text": "Penso",
+        "probability": 0.99
+      },
+      {
+        "text": "che",
+        "probability": 0.99
+      },
+      {
+        "text": "lui",
+        "probability": 0.99
+      },
+      {
+        "text": "è",
+        "probability": 0.99
+      },
+      {
+        "text": "stanco.",
+        "probability": 0.99
+      },
+      {
+        "text": "Sono",
+        "probability": 0.99
+      },
+      {
+        "text": "andato",
+        "probability": 0.99
+      },
+      {
+        "text": "in",
+        "probability": 0.99
+      },
+      {
+        "text": "Roma",
+        "probability": 0.99
+      },
+      {
+        "text": "la",
+        "probability": 0.99
+      },
+      {
+        "text": "settimana",
+        "probability": 0.99
+      },
+      {
+        "text": "scorsa.",
+        "probability": 0.99
+      },
+      {
+        "text": "Gli",
+        "probability": 0.99
+      },
+      {
+        "text": "ho",
+        "probability": 0.99
+      },
+      {
+        "text": "detto",
+        "probability": 0.99
+      },
+      {
+        "text": "la",
+        "probability": 0.99
+      },
+      {
+        "text": "verità",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "Maria.",
+        "probability": 0.99
+      },
+      {
+        "text": "Voglio",
+        "probability": 0.99
+      },
+      {
+        "text": "lo",
+        "probability": 0.99
+      },
+      {
+        "text": "vedere",
+        "probability": 0.99
+      },
+      {
+        "text": "domani.",
+        "probability": 0.99
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 90.0
+  },
+  {
+    "id": "en45-asr",
+    "language": "en",
+    "theme": "A weekend trip",
+    "transcript": "Last spring we was planning a quiet weekend by the sea, my sister packed a small bag, and I go to the station early, the train was late, so we bought coffee and watched the people on the platform, when we reached the beach, it start to rain, she don't like wet shoes, but we kept walking beside the water, there was many birds around the old pier, I didn't went into the museum because it was closing, at dinner I said I am agree with her choice of restaurant, we laughed about the weather and went home on Sunday, the trip was short, but I still remember the sound of the waves, on the way back, we planned another visit for the following month.",
+    "key": [
+      {
+        "id": "we_was",
+        "spoken": "we was planning",
+        "expected": "we were planning",
+        "rule": "Subject-verb agreement: 'we' takes 'were'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "goed",
+        "spoken": "I goed to the station",
+        "expected": "I went to the station",
+        "rule": "'go' is irregular: past 'went'.",
+        "in_transcript": true,
+        "note": "ASR rendered 'goed' as 'go' (still an error: present instead of past)"
+      },
+      {
+        "id": "it_start",
+        "spoken": "it start to rain",
+        "expected": "it started to rain",
+        "rule": "Past narrative: simple past 'started'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "she_dont",
+        "spoken": "she don't like",
+        "expected": "she doesn't like",
+        "rule": "Third person singular present: 'doesn't'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "there_was",
+        "spoken": "there was many birds",
+        "expected": "there were many birds",
+        "rule": "Existential 'there' agrees with plural noun phrase -> 'were'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "didnt_went",
+        "spoken": "I didn't went",
+        "expected": "I didn't go",
+        "rule": "After 'didn't' use the bare infinitive.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "am_agree",
+        "spoken": "I am agree",
+        "expected": "I agree",
+        "rule": "'agree' is a verb, not an adjective: no 'be'.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "text": "Last",
+        "probability": 0.99
+      },
+      {
+        "text": "spring",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "was",
+        "probability": 0.99
+      },
+      {
+        "text": "planning",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "quiet",
+        "probability": 0.99
+      },
+      {
+        "text": "weekend",
+        "probability": 0.99
+      },
+      {
+        "text": "by",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "sea,",
+        "probability": 0.99
+      },
+      {
+        "text": "my",
+        "probability": 0.99
+      },
+      {
+        "text": "sister",
+        "probability": 0.99
+      },
+      {
+        "text": "packed",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "small",
+        "probability": 0.99
+      },
+      {
+        "text": "bag,",
+        "probability": 0.99
+      },
+      {
+        "text": "and",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "go",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "station",
+        "probability": 0.99
+      },
+      {
+        "text": "early,",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "train",
+        "probability": 0.99
+      },
+      {
+        "text": "was",
+        "probability": 0.99
+      },
+      {
+        "text": "late,",
+        "probability": 0.99
+      },
+      {
+        "text": "so",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "bought",
+        "probability": 0.99
+      },
+      {
+        "text": "coffee",
+        "probability": 0.99
+      },
+      {
+        "text": "and",
+        "probability": 0.99
+      },
+      {
+        "text": "watched",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "people",
+        "probability": 0.99
+      },
+      {
+        "text": "on",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "platform,",
+        "probability": 0.99
+      },
+      {
+        "text": "when",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "reached",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "beach,",
+        "probability": 0.99
+      },
+      {
+        "text": "it",
+        "probability": 0.99
+      },
+      {
+        "text": "start",
+        "probability": 0.99
+      },
+      {
+        "text": "to",
+        "probability": 0.99
+      },
+      {
+        "text": "rain,",
+        "probability": 0.99
+      },
+      {
+        "text": "she",
+        "probability": 0.99
+      },
+      {
+        "text": "don't",
+        "probability": 0.99
+      },
+      {
+        "text": "like",
+        "probability": 0.99
+      },
+      {
+        "text": "wet",
+        "probability": 0.99
+      },
+      {
+        "text": "shoes,",
+        "probability": 0.99
+      },
+      {
+        "text": "but",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "kept",
+        "probability": 0.99
+      },
+      {
+        "text": "walking",
+        "probability": 0.99
+      },
+      {
+        "text": "beside",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "water,",
+        "probability": 0.99
+      },
+      {
+        "text": "there",
+        "probability": 0.99
+      },
+      {
+        "text": "was",
+        "probability": 0.99
+      },
+      {
+        "text": "many",
+        "probability": 0.99
+      },
+      {
+        "text": "birds",
+        "probability": 0.99
+      },
+      {
+        "text": "around",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "old",
+        "probability": 0.99
+      },
+      {
+        "text": "pier,",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "didn't",
+        "probability": 0.99
+      },
+      {
+        "text": "went",
+        "probability": 0.99
+      },
+      {
+        "text": "into",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "museum",
+        "probability": 0.99
+      },
+      {
+        "text": "because",
+        "probability": 0.99
+      },
+      {
+        "text": "it",
+        "probability": 0.99
+      },
+      {
+        "text": "was",
+        "probability": 0.99
+      },
+      {
+        "text": "closing,",
+        "probability": 0.99
+      },
+      {
+        "text": "at",
+        "probability": 0.99
+      },
+      {
+        "text": "dinner",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "said",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "am",
+        "probability": 0.99
+      },
+      {
+        "text": "agree",
+        "probability": 0.99
+      },
+      {
+        "text": "with",
+        "probability": 0.99
+      },
+      {
+        "text": "her",
+        "probability": 0.99
+      },
+      {
+        "text": "choice",
+        "probability": 0.99
+      },
+      {
+        "text": "of",
+        "probability": 0.99
+      },
+      {
+        "text": "restaurant,",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "laughed",
+        "probability": 0.99
+      },
+      {
+        "text": "about",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "weather",
+        "probability": 0.99
+      },
+      {
+        "text": "and",
+        "probability": 0.99
+      },
+      {
+        "text": "went",
+        "probability": 0.99
+      },
+      {
+        "text": "home",
+        "probability": 0.99
+      },
+      {
+        "text": "on",
+        "probability": 0.99
+      },
+      {
+        "text": "Sunday,",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "trip",
+        "probability": 0.99
+      },
+      {
+        "text": "was",
+        "probability": 0.99
+      },
+      {
+        "text": "short,",
+        "probability": 0.99
+      },
+      {
+        "text": "but",
+        "probability": 0.99
+      },
+      {
+        "text": "I",
+        "probability": 0.99
+      },
+      {
+        "text": "still",
+        "probability": 0.99
+      },
+      {
+        "text": "remember",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "sound",
+        "probability": 0.99
+      },
+      {
+        "text": "of",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "waves,",
+        "probability": 0.99
+      },
+      {
+        "text": "on",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "way",
+        "probability": 0.99
+      },
+      {
+        "text": "back,",
+        "probability": 0.99
+      },
+      {
+        "text": "we",
+        "probability": 0.99
+      },
+      {
+        "text": "planned",
+        "probability": 0.99
+      },
+      {
+        "text": "another",
+        "probability": 0.99
+      },
+      {
+        "text": "visit",
+        "probability": 0.99
+      },
+      {
+        "text": "for",
+        "probability": 0.99
+      },
+      {
+        "text": "the",
+        "probability": 0.99
+      },
+      {
+        "text": "following",
+        "probability": 0.99
+      },
+      {
+        "text": "month.",
+        "probability": 0.99
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 90.0
+  },
+  {
+    "id": "it45-asr",
+    "language": "it",
+    "theme": "Un viaggio con amici",
+    "transcript": "La primavera scorsa ho andato a Firenze con due amici, alla stazione le persone era molto rumorose, ma il nostro treno è partito in orario, abbiamo lasciato i bagagli e siamo usciti a camminare, i ragazzi sono arrivate vicino al ponte poco dopo di noi. In piazza c'era tanti turisti e faceva caldo, abbiamo comprato due gelato e poi abbiamo cercato un tavolo all'ombra, io ho prenduto una cartolina per mia madre, il museo mi ha piaciuto, anche se era piccolo, se avrei più tempo, tornerei a vedere il giardino, alla sera abbiamo cenato insieme e raccontato storie del viaggio, siamo ripartiti il giorno dopo, mi è rimasto un bel ricordo della città.",
+    "key": [
+      {
+        "id": "ho_andato",
+        "spoken": "ho andato",
+        "expected": "sono andato",
+        "rule": "'andare' takes 'essere' in the passato prossimo.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "persone_era",
+        "spoken": "le persone era",
+        "expected": "le persone erano",
+        "rule": "Subject-verb agreement: plural 'persone' -> 'erano'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "arrivate",
+        "spoken": "i ragazzi sono arrivate",
+        "expected": "i ragazzi sono arrivati",
+        "rule": "With 'essere' the participle agrees with the subject: masculine plural 'ragazzi' -> 'arrivati'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "cera_tanti",
+        "spoken": "c'era tanti turisti",
+        "expected": "c'erano tanti turisti",
+        "rule": "'esserci' agrees with plural subject -> 'c'erano'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "gelato",
+        "spoken": "due gelato",
+        "expected": "due gelati",
+        "rule": "Plural noun after 'due'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "prenduto",
+        "spoken": "ho prenduto",
+        "expected": "ho preso",
+        "rule": "Irregular participle of 'prendere': 'preso'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "ha_piaciuto",
+        "spoken": "il museo mi ha piaciuto",
+        "expected": "il museo mi è piaciuto",
+        "rule": "'piacere' takes 'essere'.",
+        "in_transcript": true,
+        "note": ""
+      },
+      {
+        "id": "se_avrei",
+        "spoken": "se avrei più tempo",
+        "expected": "se avessi più tempo",
+        "rule": "Hypothetical 'se' clause takes congiuntivo imperfetto, not the conditional.",
+        "in_transcript": true,
+        "note": ""
+      }
+    ],
+    "real": false,
+    "traps": [],
+    "asr_words": [
+      {
+        "text": "La",
+        "probability": 0.99
+      },
+      {
+        "text": "primavera",
+        "probability": 0.99
+      },
+      {
+        "text": "scorsa",
+        "probability": 0.99
+      },
+      {
+        "text": "ho",
+        "probability": 0.99
+      },
+      {
+        "text": "andato",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "Firenze",
+        "probability": 0.99
+      },
+      {
+        "text": "con",
+        "probability": 0.99
+      },
+      {
+        "text": "due",
+        "probability": 0.99
+      },
+      {
+        "text": "amici,",
+        "probability": 0.99
+      },
+      {
+        "text": "alla",
+        "probability": 0.99
+      },
+      {
+        "text": "stazione",
+        "probability": 0.99
+      },
+      {
+        "text": "le",
+        "probability": 0.99
+      },
+      {
+        "text": "persone",
+        "probability": 0.99
+      },
+      {
+        "text": "era",
+        "probability": 0.99
+      },
+      {
+        "text": "molto",
+        "probability": 0.99
+      },
+      {
+        "text": "rumorose,",
+        "probability": 0.99
+      },
+      {
+        "text": "ma",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "nostro",
+        "probability": 0.99
+      },
+      {
+        "text": "treno",
+        "probability": 0.99
+      },
+      {
+        "text": "è",
+        "probability": 0.99
+      },
+      {
+        "text": "partito",
+        "probability": 0.99
+      },
+      {
+        "text": "in",
+        "probability": 0.99
+      },
+      {
+        "text": "orario,",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "lasciato",
+        "probability": 0.99
+      },
+      {
+        "text": "i",
+        "probability": 0.99
+      },
+      {
+        "text": "bagagli",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "siamo",
+        "probability": 0.99
+      },
+      {
+        "text": "usciti",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "camminare,",
+        "probability": 0.99
+      },
+      {
+        "text": "i",
+        "probability": 0.99
+      },
+      {
+        "text": "ragazzi",
+        "probability": 0.99
+      },
+      {
+        "text": "sono",
+        "probability": 0.99
+      },
+      {
+        "text": "arrivate",
+        "probability": 0.99
+      },
+      {
+        "text": "vicino",
+        "probability": 0.99
+      },
+      {
+        "text": "al",
+        "probability": 0.99
+      },
+      {
+        "text": "ponte",
+        "probability": 0.99
+      },
+      {
+        "text": "poco",
+        "probability": 0.99
+      },
+      {
+        "text": "dopo",
+        "probability": 0.99
+      },
+      {
+        "text": "di",
+        "probability": 0.99
+      },
+      {
+        "text": "noi.",
+        "probability": 0.99
+      },
+      {
+        "text": "In",
+        "probability": 0.99
+      },
+      {
+        "text": "piazza",
+        "probability": 0.99
+      },
+      {
+        "text": "c'era",
+        "probability": 0.99
+      },
+      {
+        "text": "tanti",
+        "probability": 0.99
+      },
+      {
+        "text": "turisti",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "faceva",
+        "probability": 0.99
+      },
+      {
+        "text": "caldo,",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "comprato",
+        "probability": 0.99
+      },
+      {
+        "text": "due",
+        "probability": 0.99
+      },
+      {
+        "text": "gelato",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "poi",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "cercato",
+        "probability": 0.99
+      },
+      {
+        "text": "un",
+        "probability": 0.99
+      },
+      {
+        "text": "tavolo",
+        "probability": 0.99
+      },
+      {
+        "text": "all'ombra,",
+        "probability": 0.99
+      },
+      {
+        "text": "io",
+        "probability": 0.99
+      },
+      {
+        "text": "ho",
+        "probability": 0.99
+      },
+      {
+        "text": "prenduto",
+        "probability": 0.99
+      },
+      {
+        "text": "una",
+        "probability": 0.99
+      },
+      {
+        "text": "cartolina",
+        "probability": 0.99
+      },
+      {
+        "text": "per",
+        "probability": 0.99
+      },
+      {
+        "text": "mia",
+        "probability": 0.99
+      },
+      {
+        "text": "madre,",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "museo",
+        "probability": 0.99
+      },
+      {
+        "text": "mi",
+        "probability": 0.99
+      },
+      {
+        "text": "ha",
+        "probability": 0.99
+      },
+      {
+        "text": "piaciuto,",
+        "probability": 0.99
+      },
+      {
+        "text": "anche",
+        "probability": 0.99
+      },
+      {
+        "text": "se",
+        "probability": 0.99
+      },
+      {
+        "text": "era",
+        "probability": 0.99
+      },
+      {
+        "text": "piccolo,",
+        "probability": 0.99
+      },
+      {
+        "text": "se",
+        "probability": 0.99
+      },
+      {
+        "text": "avrei",
+        "probability": 0.99
+      },
+      {
+        "text": "più",
+        "probability": 0.99
+      },
+      {
+        "text": "tempo,",
+        "probability": 0.99
+      },
+      {
+        "text": "tornerei",
+        "probability": 0.99
+      },
+      {
+        "text": "a",
+        "probability": 0.99
+      },
+      {
+        "text": "vedere",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "giardino,",
+        "probability": 0.99
+      },
+      {
+        "text": "alla",
+        "probability": 0.99
+      },
+      {
+        "text": "sera",
+        "probability": 0.99
+      },
+      {
+        "text": "abbiamo",
+        "probability": 0.99
+      },
+      {
+        "text": "cenato",
+        "probability": 0.99
+      },
+      {
+        "text": "insieme",
+        "probability": 0.99
+      },
+      {
+        "text": "e",
+        "probability": 0.99
+      },
+      {
+        "text": "raccontato",
+        "probability": 0.99
+      },
+      {
+        "text": "storie",
+        "probability": 0.99
+      },
+      {
+        "text": "del",
+        "probability": 0.99
+      },
+      {
+        "text": "viaggio,",
+        "probability": 0.99
+      },
+      {
+        "text": "siamo",
+        "probability": 0.99
+      },
+      {
+        "text": "ripartiti",
+        "probability": 0.99
+      },
+      {
+        "text": "il",
+        "probability": 0.99
+      },
+      {
+        "text": "giorno",
+        "probability": 0.99
+      },
+      {
+        "text": "dopo,",
+        "probability": 0.99
+      },
+      {
+        "text": "mi",
+        "probability": 0.99
+      },
+      {
+        "text": "è",
+        "probability": 0.99
+      },
+      {
+        "text": "rimasto",
+        "probability": 0.99
+      },
+      {
+        "text": "un",
+        "probability": 0.99
+      },
+      {
+        "text": "bel",
+        "probability": 0.99
+      },
+      {
+        "text": "ricordo",
+        "probability": 0.99
+      },
+      {
+        "text": "della",
+        "probability": 0.99
+      },
+      {
+        "text": "città.",
+        "probability": 0.99
+      }
+    ],
+    "cefr": "B1",
+    "target_duration_sec": 90.0
+  }
+]

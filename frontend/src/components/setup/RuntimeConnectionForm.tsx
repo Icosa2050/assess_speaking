@@ -49,6 +49,11 @@ const GROQ_FEEDBACK_MODELS = [
   { id: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B", hint: "preview" },
 ] as const;
 
+const TUTOR_CLOUD_MODELS = [
+  { id: "google/gemini-3.8-flash", label: "Tutor · Gemini 3.8 Flash (about 1¢/session)" },
+  { id: "anthropic/claude-sonnet-5.5", label: "Tutor · Claude Sonnet 5.5 (about 3¢/session)" },
+] as const;
+
 const DEFAULT_OPENROUTER_HTTP_REFERER = "http://localhost:8503";
 const DEFAULT_OPENROUTER_APP_TITLE = "Vostavo";
 
@@ -215,6 +220,10 @@ export const RuntimeConnectionForm = ({
   const [localValidationMessage, setLocalValidationMessage] = useState("");
   const [modelMissing, setModelMissing] = useState(false);
   const modelInputRef = useRef<HTMLInputElement>(null);
+  const openRouterModelRef = useRef<HTMLSelectElement>(null);
+  const [customOpenRouterModel, setCustomOpenRouterModel] = useState(() =>
+    initialDraft.provider_choice === "openrouter" && Boolean(initialDraft.model) &&
+    !TUTOR_CLOUD_MODELS.some((model) => model.id === initialDraft.model));
   // True once the learner edits or picks a model; only an untouched default may be replaced.
   const modelEditedRef = useRef(false);
   const [replaceSecret, setReplaceSecret] = useState(false);
@@ -225,6 +234,8 @@ export const RuntimeConnectionForm = ({
     setClearStage("idle");
     setLocalValidationMessage("");
     setModelMissing(false);
+    setCustomOpenRouterModel(initialDraft.provider_choice === "openrouter" && Boolean(initialDraft.model) &&
+      !TUTOR_CLOUD_MODELS.some((model) => model.id === initialDraft.model));
     setReplaceSecret(false);
     setShowAdvancedProviders(false);
     modelEditedRef.current = false;
@@ -273,7 +284,7 @@ export const RuntimeConnectionForm = ({
   const effectiveState: RuntimeConnectionFormState =
     localValidationMessage
       ? "save-failed"
-      : status === "testing" || status === "saving"
+      : status === "testing" || status === "saving" || isErrorState(status)
       ? status
       : isDirty
         ? "editing"
@@ -281,6 +292,8 @@ export const RuntimeConnectionForm = ({
   const displayedStatusMessage = localValidationMessage || statusMessage;
 
   const providerChoice = normalizedDraft.provider_choice || "ollama_local";
+  const openRouterCustomModel = customOpenRouterModel || (providerChoice === "openrouter" &&
+    Boolean(normalizedDraft.model) && !TUTOR_CLOUD_MODELS.some((model) => model.id === normalizedDraft.model));
   const copyRoot = variant === "settings" ? "settings" : "runtime_setup";
   const providerFieldLabel =
     variant === "settings"
@@ -335,7 +348,8 @@ export const RuntimeConnectionForm = ({
     if (requireModel && !String(candidate.model || "").trim()) {
       setModelMissing(true);
       setLocalValidationMessage(translate("runtime_setup.model_required"));
-      modelInputRef.current?.focus();
+      if (candidate.provider_choice === "openrouter" && !openRouterCustomModel) openRouterModelRef.current?.focus();
+      else modelInputRef.current?.focus();
       return false;
     }
     setLocalValidationMessage("");
@@ -363,7 +377,7 @@ export const RuntimeConnectionForm = ({
         provider_choice: nextProviderChoice,
         label: keepAutoLabel ? nextLabel : current.label,
         model: currentProviderChanged ? nextDefaultModel : current.model,
-        base_url: (nextProviderChoice === "groq" || nextProviderChoice === "xai" || nextProviderChoice === "chatgpt" || keepAutoBaseUrl) ? providerDefaultBaseUrl(nextProviderChoice) : current.base_url,
+        base_url: (nextProviderChoice === "groq" || nextProviderChoice === "xai" || nextProviderChoice === "chatgpt" || (currentProviderChanged && LOCAL_PROVIDER_CHOICES.has(nextProviderChoice)) || keepAutoBaseUrl) ? providerDefaultBaseUrl(nextProviderChoice) : current.base_url,
         api_key:
           currentProviderChanged || (variant === "runtime-setup" && !nextProviderCanUseApiKey) ? "" : current.api_key,
       };
@@ -375,6 +389,7 @@ export const RuntimeConnectionForm = ({
     }
     setLocalValidationMessage("");
     setModelMissing(false);
+    setCustomOpenRouterModel(false);
     setClearStage("idle");
     setReplaceSecret(false);
   };
@@ -397,7 +412,7 @@ export const RuntimeConnectionForm = ({
               {translate("runtime_setup.section_provider")}
             </h2>
             <p style={{ margin: 0, lineHeight: 1.6, color: "var(--color-text-muted)" }}>
-              {translate("runtime_setup.local_first_intro")}
+              {translate("tutor.setup_intro")}
             </p>
           </>
         ) : null}
@@ -501,6 +516,31 @@ export const RuntimeConnectionForm = ({
                 </option>
               ))}
             </select>
+          ) : providerChoice === "openrouter" ? (
+            <>
+              <select value={openRouterCustomModel ? "__custom__" : normalizedDraft.model}
+                onChange={(event) => {
+                  const custom = event.target.value === "__custom__";
+                  setCustomOpenRouterModel(custom);
+                  updateDraft({ model: custom && openRouterCustomModel ? normalizedDraft.model : custom ? "" : event.target.value });
+                }}
+                ref={openRouterModelRef}
+                aria-invalid={modelMissing || undefined}
+                aria-describedby={modelMissing ? "runtime-connection-model-error" : undefined}
+                style={{ ...inputStyle, ...(modelMissing ? { borderColor: "var(--color-error)" } : {}) }}
+                {...semanticAttributes(SEMANTIC_IDS.runtimeConnection.model)}>
+                <option value="">{translate("tutor.choose_model")}</option>
+                {TUTOR_CLOUD_MODELS.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+                <option value="__custom__">{translate("tutor.custom_model")}</option>
+              </select>
+              {openRouterCustomModel && <input value={normalizedDraft.model}
+                onChange={(event) => { setCustomOpenRouterModel(true); updateDraft({ model: event.target.value }); }}
+                ref={modelInputRef} aria-label={translate("tutor.custom_model")}
+                aria-invalid={modelMissing || undefined}
+                aria-describedby={modelMissing ? "runtime-connection-model-error" : undefined}
+                style={{ ...inputStyle, ...(modelMissing ? { borderColor: "var(--color-error)" } : {}) }}
+                type="text" data-testid="runtime_connection.custom_model" />}
+            </>
           ) : (
             <input
               value={normalizedDraft.model}

@@ -1,4 +1,4 @@
-import { useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
+import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -267,6 +267,8 @@ export const SpeakRoute = () => {
   const [uploadUnconfirmed, setUploadUnconfirmed] = useState(false);
   const [cancelError, setCancelError] = useState("");
   const [retryError, setRetryError] = useState("");
+  const [cloudConsentPending, setCloudConsentPending] = useState(false);
+  const cloudConsentResumeId = useRef<string | undefined>(undefined);
   const [retryResponseUnknown, setRetryResponseUnknown] = useState(false);
   const [pollError, setPollError] = useState("");
   const uploadController = useRef<AbortController | null>(null);
@@ -709,10 +711,21 @@ export const SpeakRoute = () => {
         ? translate("speak.wait_media_selected")
         : "";
 
-  const handleSubmit = async (resumeAssessmentId?: string) => {
+  const handleSubmit = async (resumeAssessmentId?: string, consentConfirmed = false) => {
     if (draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
       return;
     }
+    const cloudFeedback = requiresCloudConsent(sharingQuery.data);
+    const consentKey = cloudConsentKey(sharingQuery.data);
+    let rememberedConsent = false;
+    try { rememberedConsent = window.localStorage.getItem(consentKey) === "yes"; } catch { /* private storage may be unavailable */ }
+    if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
+      cloudConsentResumeId.current = resumeAssessmentId;
+      setCloudConsentPending(true);
+      return;
+    }
+    cloudConsentResumeId.current = undefined;
+    setCloudConsentPending(false);
 
     let uploadAttempted = false;
     let uploadPhaseStarted = false;
@@ -1014,6 +1027,7 @@ export const SpeakRoute = () => {
         theme: draft.themeLabel,
         target_duration_sec: draft.durationSec,
         target_cefr: draft.cefrLevel,
+        cloud_feedback_consent: cloudFeedback,
         prompt_id: draft.promptId,
         prompt_text: draft.promptText,
         retry_of_session_id: draft.retryOfSessionId,
@@ -1040,7 +1054,7 @@ export const SpeakRoute = () => {
         }
         const runtimeFields = Object.fromEntries(Object.entries(request).filter(([key]) =>
           ["llm_base_url", "llm_api_key", "openrouter_http_referer", "openrouter_app_title"].includes(key)));
-        bodyFields = { ...frozen, ...runtimeFields };
+        bodyFields = { ...frozen, ...runtimeFields, cloud_feedback_consent: cloudFeedback };
       }
       const safeRequest = safeSubmissionBody(bodyFields);
       const { request_id: _frozenRequestId, ...safeWithoutId } = safeRequest;
@@ -1347,6 +1361,22 @@ export const SpeakRoute = () => {
               </StatusBanner>
             </div>
           ) : null}
+          {cloudConsentPending && (
+            <Card as="section" data-testid="speak-cloud-tutor-consent" style={{ display: "grid", gap: "0.75rem" }}>
+              <h2 style={{ margin: 0 }}>{translate("tutor.consent_title")}</h2>
+              <CloudConsentDetails route={sharingQuery.data} locale={locale} />
+              <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+                <Button variant="primary" onClick={() => {
+                  const route = sharingQuery.data;
+                  if (!route?.available) return;
+                  const key = cloudConsentKey(route);
+                  try { window.localStorage.setItem(key, "yes"); } catch { /* consent still applies to this submission */ }
+                  void handleSubmit(cloudConsentResumeId.current, true);
+                }}>{translate("tutor.consent_confirm")}</Button>
+                <Button onClick={() => { cloudConsentResumeId.current = undefined; setCloudConsentPending(false); }}>{translate("tutor.consent_cancel")}</Button>
+              </div>
+            </Card>
+          )}
           <AssessmentStatusPanel
             assessmentStatus={lifecycleState === "queued" || lifecycleState === "running" ? assessmentStatusQuery.data : undefined}
             contextDisabled={isSubmitting || localSaveState === "saving"}

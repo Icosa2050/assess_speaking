@@ -594,6 +594,7 @@ const SAFE_REQUEST_FIELDS: &[&str] = &[
     "theme",
     "target_duration_sec",
     "target_cefr",
+    "cloud_feedback_consent",
     "prompt_id",
     "prompt_text",
     "retry_of_session_id",

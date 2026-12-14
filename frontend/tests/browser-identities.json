@@ -149,6 +149,11 @@
       "ready Groq speech shows cloud processing copy and no action on the Ready row"
     ],
     [
+      "e2e/tutorAsrReadinessWebkit.spec.ts",
+      "",
+      "cloud Tutor uses local Whisper even when Groq speech is saved"
+    ],
+    [
       "e2e/readinessContract.spec.ts",
       "",
       "Groq readiness opens cloud rescue when saved settings are unavailable"
@@ -302,7 +307,10 @@
     ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost terminal retry replays its frozen resume request after restart"],
     ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost upload response is resolved by request ID without a second upload"],
     ["e2e/draftRecovery.spec.ts", "", "restore warns about an imported retry parent and keeps the unsent take"],
-    ["e2e/draftRecovery.spec.ts", "", "Italian draft confirmation keeps focus and cancels with Escape"]
+    ["e2e/draftRecovery.spec.ts", "", "Italian draft confirmation keeps focus and cancels with Escape"],
+    ["e2e/tutorConsentWebkit.spec.ts", "", "WebKit asks before cloud Tutor upload and preserves consented retry"],
+    ["e2e/tutorConsentWebkit.spec.ts", "", "WebKit asks before sending a saved Rehearsal take to cloud Tutor"],
+    ["e2e/p3RcWebkit.spec.ts", "", "WebKit asks for current cloud consent before resuming a local assessment"]
   ],
   "connections": [
     [

@@ -65,6 +65,27 @@ def persist_runtime_settings_seed(config, state: AppState) -> None:
 
 
 class BackendApiTests(unittest.TestCase):
+    def test_cloud_tutor_requires_explicit_consent_before_job_submission(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = build_backend_runtime_config(app_data_dir=tmpdir, port=8782)
+            app = create_app(config)
+            client = TestClient(app)
+            route = {"available": True, "fingerprint": "a" * 64,
+                     "audio": {"local": True}, "analysis": {"local": False}, "fallback": None}
+            with mock.patch("app_backend.sharing.assessment_route", return_value=route), mock.patch.object(
+                app.state.job_manager, "submit"
+            ) as submit:
+                response = client.post("/v1/assessments", json={
+                    "audio_id": "aud_fixture", "whisper": "small", "provider": "openrouter", "sharing_fingerprint": "a" * 64,
+                    "llm_model": "google/gemini-3.8-flash", "expected_language": "en",
+                    "feedback_language": "en", "speaker_id": "learner",
+                    "task_family": "free_monologue", "theme": "travel",
+                    "target_duration_sec": 90,
+                })
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("cloud Tutor sharing", response.json()["detail"]["detail"])
+            submit.assert_not_called()
+
     def test_history_audio_supports_ranges_and_refuses_paths_outside_audio_storage(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             config = build_backend_runtime_config(app_data_dir=tmpdir, port=8765)
@@ -186,6 +207,7 @@ class BackendApiTests(unittest.TestCase):
                         "task_family": "free_monologue",
                         "theme": "travel",
                         "target_duration_sec": 90,
+                        "cloud_feedback_consent": True,
                     },
                 )
             self.assertEqual(missing_audio.status_code, 404)

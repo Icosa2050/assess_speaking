@@ -891,12 +891,20 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
                 state = _load_persisted_state(runtime_config)
                 cloud = read_settings(runtime_config.app_data.root)
+                from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
+                if request.llm_model in CLOUD_TUTOR_MODELS:
+                    cloud = cloud.model_copy(update={"asr_provider": "local"})
                 if cloud.asr_provider == "local":
                     request = request.model_copy(update={"whisper": DEFAULT_WHISPER_MODEL})
                 from app_backend.sharing import assessment_route
                 route = assessment_route(state, cloud, request.model_dump())
                 if not route['available'] or not request.sharing_fingerprint or request.sharing_fingerprint != route['fingerprint']:
                     raise _http_error(409, ErrorCode.SHARING_CHANGED, "Sharing destinations changed or were not confirmed. Review the current route and submit again.")
+                if not request.dry_run and not request.cloud_feedback_consent and any(
+                    destination and not destination['local'] for destination in
+                    (route['audio'], route['analysis'], route['fallback'])
+                ):
+                    raise _http_error(400, ErrorCode.VALIDATION, "Confirm cloud Tutor sharing before starting the assessment.")
                 if cloud.asr_provider == "groq" or request.provider in {"chatgpt", "xai", "groq"} or cloud.openrouter_modes.get(state.prefs.active_connection_id):
                     from app_backend.cloud_runtime import CloudRuntime
                     selected = active_connection(state.prefs)
@@ -942,6 +950,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 raise _http_error(400, ErrorCode.CONFIG, "Select a saved analysis connection first.")
             request = AssessmentCreateRequest.model_validate({**prior["request"], "request_id": body.get("request_id", ""),
                 "sharing_fingerprint": body.get("sharing_fingerprint", ""),
+                "cloud_feedback_consent": body.get("cloud_feedback_consent") is True,
                 "resume_assessment_id": assessment_id, "provider": selected.provider_kind, "llm_model": selected.default_model,
                 "llm_base_url": selected.base_url, "llm_api_key": ""})
             return create_assessment(request)

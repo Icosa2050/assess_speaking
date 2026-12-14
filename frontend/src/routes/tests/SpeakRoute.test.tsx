@@ -13,6 +13,7 @@ import { DraftStoreError } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
+import { cloudConsentKey } from "@/lib/setup/sharing";
 
 vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/setup/audioCapture")>();
@@ -1454,6 +1455,40 @@ describe("Speak route", () => {
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
   });
 
+  it("keeps a saved assessment retry target through fresh cloud consent", async () => {
+    const route = { version: 1, available: true, fingerprint: "f".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "cloud",
+        host: "openrouter.ai", local: false, mode: "paid" }, fallback: null } as const;
+    window.localStorage.removeItem(cloudConsentKey(route));
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
+    mockedCreateAssessment.mockResolvedValueOnce({ assessment_id: "asmt-1", status: "queued" })
+      .mockResolvedValueOnce({ assessment_id: "asmt-2", status: "queued" });
+    const saved = savedDraftFixture("bern");
+    const adapter = draftAdapterFixture([saved]);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    fireEvent.click(await screen.findByRole("button", { name: "Agree and get Tutor feedback" }));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(adapter.markSubmission).toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId("speak.cancel_assessment"));
+    await screen.findByTestId("speak.retry_assessment");
+    window.localStorage.removeItem(cloudConsentKey(route));
+    vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-1", status: "cancelled", report_id: null });
+
+    fireEvent.click(screen.getByTestId("speak.retry_assessment"));
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toBeVisible();
+    expect(mockedCreateAssessment).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(2));
+    expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({
+      resume_assessment_id: "asmt-1", cloud_feedback_consent: true,
+    });
+    expect(mockedUploadAudio).toHaveBeenCalledOnce();
+  });
+
   it.each(["upload limits", "upload receipt"])("reports cancellation during %s as upload cancellation", async (phase) => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
     if (phase === "upload limits") vi.mocked(apiClient.getUploadLimits).mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));
@@ -1650,6 +1685,36 @@ describe("Speak route", () => {
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(mockedCreateAssessment.mock.calls[0][0]).toEqual(expect.objectContaining({ request_id: "assessment-one",
       resume_assessment_id: "asmt-failed", label: "Original label", notes: "Original notes", llm_model: "old-model", feedback_language: "de" }));
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
+  });
+
+  it("adds fresh consent when replaying a legacy frozen cloud request", async () => {
+    const saved = savedDraftFixture();
+    saved.status = "assessment_uncertain";
+    saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "legacy-request",
+      assessmentId: "", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "upload",
+      frozenRequestBody: JSON.stringify({ request_id: "legacy-request", sharing_fingerprint: "a".repeat(64),
+        audio_id: "audio-1", whisper: "large-v3-turbo", provider: "openrouter", llm_model: "google/gemini-3.8-flash",
+        expected_language: "en", feedback_language: "en", speaker_id: "bern", task_family: "opinion_monologue",
+        theme: "The pros and cons of working from home", target_duration_sec: 120,
+        prompt_id: "work-home-b2", prompt_text: "Give your opinion on working from home." }),
+    };
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "google/gemini-3.8-flash",
+      base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: true });
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "cloud", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null });
+    const adapter = draftAdapterFixture([saved]);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toBeVisible();
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
+      request_id: "legacy-request", cloud_feedback_consent: true,
+    })));
     expect(mockedUploadAudio).not.toHaveBeenCalled();
   });
 
@@ -2280,6 +2345,9 @@ describe("Speak route", () => {
   });
 
   it("runs the cloud provider lifecycle and acknowledges cancel", async () => {
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "c".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "google/gemini-3.1-pro-preview", connection_id: "conn-openrouter", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null });
     mockedGetRuntime.mockResolvedValue({
       configured: true,
       provider: "OpenRouter",
@@ -2338,6 +2406,11 @@ describe("Speak route", () => {
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Submit for review" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toHaveTextContent("openrouter.ai (google/gemini-3.1-pro-preview)");
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));
 
     expect(
       await within(statusPanel).findByText(

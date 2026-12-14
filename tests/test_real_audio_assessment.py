@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 
 import assess_speaking
-from assess_core.schemas import CompactFeedback
 from assessment_runtime.asr import describe_model_availability
 from assessment_runtime.llm_client import list_models
 
@@ -55,15 +54,21 @@ def _assert_feedback_contract(report: dict, *, allow_guarded: bool) -> None:
     else:
         assert scores["mode"] == "hybrid"
         assert report["rubric"] and scores["llm"] is not None
-    # Coaching transport and validation errors share a warning: require usable coaching.
-    assert "coaching_unavailable" not in warnings
     coaching = report["coaching"]
     if scores["mode"] == "deterministic_only":
         assert len(coaching["top_3_priorities"]) == 3
         assert coaching["next_exercise"].strip()
     else:
-        compact = CompactFeedback.from_dict(coaching)
-        assert compact.summary.strip() and compact.next_step.strip()
+        tutor = report.get("tutor")
+        assert isinstance(tutor, dict) and isinstance(tutor.get("summary"), str) and tutor["summary"].strip(), "Tutor summary required"
+        assert isinstance(tutor.get("retry_task"), str) and tutor["retry_task"].strip(), "Tutor retry task required"
+        assert isinstance(tutor.get("errors"), list), "Tutor error inventory required"
+        assert coaching["summary"].strip() and coaching["next_step"].strip()
+        if "transcript_uncertain" in warnings:
+            assert report["eligibility"]["state"] != "assessable"
+            assert scores["status"] == "provisional_observations"
+            assert all(item["certainty"] == "possible_asr_artifact" and item["listen_to_check"]
+                       for item in tutor["errors"])
 
 
 @pytest.mark.parametrize("recording", [None] if os.getenv("ASSESS_SPEAKING_REAL_AUDIO_PATH") else [None, SECOND_REAL_AUDIO_PATH],
@@ -79,7 +84,7 @@ def test_recording_preserves_duration_provider_and_feedback_contract(recording, 
     provider = os.getenv("ASSESS_SPEAKING_REAL_PROVIDER", "ollama")
     model = os.environ["ASSESS_SPEAKING_REAL_LLM_MODEL"]
     base_url = os.getenv("ASSESS_SPEAKING_REAL_BASE_URL")
-    # Guarded ASR rejection may skip generation, but it must not hide an absent provider/model.
+    # Provider availability is required even if the resulting feedback stays provisional.
     available = list_models(provider=provider, base_url=base_url, timeout_sec=15)
     assert model in [entry["id"] for entry in available["data"]], "Requested provider model must be available"
     with tempfile.TemporaryDirectory() as tmpdir:

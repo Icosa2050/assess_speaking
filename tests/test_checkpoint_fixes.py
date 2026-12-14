@@ -18,6 +18,7 @@ from assess_core.schemas import CoachingSummary, RubricResult
 from assessment_runtime.runner import AssessmentRunRequest, execute_assessment_run
 from assessment_runtime.checkpoints import StageCache
 from test_assess_speaking import _sample_report
+from test_assess_speaking import _sample_tutor
 
 
 @pytest.mark.parametrize("changed", ["endpoint", "connection", "unchanged"])
@@ -29,12 +30,10 @@ def test_feedback_cache_tracks_connection_and_endpoint(tmp_path, monkeypatch, ch
     speech = Mock(return_value={"detected_language": "it", "language_probability": .99, "text": "ciao mondo", "words": [
         {"text": "ciao", "t0": 0.0, "t1": 0.5}, {"text": "mondo", "t0": 0.6, "t1": 1.0},
     ]})
-    rubric = Mock(return_value=(RubricResult.from_dict(payload["rubric"]), json.dumps(payload["rubric"])))
-    coaching = Mock(return_value=(CoachingSummary.from_dict(payload["coaching"]), json.dumps(payload["coaching"])))
+    tutor = Mock(return_value=(_sample_tutor(), "{}"))
     monkeypatch.setattr(assess_speaking, "load_audio_features", audio)
     monkeypatch.setattr(assess_speaking, "transcribe", speech)
-    monkeypatch.setattr(assess_speaking, "generate_rubric", rubric)
-    monkeypatch.setattr(assess_speaking, "generate_coaching_summary", coaching)
+    monkeypatch.setattr(assess_speaking, "generate_tutor", tutor)
     args = dict(provider="openai_compatible", llm_model="chosen", expected_language="it", min_word_count=1,
                 asr_provider="faster_whisper", whisper_model="large-v3-turbo",
                 asr_compute_type="default", asr_fallback_compute_type="int8",
@@ -56,7 +55,7 @@ def test_feedback_cache_tracks_connection_and_endpoint(tmp_path, monkeypatch, ch
     second = execute_assessment_run(AssessmentRunRequest(audio=source, no_log=True, **args))
     assert first.report["session_id"] == second.report["session_id"]
     assert audio.call_count == speech.call_count == 1
-    assert rubric.call_count == coaching.call_count == (1 if changed == "unchanged" else 2)
+    assert tutor.call_count == (1 if changed == "unchanged" else 2)
     manifest = (tmp_path / "stages" / "manifest.json").read_text()
     assert "first.invalid" not in manifest  # Identity is hashed, not published with replies.
 

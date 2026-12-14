@@ -14,6 +14,47 @@ const summarize = (report: Record<string, unknown>, metrics: Record<string, unkn
   payload: { metrics, report: { checks: eligibleChecks, ...report } },
 });
 
+it("shows every Tutor correction and hides model-written rules only in offline mode", () => {
+  const tutor = {
+    summary: "A useful trip story.",
+    errors: ["go", "was", "buyed", "we was"].map((quote, index) => ({
+      quote, correction: `fix ${index}`, rule: `Rule ${index}`, category: "verb_form",
+      certainty: "sure", asr_artifact: false, listen_to_check: false,
+    })),
+    priorities: [
+      { pattern: "Past forms", explanation: "Retell the trip.", practice: ["I went."] },
+      { pattern: "Agreement", explanation: "Match the subject.", practice: ["We were happy."] },
+    ],
+    retry_task: "Retell for 90 seconds.", level_comment: "Progress toward B1.",
+  };
+  const offline = summarize({ input: { provider: "ollama" }, tutor });
+  const cloud = summarize({ input: { provider: "openrouter" }, tutor });
+  const view = render(<ReviewSummary summary={offline} translate={createTranslator("en")} />);
+  expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(4);
+  expect(screen.getByText(/Offline corrections/)).toBeVisible();
+  expect(screen.queryByText("Rule 0")).not.toBeInTheDocument();
+  expect(screen.queryByText("Match the subject.")).not.toBeInTheDocument();
+  view.rerender(<ReviewSummary summary={cloud} translate={createTranslator("en")} />);
+  expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(4);
+  expect(screen.getByText("Rule 0")).toBeVisible();
+  expect(screen.getByTestId("review-tutor")).toHaveTextContent("Match the subject.");
+  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openrouter" }, tutor,
+    warnings: ["transcript_uncertain"] })} translate={createTranslator("en")} />);
+  expect(screen.getByTestId("review-transcript-uncertain")).toHaveTextContent("Listen to the recording");
+  expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(4);
+  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openai_compatible", analysis_local: true }, tutor })}
+    translate={createTranslator("en")} />);
+  expect(screen.getByText(/Offline corrections/)).toBeVisible();
+  expect(screen.queryByText("Rule 0")).not.toBeInTheDocument();
+  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openai_compatible", analysis_local: false }, tutor })}
+    translate={createTranslator("en")} />);
+  expect(screen.getByText("Rule 0")).toBeVisible();
+  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openrouter", analysis_local: false }, tutor,
+    checks: { ...eligibleChecks, language_pass: false } })} translate={createTranslator("en")} />);
+  expect(screen.getByTestId("review-tutor")).toHaveTextContent("Retell for 90 seconds.");
+  expect(screen.getByTestId("review-tutor")).not.toHaveTextContent("Progress toward B1.");
+});
+
 it.each(reviewEligibilityMatrix.cases)("matches backend eligibility for $name", (entry) => {
   const item = entry as { checks?: Record<string, boolean | null>; metrics?: Record<string, number>;
     omitChecks?: string[]; omitDuration?: boolean; warnings?: string[]; expected: string };

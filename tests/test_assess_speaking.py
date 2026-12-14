@@ -12,6 +12,17 @@ from assessment_runtime import assessment_prompts
 from assessment_runtime import asr
 from assess_core.schemas import RubricResult
 from assessment_runtime.llm_client import LLMClientError
+from assessment_runtime.tutor import TutorFeedback, TUTOR_PROMPT_VERSION
+
+
+def _sample_tutor(*, score: int = 4, on_topic: bool = True, language_ok: bool = True) -> TutorFeedback:
+    return TutorFeedback(
+        scores={key: score for key in ("fluency", "cohesion", "accuracy", "range", "overall", "topic_relevance_score")},
+        on_topic=on_topic, language_ok=language_ok, errors=[], summary="A clear attempt with room to improve.",
+        priorities=[{"pattern": pattern, "explanation": "Practice this pattern.", "practice": ["Repeat a sentence from your attempt."]}
+                    for pattern in ("Form", "Agreement", "Structure")],
+        retry_task="Retell the answer with these patterns.", level_comment="This is progress toward B1.",
+    )
 
 
 def _sample_report(*, overall: int = 4) -> dict:
@@ -539,6 +550,10 @@ class LmsConfigTests(unittest.TestCase):
 
 
 class RunAssessmentTests(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(assess_speaking, "generate_tutor", return_value=(_sample_tutor(), "{}"))
+        self.mock_tutor = patcher.start()
+        self.addCleanup(patcher.stop)
     @mock.patch.object(
         assess_speaking,
         "generate_coaching_summary",
@@ -661,7 +676,8 @@ class RunAssessmentTests(unittest.TestCase):
                 expected_language="de", feedback_language="de", target_duration_sec=60.0,
             )
         coaching_call.assert_not_called()
-        self.assertIn("coaching_unavailable", result["report"]["warnings"])
+        self.mock_tutor.assert_called_once()
+        self.assertIsNotNone(result["report"]["tutor"])
 
     @mock.patch.object(assess_speaking, "generate_rubric")
     @mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 30.0, "pauses": []})
@@ -774,6 +790,7 @@ class RunAssessmentTests(unittest.TestCase):
         mock_generate,
         _mock_generate_coaching,
     ):
+        self.mock_tutor.return_value = (_sample_tutor(score=1, on_topic=False, language_ok=False), "{}")
         result = assess_speaking.run_assessment(
             Path("sample.wav"),
             llm_model="google/gemini-3.1-pro-preview",
@@ -789,7 +806,7 @@ class RunAssessmentTests(unittest.TestCase):
         self.assertFalse(report["checks"]["content_validity_pass"])
         self.assertEqual(report["scores"]["mode"], "hybrid")
         self.assertFalse(result["baseline_comparison"]["valid"])
-        mock_generate.assert_called_once()
+        self.mock_tutor.assert_called_once()
 
     @mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 30.0, "pauses": []})
     @mock.patch.object(
@@ -868,16 +885,14 @@ class RunAssessmentTests(unittest.TestCase):
         _mock_audio,
         _mock_generate_coaching,
     ):
+        self.mock_tutor.side_effect = LLMClientError("Tutor timeout")
         result = assess_speaking.run_assessment(
-            Path("sample.wav"),
-            llm_model="google/gemini-3.1-pro-preview",
-            provider="openrouter",
-            llm_timeout_sec=3.0,
+            Path("sample.wav"), llm_model="google/gemini-3.1-pro-preview", provider="openrouter", llm_timeout_sec=3.0,
         )
-        self.assertIn("coaching_unavailable", result["report"]["warnings"])
-        self.assertIn("coach timeout", " ".join(result["report"]["errors"]))
+        self.assertIn("llm_unavailable", result["report"]["warnings"])
+        self.assertIn("Tutor timeout", " ".join(result["report"]["errors"]))
         self.assertEqual(len(result["report"]["coaching"]["top_3_priorities"]), 3)
-        self.assertEqual(result["report"]["scores"]["mode"], "hybrid")
+        self.assertEqual(result["report"]["scores"]["mode"], "deterministic_only")
 
     @mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 50.0, "pauses": []})
     @mock.patch.object(
@@ -900,6 +915,7 @@ class RunAssessmentTests(unittest.TestCase):
     )
     @mock.patch.object(assess_speaking, "generate_rubric", side_effect=LLMClientError("Request timed out after 3.0s"))
     def test_run_assessment_marks_timeout_as_degraded(self, _mock_generate, _mock_transcribe, _mock_audio):
+        self.mock_tutor.side_effect = LLMClientError("Request timed out after 3.0s")
         result = assess_speaking.run_assessment(
             Path("sample.wav"),
             llm_model="google/gemini-3.1-pro-preview",
@@ -962,14 +978,13 @@ class RunAssessmentTests(unittest.TestCase):
         result = assess_speaking.run_assessment(Path("sample.wav"), llm_model="llama3.1", provider="ollama")
         self.assertEqual(result["report"]["input"]["provider"], "ollama")
         self.assertEqual(result["report"]["input"]["feedback_claim_policy"], "bounded_text_claims_v3")
-        self.assertEqual(_mock_call.call_args.kwargs["timeout_sec"], assess_speaking.Settings.from_env().llm_timeout_sec)
+        self.assertEqual(self.mock_tutor.call_args.kwargs["timeout_sec"], assess_speaking.Settings.from_env().llm_timeout_sec)
         self.assertEqual(result["report"]["scores"]["mode"], "hybrid")
         self.assertIsNotNone(result["report"]["coaching"])
         self.assertIn("llm_rubric", result)
-        prompt = _mock_generate_coaching.call_args.kwargs["prompt"]
-        source = prompt.split("SOURCE TRANSCRIPT (JSON string, null when unavailable):\n", 1)[1].split("\n\n", 1)[0]
-        self.assertEqual(json.loads(source), _mock_transcribe.return_value["text"])
-        self.assertEqual(result["report"]["input"]["coaching_prompt_version"], assessment_prompts.COACHING_PROMPT_VERSION)
+        prompt = self.mock_tutor.call_args.kwargs["prompt"]
+        self.assertIn(_mock_transcribe.return_value["text"], prompt)
+        self.assertEqual(result["report"]["input"]["coaching_prompt_version"], TUTOR_PROMPT_VERSION)
 
     def test_run_assessment_dry_run_returns_stubbed_payload(self):
         result = assess_speaking.run_assessment(

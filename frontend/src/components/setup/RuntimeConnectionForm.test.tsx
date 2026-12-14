@@ -6,6 +6,55 @@ import { RuntimeConnectionForm } from "./RuntimeConnectionForm";
 const models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
 afterEach(cleanup);
 
+describe("OpenRouter Tutor model setup", () => {
+  const draft = { label: "Tutor", base_url: "https://openrouter.ai/api/v1", provider_choice: "openrouter", model: "google/gemini-3.8-flash" };
+
+  it("keeps custom free model IDs editable alongside the Tutor choices", () => {
+    const onSave = vi.fn();
+    render(<RuntimeConnectionForm locale="en" initialDraft={draft} initialSecretState="present"
+      onTest={vi.fn()} onSave={onSave} />);
+    const picker = screen.getByTestId("runtime_connection.model");
+    expect(picker).toHaveValue("google/gemini-3.8-flash");
+    expect(within(picker).getByRole("option", { name: /Claude Sonnet/ })).toBeInTheDocument();
+    fireEvent.change(picker, { target: { value: "__custom__" } });
+    fireEvent.change(screen.getByTestId("runtime_connection.custom_model"), { target: { value: "vendor/model:free" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    expect(onSave).toHaveBeenCalledWith({ clearSavedSecret: false,
+      draft: expect.objectContaining({ provider_choice: "openrouter", model: "vendor/model:free" }) });
+  });
+
+  it("shows a genuinely empty model after account authorization", () => {
+    const onSave = vi.fn();
+    render(<RuntimeConnectionForm locale="en" initialDraft={{ ...draft, model: "" }} initialSecretState="present"
+      onTest={vi.fn()} onSave={onSave} />);
+    const picker = screen.getByTestId("runtime_connection.model");
+    expect(picker).toHaveValue("");
+    expect(within(picker).getByRole("option", { name: "Choose a model" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(picker).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(picker, { target: { value: "google/gemini-3.8-flash" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    expect(onSave).toHaveBeenCalledWith({ clearSavedSecret: false,
+      draft: expect.objectContaining({ model: "google/gemini-3.8-flash" }) });
+  });
+
+  it("keeps a detected non-Tutor model visible and editable", () => {
+    const onSave = vi.fn();
+    render(<RuntimeConnectionForm locale="en" initialDraft={draft} initialSecretState="present"
+      detectedModels={["vendor/model:free"]} detectedModelsProvider="openrouter"
+      onTest={vi.fn()} onSave={onSave} />);
+    fireEvent.change(screen.getByLabelText("Detected local models"), { target: { value: "vendor/model:free" } });
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
+    const custom = screen.getByTestId("runtime_connection.custom_model");
+    expect(custom).toHaveValue("vendor/model:free");
+    fireEvent.change(custom, { target: { value: "vendor/other:free" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    expect(onSave).toHaveBeenCalledWith({ clearSavedSecret: false,
+      draft: expect.objectContaining({ model: "vendor/other:free" }) });
+  });
+});
+
 describe("Groq feedback setup", () => {
   for (const locale of ["en", "it"] as const) {
     it(`offers Groq after opening other providers and submits each model (${locale})`, () => {
