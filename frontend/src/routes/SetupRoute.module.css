@@ -60,5 +60,6 @@
   cursor: pointer;
 }
 
+.otherWays:not([open]) > :not(summary) { display: none !important; }
 .otherWays[open] { padding-bottom: var(--space-4); }
 .otherWays[open] > :not(summary) { margin-inline: var(--space-4); }

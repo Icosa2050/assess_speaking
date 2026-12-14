@@ -30,6 +30,7 @@ test("first setup and upload actions stay in a 1440×810 view", async ({ page })
   await inViewport(page.getByText("Other ways", { exact: true }));
   await expect(otherWays).not.toHaveAttribute("open");
   await expect(page.getByTestId("runtime_connection.model")).not.toBeVisible();
+  await expect(page.getByText("Connection diagnostics", { exact: true })).not.toBeVisible();
 
   await page.goto("/session-setup");
   await inViewport(page.getByTestId("setup.recommended_start"));
