@@ -13,12 +13,28 @@ export function cloudConsentKey(route: SharingRoute): string {
 export function requiresCloudConsent(route?: SharingRoute): boolean {
   return Boolean(route?.available && [route.audio, route.analysis, route.fallback].some(destination => destination && !destination.local));
 }
+export function modelProviderName(model: string): string {
+  const provider = model.split("/")[0]?.toLowerCase();
+  return ({ google: "Google", anthropic: "Anthropic", openai: "OpenAI", xai: "xAI", meta: "Meta" } as Record<string, string>)[provider]
+    || (provider ? provider[0].toUpperCase() + provider.slice(1) : "the model provider");
+}
 export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {
   const t = createTranslator(locale);
+  if (!route?.available) return <p role="status">{t("sharing.unavailable")}</p>;
+  const recipient = route.analysis.provider === "openrouter" ? modelProviderName(route.analysis.model)
+    : route.analysis.provider === "chatgpt" ? "ChatGPT (OpenAI)" : route.analysis.provider;
+  const provider = route.analysis.provider === "openrouter" ? "OpenRouter" : route.analysis.provider;
   return <>
-    <p style={{ margin: 0 }}>{t("tutor.consent_body")}</p>
-    <SharingSummary route={route} locale={locale} />
-    <p style={{ margin: 0 }}>{t(route?.audio?.provider === "groq" ? "tutor.consent_audio_groq" : "tutor.consent_audio_local")}</p>
+    <p style={{ margin: 0 }}>{t(route.audio.local ? "tutor.consent_audio_local" : "tutor.consent_audio_groq", { provider: route.audio.provider })}</p>
+    <p style={{ margin: 0 }}>{t(route.analysis.local ? "tutor.consent_text_local"
+      : route.analysis.provider === "openrouter" ? "tutor.consent_body" : "tutor.consent_body_direct", {
+      provider, host: route.analysis.host, recipient,
+    })}</p>
+    {route.fallback && !route.fallback.local ? <p style={{ margin: 0 }}>{t("tutor.consent_fallback", {
+      provider: route.fallback.provider === "openrouter" ? "OpenRouter" : route.fallback.provider, host: route.fallback.host,
+      recipient: route.fallback.provider === "openrouter" ? modelProviderName(route.fallback.model) : route.fallback.provider,
+    })}</p> : null}
+    <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor.consent_under_18")}</p>
   </>;
 }
 export function SharingSummary({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {

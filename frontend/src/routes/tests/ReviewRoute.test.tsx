@@ -272,7 +272,7 @@ describe("Review route", () => {
     await waitFor(() => expect(resume).toBeEnabled());
     fireEvent.click(resume);
     const consent = await screen.findByTestId("review-cloud-tutor-consent");
-    expect(consent).toHaveTextContent("chatgpt at chatgpt.com (gpt-test)");
+    expect(consent).toHaveTextContent("ChatGPT (OpenAI) at chatgpt.com");
     expect(mockedResumeHistory).not.toHaveBeenCalled();
     fireEvent.click(within(consent).getByRole("button", { name: "Not now" }));
     expect(mockedResumeHistory).not.toHaveBeenCalled();

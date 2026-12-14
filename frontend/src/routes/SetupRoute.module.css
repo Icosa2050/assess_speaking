@@ -41,6 +41,7 @@
 .primaryPath h2, .primaryPath p { margin: 0; }
 .primaryPath h2 { font-size: clamp(1.65rem, 3vw, 2.4rem); }
 .primaryPath > p { max-width: 62ch; }
+.ageNote { font-weight: var(--weight-semibold); }
 .primaryDownload { display: grid; gap: var(--space-2); width: min(100%, 38rem); }
 
 .otherWays {

@@ -14,9 +14,10 @@ describe("cloud consent route", () => {
       fallback: { provider: "openrouter", model: "vendor/fallback", connection_id: "fallback", host: "openrouter.ai", local: false, mode: "paid" },
     };
     render(<CloudConsentDetails route={route} locale="en" />);
-    expect(screen.getByText(/chatgpt at chatgpt.com \(gpt-test\)/i)).toBeVisible();
-    expect(screen.getByText(/openrouter at openrouter.ai \(vendor\/fallback, paid\)/i)).toBeVisible();
-    expect(screen.getByText(/recording and audio stay on this device/i)).toBeVisible();
+    expect(screen.getByText(/ChatGPT \(OpenAI\) at chatgpt.com/i)).toBeVisible();
+    expect(screen.getByText(/OpenRouter \(openrouter.ai\) and Vendor/i)).toBeVisible();
+    expect(screen.getByText(/recording and audio stay on this Mac/i)).toBeVisible();
+    expect(screen.getByText(/Under 18\? Ask a parent or guardian/i)).toBeVisible();
     expect(requiresCloudConsent(route)).toBe(true);
     expect(cloudConsentKey({ ...route, fingerprint: "e".repeat(64) })).not.toBe(cloudConsentKey(route));
   });

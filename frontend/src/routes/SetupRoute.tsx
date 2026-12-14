@@ -26,6 +26,7 @@ import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { defaultModelForProvider, describeConnectionError } from "@/lib/setup/localTutor";
 import { PRIMARY_TUTOR_ROUTE, TUTOR_CLOUD_MODELS } from "@/lib/setup/primaryTutorRoute";
+import { modelProviderName } from "@/lib/setup/sharing";
 import {
   buildSetupReadinessRows,
   canEnterSpeak,
@@ -227,6 +228,7 @@ export const SetupRoute = () => {
     enabled: runtimeSettings?.asr_provider !== "groq" || localTutorAsr,
   });
   const whisperStatusQuery = whisperDownload.statusQuery;
+  const autoWhisperStarted = useRef(false);
 
   useEffect(() => {
     setCurrentPage("runtime_setup");
@@ -292,6 +294,12 @@ export const SetupRoute = () => {
   const cloudAsr = !localTutorAsr && (readinessSpeechProvider
     ? readinessSpeechProvider === "groq"
     : runtimeSettings?.asr_provider === "groq");
+  useEffect(() => {
+    const status = whisperStatusQuery.data;
+    if (cloudAsr || autoWhisperStarted.current || !status || status.cached || status.download || whisperDownload.view.phase !== "idle") return;
+    autoWhisperStarted.current = true;
+    void whisperDownload.start();
+  }, [cloudAsr, whisperStatusQuery.data, whisperDownload.start, whisperDownload.view.phase]);
   const cloudDisclosureOpen = cloudAsr || hash === "#runtime-setup-cloud" || cloudOptionsOpen;
   useEffect(() => {
     if (cloudDisclosureOpen) setCloudPanelOpened(true);
@@ -554,13 +562,21 @@ export const SetupRoute = () => {
         <p className={styles.eyebrow}>{translate("primary_setup.language_note")}</p>
         <h2>{translate("primary_setup.title")}</h2>
         <p>{translate("primary_setup.body")}</p>
+        <p>{translate("primary_setup.sharing", { recipient: modelProviderName(primaryConnected ? activeConnection!.model : PRIMARY_TUTOR_ROUTE.model) })}</p>
+        <p className={styles.ageNote}>{translate("tutor.consent_under_18")}</p>
         {primaryConnected ? <Button size="large" variant="primary" onClick={() => navigate("/session-setup")}
           data-testid="primary_setup.choose_practice">{translate("primary_setup.choose_practice")}</Button>
           : <PrimaryTutorConnection locale={locale} connections={runtimeSettings?.connections ?? []}
               onConnected={(id) => { setActiveConnectionId(id); setSetupComplete(false); }} />}
-        {whisperDownload.isBusy || whisperDownloadView.phase === "failed" ? <div className={styles.primaryDownload}>
-          <p role="status">{whisperStatusMessage}</p>
+        {whisperDownload.isBusy || whisperDownloadView.phase === "failed" || whisperStatusQuery.isError ? <div className={styles.primaryDownload}>
+          <p role={whisperDownloadView.phase === "failed" || whisperStatusQuery.isError ? "alert" : "status"}>
+            {whisperStatusQuery.isError ? translate("primary_setup.speech_status_failed") : whisperStatusMessage}
+          </p>
           <WhisperDownloadProgress view={whisperDownloadView} translate={translate} locale={locale} />
+          {whisperDownloadView.phase === "failed" ? <Button onClick={() => void whisperDownload.start()}>
+            {translate("runtime_setup.whisper_download_retry")}</Button> : null}
+          {whisperStatusQuery.isError ? <Button onClick={() => void whisperStatusQuery.refetch()}>
+            {translate("primary_setup.retry_speech_check")}</Button> : null}
         </div> : null}
       </Card> : null}
       <details className={styles.otherWays} open={otherWaysOpen} onToggle={(event) => setOtherWaysOpen(event.currentTarget.open)}>

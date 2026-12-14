@@ -17,6 +17,12 @@ const inViewport = async (locator: Locator) => {
 test("first setup and upload actions stay in a 1440×810 view", async ({ page }) => {
   await injectDraftBridge(page);
   await backend(page, { uploads: 0, assessments: 0 });
+  await page.route("**/v1/assessment-route", route => route.fulfill({ json: {
+    version: 1, available: true, fingerprint: "c".repeat(64),
+    audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: PRIMARY_TUTOR_ROUTE.model, connection_id: "cloud", host: "openrouter.ai", local: false, mode: "paid" },
+    fallback: null,
+  } }));
 
   await page.goto("/runtime-setup");
   await inViewport(page.getByTestId("primary_setup.connect"));
@@ -38,6 +44,8 @@ test("first setup and upload actions stay in a 1440×810 view", async ({ page })
   await page.getByTestId("speak.upload_input").setInputFiles({ name: "first-try.wav", mimeType: "audio/wav", buffer: testWav() });
   await expect(page.getByTestId("speak.submit")).toBeEnabled();
   await inViewport(page.getByTestId("speak.submit"));
+  await page.getByTestId("speak.submit").click();
+  await inViewport(page.getByTestId("speak-cloud-tutor-consent").getByRole("button", { name: "Agree and get Tutor feedback" }));
 });
 
 test("browser login completes the primary Tutor connection without a model step", async ({ page }) => {
@@ -72,7 +80,7 @@ test("browser login completes the primary Tutor connection without a model step"
 
   await page.goto("/runtime-setup");
   await page.getByTestId("primary_setup.connect").click();
-  await expect(page.getByTestId("primary_setup.choose_practice")).toBeVisible();
+  await inViewport(page.getByTestId("primary_setup.choose_practice"));
   expect(model).toBe(PRIMARY_TUTOR_ROUTE.model);
   await expect(page.getByTestId("runtime_connection.model")).not.toBeVisible();
 });

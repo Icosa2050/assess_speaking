@@ -1171,8 +1171,7 @@ describe("Home and Runtime Setup routes", () => {
     });
     const speech = await screen.findByTestId("runtime_setup.setup_guide.speech_recognition");
     await waitFor(() => expect(speech).toHaveAttribute("data-status", "setup"));
-    expect(await screen.findByText(/Disk space: 10 GB free; 1.6 GB download needs 2.1 GB free/)).toBeVisible();
-    fireEvent.click(screen.getByTestId("runtime_setup.setup_guide.speech_recognition.action"));
+    // Missing local speech models start downloading without an extra setup step.
     await waitFor(() => expect(mockedPostWhisperModelDownload).toHaveBeenCalledTimes(1));
     // The mocked download can complete before the transient progress bar is queried.
     await waitFor(() => expect(speech).toHaveAttribute("data-status", "ready"), DOWNLOAD_POLL_WAIT);
@@ -1208,7 +1207,6 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
     expect(await screen.findByText("Whisper model: large-v3-turbo")).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "Whisper model" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("runtime_setup.download_model"));
     await waitFor(() => expect(mockedPostWhisperModelDownload).toHaveBeenCalledWith("large-v3-turbo"));
     await waitFor(() => expect(screen.getByTestId("runtime_setup.whisper_status")).toHaveTextContent("/tmp/large-v3-turbo"), DOWNLOAD_POLL_WAIT);
     expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
