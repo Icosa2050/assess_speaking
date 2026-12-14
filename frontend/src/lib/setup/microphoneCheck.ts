@@ -49,6 +49,38 @@ export const readMicrophoneCheck = (now = Date.now()): MicrophoneCheck | null =>
   return null;
 };
 
+/**
+ * The learner's own input and processing choice, kept across launches even
+ * before a test passes, so a pick does not snap back to the default.
+ */
+export const MICROPHONE_CHOICE_STORAGE_KEY = "vostavo.microphone-choice.v1";
+
+export interface MicrophoneChoice {
+  deviceId: string;
+  voiceProcessing: boolean;
+}
+
+export const persistMicrophoneChoice = (choice: MicrophoneChoice): void => {
+  try {
+    window.localStorage.setItem(MICROPHONE_CHOICE_STORAGE_KEY, JSON.stringify({ version: 1, ...choice }));
+  } catch { /* Keep the choice for this visit if storage is unavailable. */ }
+};
+
+export const readMicrophoneChoice = (): MicrophoneChoice | null => {
+  let raw: string | null;
+  try { raw = window.localStorage.getItem(MICROPHONE_CHOICE_STORAGE_KEY); } catch { return null; }
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown> | null;
+    if (value && value.version === 1 && typeof value.deviceId === "string" && value.deviceId.length <= 512 &&
+      typeof value.voiceProcessing === "boolean") {
+      return { deviceId: value.deviceId, voiceProcessing: value.voiceProcessing };
+    }
+  } catch { /* Fall through and discard the unreadable record. */ }
+  try { window.localStorage.removeItem(MICROPHONE_CHOICE_STORAGE_KEY); } catch { /* Storage may be disabled. */ }
+  return null;
+};
+
 /** Audio inputs, or undefined when the platform cannot enumerate them. */
 export const listAudioInputs = async (): Promise<MediaDeviceInfo[] | undefined> => {
   try {

@@ -59,6 +59,11 @@ export interface DesktopDraftStoreBridge {
   expire(): Promise<number>;
 }
 
+export interface MicrophoneInputVolume {
+  volume: number;
+  device: string;
+}
+
 export interface DesktopRuntimeBridge {
   apiBaseUrl: string;
   sessionToken?: string;
@@ -77,6 +82,11 @@ export interface DesktopRuntimeBridge {
   saveLearnerBackup?: (backupId: string) => Promise<{ status: "saved" | "cancelled" }>;
   draftSupportEmail?: (bundleId: string, recipient: string) => Promise<{ status: "drafted" }>;
   saveSupportBundle?: (bundleId: string) => Promise<{ status: "saved" | "cancelled" }>;
+  /** macOS input volume of the named input (null: system default); null when it has no settable level. */
+  microphoneInputVolume?: (deviceLabel: string | null) => Promise<MicrophoneInputVolume | null>;
+  /** Only called for the learner's own slider move. */
+  setMicrophoneInputVolume?: (deviceLabel: string | null, volume: number) => Promise<MicrophoneInputVolume | null>;
+  openSoundInputSettings?: () => Promise<void>;
   draftStore?: DesktopDraftStoreBridge;
 }
 
@@ -142,6 +152,9 @@ export const readDesktopRuntimeBridge = (): DesktopRuntimeBridge => {
     saveLearnerBackup: typeof candidate?.saveLearnerBackup === "function" ? candidate.saveLearnerBackup : undefined,
     draftSupportEmail: typeof candidate?.draftSupportEmail === "function" ? candidate.draftSupportEmail : undefined,
     saveSupportBundle: typeof candidate?.saveSupportBundle === "function" ? candidate.saveSupportBundle : undefined,
+    microphoneInputVolume: typeof candidate?.microphoneInputVolume === "function" ? candidate.microphoneInputVolume : undefined,
+    setMicrophoneInputVolume: typeof candidate?.setMicrophoneInputVolume === "function" ? candidate.setMicrophoneInputVolume : undefined,
+    openSoundInputSettings: typeof candidate?.openSoundInputSettings === "function" ? candidate.openSoundInputSettings : undefined,
     draftStore: isDraftStore(candidate?.draftStore) ? candidate.draftStore : undefined,
     draftStorageMode: candidate?.draftStorageMode === "device-only" || candidate?.draftStorageMode === "development-fallback"
       ? candidate.draftStorageMode : undefined,

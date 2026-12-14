@@ -8,7 +8,9 @@ import {
   deviceChangeInvalidates,
   listAudioInputs,
   persistMicrophoneCheck,
+  persistMicrophoneChoice,
   readMicrophoneCheck,
+  readMicrophoneChoice,
   rememberedInputMissing,
 } from "@/lib/setup/microphoneCheck";
 import { persistAppearance, type Appearance } from "./appearance";
@@ -364,9 +366,11 @@ export const AppStoreProvider = ({
   if (storeRef.current === null) {
     const restored = desktopBridge.hasDraftStore() ? null : readRetryDraft();
     const microphoneCheck = readMicrophoneCheck();
+    const microphoneChoice = microphoneCheck ? null : readMicrophoneChoice();
     storeRef.current = createAppStore({
       draft: restored ?? undefined,
       retryRestorePending: Boolean(restored?.retryOfSessionId && restored.retryGoalEligible),
+      ...(microphoneChoice ? { microphoneDeviceId: microphoneChoice.deviceId, microphoneVoiceProcessing: microphoneChoice.voiceProcessing } : {}),
       ...(microphoneCheck ? {
         microphoneDeviceId: microphoneCheck.deviceId,
         microphoneVoiceProcessing: microphoneCheck.voiceProcessing,
@@ -391,6 +395,9 @@ export const AppStoreProvider = ({
         } else {
           clearMicrophoneCheck();
         }
+      }
+      if (state.microphoneDeviceId !== previous.microphoneDeviceId || state.microphoneVoiceProcessing !== previous.microphoneVoiceProcessing) {
+        persistMicrophoneChoice({ deviceId: state.microphoneDeviceId, voiceProcessing: state.microphoneVoiceProcessing });
       }
       if (desktopBridge.hasDraftStore()) return;
       if (state.recording.assessmentState === "completed") {
@@ -420,7 +427,7 @@ export const AppStoreProvider = ({
     const deviceChanged = () => checkInputs(deviceChangeInvalidates, false);
     navigator.mediaDevices?.addEventListener?.("devicechange", deviceChanged);
     // A remembered input that is gone at launch falls back to the system default.
-    if (activeStore.getState().microphoneSetupPassed) checkInputs(rememberedInputMissing, true);
+    if (activeStore.getState().microphoneSetupPassed || activeStore.getState().microphoneDeviceId) checkInputs(rememberedInputMissing, true);
     // Reading permission does not prompt; denial invalidates the required sample check.
     if (navigator.permissions?.query) {
       void navigator.permissions.query({ name: "microphone" as PermissionName }).then(result => {

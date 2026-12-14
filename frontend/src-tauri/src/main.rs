@@ -5,6 +5,7 @@ mod draft_store;
 mod native_quit;
 #[cfg(target_os = "macos")]
 mod native_occlusion;
+mod input_volume;
 mod support;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -254,7 +255,7 @@ const DRAFT_BRIDGE_JS: &str = r#"({
 })"#;
 
 fn bridge(runtime: &desktop::Runtime) -> String {
-    format!("window.__VOSTAVO_DESKTOP__ = Object.freeze(Object.assign({{}}, {}, {{ confirmDraft: (message) => window.__TAURI_INTERNALS__.invoke(\"confirm_draft_action\", {{ message }}), setUnsavedTake: (message) => window.__TAURI_INTERNALS__.invoke(\"set_unsaved_take\", {{ message }}), respondToQuit: (id, accepted) => window.__TAURI_INTERNALS__.invoke(\"respond_to_quit\", {{ id, accepted }}), localProviderAppAvailable: (provider) => window.__TAURI_INTERNALS__.invoke(\"local_provider_app_available\", {{ provider }}), launchLocalProviderApp: (provider) => window.__TAURI_INTERNALS__.invoke(\"launch_local_provider_app\", {{ provider }}), openLocalProviderDownload: (provider) => window.__TAURI_INTERNALS__.invoke(\"open_local_provider_download\", {{ provider }}), saveLearnerBackup: (backupId) => window.__TAURI_INTERNALS__.invoke(\"save_learner_backup\", {{ backupId }}), draftSupportEmail: (bundleId, recipient) => window.__TAURI_INTERNALS__.invoke(\"draft_support_email\", {{ bundleId, recipient }}), saveSupportBundle: (bundleId) => window.__TAURI_INTERNALS__.invoke(\"save_support_bundle\", {{ bundleId }}), draftStore: Object.freeze({}) }}));", serde_json::json!({
+    format!("window.__VOSTAVO_DESKTOP__ = Object.freeze(Object.assign({{}}, {}, {{ confirmDraft: (message) => window.__TAURI_INTERNALS__.invoke(\"confirm_draft_action\", {{ message }}), setUnsavedTake: (message) => window.__TAURI_INTERNALS__.invoke(\"set_unsaved_take\", {{ message }}), respondToQuit: (id, accepted) => window.__TAURI_INTERNALS__.invoke(\"respond_to_quit\", {{ id, accepted }}), localProviderAppAvailable: (provider) => window.__TAURI_INTERNALS__.invoke(\"local_provider_app_available\", {{ provider }}), launchLocalProviderApp: (provider) => window.__TAURI_INTERNALS__.invoke(\"launch_local_provider_app\", {{ provider }}), openLocalProviderDownload: (provider) => window.__TAURI_INTERNALS__.invoke(\"open_local_provider_download\", {{ provider }}), saveLearnerBackup: (backupId) => window.__TAURI_INTERNALS__.invoke(\"save_learner_backup\", {{ backupId }}), draftSupportEmail: (bundleId, recipient) => window.__TAURI_INTERNALS__.invoke(\"draft_support_email\", {{ bundleId, recipient }}), saveSupportBundle: (bundleId) => window.__TAURI_INTERNALS__.invoke(\"save_support_bundle\", {{ bundleId }}), microphoneInputVolume: (deviceLabel) => window.__TAURI_INTERNALS__.invoke(\"microphone_input_volume\", {{ deviceLabel }}), setMicrophoneInputVolume: (deviceLabel, volume) => window.__TAURI_INTERNALS__.invoke(\"set_microphone_input_volume\", {{ deviceLabel, volume }}), openSoundInputSettings: () => window.__TAURI_INTERNALS__.invoke(\"open_sound_input_settings\"), draftStore: Object.freeze({}) }}));", serde_json::json!({
         "apiBaseUrl": runtime.api_base_url, "sessionToken": runtime.session_token,
         "mediaToken": runtime.media_token,
         "deploymentMode": "local", "launchMode": runtime.launch_mode,
@@ -298,7 +299,7 @@ fn main() {
         }
     }));
     let app = builder
-        .invoke_handler(tauri::generate_handler![confirm_draft_action, set_unsaved_take, respond_to_quit, local_provider_app_available, launch_local_provider_app, open_local_provider_download, support::save_support_bundle, support::save_learner_backup, support::draft_support_email,
+        .invoke_handler(tauri::generate_handler![confirm_draft_action, set_unsaved_take, respond_to_quit, local_provider_app_available, launch_local_provider_app, open_local_provider_download, support::save_support_bundle, support::save_learner_backup, support::draft_support_email, input_volume::microphone_input_volume, input_volume::set_microphone_input_volume, input_volume::open_sound_input_settings,
             draft_store::draft_list, draft_store::draft_recovery_ids, draft_store::draft_save_setup, draft_store::draft_replace_setup, draft_store::draft_detach_retry, draft_store::draft_import_legacy_brief, draft_store::draft_begin_take,
             draft_store::draft_write_take_chunk, draft_store::draft_abort_take, draft_store::draft_abort_take_for_draft, draft_store::draft_finish_take, draft_store::draft_load_take_chunk,
             draft_store::draft_mark_submission, draft_store::draft_discard, draft_store::draft_expire])
@@ -424,6 +425,22 @@ mod tests {
         for handler in handlers {
             assert!(!handler.contains("with_webview("), "with_webview in on_page_load");
             assert!(!handler.contains(".eval("), "eval in on_page_load");
+        }
+    }
+
+    /// Each microphone-level bridge function invokes a command that is registered.
+    #[test]
+    fn microphone_level_bridge_invokes_registered_commands() {
+        let source = include_str!("main.rs");
+        let handlers = source.split("generate_handler![").nth(1).and_then(|rest| rest.split(']').next()).unwrap_or("");
+        for (function, command) in [
+            ("microphoneInputVolume", "microphone_input_volume"),
+            ("setMicrophoneInputVolume", "set_microphone_input_volume"),
+            ("openSoundInputSettings", "open_sound_input_settings"),
+        ] {
+            assert!(source.contains(&format!("{function}: (")), "bridge lacks {function}");
+            assert!(source.contains(&format!("invoke(\\\"{command}\\\"")), "bridge does not invoke {command}");
+            assert!(handlers.contains(&format!("input_volume::{command},")), "{command} is not registered");
         }
     }
 

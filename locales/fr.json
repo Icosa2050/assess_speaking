@@ -308,7 +308,7 @@
     "microphone_default_device": "Microphone par défaut du système",
     "microphone_device": "Microphone",
     "microphone_test_distorted": "Tu as signalé des craquements ou une distorsion. Ajuste le volume d’entrée, essaie un autre microphone ou désactive le traitement vocal, puis refais le test.",
-    "microphone_test_quiet": "Le niveau d’entrée est trop faible. Augmente le volume du microphone dans les réglages audio du système ou rapproche-toi, puis refais le test.",
+    "microphone_test_quiet": "Ton micro est trop faible : on t’entend à peine. Monte le curseur Niveau du micro ou parle plus près du micro, puis choisis Refaire le test.",
     "microphone_test_clipping": "Le niveau d’entrée est trop élevé et peut saturer. Réduis le volume du microphone dans les réglages audio du système ou éloigne-toi, puis refais le test.",
     "microphone_test_needs_review": "Écoute l’échantillon, puis confirme un son clair. Le test n’est pas encore terminé.",
     "microphone_test_finalizing": "Préparation de la lecture…",
@@ -521,7 +521,13 @@
       "ollama_model_missing": "Ollama ne possède pas encore {model}. Télécharge ici le modèle recommandé ou choisis un modèle déjà installé.",
       "model_missing": "{app} n’a pas le modèle {model}. Charge-le dans {app}, puis réessaie.",
       "unauthorized": "{app} n’a pas accepté la clé API. Vérifie la clé, puis réessaie."
-    }
+    },
+    "microphone_test_quiet_settings": "Ton micro est trop faible : on t’entend à peine. Augmente le niveau d’entrée dans les réglages Son ou parle plus près du micro, puis choisis Refaire le test.",
+    "microphone_input_volume": "Niveau du micro",
+    "microphone_input_volume_device": "Modifie le niveau d’entrée macOS de {device}. Rien d’autre ne le modifie.",
+    "microphone_open_sound_settings": "Ouvrir les réglages Son",
+    "microphone_in_use": "Utilisé : {device}",
+    "microphone_pick_unavailable": "Le micro choisi n’est pas disponible. Utilisé à la place : {device}"
   },
   "setup": {
     "leave_brief_confirm": "Tes choix de pratique sur cette page ne sont pas encore enregistrés. Passer à la configuration du fournisseur et les abandonner ?",
