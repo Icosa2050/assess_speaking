@@ -32,6 +32,12 @@
     "cancel": "Cancelar inicio de sesión",
     "login_failed": "No se completó el inicio de sesión. Inténtalo de nuevo.",
     "login_missing": "Se inició sesión, pero no se encontró la conexión nueva. Consulta Otras formas.",
+    "limit_required": "OpenRouter está conectado, pero esta clave no tiene límite de gasto. Define un límite para la clave nueva en OpenRouter y vuelve a comprobarlo.",
+    "limit_exhausted": "Se agotó el límite de gasto de esta clave. Auméntalo en OpenRouter y vuelve a comprobarlo.",
+    "reconnect": "La nueva clave de OpenRouter no está disponible en este Mac. Conéctate de nuevo.",
+    "limit_check_failed": "No se pudo comprobar el límite de la clave de OpenRouter. Vuelve a intentarlo.",
+    "open_key_settings": "Abrir ajustes de claves de OpenRouter",
+    "check_limit": "Comprobar el límite otra vez",
     "other_ways": "Otras formas",
     "language_note": "Idioma de la aplicación: español. Elige el idioma de práctica en el siguiente paso.",
     "choose_practice": "Elegir práctica"

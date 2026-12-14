@@ -32,6 +32,12 @@
     "cancel": "Cancel sign-in",
     "login_failed": "Sign-in did not finish. Try connecting again.",
     "login_missing": "Sign-in finished, but the new connection could not be found. Open Other ways to check it.",
+    "limit_required": "OpenRouter connected, but this key has no spending limit. Set a limit for the new key in OpenRouter, then check again.",
+    "limit_exhausted": "This key's spending limit has been used up. Increase it in OpenRouter, then check again.",
+    "reconnect": "The new OpenRouter key is unavailable on this Mac. Connect again.",
+    "limit_check_failed": "Could not check the OpenRouter key limit. Try checking again.",
+    "open_key_settings": "Open OpenRouter key settings",
+    "check_limit": "Check limit again",
     "other_ways": "Other ways",
     "language_note": "App language: English. Practice language is chosen next.",
     "choose_practice": "Choose your practice"

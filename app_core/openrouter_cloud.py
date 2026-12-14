@@ -33,6 +33,19 @@ def request_json(client, method, url, **kwargs):
         raise OpenRouterError('OpenRouter request failed; its remote outcome may be unknown.') from None
 
 
+def paid_key_limit_status(api_key: str) -> str:
+    """Check the same provider key requirement used by managed paid requests."""
+    with httpx.Client(timeout=20, follow_redirects=False) as client:
+        limit = request_json(client, 'GET', BASE + '/key',
+                             headers={'Authorization': 'Bearer ' + api_key}, timeout=20).get('data', {})
+    try:
+        if not isinstance(limit, dict) or limit.get('limit') is None or limit.get('limit_remaining') is None or money(limit['limit']) <= 0:
+            return 'limit_required'
+        return 'ready' if money(limit['limit_remaining']) > 0 else 'limit_exhausted'
+    except CloudPolicyError:
+        raise OpenRouterError('OpenRouter key limit could not be verified.') from None
+
+
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
              json_object: bool = False) -> dict:
     model = connection.default_model

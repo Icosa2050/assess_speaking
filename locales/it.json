@@ -32,6 +32,12 @@
     "cancel": "Annulla l’accesso",
     "login_failed": "L’accesso non è riuscito. Riprova a collegarti.",
     "login_missing": "L’accesso è riuscito, ma la nuova connessione non è stata trovata. Controlla in Altri modi.",
+    "limit_required": "OpenRouter è collegato, ma questa chiave non ha un limite di spesa. Imposta un limite per la nuova chiave in OpenRouter, poi ricontrolla.",
+    "limit_exhausted": "Il limite di spesa di questa chiave è esaurito. Aumentalo in OpenRouter, poi ricontrolla.",
+    "reconnect": "La nuova chiave OpenRouter non è disponibile su questo Mac. Collegati di nuovo.",
+    "limit_check_failed": "Impossibile controllare il limite della chiave OpenRouter. Riprova il controllo.",
+    "open_key_settings": "Apri le impostazioni delle chiavi OpenRouter",
+    "check_limit": "Ricontrolla il limite",
     "other_ways": "Altri modi",
     "language_note": "Lingua dell’app: Italiano. Scegli la lingua dell’esercizio nel prossimo passo.",
     "choose_practice": "Scegli l’esercizio"
