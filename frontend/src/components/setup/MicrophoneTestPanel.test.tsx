@@ -519,6 +519,23 @@ it("uses a full live PCM sample when WebKit cannot decode the recorder file", as
     blobBytes: expect.any(Number), mimeType: "audio/webm", chunkCount: 2 });
 });
 
+it("does not publish a PCM fallback after a canceled decode fails", async () => {
+  amplitude = 0.04;
+  let rejectDecode!: (error: Error) => void;
+  vi.mocked(capture.trimRecordedTake).mockImplementationOnce(() => new Promise((_, reject) => { rejectDecode = reject; }));
+  vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
+    begin: vi.fn(), finish: () => ({ file: new File(["full"], "sample.wav"), seconds: 5 }), disconnect: vi.fn(),
+  });
+  const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
+  click(); await tick(5_100);
+  expect(capture.trimRecordedTake).toHaveBeenCalledOnce();
+  click();
+  await act(async () => { rejectDecode(new Error("decode failed")); await Promise.resolve(); });
+  expect(store.getState().microphoneStatus).toBe("unknown");
+  expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
 it("keeps a fully decoded sample when WebKit's separate PCM tap misses callbacks", async () => {
   amplitude = 0.04;
   vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({

@@ -266,6 +266,7 @@ export const useMicrophoneTest = () => {
             encoded = trimmed;
           } catch { /* The independent PCM capture may still contain the full sample. */ }
         }
+        if (current !== generation.current) return;
         const selected = selectMicrophoneTestSample(encoded, pcmSample ?? undefined, wallSeconds);
         if (!selected) {
           outcome = wallSeconds < 4.5 || (pcmSample && pcmSample.seconds < 4.5) ||
