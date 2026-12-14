@@ -298,7 +298,9 @@ export const useMicrophoneTest = () => {
       volume => { if (mounted.current && request === volumeRequest.current) setInputVolume(volume ?? null); },
       () => { if (mounted.current && request === volumeRequest.current) setInputVolume(null); },
     );
-  }, [bridge, selectedLabel]);
+    // `devices` is refreshed on every devicechange, so a new system default
+    // input (same null label) is re-read too.
+  }, [bridge, selectedLabel, devices]);
   const changeInputVolume = (volume: number) => {
     const write = bridge.setMicrophoneInputVolume;
     if (!write || selectedLabel === undefined || !inputVolume || !Number.isFinite(volume)) return;

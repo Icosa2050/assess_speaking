@@ -580,6 +580,25 @@ it("asks for the level of a picked input by its name", async () => {
   expect(document.getElementById("microphone-input-volume-device")).toHaveTextContent("runtime_setup.microphone_input_volume_device");
 });
 
+it("re-reads the level when the system default input changes", async () => {
+  const devices = Object.assign(new EventTarget(), { getUserMedia, enumerateDevices: vi.fn(async () => [{ deviceId: "a", kind: "audioinput", label: "A" }]) });
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+  let current: { volume: number; device: string } | null = null;
+  const read = vi.fn(async () => current);
+  desktop({ microphoneInputVolume: read, setMicrophoneInputVolume: vi.fn(), openSoundInputSettings: vi.fn() });
+  renderWithProviders(<Test />); await tick(0);
+  expect(screen.queryByTestId("microphone-input-volume")).not.toBeInTheDocument();
+  // The new default has a settable level; the label stays null ("System default").
+  current = { volume: 0.6, device: "MacBook Pro Microphone" };
+  await act(async () => { devices.dispatchEvent(new Event("devicechange")); await vi.advanceTimersByTimeAsync(0); });
+  expect(read).toHaveBeenLastCalledWith(null);
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("60");
+  expect(document.getElementById("microphone-input-volume-device")).toHaveTextContent("runtime_setup.microphone_input_volume_device");
+  current = { volume: 0.2, device: "USB Mic" };
+  await act(async () => { devices.dispatchEvent(new Event("devicechange")); await vi.advanceTimersByTimeAsync(0); });
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("20");
+});
+
 it("hides the slider and points to Sound settings when the input has no settable level", async () => {
   const open = vi.fn(async () => undefined);
   desktop({ microphoneInputVolume: vi.fn(async () => null), setMicrophoneInputVolume: vi.fn(), openSoundInputSettings: open });
