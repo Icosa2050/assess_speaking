@@ -35,6 +35,8 @@
     "limit_check_failed": "Impossible de vérifier la limite de la clé OpenRouter. Réessayez.",
     "open_key_settings": "Ouvrir les paramètres des clés OpenRouter",
     "check_limit": "Revérifier la limite",
+    "retry_configuration": "Réessayer la configuration de cette connexion",
+    "retry_configuration_failed": "Impossible de terminer la configuration de cette connexion. Réessayez.",
     "other_ways": "Autres possibilités",
     "language_note": "Langue de l’application : français. Choisissez la langue de l’exercice à l’étape suivante.",
     "choose_practice": "Choisir l’exercice"

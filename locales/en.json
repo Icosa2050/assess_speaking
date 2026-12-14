@@ -35,6 +35,8 @@
     "limit_check_failed": "Could not check the OpenRouter key limit. Try checking again.",
     "open_key_settings": "Open OpenRouter key settings",
     "check_limit": "Check limit again",
+    "retry_configuration": "Try setting up this connection again",
+    "retry_configuration_failed": "Could not finish setting up this connection. Try again.",
     "other_ways": "Other ways",
     "language_note": "App language: English. Practice language is chosen next.",
     "choose_practice": "Choose your practice"
