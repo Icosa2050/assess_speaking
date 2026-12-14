@@ -1,0 +1,14 @@
+.readyAction {
+  position: fixed;
+  right: max(1rem, calc((100vw - 1200px) / 2));
+  bottom: 1rem;
+  z-index: 10;
+  min-height: 56px;
+  box-shadow: 0 6px 24px var(--color-shadow-ambient);
+}
+
+@media (max-width: 760px) {
+  .readyAction {
+    position: static;
+  }
+}

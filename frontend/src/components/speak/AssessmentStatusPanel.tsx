@@ -1,6 +1,7 @@
 import { AssessmentProgress } from "./AssessmentProgress";
 import { Button } from "@/components/ui/Button";
 import type { AssessmentStatusResponse } from "@/lib/api/types";
+import styles from "./AssessmentStatusPanel.module.css";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -29,15 +30,6 @@ const controlStyle = {
   backgroundColor: "var(--color-surface)",
   color: "var(--color-text)",
   font: "inherit",
-} as const;
-
-const readyActionStyle = {
-  position: "fixed",
-  right: "max(1rem, calc((100vw - 1200px) / 2))",
-  bottom: "1rem",
-  zIndex: 10,
-  minHeight: "56px",
-  boxShadow: "0 6px 24px var(--color-shadow-ambient)",
 } as const;
 
 export const AssessmentStatusPanel = ({
@@ -277,7 +269,7 @@ export const AssessmentStatusPanel = ({
         type="button"
         onClick={onSubmit}
         disabled={submitDisabled}
-        style={submitDisabled ? undefined : readyActionStyle}
+        className={submitDisabled ? undefined : styles.readyAction}
         aria-describedby={submitDisabledHelp ? "speak-submit-help" : submitDisabled ? submitDescribedBy : undefined}
         variant="primary"
         data-testid="speak.submit"
@@ -297,7 +289,7 @@ export const AssessmentStatusPanel = ({
         </Button>
       ) : null}
       {canRetry && <Button type="button" variant="primary" disabled={retryDisabled} onClick={onRetry}
-        style={retryDisabled ? undefined : readyActionStyle}
+        className={retryDisabled ? undefined : styles.readyAction}
         data-testid="speak.retry_assessment" data-semantic-id="speak.retry_assessment">
         {translate("speak.wait_retry")}
       </Button>}
