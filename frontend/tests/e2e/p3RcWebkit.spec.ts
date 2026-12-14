@@ -35,7 +35,7 @@ test("mic permission pending offers upload with honest guidance", async ({ page 
   await expect(page.getByTestId("speak.input_mode_upload")).toBeEnabled();
 });
 
-test("label entered before a take survives keeping it and relaunching", async ({ page }) => {
+test("label entered before a take survives automatic saving and relaunching", async ({ page }) => {
   const requests: Requests = { uploads: 0, assessments: 0 };
   await injectDraftBridge(page); await backend(page, requests);
   await chooseTask(page);
@@ -44,7 +44,6 @@ test("label entered before a take survives keeping it and relaunching", async ({
   await page.getByTestId("speak.label").fill("Verona P3");
   await page.getByTestId("speak.input_mode_upload").click();
   await page.getByTestId("speak.upload_input").setInputFiles({ name: "take.wav", mimeType: "audio/wav", buffer: wav() });
-  await page.getByRole("button", { name: "Keep this selected file as the local take" }).click();
   await expect(page.getByTestId("speak.recording_status")).toContainText("Saved on this Mac", { timeout: 20000 });
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1")!)[0].manifest.setup.labelInput)).toBe("Verona P3");
   await page.reload();
@@ -138,7 +137,7 @@ test("completed playback opens Review at the end even without WebKit pause or en
   expect(requests.assessments).toBe(1);
 });
 
-test("leaving with an attached take asks before discarding it", async ({ page }) => {
+test("leaving with an auto-saved take keeps it available", async ({ page }) => {
   const requests: Requests = { uploads: 0, assessments: 0 };
   await injectDraftBridge(page); await backend(page, requests);
   await chooseTask(page);
@@ -146,13 +145,10 @@ test("leaving with an attached take asks before discarding it", async ({ page })
   await page.getByTestId("speak.input_mode_upload").click();
   await page.getByTestId("speak.upload_input").setInputFiles({ name: "take.wav", mimeType: "audio/wav", buffer: wav() });
   await expect(page.getByTestId("speak.submit")).toBeEnabled();
+  await expect(page.getByTestId("speak.recording_status")).toContainText("Saved on this Mac");
   await page.getByRole("link", { name: "Progress", exact: true }).click();
-  await expect(page.getByText("This take has no local recovery copy")).toBeVisible();
-  await page.getByTestId("local-confirm-cancel").click();
-  await expect(page).toHaveURL(/\/speak$/);
-  await page.getByRole("link", { name: "Progress", exact: true }).click();
-  await page.getByTestId("local-confirm-accept").click();
   await expect(page).toHaveURL(/\/history$/);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1") || "[]")[0].manifest.take.mime)).toBe("audio/wav");
   expect(requests).toMatchObject({ uploads: 0, assessments: 0 });
 });
 
@@ -253,7 +249,9 @@ test("WebKit asks for current cloud consent before resuming a local assessment",
   await expect(page).toHaveURL(/\/review$/);
   await page.getByRole("button", { name: "Resume unfinished analysis" }).click();
   const consent = page.getByTestId("review-cloud-tutor-consent");
-  await expect(consent).toContainText("chatgpt at chatgpt.com (gpt-test)");
+  await expect(consent).toContainText("Your recording and audio stay on this Mac");
+  await expect(consent).toContainText("go to ChatGPT (OpenAI) at chatgpt.com for feedback");
+  await expect(consent).toContainText("Under 18? Ask a parent or guardian");
   expect(resumes).toHaveLength(0);
   await consent.getByRole("button", { name: "Not now" }).click();
   expect(resumes).toHaveLength(0);
