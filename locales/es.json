@@ -53,6 +53,8 @@
     "consent_audio_groq": "El audio se envía a {provider} para el reconocimiento de voz.",
     "consent_text_local": "Tus palabras y tarea permanecen en este Mac para recibir comentarios locales.",
     "consent_fallback": "Si falla la ruta principal del Tutor, el mismo texto puede enviarse a {provider} ({host}) y {recipient}. Esta ruta está incluida en el consentimiento.",
+    "consent_openrouter_free": "En una ruta gratuita de OpenRouter, el proveedor del modelo puede guardar la transcripción y usarla para entrenar modelos.",
+    "consent_openrouter_paid": "En una ruta de pago de OpenRouter, Vostavo solicita el enrutamiento sin retención de datos y deniega la recopilación de datos al proveedor. Si tu configuración de OpenRouter permite la retención por seguridad, el proveedor aún puede guardar el texto para prevenir abusos.",
     "consent_under_18": "¿Tienes menos de 18 años? Pide a tu madre, padre o tutor que revise y apruebe este paso.",
     "consent_confirm": "Acepto y quiero comentarios",
     "consent_cancel": "Ahora no",
@@ -296,7 +298,9 @@
     "text_local": "La transcripción y el contexto permanecen en este dispositivo ({model}).",
     "text_remote": "La transcripción y el contexto se envían a {provider} en {host} ({model}).",
     "fallback": "Alternativa activada: el texto puede enviarse a {provider} en {host} ({model}, {mode}).",
-    "openrouter": "OpenRouter reenvía el texto al proveedor del modelo seleccionado."
+    "openrouter": "OpenRouter reenvía el texto al proveedor del modelo seleccionado.",
+    "openrouter_free": "En rutas gratuitas, el proveedor del modelo puede guardar la transcripción y usarla para entrenar modelos.",
+    "openrouter_paid": "En rutas de pago, Vostavo solicita el enrutamiento sin retención de datos y deniega la recopilación de datos. La configuración de OpenRouter aún puede permitir la retención por seguridad."
   },
   "runtime_setup": {
     "microphone_test_title": "Prueba del micrófono",

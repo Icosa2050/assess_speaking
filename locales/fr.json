@@ -53,6 +53,8 @@
     "consent_audio_groq": "Votre audio va à {provider} pour la reconnaissance vocale.",
     "consent_text_local": "Vos paroles transcrites et l’exercice restent sur ce Mac pour un retour local.",
     "consent_fallback": "Si le Tuteur principal échoue, le même texte peut aller à {provider} ({host}) et à {recipient}. Ce chemin est inclus dans cet accord.",
+    "consent_openrouter_free": "Avec un parcours OpenRouter gratuit, le fournisseur du modèle peut conserver la transcription et l'utiliser pour entraîner des modèles.",
+    "consent_openrouter_paid": "Avec un parcours OpenRouter payant, Vostavo demande un routage sans conservation des données et refuse leur collecte par le fournisseur. Si vos paramètres OpenRouter autorisent la conservation pour la sécurité, le fournisseur peut encore garder le texte pour prévenir les abus.",
     "consent_under_18": "Moins de 18 ans ? Demandez à un parent ou tuteur de lire et d’approuver cette étape.",
     "consent_confirm": "Accepter et obtenir le retour",
     "consent_cancel": "Pas maintenant",
@@ -296,7 +298,9 @@
     "text_local": "La transcription et le contexte restent sur cet appareil ({model}).",
     "text_remote": "La transcription et le contexte sont envoyés à {provider} sur {host} ({model}).",
     "fallback": "Alternative activée : le texte peut être envoyé à {provider} sur {host} ({model}, {mode}).",
-    "openrouter": "OpenRouter transmet le texte au fournisseur du modèle sélectionné."
+    "openrouter": "OpenRouter transmet le texte au fournisseur du modèle sélectionné.",
+    "openrouter_free": "Avec les parcours gratuits, le fournisseur du modèle peut conserver la transcription et l'utiliser pour entraîner des modèles.",
+    "openrouter_paid": "Avec les parcours payants, Vostavo demande un routage sans conservation des données et refuse leur collecte. Les paramètres OpenRouter peuvent encore autoriser la conservation pour la sécurité."
   },
   "runtime_setup": {
     "microphone_test_title": "Test du microphone",

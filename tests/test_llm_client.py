@@ -123,6 +123,22 @@ class LlmClientTests(unittest.TestCase):
         self.assertIn("bad auth", str(ctx.exception))
 
     @mock.patch("assessment_runtime.llm_client.request.urlopen")
+    def test_paid_openrouter_404_explains_private_route_and_action(self, mock_urlopen):
+        body = {"error": {"message": "0 endpoints out of 1 requested are available matching your guardrail restrictions and data policy.",
+                          "metadata": {"ineligibility_reasons": [{"reason": "zdr-violation-by-guardrail"}]}}}
+        mock_urlopen.side_effect = error.HTTPError(
+            "https://openrouter.ai/api/v1/chat/completions", 404, "Not Found", hdrs=None,
+            fp=io.BytesIO(json.dumps(body).encode()),
+        )
+        with self.assertRaises(LLMClientError) as caught:
+            llm_client._post_json("https://openrouter.ai/api/v1/chat/completions",
+                                  {"model": "vendor/paid", "provider": {"zdr": True, "data_collection": "deny"}},
+                                  {"Content-Type": "application/json"}, timeout_sec=3)
+        self.assertIn("No private (zero-retention) endpoint", str(caught.exception))
+        self.assertIn("vendor/paid", str(caught.exception))
+        self.assertIn("Choose another model in Vostavo", str(caught.exception))
+
+    @mock.patch("assessment_runtime.llm_client.request.urlopen")
     def test_post_json_rejects_non_object_json(self, mock_urlopen):
         response = mock.Mock()
         response.read.return_value = b'["not", "an", "object"]'
@@ -160,6 +176,7 @@ class LlmClientTests(unittest.TestCase):
         payload = mock_post.call_args.args[1]
         headers = mock_post.call_args.args[2]
         self.assertEqual(payload["response_format"], {"type": "json_object"})
+        self.assertEqual(payload["provider"], {"zdr": True, "data_collection": "deny"})
         self.assertEqual(headers["Authorization"], "Bearer key")
         self.assertEqual(headers["HTTP-Referer"], "http://localhost:8503")
         self.assertEqual(headers["X-OpenRouter-Title"], "Vostavo")
@@ -200,6 +217,8 @@ class LlmClientTests(unittest.TestCase):
         second_payload = mock_post.call_args_list[1].args[1]
         self.assertIn("response_format", first_payload)
         self.assertNotIn("response_format", second_payload)
+        self.assertEqual(first_payload["provider"], {"zdr": True, "data_collection": "deny"})
+        self.assertEqual(second_payload["provider"], first_payload["provider"])
 
     def test_chat_completion_requires_openrouter_api_key(self):
         with self.assertRaises(LLMClientError) as ctx:
@@ -452,7 +471,7 @@ class LlmClientTests(unittest.TestCase):
         self.assertTrue(payload["ok"])
         request_payload = mock_post.call_args.args[1]
         self.assertEqual(request_payload["response_format"], {"type": "json_object"})
-        self.assertNotIn("provider", request_payload)
+        self.assertEqual(request_payload["provider"], {"zdr": True, "data_collection": "deny"})
         self.assertEqual(request_payload["max_tokens"], 1024)
 
     @mock.patch("assessment_runtime.llm_client._chat_completion", return_value=VALID_JSON)

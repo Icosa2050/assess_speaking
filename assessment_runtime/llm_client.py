@@ -44,9 +44,9 @@ class LLMTranscriptUncertaintyError(LLMSchemaError):
     """Claimed issues could not be separated from uncertain ASR evidence."""
 
 
-def _http_error_detail(exc: error.HTTPError) -> str:
+def _http_error_detail(exc: error.HTTPError, limit: int = 600) -> str:
     try:
-        return exc.read(600).decode("utf-8", errors="replace")
+        return exc.read(limit).decode("utf-8", errors="replace")
     except (OSError, http.client.HTTPException):
         return "provider error body could not be read"
 
@@ -62,8 +62,19 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
         with request.urlopen(req, timeout=timeout_sec) as response:
             raw = response.read().decode("utf-8")
     except error.HTTPError as exc:
-        detail = _http_error_detail(exc)
-        raise LLMClientError(f"HTTP {exc.code}: {detail}") from exc
+        provider_policy = payload.get('provider')
+        private_openrouter = (url.startswith('https://openrouter.ai/api/v1/')
+                              and isinstance(provider_policy, dict) and provider_policy.get('zdr') is True)
+        detail = _http_error_detail(exc, 4096 if private_openrouter and exc.code == 404 else 600)
+        if private_openrouter and exc.code == 404:
+            from app_core.openrouter_cloud import private_route_error
+            try:
+                mapped = private_route_error(str(payload.get('model') or ''), json.loads(detail))
+            except json.JSONDecodeError:
+                mapped = None
+            if mapped:
+                raise LLMClientError(mapped) from exc
+        raise LLMClientError(f"HTTP {exc.code}: {detail[:600]}") from exc
     except (TimeoutError, socket.timeout) as exc:
         raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
     except error.URLError as exc:
@@ -315,6 +326,11 @@ def _chat_completion(
         payload.update(extra_payload)
     if normalized_provider in {"openrouter", "ollama"} and require_json_object:
         payload.setdefault("response_format", {"type": "json_object"})
+    if normalized_provider == "openrouter":
+        # Managed free calls return through cloud_transport above. Direct OpenRouter
+        # calls have no explicit free mode, so require private routing by default.
+        from app_core.openrouter_cloud import PRIVATE_PROVIDER_POLICY
+        payload["provider"] = {**payload.get("provider", {}), **PRIVATE_PROVIDER_POLICY}
     try:
         result = _post_json(url, payload, headers, timeout_sec)
     except LLMClientError as exc:
@@ -333,6 +349,7 @@ def _chat_completion(
         }
         if extra_payload:
             fallback_payload.update(extra_payload)
+        fallback_payload["provider"] = payload["provider"]
         result = _post_json(url, fallback_payload, headers, timeout_sec)
     return _extract_assistant_message_text(result)
 

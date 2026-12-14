@@ -53,6 +53,8 @@
     "consent_audio_groq": "Dein Audio geht zur Spracherkennung an {provider}.",
     "consent_text_local": "Deine gesprochenen Wörter und die Übung bleiben für lokales Feedback auf diesem Mac.",
     "consent_fallback": "Falls der Tutor ausfällt, kann derselbe Text an {provider} ({host}) und {recipient} gehen. Dieser Weg ist in der Zustimmung enthalten.",
+    "consent_openrouter_free": "Bei einer kostenlosen OpenRouter-Route darf der Modellanbieter dein Transkript speichern und zum Trainieren von Modellen verwenden.",
+    "consent_openrouter_paid": "Bei einer kostenpflichtigen OpenRouter-Route fordert Vostavo eine Weiterleitung ohne Datenspeicherung an und untersagt dem Anbieter die Datensammlung. Wenn deine OpenRouter-Einstellungen Sicherheitsaufbewahrung erlauben, darf der Anbieter den Text dennoch zur Missbrauchsprävention speichern.",
     "consent_under_18": "Unter 18? Bitte einen Elternteil oder Erziehungsberechtigten, diesen Schritt zu prüfen und zu erlauben.",
     "consent_confirm": "Zustimmen und Tutor-Feedback erhalten",
     "consent_cancel": "Jetzt nicht",
@@ -296,7 +298,9 @@
     "text_local": "Transkript und Aufgabenkontext bleiben auf diesem Gerät ({model}).",
     "text_remote": "Transkript und Aufgabenkontext werden an {provider} unter {host} gesendet ({model}).",
     "fallback": "Aktivierte Alternative: Text kann an {provider} unter {host} gesendet werden ({model}, {mode}).",
-    "openrouter": "OpenRouter leitet Text an den Anbieter des ausgewählten Modells weiter."
+    "openrouter": "OpenRouter leitet Text an den Anbieter des ausgewählten Modells weiter.",
+    "openrouter_free": "Bei kostenlosen Routen darf der Modellanbieter das Transkript speichern und zum Trainieren von Modellen verwenden.",
+    "openrouter_paid": "Bei kostenpflichtigen Routen fordert Vostavo eine Weiterleitung ohne Datenspeicherung an und untersagt die Datensammlung. OpenRouter-Einstellungen können weiterhin Sicherheitsaufbewahrung erlauben."
   },
   "runtime_setup": {
     "microphone_test_title": "Mikrofontest",
