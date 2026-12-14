@@ -89,6 +89,16 @@ for (const language of ["en", "it"] as const) {
       Object.defineProperty(navigator, "permissions", { configurable: true, value: {
         query: async () => ({ state: "granted", addEventListener: () => undefined, removeEventListener: () => undefined }),
       } });
+      // Linux WebKit in CI has no MediaRecorder; capture remains pending here,
+      // so only the API presence and AudioContext resume path are needed.
+      Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {
+        static isTypeSupported() { return true; }
+      } });
+      Object.defineProperty(window, "AudioContext", { configurable: true, value: class {
+        state = "running";
+        resume() { return Promise.resolve(); }
+        close() { return Promise.resolve(); }
+      } });
     });
     await page.goto("/session-setup");
     expect(await page.evaluate(() => localStorage.getItem("vostavo.microphone-check.v1"))).not.toBeNull();

@@ -580,7 +580,17 @@
     [
       "journeys/webkitPractice.spec.ts",
       "",
+      "WebKit en: covered window pauses recording and mic test guidance"
+    ],
+    [
+      "journeys/webkitPractice.spec.ts",
+      "",
       "WebKit it: upload, saved feedback, replay and retry"
+    ],
+    [
+      "journeys/webkitPractice.spec.ts",
+      "",
+      "WebKit it: covered window pauses recording and mic test guidance"
     ]
   ],
   "journeys-chromium": [
@@ -671,7 +681,17 @@
     [
       "journeys/webkitPractice.spec.ts",
       "",
+      "WebKit en: covered window pauses recording and mic test guidance"
+    ],
+    [
+      "journeys/webkitPractice.spec.ts",
+      "",
       "WebKit it: upload, saved feedback, replay and retry"
+    ],
+    [
+      "journeys/webkitPractice.spec.ts",
+      "",
+      "WebKit it: covered window pauses recording and mic test guidance"
     ]
   ],
   "contracts": [
