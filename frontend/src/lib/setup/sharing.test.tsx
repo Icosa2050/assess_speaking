@@ -33,5 +33,16 @@ describe("cloud consent route", () => {
     render(<><CloudConsentDetails route={route} locale="en" /><SharingSummary route={route} locale="en" /></>);
     expect(screen.getAllByText(/may store, train on, and publish (your |the )transcript and Tutor response in public datasets/i)).toHaveLength(2);
     expect(screen.queryByText(/zero-data-retention/i)).not.toBeInTheDocument();
+    expect(cloudConsentKey(route)).toBe(`vostavo.tutor.cloud-consent.v3:${route.fingerprint}`);
+    expect(cloudConsentKey(route)).not.toBe(`vostavo.tutor.cloud-consent.v2:${route.fingerprint}`);
+  });
+
+  it("renews consent when a fallback uses a free OpenRouter route", () => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "chatgpt", model: "gpt-test", connection_id: "account", host: "chatgpt.com", local: false, mode: "" },
+      fallback: { provider: "openrouter", model: "vendor/fallback:free", connection_id: "fallback", host: "openrouter.ai", local: false, mode: "paid" },
+    };
+    expect(cloudConsentKey(route)).toBe(`vostavo.tutor.cloud-consent.v3:${route.fingerprint}`);
   });
 });
