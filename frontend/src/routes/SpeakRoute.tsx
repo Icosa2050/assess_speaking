@@ -271,6 +271,12 @@ export const SpeakRoute = () => {
   const [retryError, setRetryError] = useState("");
   const [cloudConsentPending, setCloudConsentPending] = useState(false);
   const cloudConsentResumeId = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!cloudConsentPending) return;
+    const consent = document.querySelector<HTMLElement>('[data-testid="speak-cloud-tutor-consent"]');
+    consent?.scrollIntoView?.({ block: "nearest" });
+    consent?.focus();
+  }, [cloudConsentPending]);
   const [retryResponseUnknown, setRetryResponseUnknown] = useState(false);
   const [pollError, setPollError] = useState("");
   const uploadController = useRef<AbortController | null>(null);
@@ -1200,7 +1206,7 @@ export const SpeakRoute = () => {
   };
 
   return (
-    <div style={{ display: "grid", gap: "1rem" }}>
+    <div style={{ display: "grid", gap: "1rem", paddingBottom: "5rem" }}>
       {receiptSaveFailed && attachedFile && localSaveState === "saved" ? (
         <StatusBanner title={translate("draft.receipt_failed")} tone="warning">
           <Button onClick={draftRecovery.manageDrafts}>{translate("draft.manage_saved")}</Button>
@@ -1379,8 +1385,9 @@ export const SpeakRoute = () => {
             </div>
           ) : null}
           {cloudConsentPending && (
-            <Card as="section" data-testid="speak-cloud-tutor-consent" style={{ display: "grid", gap: "0.75rem" }}>
-              <h2 style={{ margin: 0 }}>{translate("tutor.consent_title")}</h2>
+            <Card as="section" data-testid="speak-cloud-tutor-consent" tabIndex={-1}
+              aria-labelledby="speak-cloud-tutor-consent-title" style={{ display: "grid", gap: "0.75rem" }}>
+              <h2 id="speak-cloud-tutor-consent-title" style={{ margin: 0 }}>{translate("tutor.consent_title")}</h2>
               <CloudConsentDetails route={sharingQuery.data} locale={locale} />
               <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
                 <Button variant="primary" onClick={() => {

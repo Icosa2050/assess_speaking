@@ -246,6 +246,7 @@ test("first run still creates a provider in Setup", async ({page}) => {
     await r.fulfill({json: settings()});
   });
   await page.goto("/runtime-setup");
+  await page.getByText("Other ways", { exact: true }).click();
   await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
   await page.getByTestId("runtime_connection.provider").selectOption("ollama_local");
   await page.getByTestId("runtime_connection.connection_label").fill("First provider");

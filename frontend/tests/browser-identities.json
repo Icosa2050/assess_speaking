@@ -99,6 +99,36 @@
       "short upload stays incomplete before Submit in WebKit"
     ],
     [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "first setup and upload actions stay in a 1440×810 view"
+    ],
+    [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "browser login completes the primary Tutor connection without a model step"
+    ],
+    [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "failed model setup retries the same authorized connection"
+    ],
+    [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "reconnect configures the newly authorized account"
+    ],
+    [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "leaving setup stops a delayed key-limit check before any settings write"
+    ],
+    [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "cancelled login does not save a model after a delayed settings read"
+    ],
+    [
       "e2e/p3RcWebkit.spec.ts",
       "",
       "mic permission pending offers upload with honest guidance"

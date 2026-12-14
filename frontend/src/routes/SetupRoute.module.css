@@ -30,3 +30,35 @@
 .checkStatus {
   color: var(--color-text-muted);
 }
+
+.primaryPath {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+
+.primaryPath h2, .primaryPath p { margin: 0; }
+.primaryPath h2 { font-size: clamp(1.65rem, 3vw, 2.4rem); }
+.primaryPath > p { max-width: 62ch; }
+.primaryDownload { display: grid; gap: var(--space-2); width: min(100%, 38rem); }
+
+.otherWays {
+  display: grid;
+  gap: var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.otherWays > summary {
+  min-height: 56px;
+  padding: 1rem 1.25rem;
+  color: var(--color-brand);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.otherWays:not([open]) > :not(summary) { display: none !important; }
+.otherWays[open] { padding-bottom: var(--space-4); }
+.otherWays[open] > :not(summary) { margin-inline: var(--space-4); }

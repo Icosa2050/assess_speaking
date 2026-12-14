@@ -43,6 +43,7 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   } }));
 
   await page.goto("/runtime-setup");
+  await page.getByText("Other ways", { exact: true }).click();
   await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
   const model = page.getByTestId("runtime_connection.model");
   await expect(model).toHaveValue("google/gemini-3.8-flash");
@@ -58,6 +59,7 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   await expect(page.getByTestId("speak.submit")).toBeEnabled();
   await page.getByTestId("speak.submit").click();
   const consent = page.getByTestId("speak-cloud-tutor-consent");
+  await expect(consent).toBeFocused();
   await expect(consent).toContainText("openrouter.ai (google/gemini-3.8-flash)");
   await expect(consent).toContainText("audio stay on this device");
   expect(requests.uploads).toBe(0);

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, read_settings, write_settings
 from app_core.openrouter_auth import OpenRouterAuth
+from app_core.openrouter_cloud import OpenRouterError, paid_key_limit_status
 from app_core.preference_lock import synchronized_preferences
 from app_core.secret_store import delete_secret
 from app_core.services import save_provider_connection, set_default_provider_connection
@@ -80,6 +81,7 @@ def install_cloud_routes(app, config, load_state):
         except Exception:  # quality: allow[broad-except] failed publication cleans up only this new credential
             delete_secret(connection.secret_ref)
             raise
+        return identity
 
     manager = OpenRouterAuth(publish)
     app.state.openrouter_auth = manager
@@ -91,6 +93,21 @@ def install_cloud_routes(app, config, load_state):
     @router.get('/openrouter/attempts/{attempt_id}')
     def status(attempt_id: str):
         return manager.status(attempt_id)
+
+    @router.get('/openrouter/connections/{connection_id}/paid-readiness')
+    def paid_readiness(connection_id: str):
+        state = load_state(config)
+        connection = next((item for item in state.prefs.connections if item.connection_id == connection_id
+                           and item.provider_kind == 'openrouter'), None)
+        if not connection:
+            return {'status': 'reconnect'}
+        api_key = resolve_connection_runtime(connection).api_key
+        if not api_key:
+            return {'status': 'reconnect'}
+        try:
+            return {'status': paid_key_limit_status(api_key)}
+        except (OpenRouterError, CloudPolicyError):
+            raise HTTPException(503, detail='Could not check the OpenRouter key limit. Try again.') from None
 
     @router.post('/openrouter/attempts/{attempt_id}/open-browser')
     def open_browser(attempt_id: str):

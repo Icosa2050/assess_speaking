@@ -1,7 +1,7 @@
 import { stubReadyReadiness } from "./readinessStub";
 import type { Page } from "./fixtures";
 
-export const injectDraftBridge = async (page: Page) => page.addInitScript(() => {
+export const injectDraftBridge = async (page: Page) => page.addInitScript(({ apiBaseUrl }) => {
   const key = "draft-playwright-v1";
   type Entry = { manifest: Record<string, any>; chunks: string[] };
   const read = (): Entry[] => JSON.parse(localStorage.getItem(key) || "[]");
@@ -92,10 +92,10 @@ export const injectDraftBridge = async (page: Page) => page.addInitScript(() => 
     expire: async () => 0,
   };
   (window as any).__VOSTAVO_DESKTOP__ = {
-    apiBaseUrl: "http://127.0.0.1:8800", deploymentMode: "local", launchMode: "packaged",
+    apiBaseUrl, deploymentMode: "local", launchMode: "packaged",
     packagingSafe: true, authMode: "guest", draftStore: store,
   };
-});
+}, { apiBaseUrl: process.env.VOSTAVO_FIXTURE_BACKEND_URL || "http://127.0.0.1:8800" });
 
 export type Requests = { uploads: number; assessments: number; uploadId?: string; assessmentId?: string;
   assessmentBodies?: Record<string, unknown>[];

@@ -14,7 +14,7 @@ import pytest
 
 from app_core.cloud_policy import CloudSettings, CloudPolicyError, SpendingLedger, read_settings, write_settings
 from app_core.state import ProviderConnection, AppPreferences
-from app_core.openrouter_cloud import complete, OpenRouterError
+from app_core.openrouter_cloud import complete, OpenRouterError, paid_key_limit_status
 from assessment_runtime.checkpoints import StageCache
 from assessment_runtime.groq_asr import normalize, GroqASRError
 
@@ -195,7 +195,7 @@ def test_settings_refuse_implicit_paid_fallback_and_unknown_schema(tmp_path):
 
 def test_loopback_openrouter_wrong_state_replay_and_backend_only_key(monkeypatch):
     from app_core.openrouter_auth import OpenRouterAuth
-    published = Mock()
+    published = Mock(return_value='new-connection')
     original_client = httpx.Client
     def client(**kwargs):
         def handler(request):
@@ -225,10 +225,47 @@ def test_loopback_openrouter_wrong_state_replay_and_backend_only_key(monkeypatch
             except httpx.TransportError:
                 assert owner.server is None
         published.assert_called_once_with('fixture-key')
-        assert owner.status(attempt['attempt_id']) == {'status':'connected'}
+        assert owner.status(attempt['attempt_id']) == {'status':'connected', 'connection_id':'new-connection'}
         assert 'fixture-key' not in repr(owner.pending)
     finally:
         owner.close()
+
+
+@pytest.mark.parametrize(('limit', 'remaining', 'expected'), [
+    (None, None, 'limit_required'), ('5', '4', 'ready'), ('5', '0', 'limit_exhausted'),
+])
+def test_paid_key_limit_check_matches_managed_route(monkeypatch, limit, remaining, expected):
+    requests = []
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={'data': {'limit': limit, 'limit_remaining': remaining}})
+    transport(monkeypatch, handler)
+    assert paid_key_limit_status('fixture-key') == expected
+    assert str(requests[0].url) == 'https://openrouter.ai/api/v1/key'
+    assert requests[0].headers['Authorization'] == 'Bearer fixture-key'
+
+
+def test_paid_key_limit_route_uses_saved_connection_without_exposing_key(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app
+    from app_backend.config import build_backend_runtime_config
+    from test_app_backend_api import persist_runtime_settings_seed
+    from app_core.state import AppState
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8860)
+    persist_runtime_settings_seed(config, AppState(prefs=AppPreferences(connections=[connection()], active_connection_id='source')))
+    monkeypatch.setattr('app_backend.cloud_routes.resolve_connection_runtime', lambda _: SimpleNamespace(api_key='fixture-key'))
+    checked = []
+    def check(key):
+        checked.append(key)
+        return 'limit_required' if len(checked) == 1 else 'ready'
+    monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', check)
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8860') as client:
+        path = '/v1/runtime/cloud/openrouter/connections/source/paid-readiness'
+        assert client.get(path).status_code == 403
+        assert client.get(path, headers={'X-Vostavo-Client': 'desktop'}).json() == {'status': 'limit_required'}
+        assert client.get(path, headers={'X-Vostavo-Client': 'desktop'}).json() == {'status': 'ready'}
+        assert client.get(path.replace('source', 'missing'), headers={'X-Vostavo-Client': 'desktop'}).json() == {'status': 'reconnect'}
+    assert checked == ['fixture-key', 'fixture-key']
 
 
 def test_submission_id_is_idempotent_even_while_first_job_runs(tmp_path, monkeypatch):

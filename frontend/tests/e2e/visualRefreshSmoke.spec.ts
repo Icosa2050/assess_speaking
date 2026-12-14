@@ -818,6 +818,7 @@ test("system default and explicit themes keep the journal card usable at desktop
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(17, 27, 25)");
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/runtime-setup");
+  await page.getByText("Other ways", { exact: true }).click();
   const otherRoutes = page.getByText("Choose another route: cloud or expert setup");
   await otherRoutes.focus();
   await page.keyboard.press("Enter");
@@ -1012,7 +1013,7 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
   try {
   const focusTargets: Record<string, string> = {
     home: '[data-testid="home.start_new"]',
-    setup: 'main select',
+    setup: '[data-testid="primary_setup.connect"], [data-testid="primary_setup.choose_practice"]',
     history: '[data-testid="history-speaker-filter"]',
     "history-empty": '[data-testid="history-empty-cta"]',
     library: 'main select',
@@ -1473,6 +1474,12 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
     await expect(retryGoal).toHaveCSS("color", theme === "light" ? "rgb(65, 88, 80)" : "rgb(198, 215, 206)");
     outcome = "failed";
     await expect(page.getByTestId("speak.retry_assessment")).toBeVisible({ timeout: 15_000 });
+    await page.setViewportSize({ width: 1440, height: 810 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(async () => {
+      const bounds = await page.getByTestId("speak.retry_assessment").boundingBox();
+      return bounds !== null && bounds.y >= 0 && bounds.y + bounds.height <= 810;
+    }, { message: `${locale} ${theme} retry visible at 1440x810 without scrolling` }).toBe(true);
     await audit("speak-failed", theme);
     outcome = "cancelled";
     await page.getByTestId("speak.retry_assessment").click();

@@ -146,6 +146,7 @@ test("Groq readiness opens cloud rescue when saved settings are unavailable", as
   const speech = page.getByTestId("runtime_setup.setup_guide.speech_recognition");
   await expect(speech).toHaveAttribute("data-status", "ready");
   await expect(speech).toContainText("Groq cloud transcription is selected");
+  await page.getByText("Other ways", { exact: true }).click();
   await expect(page.getByText("Saved cloud connections could not be loaded. Retry saved settings before changing Groq transcription.")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#runtime-setup-cloud details")).toHaveAttribute("open", "");
   await expect(speech.getByRole("button")).toHaveCount(0);
