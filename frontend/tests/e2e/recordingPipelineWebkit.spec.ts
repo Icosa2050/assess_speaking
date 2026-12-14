@@ -264,7 +264,7 @@ for (const [name, warmupFrequency] of [["quiet warm-up", 0], ["spoken warm-up", 
     });
     expect(saved.type).toBe("audio/wav");
     expect(saved.duration).toBeGreaterThan(1.7);
-    expect(saved.duration).toBeLessThan(4);
+    expect(saved.duration).toBeLessThan(5.5); // Still rejects the untrimmed 6.8 s+ fixture despite cue polling lag.
     expect(saved.firstHalfCrossings).toBeGreaterThan(350); // Answer begins at the cue.
     expect(saved.answerPeak).toBeGreaterThan(100);
     expect(saved.warmupPeak / saved.answerPeak).toBeLessThan(0.1); // No spoken warm-up anywhere in the take.
