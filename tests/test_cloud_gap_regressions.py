@@ -267,6 +267,7 @@ def test_actual_pkce_routes_publish_saved_model_less_connection(tmp_path,monkeyp
         assert status.json()['status']=='connected'
         settings=api.get('/v1/runtime/settings').json()
         record=settings['connections'][0]
+        assert status.json()['connection_id']==record['connection_id']
         assert record['provider_key']=='openrouter' and record['model']==''
         assert record['has_api_key'], 'Connected callback must leave a usable saved or session-only key'
         assert 'fixture-pkce-key' not in json.dumps(settings)

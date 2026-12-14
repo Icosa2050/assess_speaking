@@ -195,7 +195,7 @@ def test_settings_refuse_implicit_paid_fallback_and_unknown_schema(tmp_path):
 
 def test_loopback_openrouter_wrong_state_replay_and_backend_only_key(monkeypatch):
     from app_core.openrouter_auth import OpenRouterAuth
-    published = Mock()
+    published = Mock(return_value='new-connection')
     original_client = httpx.Client
     def client(**kwargs):
         def handler(request):
@@ -225,7 +225,7 @@ def test_loopback_openrouter_wrong_state_replay_and_backend_only_key(monkeypatch
             except httpx.TransportError:
                 assert owner.server is None
         published.assert_called_once_with('fixture-key')
-        assert owner.status(attempt['attempt_id']) == {'status':'connected'}
+        assert owner.status(attempt['attempt_id']) == {'status':'connected', 'connection_id':'new-connection'}
         assert 'fixture-key' not in repr(owner.pending)
     finally:
         owner.close()

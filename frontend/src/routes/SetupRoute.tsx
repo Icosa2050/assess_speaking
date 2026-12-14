@@ -569,7 +569,7 @@ export const SetupRoute = () => {
         <p>{translate("primary_setup.body")}</p>
         {primaryConnected ? <Button size="large" variant="primary" onClick={() => navigate("/session-setup")}
           data-testid="primary_setup.choose_practice">{translate("primary_setup.choose_practice")}</Button>
-          : <PrimaryTutorConnection locale={locale} connections={runtimeSettings?.connections ?? []}
+          : <PrimaryTutorConnection locale={locale}
               onConnected={(id) => { setActiveConnectionId(id); setSetupComplete(false); }} />}
         {whisperDownload.isBusy || whisperDownloadView.phase === "failed" ? <div className={styles.primaryDownload}>
           <p role="status">{whisperStatusMessage}</p>

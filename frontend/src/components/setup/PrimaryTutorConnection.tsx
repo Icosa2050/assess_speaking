@@ -3,20 +3,18 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/Button";
 import { apiClient } from "@/lib/api/client";
-import type { RuntimeSettingsConnection } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { PRIMARY_TUTOR_ROUTE } from "@/lib/setup/primaryTutorRoute";
-import { cloudRequest } from "@/components/setup/CloudSettingsPanel";
+import { cloudRequest, type CloudSettings } from "@/components/setup/CloudSettingsPanel";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
 type Attempt = { attempt_id: string; authorization_url: string };
 
 /** Browser login creates a key locally; complete its new connection with the
  * configured Tutor model before offering practice. No learner text is sent here. */
-export function PrimaryTutorConnection({ locale, connections, onConnected }: {
+export function PrimaryTutorConnection({ locale, onConnected }: {
   locale: UiLocale;
-  connections: RuntimeSettingsConnection[];
   onConnected: (connectionId: string) => void;
 }) {
   const translate = useMemo(() => createTranslator(locale), [locale]);
@@ -24,19 +22,21 @@ export function PrimaryTutorConnection({ locale, connections, onConnected }: {
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const previousIds = useRef<Set<string>>(new Set());
+  const operation = useRef(0);
   const connectedCallback = useRef(onConnected);
   connectedCallback.current = onConnected;
 
   useEffect(() => {
     if (!attempt) return;
+    const generation = operation.current;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
+    const current = () => !stopped && operation.current === generation;
     const poll = async () => {
       let pending = false;
       try {
-        const result = await cloudRequest<{ status: string; detail?: string }>(`/openrouter/attempts/${attempt.attempt_id}`);
-        if (stopped) return;
+        const result = await cloudRequest<{ status: string; detail?: string; connection_id?: string }>(`/openrouter/attempts/${attempt.attempt_id}`);
+        if (!current()) return;
         if (result.status === "waiting" || result.status === "processing") {
           pending = true;
           timer = setTimeout(() => void poll(), 1500);
@@ -44,15 +44,21 @@ export function PrimaryTutorConnection({ locale, connections, onConnected }: {
         }
         if (result.status !== "connected") {
           setMessage(result.detail || translate("primary_setup.login_failed"));
-          setAttempt(null);
           return;
         }
         setBusy(true);
+        if (!result.connection_id) throw new Error(translate("primary_setup.login_missing"));
         const settings = await apiClient.getRuntimeSettings();
-        const created = settings.connections.find((item) =>
-          item.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice &&
-          !previousIds.current.has(item.connection_id) && !item.model);
+        if (!current()) return;
+        const created = settings.connections.find((item) => item.connection_id === result.connection_id &&
+          item.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice && !item.model);
         if (!created) throw new Error(translate("primary_setup.login_missing"));
+        const cloud = await cloudRequest<{ settings: CloudSettings }>();
+        if (!current()) return;
+        await cloudRequest("", "PUT", { ...cloud.settings,
+          openrouter_modes: { ...cloud.settings.openrouter_modes, [created.connection_id]: PRIMARY_TUTOR_ROUTE.accessMode },
+        });
+        if (!current()) return;
         await apiClient.putRuntimeSettings({
           ui_locale: locale,
           whisper_model: settings.whisper_model,
@@ -67,18 +73,21 @@ export function PrimaryTutorConnection({ locale, connections, onConnected }: {
             openrouter_app_title: created.openrouter_app_title,
           },
         });
+        if (!current()) return;
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["runtime", "settings"] }),
+          queryClient.invalidateQueries({ queryKey: ["runtime", "cloud"] }),
           queryClient.invalidateQueries({ queryKey: queryKeys.runtime }),
           queryClient.invalidateQueries({ queryKey: queryKeys.readiness }),
           queryClient.invalidateQueries({ queryKey: queryKeys.diagnostics }),
         ]);
+        if (!current()) return;
         connectedCallback.current(created.connection_id);
         setMessage(translate("primary_setup.connected"));
       } catch (error) {
-        if (!stopped) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
+        if (current()) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
       } finally {
-        if (!stopped && !pending) { setBusy(false); setAttempt(null); }
+        if (current() && !pending) { setBusy(false); setAttempt(null); }
       }
     };
     void poll();
@@ -86,21 +95,34 @@ export function PrimaryTutorConnection({ locale, connections, onConnected }: {
   }, [attempt, locale, queryClient, translate]);
 
   const start = async () => {
-    previousIds.current = new Set(connections.map((item) => item.connection_id));
+    const generation = ++operation.current;
     setBusy(true);
     setMessage("");
     try {
       const result = await cloudRequest<Attempt>("/openrouter/sign-in", "POST");
+      if (operation.current !== generation) return;
       setAttempt(result);
       try {
         await cloudRequest(`/openrouter/attempts/${result.attempt_id}/open-browser`, "POST");
       } catch {
         // The link stays available if macOS could not open the browser.
-        setMessage(translate("primary_setup.open_browser"));
+        if (operation.current === generation) setMessage(translate("primary_setup.open_browser"));
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
-    } finally { setBusy(false); }
+      if (operation.current === generation) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
+    } finally { if (operation.current === generation) setBusy(false); }
+  };
+
+  const cancel = async () => {
+    const generation = ++operation.current;
+    setAttempt(null);
+    setBusy(true);
+    setMessage("");
+    try {
+      await cloudRequest("/openrouter/cancel", "POST");
+    } catch (error) {
+      if (operation.current === generation) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
+    } finally { if (operation.current === generation) setBusy(false); }
   };
 
   return <div style={{ display: "grid", gap: "0.75rem", justifyItems: "start" }}>
@@ -109,7 +131,7 @@ export function PrimaryTutorConnection({ locale, connections, onConnected }: {
     {attempt ? <>
       <p role="status">{translate("primary_setup.waiting")}</p>
       <a href={attempt.authorization_url} target="_blank" rel="noopener noreferrer">{translate("primary_setup.open_browser")}</a>
-      <Button variant="quiet" onClick={() => void cloudRequest("/openrouter/cancel", "POST").finally(() => setAttempt(null))}>
+      <Button variant="quiet" onClick={() => void cancel()}>
         {translate("primary_setup.cancel")}
       </Button>
     </> : null}

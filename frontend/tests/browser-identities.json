@@ -109,6 +109,16 @@
       "browser login completes the primary Tutor connection without a model step"
     ],
     [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "browser login retry configures the newly authorized account"
+    ],
+    [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "cancelled login does not save a model after a delayed settings read"
+    ],
+    [
       "e2e/p3RcWebkit.spec.ts",
       "",
       "mic permission pending offers upload with honest guidance"
