@@ -53,6 +53,7 @@ test("browser login completes the primary Tutor connection without a model step"
   await backend(page, { uploads: 0, assessments: 0 });
   let model = "";
   let signInStarted = false;
+  let polls = 0;
   const connection = () => ({
     connection_id: "browser-connection", provider_key: "openrouter", provider_choice: "openrouter",
     provider_label: "OpenRouter", label: "OpenRouter", model, base_url: PRIMARY_TUTOR_ROUTE.baseUrl,
@@ -75,12 +76,18 @@ test("browser login completes the primary Tutor connection without a model step"
     signInStarted = true;
     return route.fulfill({ json: { attempt_id: "fixture-login", authorization_url: "https://openrouter.ai/auth" } });
   });
-  await page.route("**/v1/runtime/cloud/openrouter/attempts/fixture-login**", route =>
-    route.fulfill({ json: route.request().url().endsWith("open-browser") ? { opened: true } : { status: "connected" } }));
+  await page.route("**/v1/runtime/cloud/openrouter/attempts/fixture-login**", route => {
+    if (route.request().url().endsWith("open-browser")) return route.fulfill({ json: { opened: true } });
+    polls += 1;
+    return route.fulfill({ json: { status: polls === 1 ? "waiting" : "connected" } });
+  });
 
   await page.goto("/runtime-setup");
   await page.getByTestId("primary_setup.connect").click();
+  await expect(page.getByText("Finish signing in in your browser. This may take a moment.")).toBeVisible();
+  await expect(page.getByTestId("primary_setup.connect")).toBeDisabled();
   await inViewport(page.getByTestId("primary_setup.choose_practice"));
+  expect(polls).toBeGreaterThanOrEqual(2);
   expect(model).toBe(PRIMARY_TUTOR_ROUTE.model);
   await expect(page.getByTestId("runtime_connection.model")).not.toBeVisible();
 });

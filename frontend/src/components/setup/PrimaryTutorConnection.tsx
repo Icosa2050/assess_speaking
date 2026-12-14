@@ -33,10 +33,12 @@ export function PrimaryTutorConnection({ locale, connections, onConnected }: {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
+      let pending = false;
       try {
         const result = await cloudRequest<{ status: string; detail?: string }>(`/openrouter/attempts/${attempt.attempt_id}`);
         if (stopped) return;
         if (result.status === "waiting" || result.status === "processing") {
+          pending = true;
           timer = setTimeout(() => void poll(), 1500);
           return;
         }
@@ -76,7 +78,7 @@ export function PrimaryTutorConnection({ locale, connections, onConnected }: {
       } catch (error) {
         if (!stopped) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
       } finally {
-        if (!stopped) { setBusy(false); setAttempt(null); }
+        if (!stopped && !pending) { setBusy(false); setAttempt(null); }
       }
     };
     void poll();
