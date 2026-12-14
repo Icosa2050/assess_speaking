@@ -8,7 +8,9 @@ export function useSharingRoute(selection?: SharingSelection, enabled = true) {
   return useQuery({ queryKey: ["runtime", "sharing", selection ?? null], queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
 }
 export function cloudConsentKey(route: SharingRoute): string {
-  return `vostavo.tutor.cloud-consent.v2:${route.fingerprint}`;
+  const freeOpenrouterRoute = [route.analysis, route.fallback].some(destination =>
+    destination?.provider === "openrouter" && openrouterDisclosureMode(destination) === "free");
+  return `vostavo.tutor.cloud-consent.${freeOpenrouterRoute ? "v3" : "v2"}:${route.fingerprint}`;
 }
 export function requiresCloudConsent(route?: SharingRoute): boolean {
   return Boolean(route?.available && [route.audio, route.analysis, route.fallback].some(destination => destination && !destination.local));
@@ -19,7 +21,7 @@ export function modelProviderName(model: string): string {
     || (provider ? provider[0].toUpperCase() + provider.slice(1) : "the model provider");
 }
 function openrouterDisclosureMode(destination: SharingDestination | null): "free" | "paid" {
-  return destination?.mode === "free" || (!destination?.mode && destination?.model.endsWith(":free")) ? "free" : "paid";
+  return destination?.model.endsWith(":free") || destination?.mode === "free" ? "free" : "paid";
 }
 export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {
   const t = createTranslator(locale);
