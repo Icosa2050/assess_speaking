@@ -6,7 +6,7 @@ import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } f
 import { deviceChangeInvalidates, listAudioInputs, MICROPHONE_CHECK_MAX_AGE_DAYS } from "@/lib/setup/microphoneCheck";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
-import { capturedAudioSeconds, preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
+import { preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
 import { addSettledRead, emptyLevels, inputSettled, rememberRead, SETTLE_MAX_MS, settledVerdict, SIGNAL_RMS } from "@/lib/setup/inputSettle";
 import { visibleDeadline } from "@/lib/setup/windowVisibility";
 import { desktopBridge, type MicrophoneInputVolume } from "@/lib/runtime/desktopBridge";
@@ -232,17 +232,17 @@ export const useMicrophoneTest = () => {
         const result = !captureStartedAt || context.currentTime - captureStartedAt < 0.5 ? "error" : settledVerdict(levels);
         if (!chunks.length) { retryNoData(maxLevel, maxPeak); return; }
         const blob = new File(chunks, "microphone-test.webm", { type: recorder.mimeType || mimeType || "audio/webm" });
-        // Play and judge only the settled five seconds, not the warm-up and gain ramp before them.
-        let sample: Blob = blob;
-        let decodedSeconds: number | undefined;
+        // Play and judge only the settled five seconds, never the warm-up and gain
+        // ramp before them. A sample that cannot be cut is a failed test, as in the recorder.
+        let sample: File;
         try {
           const trimmed = await trimRecordedTake(blob, ((stopRequestedAt || Date.now()) - listenStartedAt) / 1000);
-          sample = trimmed.file; decodedSeconds = trimmed.duration;
+          if (current !== generation.current) return;
+          if (trimmed.duration < 4.5) { finish("short", maxLevel, maxPeak); return; }
+          sample = trimmed.file;
         } catch {
-          decodedSeconds = await capturedAudioSeconds(blob, true);
+          finish("error", maxLevel, maxPeak); return;
         }
-        if (current !== generation.current) return;
-        if (decodedSeconds === undefined || decodedSeconds < 4.5) { finish("short", maxLevel, maxPeak); return; }
         const url = URL.createObjectURL(sample);
         previewRef.current = url; setPreview(url);
         finish(result, maxLevel, maxPeak);
@@ -287,16 +287,22 @@ export const useMicrophoneTest = () => {
   // the learner's own slider move; the app never changes it by itself.
   const bridge = useMemo(() => desktopBridge.readRuntime(), []);
   const selectedLabel = deviceId ? devices.find(device => device.deviceId === deviceId)?.label || undefined : null;
-  const [inputVolume, setInputVolume] = useState<MicrophoneInputVolume | null>(null);
+  // A level belongs to the input it was read for. After a new pick the slider
+  // stays hidden until that input's own read arrives, so it can never move
+  // one input while still showing another's level.
+  const [volumeState, setVolumeState] = useState<{ label: string | null | undefined; volume: MicrophoneInputVolume | null }>(
+    { label: undefined, volume: null });
+  const inputVolume = volumeState.label === selectedLabel ? volumeState.volume : null;
+  const setInputVolume = (label: string | null | undefined, volume: MicrophoneInputVolume | null) => setVolumeState({ label, volume });
   const volumeRequest = useRef(0);
   useEffect(() => {
     const request = ++volumeRequest.current;
     const read = bridge.microphoneInputVolume;
     // An input whose name is unknown cannot be matched; it gets the Sound settings fallback.
-    if (!read || selectedLabel === undefined) { setInputVolume(null); return; }
+    if (!read || selectedLabel === undefined) { setInputVolume(selectedLabel, null); return; }
     void read(selectedLabel).then(
-      volume => { if (mounted.current && request === volumeRequest.current) setInputVolume(volume ?? null); },
-      () => { if (mounted.current && request === volumeRequest.current) setInputVolume(null); },
+      volume => { if (mounted.current && request === volumeRequest.current) setInputVolume(selectedLabel, volume ?? null); },
+      () => { if (mounted.current && request === volumeRequest.current) setInputVolume(selectedLabel, null); },
     );
     // `devices` is refreshed on every devicechange, so a new system default
     // input (same null label) is re-read too.
@@ -315,7 +321,7 @@ export const useMicrophoneTest = () => {
         let applied: MicrophoneInputVolume | null;
         try { applied = (await write(label, volume)) ?? null; } catch { applied = null; }
         // Only the newest request may update the slider, and only once no newer move waits.
-        if (mounted.current && request === volumeRequest.current && !pendingVolumeWrite.current) setInputVolume(applied);
+        if (mounted.current && request === volumeRequest.current && !pendingVolumeWrite.current) setInputVolume(label, applied);
       }
     } finally {
       volumeWriting.current = false;
@@ -327,7 +333,7 @@ export const useMicrophoneTest = () => {
     // A new level makes any sample or pass stale: the learner must test again.
     stop();
     const request = ++volumeRequest.current;
-    setInputVolume({ ...inputVolume, volume });
+    setInputVolume(selectedLabel, { ...inputVolume, volume });
     pendingVolumeWrite.current = { label: selectedLabel, volume: Math.min(1, Math.max(0, volume)), request };
     if (!volumeWriting.current) void drainVolumeWrites(write);
   };

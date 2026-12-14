@@ -38,6 +38,9 @@ beforeEach(() => {
   firstChunkDelays = []; recorderStarts = 0; emptyAttempts = new Set(); resumeGate = undefined;
   close.mockReset().mockResolvedValue(undefined);
   vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(5);
+  // jsdom cannot decode audio: the cut sample keeps the recorded file and the mocked length.
+  vi.spyOn(capture, "trimRecordedTake").mockImplementation(async file =>
+    ({ file, duration: (await capture.capturedAudioSeconds(file, true)) ?? 0, hasSignal: true }));
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:test-sample") });
   Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revoke });
@@ -489,6 +492,15 @@ it("plays back only the settled five seconds", async () => {
   expect(capture.capturedAudioSeconds).not.toHaveBeenCalled();
 });
 
+it("fails the test instead of playing the warm-up when the sample cannot be cut", async () => {
+  amplitude = 0.04;
+  vi.mocked(capture.trimRecordedTake).mockRejectedValueOnce(new Error("decode failed"));
+  const { store } = renderWithProviders(<Test />); click(); await tick(5_100 + SETTLE);
+  expect(store.getState()).toMatchObject({ microphoneStatus: "error", microphoneSetupPassed: false });
+  expect(screen.queryByTestId("microphone-test-playback")).not.toBeInTheDocument();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
 it("starts the sample at once without voice processing, which has no gain ramp", async () => {
   amplitude = 0.04;
   renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
@@ -579,6 +591,27 @@ it("writes fast slider moves in order so the last move sets the final level", as
   pending.shift()!(); await tick(0);
   expect(order).toEqual([0.6, 0.7]);
   expect(slider().value).toBe("70");
+});
+
+it("hides the previous input's level after a new pick until that input's own level arrives", async () => {
+  const inputs = [{ deviceId: "mic-a", kind: "audioinput", label: "Mic A" }, { deviceId: "mic-b", kind: "audioinput", label: "Mic B" }];
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true,
+    value: Object.assign(new EventTarget(), { getUserMedia, enumerateDevices: vi.fn(async () => inputs) }) });
+  let answerB: ((volume: { volume: number; device: string }) => void) | undefined;
+  const read = vi.fn((label: string | null) => label === "Mic B"
+    ? new Promise<{ volume: number; device: string }>(resolve => { answerB = resolve; })
+    : Promise.resolve({ volume: 0.4, device: "Mic A" }));
+  const write = vi.fn(async (_label: string | null, volume: number) => ({ volume, device: "Mic B" }));
+  desktop({ microphoneInputVolume: read, setMicrophoneInputVolume: write });
+  renderWithProviders(<Test />, { appState: { microphoneDeviceId: "mic-a" } }); await tick(0);
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("40");
+  fireEvent.change(screen.getByTestId("microphone-device"), { target: { value: "mic-b" } });
+  await tick(0);
+  // Mic A's level must not stay on screen as a control for Mic B.
+  expect(screen.queryByTestId("microphone-input-volume")).not.toBeInTheDocument();
+  expect(write).not.toHaveBeenCalled();
+  await act(async () => { answerB!({ volume: 0.9, device: "Mic B" }); });
+  expect((screen.getByTestId("microphone-input-volume") as HTMLInputElement).value).toBe("90");
 });
 
 it("cancels a running sample when the level changes mid-test", async () => {
