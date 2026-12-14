@@ -123,12 +123,13 @@ test("browser login completes the primary Tutor connection without a model step"
   await expect(page.getByTestId("runtime_connection.model")).not.toBeVisible();
 });
 
-test("browser login retry configures the newly authorized account", async ({ page }) => {
+test("failed model setup retries the same authorized connection", async ({ page }) => {
   await backend(page, { uploads: 0, assessments: 0 });
   let signIns = 0;
+  let modelSaves = 0;
   let configured = "";
   let modes: Record<string, string> = {};
-  const connections = () => ["account-a", "account-b"].slice(0, signIns).map(id => ({
+  const connections = () => ["account-a"].slice(0, signIns).map(id => ({
     connection_id: id, provider_key: "openrouter", provider_choice: "openrouter",
     provider_label: "OpenRouter", label: id, model: configured === id ? PRIMARY_TUTOR_ROUTE.model : "",
     base_url: PRIMARY_TUTOR_ROUTE.baseUrl, is_default: configured === id, is_local: false,
@@ -138,7 +139,8 @@ test("browser login retry configures the newly authorized account", async ({ pag
   await page.route("**/v1/runtime/settings", route => {
     if (route.request().method() === "PUT") {
       const id = route.request().postDataJSON().connection.connection_id;
-      if (id === "account-a") return route.fulfill({ status: 503, json: { detail: "Model save failed" } });
+      modelSaves += 1;
+      if (modelSaves === 1) return route.fulfill({ status: 503, json: { detail: "Model save failed" } });
       configured = id;
     }
     return route.fulfill({ json: { ui_locale: "en", whisper_model: "large-v3-turbo",
@@ -160,17 +162,116 @@ test("browser login retry configures the newly authorized account", async ({ pag
     route.fulfill({ json: { status: "ready" } }));
   await page.route("**/v1/runtime/cloud/openrouter/attempts/**", route => {
     if (route.request().url().endsWith("open-browser")) return route.fulfill({ json: { opened: true } });
-    return route.fulfill({ json: { status: "connected", connection_id: signIns === 1 ? "account-a" : "account-b" } });
+    return route.fulfill({ json: { status: "connected", connection_id: "account-a" } });
   });
 
   await page.goto("/runtime-setup");
   await page.getByTestId("primary_setup.connect").click();
   await expect(page.getByText("Model save failed")).toBeVisible();
-  await expect(page.getByTestId("primary_setup.connect")).toBeEnabled();
+  await expect(page.getByTestId("primary_setup.connect")).toHaveCount(0);
+  await expect(page.getByTestId("primary_setup.check_limit")).toHaveText("Try setting up this connection again");
+  await expect(page.getByRole("link", { name: "Open OpenRouter key settings" })).toHaveCount(0);
+  await page.getByTestId("primary_setup.check_limit").click();
+  await expect(page.getByTestId("primary_setup.choose_practice")).toBeVisible();
+  expect(signIns).toBe(1);
+  expect(modelSaves).toBe(2);
+  expect(configured).toBe("account-a");
+  expect(modes).toMatchObject({ "account-a": "paid" });
+});
+
+test("reconnect configures the newly authorized account", async ({ page }) => {
+  await backend(page, { uploads: 0, assessments: 0 });
+  let signIns = 0;
+  let configured = "";
+  const connections = () => ["account-a", "account-b"].slice(0, signIns).map(id => ({
+    connection_id: id, provider_key: "openrouter", provider_choice: "openrouter",
+    provider_label: "OpenRouter", label: id, model: configured === id ? PRIMARY_TUTOR_ROUTE.model : "",
+    base_url: PRIMARY_TUTOR_ROUTE.baseUrl, is_default: configured === id, is_local: false,
+    requires_api_key: true, has_api_key: true, secret_state: "present", last_test_status: "",
+    last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+  }));
+  await page.route("**/v1/runtime/settings", route => {
+    if (route.request().method() === "PUT") configured = route.request().postDataJSON().connection.connection_id;
+    return route.fulfill({ json: { ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: configured, connections: connections() } });
+  });
+  let modes: Record<string, string> = {};
+  await page.route("**/v1/runtime/cloud", route => {
+    if (route.request().method() === "PUT") modes = route.request().postDataJSON().openrouter_modes;
+    return route.fulfill({ json: { settings: { version: 1, asr_provider: "local", asr_connection_id: "",
+      asr_model: "whisper-large-v3", openrouter_modes: modes, fallback_connection_id: "",
+      paid_fallback_enabled: false, monthly_budget_usd: 5, max_output_tokens: 4096 },
+    spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } } });
+  });
+  await page.route("**/v1/runtime/cloud/openrouter/sign-in", route => {
+    signIns += 1;
+    return route.fulfill({ json: { attempt_id: `attempt-${signIns}`, authorization_url: "https://openrouter.ai/auth" } });
+  });
+  await page.route("**/v1/runtime/cloud/openrouter/connections/**/paid-readiness", route =>
+    route.fulfill({ json: { status: route.request().url().includes("account-a") ? "reconnect" : "ready" } }));
+  await page.route("**/v1/runtime/cloud/openrouter/attempts/**", route => {
+    if (route.request().url().endsWith("open-browser")) return route.fulfill({ json: { opened: true } });
+    return route.fulfill({ json: { status: "connected",
+      connection_id: route.request().url().includes("attempt-1") ? "account-a" : "account-b" } });
+  });
+
+  await page.goto("/runtime-setup");
+  await page.getByTestId("primary_setup.connect").click();
+  await expect(page.getByText("The new OpenRouter key is unavailable on this Mac. Connect again.")).toBeVisible();
   await page.getByTestId("primary_setup.connect").click();
   await expect(page.getByTestId("primary_setup.choose_practice")).toBeVisible();
+  expect(signIns).toBe(2);
   expect(configured).toBe("account-b");
-  expect(modes).toMatchObject({ "account-a": "paid", "account-b": "paid" });
+  expect(modes).toMatchObject({ "account-b": "paid" });
+});
+
+test("leaving setup stops a delayed key-limit check before any settings write", async ({ page }) => {
+  await backend(page, { uploads: 0, assessments: 0 });
+  let releaseLimit: (() => void) | undefined;
+  let limitRequested = false;
+  let modelSaves = 0;
+  let modeSaves = 0;
+  const delayedLimit = new Promise<void>(resolve => { releaseLimit = resolve; });
+  await page.route("**/v1/runtime/settings", route => {
+    if (route.request().method() === "PUT") modelSaves += 1;
+    return route.fulfill({ json: { ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "", connections: [{
+        connection_id: "account-a", provider_key: "openrouter", provider_choice: "openrouter",
+        provider_label: "OpenRouter", label: "account-a", model: "", base_url: PRIMARY_TUTOR_ROUTE.baseUrl,
+        is_default: false, is_local: false, requires_api_key: true, has_api_key: true,
+        secret_state: "present", last_test_status: "", last_tested_at: "",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] } });
+  });
+  await page.route("**/v1/runtime/cloud", route => {
+    if (route.request().method() === "PUT") modeSaves += 1;
+    return route.fulfill({ json: { settings: { version: 1, asr_provider: "local", asr_connection_id: "",
+      asr_model: "whisper-large-v3", openrouter_modes: {}, fallback_connection_id: "",
+      paid_fallback_enabled: false, monthly_budget_usd: 5, max_output_tokens: 4096 },
+    spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } } });
+  });
+  await page.route("**/v1/runtime/cloud/openrouter/sign-in", route => route.fulfill({ json: {
+    attempt_id: "attempt-a", authorization_url: "https://openrouter.ai/auth",
+  } }));
+  await page.route("**/v1/runtime/cloud/openrouter/attempts/attempt-a**", route => {
+    if (route.request().url().endsWith("open-browser")) return route.fulfill({ json: { opened: true } });
+    return route.fulfill({ json: { status: "connected", connection_id: "account-a" } });
+  });
+  await page.route("**/v1/runtime/cloud/openrouter/connections/account-a/paid-readiness", async route => {
+    limitRequested = true;
+    await delayedLimit;
+    await route.fulfill({ json: { status: "ready" } });
+  });
+
+  await page.goto("/runtime-setup");
+  await page.getByTestId("primary_setup.connect").click();
+  await expect.poll(() => limitRequested).toBe(true);
+  await page.locator('a[href="/settings"]').first().click();
+  await expect(page).toHaveURL(/\/settings$/);
+  releaseLimit?.();
+  await page.waitForTimeout(150);
+  expect(modeSaves).toBe(0);
+  expect(modelSaves).toBe(0);
 });
 
 test("cancelled login does not save a model after a delayed settings read", async ({ page }) => {

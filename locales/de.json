@@ -38,6 +38,8 @@
     "limit_check_failed": "Das OpenRouter-Schlüssellimit konnte nicht geprüft werden. Versuche es erneut.",
     "open_key_settings": "OpenRouter-Schlüsseleinstellungen öffnen",
     "check_limit": "Limit erneut prüfen",
+    "retry_configuration": "Einrichtung dieser Verbindung erneut versuchen",
+    "retry_configuration_failed": "Die Verbindung konnte nicht vollständig eingerichtet werden. Versuche es erneut.",
     "other_ways": "Andere Wege",
     "language_note": "App-Sprache: Deutsch. Die Übungssprache wählst du im nächsten Schritt.",
     "choose_practice": "Übung wählen"

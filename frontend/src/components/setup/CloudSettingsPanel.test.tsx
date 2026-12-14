@@ -68,6 +68,56 @@ it("keeps newly enabled paid modes when an already mounted form saves other sett
   expect(saved[1].openrouter_modes).toEqual({ primary: "free", second: "paid" });
 });
 
+it("exposes a newly imported missing account so it can be removed after a rejected save", async () => {
+  let server = { ...settings, openrouter_modes: {} as Record<string, string> };
+  const saved: CloudSettings[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as CloudSettings;
+      saved.push(body);
+      if (body.openrouter_modes.deleted) return new Response(JSON.stringify({ detail: "Choose a saved OpenRouter connection." }), { status: 400 });
+      server = body;
+    }
+    return new Response(JSON.stringify({ settings: server,
+      spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } }), { status: 200 });
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[record("primary", "openrouter")]} />);
+  const budget = await screen.findByLabelText("Monthly OpenRouter app budget (USD)");
+  fireEvent.change(budget, { target: { value: "7" } });
+  server = { ...server, openrouter_modes: { deleted: "paid" } };
+  fireEvent.click(screen.getByRole("button", { name: "Save cloud settings" }));
+  await screen.findByText("Choose a saved OpenRouter connection.");
+  fireEvent.click(screen.getByRole("button", { name: "Remove unavailable accounts" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Remove unavailable accounts" })).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole("button", { name: "Save cloud settings" }));
+  await waitFor(() => expect(saved).toHaveLength(2));
+  expect(saved[1].openrouter_modes).toEqual({});
+  expect(saved[1].monthly_budget_usd).toBe(7);
+});
+
+it("keeps a budget-only save consistent with a newer fallback policy", async () => {
+  let server: CloudSettings = { ...settings, fallback_connection_id: "backup", paid_fallback_enabled: true,
+    openrouter_modes: { backup: "paid" } };
+  const saved: CloudSettings[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") {
+      server = JSON.parse(String(init.body)) as CloudSettings;
+      saved.push(server);
+    }
+    return new Response(JSON.stringify({ settings: server,
+      spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } }), { status: 200 });
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[record("backup", "openrouter")]} />);
+  const budget = await screen.findByLabelText("Monthly OpenRouter app budget (USD)");
+  expect(screen.getByRole("checkbox")).toBeChecked();
+  fireEvent.change(budget, { target: { value: "7" } });
+  server = { ...server, paid_fallback_enabled: false, openrouter_modes: { backup: "free" } };
+  fireEvent.click(screen.getByRole("button", { name: "Save cloud settings" }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).toMatchObject({ monthly_budget_usd: 7, paid_fallback_enabled: false,
+    fallback_connection_id: "backup", openrouter_modes: { backup: "free" } });
+});
+
 it("retries a failed initial load", async()=>{
   let fail=true;
   vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify(fail?{detail:"fixture load failure"}:{settings,spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]}}),{status:fail?503:200})));

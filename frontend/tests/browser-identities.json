@@ -111,7 +111,17 @@
     [
       "e2e/onboardingViewportWebkit.spec.ts",
       "",
-      "browser login retry configures the newly authorized account"
+      "failed model setup retries the same authorized connection"
+    ],
+    [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "reconnect configures the newly authorized account"
+    ],
+    [
+      "e2e/onboardingViewportWebkit.spec.ts",
+      "",
+      "leaving setup stops a delayed key-limit check before any settings write"
     ],
     [
       "e2e/onboardingViewportWebkit.spec.ts",

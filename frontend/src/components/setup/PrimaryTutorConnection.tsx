@@ -10,6 +10,7 @@ import { cloudRequest, type CloudSettings } from "@/components/setup/CloudSettin
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
 type Attempt = { attempt_id: string; authorization_url: string };
+type RetryConnection = { id: string; step: "limit" | "configuration" };
 
 /** Browser login creates a key locally; complete its new connection with the
  * configured Tutor model before offering practice. No learner text is sent here. */
@@ -20,53 +21,64 @@ export function PrimaryTutorConnection({ locale, onConnected }: {
   const translate = useMemo(() => createTranslator(locale), [locale]);
   const queryClient = useQueryClient();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
-  const [limitConnection, setLimitConnection] = useState<string | null>(null);
+  const [retryConnection, setRetryConnection] = useState<RetryConnection | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const operation = useRef(0);
+  const mounted = useRef(false);
   const connectedCallback = useRef(onConnected);
   connectedCallback.current = onConnected;
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; operation.current += 1; };
+  }, []);
 
   const configureConnection = useCallback(async (connectionId: string, current: () => boolean) => {
     let limit: { status: "ready" | "limit_required" | "limit_exhausted" | "reconnect" };
     try {
       limit = await cloudRequest(`/openrouter/connections/${connectionId}/paid-readiness`);
     } catch (error) {
-      if (current()) setLimitConnection(connectionId);
+      if (current()) setRetryConnection({ id: connectionId, step: "limit" });
       throw error;
     }
     if (!current()) return;
     if (limit.status !== "ready") {
-      setLimitConnection(limit.status === "reconnect" ? null : connectionId);
+      setRetryConnection(limit.status === "reconnect" ? null : { id: connectionId, step: "limit" });
       setMessage(translate(`primary_setup.${limit.status}`));
       return;
     }
-    setLimitConnection(null);
+    setRetryConnection({ id: connectionId, step: "configuration" });
     const settings = await apiClient.getRuntimeSettings();
     if (!current()) return;
     const created = settings.connections.find((item) => item.connection_id === connectionId &&
-      item.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice && !item.model);
-    if (!created) throw new Error(translate("primary_setup.login_missing"));
+      item.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice);
+    if (!created || (created.model && created.model !== PRIMARY_TUTOR_ROUTE.model) ||
+        (created.model && settings.active_connection_id !== connectionId)) {
+      setRetryConnection(null);
+      throw new Error(translate("primary_setup.login_missing"));
+    }
     const cloud = await cloudRequest<{ settings: CloudSettings }>();
     if (!current()) return;
     await cloudRequest("", "PUT", { ...cloud.settings,
       openrouter_modes: { ...cloud.settings.openrouter_modes, [created.connection_id]: PRIMARY_TUTOR_ROUTE.accessMode },
     });
     if (!current()) return;
-    await apiClient.putRuntimeSettings({
-      ui_locale: locale,
-      whisper_model: settings.whisper_model,
-      connection: {
-        connection_id: created.connection_id,
-        provider_choice: PRIMARY_TUTOR_ROUTE.providerChoice,
-        label: created.label,
-        model: PRIMARY_TUTOR_ROUTE.model,
-        base_url: PRIMARY_TUTOR_ROUTE.baseUrl,
-        api_key: "",
-        openrouter_http_referer: created.openrouter_http_referer,
-        openrouter_app_title: created.openrouter_app_title,
-      },
-    });
+    if (!created.model) {
+      await apiClient.putRuntimeSettings({
+        ui_locale: locale,
+        whisper_model: settings.whisper_model,
+        connection: {
+          connection_id: created.connection_id,
+          provider_choice: PRIMARY_TUTOR_ROUTE.providerChoice,
+          label: created.label,
+          model: PRIMARY_TUTOR_ROUTE.model,
+          base_url: PRIMARY_TUTOR_ROUTE.baseUrl,
+          api_key: "",
+          openrouter_http_referer: created.openrouter_http_referer,
+          openrouter_app_title: created.openrouter_app_title,
+        },
+      });
+    }
     if (!current()) return;
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["runtime", "settings"] }),
@@ -77,6 +89,7 @@ export function PrimaryTutorConnection({ locale, onConnected }: {
     ]);
     if (!current()) return;
     connectedCallback.current(created.connection_id);
+    setRetryConnection(null);
     setMessage(translate("primary_setup.connected"));
   }, [locale, queryClient, translate]);
 
@@ -85,7 +98,7 @@ export function PrimaryTutorConnection({ locale, onConnected }: {
     const generation = operation.current;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
-    const current = () => !stopped && operation.current === generation;
+    const current = () => mounted.current && !stopped && operation.current === generation;
     const poll = async () => {
       let pending = false;
       try {
@@ -119,50 +132,53 @@ export function PrimaryTutorConnection({ locale, onConnected }: {
     setMessage("");
     try {
       const result = await cloudRequest<Attempt>("/openrouter/sign-in", "POST");
-      if (operation.current !== generation) return;
+      if (!mounted.current || operation.current !== generation) return;
       setAttempt(result);
       try {
         await cloudRequest(`/openrouter/attempts/${result.attempt_id}/open-browser`, "POST");
       } catch {
         // The link stays available if macOS could not open the browser.
-        if (operation.current === generation) setMessage(translate("primary_setup.open_browser"));
+        if (mounted.current && operation.current === generation) setMessage(translate("primary_setup.open_browser"));
       }
     } catch (error) {
-      if (operation.current === generation) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
-    } finally { if (operation.current === generation) setBusy(false); }
+      if (mounted.current && operation.current === generation) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
+    } finally { if (mounted.current && operation.current === generation) setBusy(false); }
   };
 
   const cancel = async () => {
     const generation = ++operation.current;
     setAttempt(null);
+    setRetryConnection(null);
     setBusy(true);
     setMessage("");
     try {
       await cloudRequest("/openrouter/cancel", "POST");
     } catch (error) {
-      if (operation.current === generation) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
-    } finally { if (operation.current === generation) setBusy(false); }
+      if (mounted.current && operation.current === generation) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
+    } finally { if (mounted.current && operation.current === generation) setBusy(false); }
   };
 
-  const checkLimitAgain = async () => {
-    if (!limitConnection) return;
+  const retrySetup = async () => {
+    if (!retryConnection) return;
     const generation = ++operation.current;
     setBusy(true);
     setMessage("");
     try {
-      await configureConnection(limitConnection, () => operation.current === generation);
+      await configureConnection(retryConnection.id, () => mounted.current && operation.current === generation);
     } catch (error) {
-      if (operation.current === generation) setMessage(error instanceof Error ? error.message : translate("primary_setup.limit_check_failed"));
-    } finally { if (operation.current === generation) setBusy(false); }
+      if (mounted.current && operation.current === generation) setMessage(error instanceof Error ? error.message : translate(retryConnection.step === "limit"
+        ? "primary_setup.limit_check_failed" : "primary_setup.retry_configuration_failed"));
+    } finally { if (mounted.current && operation.current === generation) setBusy(false); }
   };
 
   return <div style={{ display: "grid", gap: "0.75rem", justifyItems: "start" }}>
-    {limitConnection ? <>
-      <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">
+    {retryConnection ? <>
+      {retryConnection.step === "limit" ? <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">
         {translate("primary_setup.open_key_settings")}
-      </a>
-      <Button size="large" variant="primary" disabled={busy} onClick={() => void checkLimitAgain()}
-        data-testid="primary_setup.check_limit">{translate("primary_setup.check_limit")}</Button>
+      </a> : null}
+      <Button size="large" variant="primary" disabled={busy} onClick={() => void retrySetup()}
+        data-testid="primary_setup.check_limit">{translate(retryConnection.step === "limit"
+          ? "primary_setup.check_limit" : "primary_setup.retry_configuration")}</Button>
     </> : <Button size="large" variant="primary" disabled={busy || Boolean(attempt)} onClick={() => void start()}
       data-testid="primary_setup.connect">{translate("primary_setup.connect")}</Button>}
     {attempt ? <>

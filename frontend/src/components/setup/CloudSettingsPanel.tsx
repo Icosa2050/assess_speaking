@@ -50,6 +50,7 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
   const [attempt, setAttempt] = useState(""); const [url, setUrl] = useState("");
   const initialized = useRef(false);
   const modeEdits = useRef(new Set<string>());
+  const fallbackEdited = useRef(false);
   useEffect(() => {
     if (!query.data) return;
     setSettings(current => {
@@ -62,7 +63,9 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
         if (current.openrouter_modes[id]) modes[id] = current.openrouter_modes[id];
         else delete modes[id];
       }
-      return { ...current, openrouter_modes: modes };
+      return { ...current, openrouter_modes: modes,
+        fallback_connection_id: fallbackEdited.current ? current.fallback_connection_id : query.data.settings.fallback_connection_id,
+        paid_fallback_enabled: fallbackEdited.current ? current.paid_fallback_enabled : query.data.settings.paid_fallback_enabled };
     });
   }, [query.data]);
   useEffect(() => {
@@ -83,12 +86,19 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
   const act=async(action:()=>Promise<void>)=>{setBusy(true);setMessage("");try{await action();}catch(error){setMessage(error instanceof Error?error.message:String(error));}finally{setBusy(false);}};
   const update = (patch: Partial<CloudSettings>) => setSettings(current => {
     if (!current) return current;
+    if ("fallback_connection_id" in patch || "paid_fallback_enabled" in patch) fallbackEdited.current = true;
     if (patch.openrouter_modes) {
       for (const id of new Set([...Object.keys(current.openrouter_modes), ...Object.keys(patch.openrouter_modes)])) {
         if (current.openrouter_modes[id] !== patch.openrouter_modes[id]) modeEdits.current.add(id);
       }
     }
-    return { ...current, ...patch };
+    const next = { ...current, ...patch };
+    if (patch.openrouter_modes && current.paid_fallback_enabled && current.fallback_connection_id &&
+        patch.openrouter_modes[current.fallback_connection_id] !== "paid") {
+      next.paid_fallback_enabled = false;
+      fallbackEdited.current = true;
+    }
+    return next;
   });
   const missingAccount = settings && [settings.asr_provider === "groq" ? settings.asr_connection_id : "", settings.fallback_connection_id, ...Object.keys(settings.openrouter_modes)].filter(Boolean).some(id => !connections.some(c => c.connection_id === id));
   return <Card as="section" aria-label={t[0]} className={styles.panel}>
@@ -100,6 +110,7 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
       const speechAvailable=exists(current.asr_connection_id);
       const fallbackAvailable=exists(current.fallback_connection_id);
       for (const id of Object.keys(current.openrouter_modes)) if (!exists(id)) modeEdits.current.add(id);
+      if (!fallbackAvailable) fallbackEdited.current = true;
       return {...current, asr_provider:speechAvailable?current.asr_provider:"local", asr_connection_id:speechAvailable?current.asr_connection_id:"",
         fallback_connection_id:fallbackAvailable?current.fallback_connection_id:"", paid_fallback_enabled:fallbackAvailable&&current.paid_fallback_enabled,
         openrouter_modes:Object.fromEntries(Object.entries(current.openrouter_modes).filter(([id])=>exists(id)))};
@@ -123,8 +134,13 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
           if (settings.openrouter_modes[id]) modes[id] = settings.openrouter_modes[id];
           else delete modes[id];
         }
-        const saved = await cloudRequest<CloudResponse>("", "PUT", { ...settings, openrouter_modes: modes });
+        const proposed = { ...settings, openrouter_modes: modes,
+          fallback_connection_id: fallbackEdited.current ? settings.fallback_connection_id : latest.settings.fallback_connection_id,
+          paid_fallback_enabled: fallbackEdited.current ? settings.paid_fallback_enabled : latest.settings.paid_fallback_enabled };
+        setSettings(proposed);
+        const saved = await cloudRequest<CloudResponse>("", "PUT", proposed);
         modeEdits.current.clear();
+        fallbackEdited.current = false;
         setSettings(saved.settings);
         await Promise.all([client.invalidateQueries({queryKey:["runtime"]}),client.invalidateQueries({queryKey:queryKeys.readiness})]);
         setMessage(t[14]);
