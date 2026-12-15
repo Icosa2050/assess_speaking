@@ -1,18 +1,24 @@
 export type AgeBand = "under_16" | "16_17" | "18_plus";
 
 const KEY = "vostavo.setup.age-band.v1";
+let sessionAgeBand: AgeBand | null = null;
 
 export const readAgeBand = (): AgeBand | null => {
   try {
     const value = window.localStorage.getItem(KEY);
-    return value === "under_16" || value === "16_17" || value === "18_plus" ? value : null;
+    return value === "under_16" || value === "16_17" || value === "18_plus" ? value : sessionAgeBand;
   } catch {
-    return null;
+    return sessionAgeBand;
   }
 };
 
 export const saveAgeBand = (value: AgeBand): void => {
-  try { window.localStorage.setItem(KEY, value); } catch { /* Still gate this session. */ }
+  try {
+    window.localStorage.setItem(KEY, value);
+    sessionAgeBand = null;
+  } catch {
+    sessionAgeBand = value;
+  }
 };
 
 /** This is a UI gate, not identity verification. Future on-device routes can
