@@ -719,6 +719,11 @@
   ],
   "journeys-webkit": [
     [
+      "journeys/chatgptHandoffWebkit.spec.ts",
+      "",
+      "WebKit chooses local ChatGPT handoff, previews, copies and opens a mocked browser"
+    ],
+    [
       "journeys/webkitPractice.spec.ts",
       "",
       "WebKit skip link keeps Settings return origin"
