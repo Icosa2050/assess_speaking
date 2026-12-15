@@ -345,7 +345,7 @@ describe("Settings route", () => {
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en",
       appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
     const mode = await screen.findByTestId("settings-feedback-mode");
-    expect(within(mode).getByText("Current: ChatGPT copy and paste")).toBeVisible();
+    expect(within(mode).getByText("Current: Practice only (no Tutor feedback)")).toBeVisible();
     const useTutor = within(mode).getByTestId("settings-use-tutor");
     await waitFor(() => expect(useTutor).toBeEnabled());
     fireEvent.click(useTutor);

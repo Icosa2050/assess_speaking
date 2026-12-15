@@ -1013,7 +1013,7 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
   try {
   const focusTargets: Record<string, string> = {
     home: '[data-testid="home.start_new"]',
-    setup: '[data-testid="primary_setup.connect"], [data-testid="primary_setup.choose_practice"]',
+    setup: '[data-testid="primary_setup.continue"]',
     history: '[data-testid="history-speaker-filter"]',
     "history-empty": '[data-testid="history-empty-cta"]',
     library: 'main select',

@@ -819,7 +819,7 @@ describe("Speak route", () => {
     expect(panel).not.toHaveTextContent("Review will use openrouter");
     expect(panel).not.toHaveTextContent("missing its API key");
     fireEvent.click(within(panel).getByText("Add optional context"));
-    expect(within(panel).getByTestId("speak.runtime_detail")).toHaveTextContent("ChatGPT copy and paste · local Whisper");
+    expect(within(panel).getByTestId("speak.runtime_detail")).toHaveTextContent("Practice only (no Tutor feedback) · local Whisper");
   });
 
   it("enables the Review navigation link when a report exists", async () => {
