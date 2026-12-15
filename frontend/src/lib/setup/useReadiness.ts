@@ -4,8 +4,9 @@ import { apiClient } from "@/lib/api/client";
 import { queryKeys } from "@/lib/query/queryClient";
 import { useAppStore } from "@/lib/state/appStore";
 
-export const useReadiness = () => {
-  const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
+export const useReadiness = (effectiveFeedbackMode?: "chatgpt_handoff" | "openrouter") => {
+  const savedFeedbackMode = useAppStore((state) => state.preferences.feedbackMode);
+  const feedbackMode = effectiveFeedbackMode ?? savedFeedbackMode;
   return useQuery({
     queryKey: feedbackMode === "chatgpt_handoff" ? [...queryKeys.readiness, feedbackMode] : queryKeys.readiness,
     queryFn: () => apiClient.getReadiness(undefined, feedbackMode),

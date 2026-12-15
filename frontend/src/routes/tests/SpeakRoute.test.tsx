@@ -2621,6 +2621,8 @@ describe("Speak route", () => {
 
   it("keeps a direct teen Speak visit on local practice with a saved cloud account", async () => {
     window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    mockedGetReadiness.mockImplementation(async (_options, mode) => mode === "chatgpt_handoff"
+      ? readyReadiness : readinessWith("ai_tutor", "credential_missing"));
     mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter",
       model: "meta/muse-ember-1.1:free", base_url: "https://openrouter.ai/api/v1",
       requires_api_key: true, has_api_key: true });
@@ -2633,6 +2635,7 @@ describe("Speak route", () => {
         last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
       }] });
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "chatgpt_handoff"));
     await waitFor(() => expect(vi.mocked(apiClient.getSharingRoute)).toHaveBeenCalledWith(
       expect.objectContaining({ provider: "chatgpt_handoff", llm_model: "" })));
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
@@ -2642,6 +2645,27 @@ describe("Speak route", () => {
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
       provider: "chatgpt_handoff", llm_model: "", cloud_feedback_consent: false,
     })));
+  });
+
+  it("keeps a teen with a local Tutor and saved paid fallback on practice only", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "local", asr_provider: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: true, fallback_connection_id: "paid",
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    await waitFor(() => expect(vi.mocked(apiClient.getSharingRoute)).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "chatgpt_handoff", llm_model: "" })));
+    expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "chatgpt_handoff");
   });
 
   it("asks for an age before submitting a direct cloud Speak visit", async () => {

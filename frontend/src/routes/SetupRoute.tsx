@@ -215,8 +215,8 @@ export const SetupRoute = () => {
   });
   const cloudSettingsQuery = useQuery({
     queryKey: ["runtime", "cloud"],
-    queryFn: () => cloudRequest<{ settings: { openrouter_modes: Record<string, string> } }>(),
-    enabled: !returningToSettings && mayUseAccountRoutes(ageBand),
+    queryFn: () => cloudRequest<{ settings: { openrouter_modes: Record<string, string>; paid_fallback_enabled: boolean } }>(),
+    enabled: !returningToSettings && (mayUseAccountRoutes(ageBand) || ageBand === "16_17"),
   });
 
   const runtime = runtimeQuery.data;
@@ -335,7 +335,8 @@ export const SetupRoute = () => {
   const setupCanContinue = canEnterSpeak(requiredRows);
   const aiTutorReady = readinessRows.some((row) => row.key === "ai_tutor" && row.status === "ready");
   const localTutorReady = Boolean(activeConnection?.is_local && aiTutorReady && feedbackMode !== "chatgpt_handoff");
-  const fullyLocalTutorReady = localTutorReady && runtimeSettings?.asr_provider !== "groq";
+  const fullyLocalTutorReady = localTutorReady && runtimeSettings?.asr_provider !== "groq" &&
+    cloudSettingsQuery.data?.settings.paid_fallback_enabled === false;
   const returnCheck = requiredRows.find((row) => row.key !== "microphone" && isBlockingSetupReadinessRow(row) && !canContinueWithCheck(row.status));
 
   const initialDraft = buildDraftFromConnection(editingConnection, translate);

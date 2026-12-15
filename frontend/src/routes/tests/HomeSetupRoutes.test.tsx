@@ -115,6 +115,28 @@ describe("Home and Runtime Setup routes", () => {
     expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
   });
+  it("keeps a teen with a local Tutor and paid fallback on practice only", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "local", asr_provider: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: true, fallback_connection_id: "paid", openrouter_modes: { paid: "paid" },
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
+    fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "16_17" } });
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+  });
   it("confirms a native quit in the accessible webview dialog", async () => {
     const respondToQuit = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("__VOSTAVO_DESKTOP__", { respondToQuit });

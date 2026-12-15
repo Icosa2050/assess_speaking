@@ -314,7 +314,10 @@ def _ai_tutor_readiness(state) -> ReadinessCheck:
 def _speech_recognition_readiness(state, paths: AppDataPaths, *, force_local: bool = False) -> ReadinessCheck:
     settings = read_settings(paths.root)
     selected = active_connection(state.prefs)
-    local_tutor_asr = selected is not None and selected.default_model in CLOUD_TUTOR_MODELS
+    local_tutor_asr = selected is not None and (
+        selected.default_model in CLOUD_TUTOR_MODELS or
+        selected.provider_kind == "openrouter" and selected.default_model.endswith(":free")
+    )
     check = ReadinessCheck(key="speech_recognition", state="available", blocking=True, reason="available")
     if settings.asr_provider == "groq" and not local_tutor_asr and not force_local:
         check.detail_args = {"provider": "groq", "model": settings.asr_model}

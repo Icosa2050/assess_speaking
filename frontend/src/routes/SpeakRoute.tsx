@@ -32,6 +32,7 @@ import { clearPendingSubmission, digestText, pendingSubmissionKey, readPendingSu
 import { hasFirstTakeMilestone, recordFirstTakeMilestone } from "@/lib/history/firstTakeMilestone";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { LocalProviderRecovery } from "@/components/setup/LocalProviderRecovery";
+import { cloudRequest, type CloudSettings } from "@/components/setup/CloudSettingsPanel";
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak, isBlockingSetupReadinessRow, readinessRowDetail } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
@@ -238,7 +239,20 @@ export const SpeakRoute = () => {
     queryKey: ["runtime", "settings"],
     queryFn: () => apiClient.getRuntimeSettings(),
   });
-  const readinessQuery = useReadiness();
+  const ageBand = readAgeBand();
+  const cloudSettingsQuery = useQuery({
+    queryKey: ["runtime", "cloud"],
+    queryFn: () => cloudRequest<{ settings: CloudSettings }>(),
+    enabled: ageBand === "16_17",
+  });
+  const activeRuntimeConnection = useMemo(
+    () => selectRuntimeSettingsConnection(runtimeSettingsQuery.data),
+    [runtimeSettingsQuery.data],
+  );
+  const localRouteForTeen = Boolean(activeRuntimeConnection?.is_local && runtimeSettingsQuery.data?.asr_provider !== "groq" &&
+    cloudSettingsQuery.data?.settings.paid_fallback_enabled === false);
+  const chatgptHandoff = practiceOnlyPreference || (ageBand === "16_17" && !localRouteForTeen);
+  const readinessQuery = useReadiness(chatgptHandoff ? "chatgpt_handoff" : "openrouter");
   const speakingChecks = buildSetupReadinessRows({
     readiness: readinessQuery.data,
     readinessError: readinessQuery.isError && !readinessQuery.data,
@@ -247,13 +261,6 @@ export const SpeakRoute = () => {
   const speakingChecksPending = !readinessQuery.data && readinessQuery.isPending;
 
   const effectiveWhisperModel = LOCAL_WHISPER_MODEL;
-  const activeRuntimeConnection = useMemo(
-    () => selectRuntimeSettingsConnection(runtimeSettingsQuery.data),
-    [runtimeSettingsQuery.data],
-  );
-  const ageBand = readAgeBand();
-  const localRouteForTeen = Boolean(activeRuntimeConnection?.is_local && runtimeSettingsQuery.data?.asr_provider !== "groq");
-  const chatgptHandoff = practiceOnlyPreference || (ageBand === "16_17" && !localRouteForTeen);
 
   useEffect(() => {
     setCurrentPage("speak");
