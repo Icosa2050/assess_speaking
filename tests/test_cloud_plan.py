@@ -683,7 +683,7 @@ def test_rpc_failure_stops_further_dispatch_and_never_consumes_stale_reply(tmp_p
         with pytest.raises(LLMClientError, match='transport stopped'):
             hook({'operation':'completion','provider':'openrouter','model':'chosen','prompt':'coaching'})
         return AssessmentRunResult(meta={},output={},stdout_json='{}',report={},report_path=None,saved_payload={})
-    monkeypatch.setattr('app_backend.jobs.validate_audio_duration', lambda _: None)
+    monkeypatch.setattr('app_backend.jobs.validate_audio_duration', lambda _, *, input_method: None)
     monkeypatch.setattr('app_backend.jobs.execute_assessment_run', execute)
     request = {'cloud_broker':True,'whisper':'tiny','provider':'openrouter','llm_model':'chosen',
                'theme':'test','task_family':'free_monologue','speaker_id':'fixture','target_duration_sec':90,'log_dir':str(tmp_path)}

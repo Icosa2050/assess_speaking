@@ -584,6 +584,7 @@ const SAFE_REQUEST_FIELDS: &[&str] = &[
     "request_id",
     "resume_assessment_id",
     "audio_id",
+    "input_method",
     "whisper",
     "provider",
     "llm_model",
