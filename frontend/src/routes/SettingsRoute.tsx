@@ -140,8 +140,8 @@ export const SettingsRoute = () => {
   }, [runtimeSettingsQuery.data]);
   useEffect(() => {
     if (runtimeSettingsQuery.data?.active_connection_id) setActiveConnectionId(runtimeSettingsQuery.data.active_connection_id);
-    setSetupComplete(Boolean(runtimeQuery.data?.configured) || (runtimeSettingsQuery.data?.connections.length ?? 0) > 0);
-  }, [runtimeQuery.data, runtimeSettingsQuery.data, setActiveConnectionId, setSetupComplete]);
+    setSetupComplete(preferences.feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured) || (runtimeSettingsQuery.data?.connections.length ?? 0) > 0);
+  }, [runtimeQuery.data, runtimeSettingsQuery.data, preferences.feedbackMode, setActiveConnectionId, setSetupComplete]);
 
   const runtimeReady = canEnterSpeak(buildSetupReadinessRows({
     readiness: readinessQuery.data,
@@ -271,6 +271,30 @@ export const SettingsRoute = () => {
       {setupNotice ? <p role="status">{setupNotice}</p> : null}
       {connectionNotice ? <p role="status">{connectionNotice}</p> : null}
       {runtimeSettingsQuery.isError ? <p role="alert">{translate("settings.load_failed")}</p> : null}
+      <section style={cardStyle} data-testid="settings-feedback-mode">
+        <h2 style={{ margin: 0, fontSize: "1.2rem" }}>{translate("settings.feedback_mode_title")}</h2>
+        <p style={{ margin: 0 }}>{translate("settings.feedback_mode_current", {
+          mode: preferences.feedbackMode === "chatgpt_handoff"
+            ? translate("settings.feedback_mode_handoff")
+            : activeConnection || runtimeQuery.data?.configured
+              ? translate("settings.feedback_mode_connected", { provider: activeConnection?.provider_label || runtimeQuery.data?.provider || translate("settings.provider") })
+              : translate("settings.feedback_mode_unavailable"),
+        })}</p>
+        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+          <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={!activeConnection && !runtimeQuery.data?.configured}
+            onClick={() => setFeedbackMode("openrouter")} data-testid="settings-use-tutor">
+            {translate("settings.feedback_mode_use_tutor")}
+          </Button>
+          <Button aria-pressed={preferences.feedbackMode === "chatgpt_handoff"}
+            onClick={() => setFeedbackMode("chatgpt_handoff")} data-testid="settings-use-handoff">
+            {translate("settings.feedback_mode_use_handoff")}
+          </Button>
+        </div>
+        {!activeConnection && !runtimeQuery.data?.configured && <p style={{ margin: 0 }}>
+          {translate("settings.feedback_mode_no_tutor")}{" "}
+          <Button onClick={() => openSetup("__new__")}>{translate("settings.feedback_mode_open_setup")}</Button>
+        </p>}
+      </section>
       <section style={cardStyle}>
         <h2 style={{ margin: 0, fontSize: "1.2rem", color: "var(--color-text)" }}>
           {translate("settings.appearance")}

@@ -1202,6 +1202,15 @@
     "saved_success": "Le thème « {theme} » a été enregistré."
   },
   "settings": {
+    "feedback_mode_title": "Mode de retour du tuteur",
+    "feedback_mode_current": "Actuel : {mode}",
+    "feedback_mode_connected": "Tuteur connecté ({provider})",
+    "feedback_mode_unavailable": "Retour du tuteur (connexion nécessaire)",
+    "feedback_mode_handoff": "ChatGPT par copier-coller",
+    "feedback_mode_use_tutor": "Utiliser mon tuteur",
+    "feedback_mode_use_handoff": "Utiliser ChatGPT par copier-coller",
+    "feedback_mode_no_tutor": "Aucun tuteur n’est connecté. Configurez-en un pour recevoir des retours.",
+    "feedback_mode_open_setup": "Configurer un tuteur",
     "privacy_title": "Confidentialité",
     "privacy_local": "La transcription Whisper locale et l’évaluation avec Ollama ou LM Studio locaux gardent le contenu de pratique sur cet appareil. Le téléchargement d’un modèle Whisper contacte son hébergeur.",
     "privacy_cloud": "OpenRouter, Groq, xAI et ChatGPT reçoivent la transcription et la consigne d’évaluation. OpenRouter peut aussi les transmettre au fournisseur du modèle choisi. Une connexion compatible OpenAI les envoie à l’URL configurée ; Ollama Cloud les envoie à son service.",
@@ -1500,7 +1509,12 @@
     "request_asr": "Il s’agit d’une transcription automatique, pas d’un audio. Elle peut mal entendre ou corriger des mots. Signale les corrections incertaines et demande-moi de réécouter. Ne juge pas la prononciation, le débit ni l’intonation à partir du texte.",
     "request_output": "Reste concis et pratique. Ne prétends pas que quelques corrections prouvent un niveau CECR.",
     "request_transcript": "Transcription :",
-    "guardian_note": "De 16 à 17 ans : ChatGPT exige l’autorisation d’un parent ou tuteur."
+    "guardian_note": "De 16 à 17 ans : ChatGPT exige l’autorisation d’un parent ou tuteur.",
+    "tutor_available": "Cet essai a été préparé pour un copier-coller dans ChatGPT. Vostavo n’a pas utilisé votre tuteur connecté ({provider}).",
+    "use_tutor_instead": "Utiliser mon tuteur à la place",
+    "tutor_next": "Le prochain essai utilisera votre tuteur connecté ({provider}).",
+    "tutor_check_failed": "Impossible de vérifier le tuteur connecté. Ouvrez Paramètres pour choisir le mode de retour.",
+    "open_settings": "Ouvrir Paramètres"
   },
   "journey": {
     "headline": "Petit à petit. Parle avec plus d’assurance.",

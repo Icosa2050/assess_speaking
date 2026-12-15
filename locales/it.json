@@ -1202,6 +1202,15 @@
     "saved_success": "Il tema '{theme}' è stato salvato."
   },
   "settings": {
+    "feedback_mode_title": "Modalità di feedback del tutor",
+    "feedback_mode_current": "Attuale: {mode}",
+    "feedback_mode_connected": "Tutor connesso ({provider})",
+    "feedback_mode_unavailable": "Feedback del tutor (serve una connessione)",
+    "feedback_mode_handoff": "ChatGPT con copia e incolla",
+    "feedback_mode_use_tutor": "Usa il mio tutor",
+    "feedback_mode_use_handoff": "Usa ChatGPT con copia e incolla",
+    "feedback_mode_no_tutor": "Nessun tutor è connesso. Configurane uno per ricevere il feedback.",
+    "feedback_mode_open_setup": "Configura un tutor",
     "privacy_title": "Privacy",
     "privacy_local": "La trascrizione locale con Whisper e la valutazione con Ollama o LM Studio locali mantengono i contenuti della pratica su questo dispositivo. Il download di un modello Whisper contatta il suo fornitore.",
     "privacy_cloud": "OpenRouter, Groq, xAI e ChatGPT ricevono la trascrizione e il prompt di valutazione. OpenRouter può inoltrarli anche al fornitore del modello scelto. Una connessione compatibile con OpenAI li invia all’URL configurato; Ollama Cloud li invia al suo servizio.",
@@ -1500,7 +1509,12 @@
     "request_asr": "Questa è una trascrizione automatica, non audio. Può fraintendere o correggere parole. Segnala le correzioni incerte e chiedimi di riascoltare. Non giudicare pronuncia, ritmo o intonazione dal testo.",
     "request_output": "Mantieni il feedback breve e pratico. Non affermare che poche correzioni dimostrino un livello QCER.",
     "request_transcript": "Trascrizione:",
-    "guardian_note": "Dai 16 ai 17 anni: ChatGPT richiede il permesso di un genitore o tutore."
+    "guardian_note": "Dai 16 ai 17 anni: ChatGPT richiede il permesso di un genitore o tutore.",
+    "tutor_available": "Questa prova è stata preparata per il copia e incolla in ChatGPT. Vostavo non ha usato il tutor connesso ({provider}).",
+    "use_tutor_instead": "Usa il mio tutor invece",
+    "tutor_next": "La prossima prova userà il tutor connesso ({provider}).",
+    "tutor_check_failed": "Impossibile verificare il tutor connesso. Apri Impostazioni per scegliere la modalità di feedback.",
+    "open_settings": "Apri Impostazioni"
   },
   "journey": {
     "headline": "Poco alla volta. Parla con più sicurezza.",

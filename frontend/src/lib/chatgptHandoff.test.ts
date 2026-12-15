@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildChatgptRequest, copyAndOpenChatgpt } from "./chatgptHandoff";
+import { buildChatgptRequest, copyAndOpenChatgpt, recordingStayedOnDevice } from "./chatgptHandoff";
 import { createTranslator } from "./i18n";
 
 describe("manual ChatGPT handoff", () => {
+  it("identifies only known on-device ASR provenance", () => {
+    expect(recordingStayedOnDevice("faster_whisper", undefined)).toBe(true);
+    expect(recordingStayedOnDevice(undefined, "faster_whisper_chunked")).toBe(true);
+    expect(recordingStayedOnDevice("local", "whisper")).toBe(true);
+    expect(recordingStayedOnDevice("groq", "local")).toBe(false);
+    expect(recordingStayedOnDevice("future_cloud", "faster_whisper")).toBe(false);
+    expect(recordingStayedOnDevice(undefined, undefined)).toBe(false);
+  });
   it("builds a short rubric request from transcript and task text only", () => {
     const request = buildChatgptRequest({ transcript: "I goes home.", task: "Describe your weekend.",
       language: "English", level: "B1", durationSec: 90, translate: createTranslator("en") });

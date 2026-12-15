@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { ApiClientError, apiClient } from "@/lib/api/client";
+import { recordingStayedOnDevice } from "@/lib/chatgptHandoff";
 import { assessmentErrorDetail, assessmentRequestError } from "@/lib/api/assessmentError";
 import { createTranslator } from "@/lib/i18n";
 import { followUpBrief } from "@/lib/retryBrief";
@@ -155,12 +156,20 @@ export const ReviewRoute = () => {
   const recording = useAppStore((state) => state.recording);
   const review = useAppStore((state) => state.review);
   const draft = useAppStore((state) => state.draft);
+  const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
+  const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
   const retainedReport = (review.payload.report || {}) as Record<string, unknown>;
   const retainedInput = (retainedReport.input || {}) as Record<string, unknown>;
   const retainedMeta = (review.payload.meta || {}) as Record<string, unknown>;
   const retainedPractice = (retainedMeta.practice || {}) as Record<string, unknown>;
   const retainedBaseline = (review.payload.baseline_comparison || {}) as Record<string, unknown>;
   const handoffReport = retainedInput.provider === "chatgpt_handoff";
+  const tutorConnectionsQuery = useQuery({
+    queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings(),
+    enabled: handoffReport, retry: false,
+  });
+  const activeTutorConnection = tutorConnectionsQuery.data?.connections.find(connection =>
+    connection.connection_id === tutorConnectionsQuery.data?.active_connection_id);
   const warnings = Array.isArray(retainedReport.warnings) ? retainedReport.warnings : [];
   const interruptedAnalysis = warnings.some(warning =>
     ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema"].includes(String(warning)));
@@ -391,9 +400,21 @@ export const ReviewRoute = () => {
       </section>}
 
       <ReviewResult summary={summary} translate={translate} />
+      {handoffReport && activeTutorConnection && <section style={cardStyle} data-testid="review-handoff-tutor-option">
+        <p style={{ margin: 0 }}>{translate("chatgpt.tutor_available", { provider: activeTutorConnection.provider_label || activeTutorConnection.label })}</p>
+        {feedbackMode === "chatgpt_handoff"
+          ? <Button onClick={() => setFeedbackMode("openrouter")} data-testid="review-use-tutor-instead">
+              {translate("chatgpt.use_tutor_instead")}
+            </Button>
+          : <p role="status" style={{ margin: 0 }}>{translate("chatgpt.tutor_next", { provider: activeTutorConnection.provider_label || activeTutorConnection.label })}</p>}
+      </section>}
+      {handoffReport && tutorConnectionsQuery.isError && <section style={cardStyle} role="alert">
+        <p style={{ margin: 0 }}>{translate("chatgpt.tutor_check_failed")}</p>
+        <Button onClick={() => navigate("/settings", { state: { from: "review" } })}>{translate("chatgpt.open_settings")}</Button>
+      </section>}
       <ChatgptHandoff key={summary.reportId} transcript={summary.transcript}
         task={handoffTask} language={handoffLanguage} level={handoffLevel} durationSec={handoffDuration}
-        recordingStayedLocal={retainedInput.asr_provider === "local"} onTryAgain={handleTryAgain}
+        recordingStayedLocal={recordingStayedOnDevice(retainedInput.asr_provider, retainedMeta.asr_provider)} onTryAgain={handleTryAgain}
         translate={translate} initiallyOpen={handoffReport} />
       {handoffReport && <div className={styles.actionRow}>
         <Button variant="primary" onClick={handleTryAgain} data-testid="review-action-try-again">{translate("review.try_again")}</Button>

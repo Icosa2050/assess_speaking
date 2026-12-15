@@ -1202,6 +1202,15 @@
     "saved_success": "Theme '{theme}' was saved."
   },
   "settings": {
+    "feedback_mode_title": "Tutor feedback mode",
+    "feedback_mode_current": "Current: {mode}",
+    "feedback_mode_connected": "Connected Tutor ({provider})",
+    "feedback_mode_unavailable": "Tutor feedback (connection needed)",
+    "feedback_mode_handoff": "ChatGPT copy and paste",
+    "feedback_mode_use_tutor": "Use my Tutor",
+    "feedback_mode_use_handoff": "Use ChatGPT copy and paste",
+    "feedback_mode_no_tutor": "No Tutor connection is active. Set one up to use it for feedback.",
+    "feedback_mode_open_setup": "Set up a Tutor",
     "privacy_title": "Privacy",
     "privacy_local": "Local Whisper transcription and local Ollama or LM Studio assessment keep practice content on this device. Downloading a Whisper model contacts its model host.",
     "privacy_cloud": "OpenRouter, Groq, xAI and ChatGPT send the transcript and assessment prompt to their service. OpenRouter may also pass them to the provider serving the selected model. An OpenAI-compatible connection sends them to the URL you configure; an Ollama cloud connection also sends them to its cloud service.",
@@ -1500,7 +1509,12 @@
     "request_asr": "This is automatic transcription, not audio. It can mishear or repair words. Mark uncertain corrections and ask me to listen and check. Do not judge pronunciation, pace or intonation from text.",
     "request_output": "Keep feedback concise and practical. Do not claim that a few fixes establish a CEFR level.",
     "request_transcript": "Transcript:",
-    "guardian_note": "Ages 16–17: ChatGPT requires a parent or guardian’s permission."
+    "guardian_note": "Ages 16–17: ChatGPT requires a parent or guardian’s permission.",
+    "tutor_available": "This take was prepared for ChatGPT copy and paste. Vostavo did not use your connected Tutor ({provider}).",
+    "use_tutor_instead": "Use my Tutor instead",
+    "tutor_next": "Your next take will use your connected Tutor ({provider}).",
+    "tutor_check_failed": "Could not check the connected Tutor. Open Settings to choose the feedback mode.",
+    "open_settings": "Open Settings"
   },
   "journey": {
     "headline": "Little by little. Speak with more confidence.",

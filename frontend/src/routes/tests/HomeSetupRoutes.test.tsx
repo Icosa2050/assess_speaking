@@ -1591,6 +1591,41 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByText("OpenRouter access: New OpenRouter account")).toBeVisible();
   });
 
+  it("leaves handoff mode when a ChatGPT account connection completes", async () => {
+    let connected = false;
+    let pendingServed = false;
+    mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "",
+      requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockImplementation(async () => ({
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: connected ? "chatgpt-account" : "",
+      asr_provider: "local", connections: connected ? [{
+        connection_id: "chatgpt-account", provider_key: "chatgpt", provider_choice: "chatgpt",
+        provider_label: "ChatGPT", label: "Connected account", model: "gpt-test", base_url: "https://chatgpt.com",
+        is_default: true, is_local: false, requires_api_key: true, has_api_key: true,
+        secret_state: "present", last_test_status: "", last_tested_at: "",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: { persistent: true },
+      }] : [],
+    }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const path = String(url);
+      if (path.endsWith("/pending") && !pendingServed) {
+        pendingServed = true;
+        return new Response(JSON.stringify({ attempt_id: "account-attempt" }));
+      }
+      if (path.endsWith("/attempts/account-attempt")) {
+        connected = true;
+        return new Response(JSON.stringify({ status: "connected", connection_id: "chatgpt-account", persistent: true }));
+      }
+      return new Response("{}");
+    }));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+    await openOtherWays();
+    fireEvent.change(await screen.findByTestId("runtime_connection.provider"), { target: { value: "chatgpt" } });
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"), { timeout: 3_000 });
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
+  });
+
   it("preserves saved-secret clear confirmation and save flow for existing connections", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: true,

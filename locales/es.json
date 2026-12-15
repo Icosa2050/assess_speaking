@@ -1202,6 +1202,15 @@
     "saved_success": "Se ha guardado el tema «{theme}»."
   },
   "settings": {
+    "feedback_mode_title": "Modo de comentarios del tutor",
+    "feedback_mode_current": "Actual: {mode}",
+    "feedback_mode_connected": "Tutor conectado ({provider})",
+    "feedback_mode_unavailable": "Comentarios del tutor (requiere conexión)",
+    "feedback_mode_handoff": "ChatGPT con copiar y pegar",
+    "feedback_mode_use_tutor": "Usar mi tutor",
+    "feedback_mode_use_handoff": "Usar ChatGPT con copiar y pegar",
+    "feedback_mode_no_tutor": "No hay ningún tutor conectado. Configura uno para recibir comentarios.",
+    "feedback_mode_open_setup": "Configurar un tutor",
     "privacy_title": "Privacidad",
     "privacy_local": "La transcripción local con Whisper y la evaluación con Ollama o LM Studio locales conservan el contenido de práctica en este dispositivo. Descargar un modelo Whisper contacta con su proveedor.",
     "privacy_cloud": "OpenRouter, Groq, xAI y ChatGPT reciben la transcripción y la instrucción de evaluación. OpenRouter también puede enviarlas al proveedor del modelo elegido. Una conexión compatible con OpenAI las envía a la URL configurada; Ollama Cloud las envía a su servicio.",
@@ -1500,7 +1509,12 @@
     "request_asr": "Esto es una transcripción automática, no audio. Puede oír mal o corregir palabras. Marca las correcciones inciertas y pídeme que escuche y compruebe. No juzgues pronunciación, ritmo ni entonación a partir del texto.",
     "request_output": "Mantén los comentarios breves y prácticos. No afirmes que unos pocos cambios demuestran un nivel MCER.",
     "request_transcript": "Transcripción:",
-    "guardian_note": "De 16 a 17 años: ChatGPT requiere el permiso de un padre, madre o tutor."
+    "guardian_note": "De 16 a 17 años: ChatGPT requiere el permiso de un padre, madre o tutor.",
+    "tutor_available": "Esta práctica se preparó para copiar y pegar en ChatGPT. Vostavo no usó tu tutor conectado ({provider}).",
+    "use_tutor_instead": "Usar mi tutor en su lugar",
+    "tutor_next": "La próxima práctica usará tu tutor conectado ({provider}).",
+    "tutor_check_failed": "No se pudo comprobar el tutor conectado. Abre Ajustes para elegir el modo de comentarios.",
+    "open_settings": "Abrir Ajustes"
   },
   "journey": {
     "headline": "Poco a poco. Habla con más confianza.",

@@ -1202,6 +1202,15 @@
     "saved_success": "Thema '{theme}' wurde gespeichert."
   },
   "settings": {
+    "feedback_mode_title": "Tutor-Feedbackmodus",
+    "feedback_mode_current": "Aktuell: {mode}",
+    "feedback_mode_connected": "Verbundener Tutor ({provider})",
+    "feedback_mode_unavailable": "Tutor-Feedback (Verbindung erforderlich)",
+    "feedback_mode_handoff": "ChatGPT per Kopieren und Einfügen",
+    "feedback_mode_use_tutor": "Meinen Tutor verwenden",
+    "feedback_mode_use_handoff": "ChatGPT per Kopieren und Einfügen verwenden",
+    "feedback_mode_no_tutor": "Kein Tutor ist verbunden. Richte einen ein, um Feedback zu erhalten.",
+    "feedback_mode_open_setup": "Tutor einrichten",
     "privacy_title": "Datenschutz",
     "privacy_local": "Lokale Whisper-Transkription und lokale Bewertung mit Ollama oder LM Studio behalten Übungsinhalte auf diesem Gerät. Beim Herunterladen eines Whisper-Modells wird dessen Anbieter kontaktiert.",
     "privacy_cloud": "OpenRouter, Groq, xAI und ChatGPT erhalten das Transkript und den Bewertungs-Prompt. OpenRouter kann beides auch an den Anbieter des gewählten Modells weitergeben. Eine OpenAI-kompatible Verbindung sendet beides an die konfigurierte URL; Ollama Cloud sendet es an seinen Cloud-Dienst.",
@@ -1500,7 +1509,12 @@
     "request_asr": "Dies ist eine automatische Transkription, kein Audio. Sie kann Wörter falsch erkennen oder verbessern. Kennzeichne unsichere Korrekturen und bitte mich, nochmals zuzuhören. Beurteile Aussprache, Tempo oder Intonation nicht anhand des Textes.",
     "request_output": "Halte das Feedback kurz und praktisch. Behaupte nicht, dass wenige Korrekturen ein GER-Niveau belegen.",
     "request_transcript": "Transkript:",
-    "guardian_note": "Mit 16 oder 17 Jahren ist für ChatGPT die Erlaubnis eines Elternteils oder Erziehungsberechtigten nötig."
+    "guardian_note": "Mit 16 oder 17 Jahren ist für ChatGPT die Erlaubnis eines Elternteils oder Erziehungsberechtigten nötig.",
+    "tutor_available": "Dieser Versuch wurde für das Kopieren und Einfügen in ChatGPT vorbereitet. Vostavo hat den verbundenen Tutor ({provider}) nicht verwendet.",
+    "use_tutor_instead": "Stattdessen meinen Tutor verwenden",
+    "tutor_next": "Beim nächsten Versuch wird der verbundene Tutor ({provider}) verwendet.",
+    "tutor_check_failed": "Der verbundene Tutor konnte nicht geprüft werden. Öffne Einstellungen, um den Feedbackmodus zu wählen.",
+    "open_settings": "Einstellungen öffnen"
   },
   "journey": {
     "headline": "Schritt für Schritt. Sprich mit mehr Sicherheit.",
