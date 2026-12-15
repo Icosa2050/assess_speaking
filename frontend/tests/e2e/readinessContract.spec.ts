@@ -76,7 +76,7 @@ test("stopped Ollama shows recovery actions and automatically rechecks when it s
   await expect(page.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
 });
 
-test("speech download explains the zero-byte connection phase and disables both actions", async ({ page }) => {
+test("speech download shows elapsed time at zero bytes and disables both actions", async ({ page }) => {
   const model = "large-v3-turbo";
   const startedAt = new Date(Date.now() - 3_000).toISOString();
   const download = { status: "running", stage: "starting", downloaded_bytes: 0, total_bytes: 1_622_000_000,
@@ -93,7 +93,7 @@ test("speech download explains the zero-byte connection phase and disables both 
     recommended: true, recommendation_reason: "", download,
   } }));
   await page.goto("/runtime-setup");
-  await expect(page.getByText(/Connecting and preparing speech model files.*elapsed/)).toBeVisible();
+  await expect(page.getByText(/Downloading speech model.*elapsed/)).toBeVisible();
   await expect(page.getByTestId("runtime_setup.download_model")).toBeDisabled();
   await expect(page.getByTestId("runtime_setup.setup_guide.speech_recognition.action")).toBeDisabled();
 });

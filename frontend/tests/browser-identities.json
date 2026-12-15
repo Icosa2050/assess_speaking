@@ -221,7 +221,7 @@
     [
       "e2e/readinessContract.spec.ts",
       "",
-      "speech download explains the zero-byte connection phase and disables both actions"
+      "speech download shows elapsed time at zero bytes and disables both actions"
     ],
     [
       "e2e/readinessContract.spec.ts",
