@@ -87,9 +87,13 @@ export const renderWithProviders = (
     const currentLocalStorage = window.localStorage as Parameters<typeof hasCompleteLocalStorage>[0];
 
     if (hasCompleteLocalStorage(currentLocalStorage)) {
+      const ageBand = currentLocalStorage.getItem("vostavo.setup.age-band.v1");
       currentLocalStorage.clear();
+      if (ageBand) currentLocalStorage.setItem("vostavo.setup.age-band.v1", ageBand);
     } else {
+      const ageBand = currentLocalStorage?.getItem?.("vostavo.setup.age-band.v1");
       installLocalStorageShim();
+      if (ageBand) window.localStorage.setItem("vostavo.setup.age-band.v1", ageBand);
     }
   }
 

@@ -285,10 +285,6 @@ export const SettingsRoute = () => {
             onClick={() => setFeedbackMode("openrouter")} data-testid="settings-use-tutor">
             {translate("settings.feedback_mode_use_tutor")}
           </Button>
-          <Button aria-pressed={preferences.feedbackMode === "chatgpt_handoff"}
-            onClick={() => setFeedbackMode("chatgpt_handoff")} data-testid="settings-use-handoff">
-            {translate("settings.feedback_mode_use_handoff")}
-          </Button>
         </div>
         {!activeConnection && !runtimeQuery.data?.configured && <p style={{ margin: 0 }}>
           {translate("settings.feedback_mode_no_tutor")}{" "}

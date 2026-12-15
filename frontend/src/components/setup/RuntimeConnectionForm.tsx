@@ -160,6 +160,7 @@ const formStateColor = (state: RuntimeConnectionFormState): string => {
 };
 
 type RuntimeConnectionFormProps = {
+  accountRoutesAllowed?: boolean;
   autoSelectDetectedModel?: boolean;
   detectedModelMessage?: string;
   detectedModelTone?: "info" | "error";
@@ -185,6 +186,7 @@ type RuntimeConnectionFormProps = {
 };
 
 export const RuntimeConnectionForm = ({
+  accountRoutesAllowed = true,
   autoSelectDetectedModel = true,
   detectedModelMessage = "",
   detectedModelTone = "info",
@@ -236,6 +238,14 @@ export const RuntimeConnectionForm = ({
     setShowAdvancedProviders(false);
     modelEditedRef.current = false;
   }, [initialDraftSeed, initialSecretState, resetToken]);
+
+  useEffect(() => {
+    if (!accountRoutesAllowed && !LOCAL_PROVIDER_CHOICES.has(draft.provider_choice)) {
+      setDraft((current) => ({ ...current, connection_id: "", provider_choice: "ollama_local",
+        label: providerLabel(translate, "ollama_local"), model: RECOMMENDED_LOCAL_TUTOR_MODEL,
+        base_url: providerDefaultBaseUrl("ollama_local"), api_key: "" }));
+    }
+  }, [accountRoutesAllowed, draft.provider_choice, translate]);
 
   const normalizedInitialDraft = useMemo(
     () => normalizeDraft(initialDraft),
@@ -299,8 +309,9 @@ export const RuntimeConnectionForm = ({
   const selectedProviderIsAdvanced = providerChoice !== "ollama_local";
   const advancedProvidersVisible =
     variant === "settings" || showAdvancedProviders || selectedProviderIsAdvanced;
-  const providerChoices =
-    variant === "runtime-setup" && !advancedProvidersVisible
+  const providerChoices = !accountRoutesAllowed
+    ? PROVIDER_CHOICES.filter((option) => LOCAL_PROVIDER_CHOICES.has(option))
+    : variant === "runtime-setup" && !advancedProvidersVisible
       ? PROVIDER_CHOICES.filter((option) => option === "ollama_local")
       : PROVIDER_CHOICES;
   const providerCanUseApiKey = !LOCAL_PROVIDER_CHOICES.has(providerChoice);
@@ -436,7 +447,7 @@ export const RuntimeConnectionForm = ({
           {providerHint(translate, providerChoice)}
         </p>
 
-        {variant === "runtime-setup" && !selectedProviderIsAdvanced ? (
+        {accountRoutesAllowed && variant === "runtime-setup" && !selectedProviderIsAdvanced ? (
           <button
             type="button"
             onClick={() => setShowAdvancedProviders((current) => !current)}
@@ -467,10 +478,10 @@ export const RuntimeConnectionForm = ({
       </section>
 
       {providerChoice === "chatgpt" ? (
-        <ChatGPTConnection connectionId={normalizedInitialDraft.provider_choice === "chatgpt" ? normalizedInitialDraft.connection_id : ""}
+        <><p role="note">{translate("primary_setup.chatgpt_paid_note")}</p><ChatGPTConnection connectionId={normalizedInitialDraft.provider_choice === "chatgpt" ? normalizedInitialDraft.connection_id : ""}
           locale={locale} onConnected={onAccountConnected} onTest={onTest}
           onSave={(draft) => onSave({ draft, clearSavedSecret: false })}
-          testMessage={displayedStatusMessage} busy={isBusy} />
+          testMessage={displayedStatusMessage} busy={isBusy} /></>
       ) : <>
       <section style={sectionStyle}>
         {variant === "runtime-setup" ? (

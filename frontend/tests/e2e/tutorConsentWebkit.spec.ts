@@ -63,7 +63,7 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   await expect(consent).toContainText("OpenRouter (openrouter.ai), which sends them to Google");
   await expect(consent).toContainText("requires zero-data-retention routing and denies provider data collection, including training on your transcript");
   await expect(consent).toContainText("audio stay on this Mac");
-  await expect(consent).toContainText("Under 18? Ask a parent or guardian");
+  await expect(consent).toContainText("Account-based cloud feedback is for adults aged 18 or older");
   expect(requests.uploads).toBe(0);
   expect(requests.assessments).toBe(0);
   await consent.getByRole("button", { name: "Not now" }).click();

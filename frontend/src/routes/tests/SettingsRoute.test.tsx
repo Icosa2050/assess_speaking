@@ -162,6 +162,8 @@ describe("Settings route", () => {
             storage.clear();
           },
           getItem: (key: string) => storage.get(key) ?? null,
+          key: (index: number) => Array.from(storage.keys())[index] ?? null,
+          get length() { return storage.size; },
           removeItem: (key: string) => {
             storage.delete(key);
           },
@@ -172,6 +174,7 @@ describe("Settings route", () => {
       });
     }
     window.localStorage.clear();
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
     Object.defineProperty(window.URL, "createObjectURL", {
       configurable: true,
       value: vi.fn(() => "blob:settings-test"),
@@ -349,9 +352,7 @@ describe("Settings route", () => {
     expect(store.getState().preferences.feedbackMode).toBe("openrouter");
     expect(within(mode).getByText("Current: Connected Tutor (OpenRouter)")).toBeVisible();
     expect(store.getState().preferences.activeConnectionId).toBe("conn-bravo");
-    fireEvent.click(within(mode).getByTestId("settings-use-handoff"));
-    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
-    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("chatgpt_handoff");
+    expect(within(mode).queryByTestId("settings-use-handoff")).not.toBeInTheDocument();
   });
 
   it("shows how to set up a Tutor when only handoff is available", async () => {

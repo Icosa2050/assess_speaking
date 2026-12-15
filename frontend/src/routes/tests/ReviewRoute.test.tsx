@@ -162,7 +162,7 @@ describe("Review route", () => {
     });
   });
 
-  it("builds the handoff request from retained take metadata after the live draft changes", async () => {
+  it("shows practice-only recovery without exposing copy and paste", async () => {
     const payload = {
       ...reviewPayload,
       meta: { ...reviewPayload.meta, practice: { goal: "B1", prompt_text: "Describe your old trip.", target_duration_sec: 90 } },
@@ -174,11 +174,8 @@ describe("Review route", () => {
       draft: { ...validDraftState.draft, cefrLevel: "C1", promptText: "Describe your new job.", durationSec: 120 },
       review: { reportId: "retained-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    const preview = await screen.findByTestId("chatgpt-request-preview");
-    expect((preview as HTMLTextAreaElement).value).toContain("Italian learner transcript at target CEFR B1");
-    expect((preview as HTMLTextAreaElement).value).toContain("Practice task (90 seconds): Describe your old trip.");
-    expect((preview as HTMLTextAreaElement).value).not.toContain("Describe your new job.");
-    expect(screen.getByText(/The recording stays on this Mac/)).toBeVisible();
+    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
   });
 
   it("uses cautious privacy copy for an unknown ASR provider", async () => {
@@ -193,11 +190,11 @@ describe("Review route", () => {
       ...validDraftState,
       review: { reportId: "unknown-asr", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    expect(await screen.findByText(/This action sends no recording to ChatGPT/)).toBeVisible();
-    expect(screen.queryByText(/The recording stays on this Mac/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
   });
 
-  it("shows that handoff skipped a connected Tutor and switches the next take back", async () => {
+  it("does not offer the old copy and paste choice on a retained take", async () => {
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en", whisper_model: "small", active_connection_id: "conn-primary", asr_provider: "local",
       connections: [{
@@ -211,16 +208,13 @@ describe("Review route", () => {
       input: { provider: "chatgpt_handoff", asr_provider: "faster_whisper", expected_language: "en" },
       warnings: ["llm_skipped_manual_handoff"],
     } };
-    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
       ...validDraftState,
       preferences: { ...validDraftState.preferences, feedbackMode: "chatgpt_handoff" },
       review: { reportId: "handoff-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    const option = await screen.findByTestId("review-handoff-tutor-option");
-    expect(within(option).getByText("This take was prepared for ChatGPT copy and paste. Vostavo did not use your connected Tutor (Ollama local).")).toBeVisible();
-    fireEvent.click(within(option).getByTestId("review-use-tutor-instead"));
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
-    expect(within(option).getByText("Your next take will use your connected Tutor (Ollama local).")).toBeVisible();
+    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(screen.queryByTestId("review-handoff-tutor-option")).not.toBeInTheDocument();
   });
 
   it.each(["en", "de", "it", "fr", "es"] as const)("shows compact bilingual feedback in %s", async (locale) => {

@@ -82,22 +82,14 @@ const optionalTutorReadiness = () => {
 };
 
 describe("Home and Runtime Setup routes", () => {
-  it("keeps OpenRouter primary and chooses the keyless handoff under Other ways", async () => {
+  it("asks for age and keeps copy and paste out of Other ways", async () => {
     mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false });
-    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
-    expect(await screen.findByText(/Vostavo is for ages 16 and up\./)).toBeVisible();
-    expect(screen.getByText("Under 18? Ask a parent or guardian to review and approve this step.", { exact: false })).toBeVisible();
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
+    expect(screen.getByTestId("primary_setup.continue")).toBeVisible();
     await openOtherWays();
-    expect(screen.getByText("Use my ChatGPT (copy & paste, no key)")).toBeVisible();
-    expect(screen.getByText("Ages 16–17: ChatGPT requires a parent or guardian’s permission.")).toBeVisible();
-    fireEvent.click(screen.getByTestId("chatgpt-handoff-choose"));
-    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
-    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("chatgpt_handoff");
+    expect(screen.queryByTestId("chatgpt-handoff-choose")).not.toBeInTheDocument();
     expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
-    await screen.findByTestId("setup.layout");
-    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "chatgpt_handoff"));
-    fireEvent.click(screen.getByRole("link", { name: "Practice" }));
-    expect(await screen.findByTestId("home.start_new")).toBeVisible();
   });
   it("confirms a native quit in the accessible webview dialog", async () => {
     const respondToQuit = vi.fn().mockResolvedValue(undefined);
@@ -136,6 +128,7 @@ describe("Home and Runtime Setup routes", () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
     vi.mocked(apiClient.getHistory).mockResolvedValue({ items: [] });
     mockedGetReadiness.mockResolvedValue(readyReadiness);
     mockedGetRuntimeSettings.mockResolvedValue({
@@ -889,7 +882,8 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
     expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
-    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("google/gemini-3.8-flash");
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
+    expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue("meta/muse-ember-1.1:free");
   });
 
   it("offers browser login when a saved Tutor model has no available credential", async () => {
@@ -908,8 +902,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(queryClient.getQueryData(["runtime", "settings"])).toMatchObject({
       active_connection_id: connection.connection_id,
     }));
-    expect(screen.getByTestId("primary_setup.connect")).toBeVisible();
-    expect(screen.queryByTestId("primary_setup.choose_practice")).not.toBeInTheDocument();
+    expect(screen.getByTestId("primary_setup.continue")).toBeVisible();
   });
 
   it("does not call cloud transcription ready without its selected Groq account", async () => {
@@ -1810,7 +1803,8 @@ describe("Home and Runtime Setup routes", () => {
     mockedGetReadiness.mockResolvedValue(readyReadiness);
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
-    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.save_connection")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
     await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
     expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2);
@@ -1875,6 +1869,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(1));
     expect(mockedPutRuntimeSettings.mock.calls[0][0].last_test_status).toBe("");
     await waitFor(() => expect(screen.queryByTestId("runtime_connection.api_key")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.save_connection")).toBeEnabled());
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
     expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).not.toBe("passed");
@@ -2190,6 +2185,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
     expect(first.store.getState().preferences.setupComplete).toBe(false);
 
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.save_connection")).toBeEnabled());
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
     expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).toBe("failed");

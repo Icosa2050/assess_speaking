@@ -35,7 +35,8 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
   return <>
     <p style={{ margin: 0 }}>{t(route.audio.local ? "tutor.consent_audio_local" : "tutor.consent_audio_groq", { provider: route.audio.provider })}</p>
     <p style={{ margin: 0 }}>{t(route.analysis.local ? "tutor.consent_text_local"
-      : route.analysis.provider === "openrouter" ? "tutor.consent_body" : "tutor.consent_body_direct", {
+      : route.analysis.provider === "openrouter" && openrouterDisclosureMode(route.analysis) === "free" ? "tutor.consent_body_free"
+        : route.analysis.provider === "openrouter" ? "tutor.consent_body" : "tutor.consent_body_direct", {
       provider, host: route.analysis.host, recipient,
     })}</p>
     {route.fallback && !route.fallback.local ? <p style={{ margin: 0 }}>{t("tutor.consent_fallback", {

@@ -10,13 +10,15 @@ import { cloudRequest, type CloudSettings } from "@/components/setup/CloudSettin
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
 type Attempt = { attempt_id: string; authorization_url: string };
-type RetryConnection = { id: string; step: "limit" | "configuration" };
+type RetryConnection = { id: string };
 
 /** Browser login creates a key locally; complete its new connection with the
  * configured Tutor model before offering practice. No learner text is sent here. */
-export function PrimaryTutorConnection({ locale, onConnected }: {
+export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, startSignal = 0 }: {
   locale: UiLocale;
   onConnected: (connectionId: string) => void;
+  onWorkingChange?: (working: boolean) => void;
+  startSignal?: number;
 }) {
   const translate = useMemo(() => createTranslator(locale), [locale]);
   const queryClient = useQueryClient();
@@ -27,32 +29,32 @@ export function PrimaryTutorConnection({ locale, onConnected }: {
   const operation = useRef(0);
   const mounted = useRef(false);
   const connectedCallback = useRef(onConnected);
+  const lastStartSignal = useRef(0);
   connectedCallback.current = onConnected;
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; operation.current += 1; };
+    return () => { mounted.current = false; operation.current += 1; onWorkingChange?.(false); };
   }, []);
+  useEffect(() => { onWorkingChange?.(busy || Boolean(attempt)); }, [busy, attempt, onWorkingChange]);
 
   const configureConnection = useCallback(async (connectionId: string, current: () => boolean) => {
-    let limit: { status: "ready" | "limit_required" | "limit_exhausted" | "reconnect" };
+    let route: { model: string; mode: "free" };
     try {
-      limit = await cloudRequest(`/openrouter/connections/${connectionId}/paid-readiness`);
+      route = await cloudRequest('/openrouter/free-tutor-route');
     } catch (error) {
-      if (current()) setRetryConnection({ id: connectionId, step: "limit" });
+      if (current()) setRetryConnection({ id: connectionId });
       throw error;
     }
     if (!current()) return;
-    if (limit.status !== "ready") {
-      setRetryConnection(limit.status === "reconnect" ? null : { id: connectionId, step: "limit" });
-      setMessage(translate(`primary_setup.${limit.status}`));
-      return;
+    if (route.model !== PRIMARY_TUTOR_ROUTE.model || route.mode !== 'free') {
+      throw new Error(translate('primary_setup.free_unavailable'));
     }
-    setRetryConnection({ id: connectionId, step: "configuration" });
+    setRetryConnection({ id: connectionId });
     const settings = await apiClient.getRuntimeSettings();
     if (!current()) return;
     const created = settings.connections.find((item) => item.connection_id === connectionId &&
       item.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice);
-    if (!created || (created.model && created.model !== PRIMARY_TUTOR_ROUTE.model) ||
+    if (!created || (created.model && created.model !== route.model) ||
         (created.model && settings.active_connection_id !== connectionId)) {
       setRetryConnection(null);
       throw new Error(translate("primary_setup.login_missing"));
@@ -60,7 +62,9 @@ export function PrimaryTutorConnection({ locale, onConnected }: {
     const cloud = await cloudRequest<{ settings: CloudSettings }>();
     if (!current()) return;
     await cloudRequest("", "PUT", { ...cloud.settings,
-      openrouter_modes: { ...cloud.settings.openrouter_modes, [created.connection_id]: PRIMARY_TUTOR_ROUTE.accessMode },
+      openrouter_modes: { ...cloud.settings.openrouter_modes, [created.connection_id]: 'free' },
+      paid_fallback_enabled: false,
+      fallback_connection_id: '',
     });
     if (!current()) return;
     if (!created.model) {
@@ -71,7 +75,7 @@ export function PrimaryTutorConnection({ locale, onConnected }: {
           connection_id: created.connection_id,
           provider_choice: PRIMARY_TUTOR_ROUTE.providerChoice,
           label: created.label,
-          model: PRIMARY_TUTOR_ROUTE.model,
+          model: route.model,
           base_url: PRIMARY_TUTOR_ROUTE.baseUrl,
           api_key: "",
           openrouter_http_referer: created.openrouter_http_referer,
@@ -145,6 +149,12 @@ export function PrimaryTutorConnection({ locale, onConnected }: {
     } finally { if (mounted.current && operation.current === generation) setBusy(false); }
   };
 
+  useEffect(() => {
+    if (startSignal <= lastStartSignal.current) return;
+    lastStartSignal.current = startSignal;
+    void start();
+  }, [startSignal]);
+
   const cancel = async () => {
     const generation = ++operation.current;
     setAttempt(null);
@@ -166,21 +176,13 @@ export function PrimaryTutorConnection({ locale, onConnected }: {
     try {
       await configureConnection(retryConnection.id, () => mounted.current && operation.current === generation);
     } catch (error) {
-      if (mounted.current && operation.current === generation) setMessage(error instanceof Error ? error.message : translate(retryConnection.step === "limit"
-        ? "primary_setup.limit_check_failed" : "primary_setup.retry_configuration_failed"));
+      if (mounted.current && operation.current === generation) setMessage(error instanceof Error ? error.message : translate("primary_setup.retry_configuration_failed"));
     } finally { if (mounted.current && operation.current === generation) setBusy(false); }
   };
 
   return <div style={{ display: "grid", gap: "0.75rem", justifyItems: "start" }}>
-    {retryConnection ? <>
-      {retryConnection.step === "limit" ? <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">
-        {translate("primary_setup.open_key_settings")}
-      </a> : null}
-      <Button size="large" variant="primary" disabled={busy} onClick={() => void retrySetup()}
-        data-testid="primary_setup.check_limit">{translate(retryConnection.step === "limit"
-          ? "primary_setup.check_limit" : "primary_setup.retry_configuration")}</Button>
-    </> : <Button size="large" variant="primary" disabled={busy || Boolean(attempt)} onClick={() => void start()}
-      data-testid="primary_setup.connect">{translate("primary_setup.connect")}</Button>}
+    {retryConnection ? <Button size="large" variant="secondary" disabled={busy} onClick={() => void retrySetup()}
+      data-testid="primary_setup.retry_configuration">{translate("primary_setup.retry_configuration")}</Button> : null}
     {attempt ? <>
       <p role="status">{translate("primary_setup.waiting")}</p>
       <a href={attempt.authorization_url} target="_blank" rel="noopener noreferrer">{translate("primary_setup.open_browser")}</a>

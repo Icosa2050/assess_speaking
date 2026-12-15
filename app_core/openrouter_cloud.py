@@ -11,6 +11,7 @@ import httpx
 from app_core.cloud_policy import CloudPolicyError, SpendingLedger, money
 
 BASE = 'https://openrouter.ai/api/v1'
+FREE_TUTOR_MODELS_PATH = Path(__file__).with_name('free_tutor_models.json')
 PRIVATE_PROVIDER_POLICY = {'zdr': True, 'data_collection': 'deny'}
 GUARDRAIL_URL = 'https://openrouter.ai/workspaces/default/guardrails'
 
@@ -20,6 +21,42 @@ class OpenRouterError(CloudPolicyError):
         super().__init__(detail)
         self.status = status
         self.retry_after = retry_after
+
+
+def free_tutor_model() -> str:
+    """Return the configured first-run model, failing closed on bad packaging/config."""
+    try:
+        configured = json.loads(FREE_TUTOR_MODELS_PATH.read_text(encoding='utf-8'))
+        model = configured['default']
+        allowed = configured['allowed']
+        if (not isinstance(model, str) or not model.endswith(':free') or model.startswith('openrouter/')
+                or not isinstance(allowed, list) or model not in allowed
+                or not all(isinstance(item, str) and item.endswith(':free') and not item.startswith('openrouter/') for item in allowed)):
+            raise ValueError('Invalid free Tutor model list')
+        return model
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise OpenRouterError('Free feedback is unavailable. Try again later or choose Other ways.') from exc
+
+
+def free_tutor_model_available() -> str:
+    """Check every published price before first-run setup; complete() checks again per call."""
+    model = free_tutor_model()
+    with httpx.Client(timeout=20, follow_redirects=False) as client:
+        catalog = request_json(client, 'GET', BASE + '/models', free_model=True, timeout=20)
+    entries = catalog.get('data')
+    if not isinstance(entries, list):
+        raise OpenRouterError('Could not verify free pricing. Try again later or choose Other ways.')
+    item = next((entry for entry in entries if isinstance(entry, dict) and entry.get('id') == model), None)
+    prices = item.get('pricing') if isinstance(item, dict) else None
+    if not isinstance(prices, dict) or not {'prompt', 'completion'} <= prices.keys():
+        raise OpenRouterError('This free feedback model is unavailable. Try again later or choose Other ways.')
+    try:
+        is_paid = any(money(value) != 0 for value in prices.values())
+    except CloudPolicyError as exc:
+        raise OpenRouterError('Could not verify free pricing. Try again later or choose Other ways.') from exc
+    if is_paid:
+        raise OpenRouterError('This feedback model is no longer free. Choose Other ways.')
+    return model
 
 
 def private_route_error(model: str, body: object) -> str | None:
@@ -46,10 +83,19 @@ def private_route_error(model: str, body: object) -> str | None:
     return f'{cause} for {model}. Choose another model in Vostavo, or check the OpenRouter guardrail: {GUARDRAIL_URL}'
 
 
-def request_json(client, method, url, *, private_model=None, **kwargs):
+def request_json(client, method, url, *, private_model=None, free_model=False, **kwargs):
     try:
         response = client.request(method, url, **kwargs)
         if response.status_code >= 400:
+            if free_model and response.status_code == 429:
+                retry_after = response.headers.get('retry-after')
+                detail = (f'Free feedback is busy. Try again in {retry_after} seconds or choose Other ways.'
+                          if retry_after and retry_after.isdecimal() else
+                          'Free feedback has reached its limit. Try again later or choose Other ways.')
+                raise OpenRouterError(detail, response.status_code, retry_after)
+            if free_model and response.status_code in {404, 503}:
+                raise OpenRouterError('No free feedback endpoint is available. Try again later or choose Other ways.',
+                                      response.status_code, response.headers.get('retry-after'))
             if response.status_code == 404 and private_model:
                 try:
                     detail = private_route_error(private_model, response.json())
@@ -88,7 +134,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
     if mode == 'free' and (not free_model or model.startswith('openrouter/')):
         raise OpenRouterError('Free-only access requires a pinned :free model; paid models and automatic routers are disabled.')
     with httpx.Client(timeout=min(timeout, 120), follow_redirects=False) as client:
-        catalog = request_json(client, 'GET', BASE + '/models', timeout=min(timeout, 20))
+        catalog = request_json(client, 'GET', BASE + '/models', free_model=mode == 'free', timeout=min(timeout, 20))
         item = next((item for item in catalog.get('data', []) if item.get('id') == model), None)
         if not item or not {'prompt', 'completion'} <= set(item.get('pricing') or {}):
             raise OpenRouterError('The selected model price could not be verified.')
@@ -124,6 +170,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             reservation = ledger.reserve(estimate, settings.monthly_budget_usd, connection.connection_id)
         try:
             result = request_json(client, 'POST', BASE + '/chat/completions', private_model=model if mode == 'paid' and not free_model else None,
+                                  free_model=mode == 'free',
                                   json=payload, headers={'Authorization': 'Bearer ' + api_key})
         except OpenRouterError as exc:
             if reservation and exc.status and 400 <= exc.status < 500 and exc.status != 408:
