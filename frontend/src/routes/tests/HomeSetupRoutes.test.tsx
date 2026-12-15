@@ -1818,6 +1818,31 @@ describe("Home and Runtime Setup routes", () => {
     expect(mockedPostRuntimeSettingsTestConnection.mock.calls.every(([request]) => request.discover_only)).toBe(true);
   });
 
+  it("does not reuse handoff readiness when saving an untested Tutor", async () => {
+    const settings = {
+      ui_locale: "en", whisper_model: "small", active_connection_id: "local-1", asr_provider: "local",
+      connections: [{
+        connection_id: "local-1", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama local", label: "Local tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent",
+        last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
+        openrouter_app_title: "", provider_metadata: {},
+      }],
+    } as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>;
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue(settings);
+    mockedPutRuntimeSettings.mockResolvedValue(settings);
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "local-1", feedbackMode: "chatgpt_handoff", setupComplete: true } } });
+    await openOtherWays();
+    fireEvent.click(await screen.findByTestId("runtime_connection.save_connection"));
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(store.getState().preferences.setupComplete).toBe(false);
+  });
+
   it("does not reuse a saved-key test after replacing that key and saving again", async () => {
     let connection = {
       connection_id: "cloud-1", provider_key: "openrouter", provider_choice: "openrouter",
