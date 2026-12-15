@@ -26,6 +26,7 @@ export type FrozenApiRoute =
   | "/v1/health"
   | "/v1/diagnostics"
   | "/v1/readiness"
+  | "/v1/readiness?feedback_mode=chatgpt_handoff"
   | "/v1/runtime"
   | "/v1/runtime/settings"
   | "/v1/runtime/preferences"
@@ -348,6 +349,7 @@ export interface PracticeContext {
 }
 
 export interface HistoryRow {
+  feedback_mode?: string;
   eligibility?: { version: number; state: "insufficient_speech" | "content_unverified" | "invalid_content" | "assessable"; reasons: string[]; metrics_reliable: boolean; task_complete: boolean | null };
   content_validity_pass?: boolean | null;
   practice?: PracticeContext | null;

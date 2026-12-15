@@ -79,6 +79,7 @@ export interface DesktopRuntimeBridge {
   localProviderAppAvailable?: (provider: "ollama" | "lmstudio") => Promise<boolean>;
   launchLocalProviderApp?: (provider: "ollama" | "lmstudio") => Promise<void>;
   openLocalProviderDownload?: (provider: "ollama" | "lmstudio") => Promise<void>;
+  openChatgpt?: () => Promise<void>;
   saveLearnerBackup?: (backupId: string) => Promise<{ status: "saved" | "cancelled" }>;
   draftSupportEmail?: (bundleId: string, recipient: string) => Promise<{ status: "drafted" }>;
   saveSupportBundle?: (bundleId: string) => Promise<{ status: "saved" | "cancelled" }>;
@@ -149,6 +150,7 @@ export const readDesktopRuntimeBridge = (): DesktopRuntimeBridge => {
     localProviderAppAvailable: typeof candidate?.localProviderAppAvailable === "function" ? candidate.localProviderAppAvailable : undefined,
     launchLocalProviderApp: typeof candidate?.launchLocalProviderApp === "function" ? candidate.launchLocalProviderApp : undefined,
     openLocalProviderDownload: typeof candidate?.openLocalProviderDownload === "function" ? candidate.openLocalProviderDownload : undefined,
+    openChatgpt: typeof candidate?.openChatgpt === "function" ? candidate.openChatgpt : undefined,
     saveLearnerBackup: typeof candidate?.saveLearnerBackup === "function" ? candidate.saveLearnerBackup : undefined,
     draftSupportEmail: typeof candidate?.draftSupportEmail === "function" ? candidate.draftSupportEmail : undefined,
     saveSupportBundle: typeof candidate?.saveSupportBundle === "function" ? candidate.saveSupportBundle : undefined,

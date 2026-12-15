@@ -80,6 +80,7 @@ type HistoryViewRecord = {
   coherenceIssueCategories: string[];
   durationPass: boolean | null;
   finalScore: number | null;
+  feedbackMode: string;
   grammarErrorCategories: string[];
   goal: string;
   languageCode: string;
@@ -182,7 +183,7 @@ const languageLabel = (value: string, translate: ReturnType<typeof createTransla
   return isMissingTranslation(key, translated) ? value.toUpperCase() : translated;
 };
 
-const normalizeHistoryRecord = (
+export const normalizeHistoryRecord = (
   row: HistoryRow,
   locale: string,
   translate: ReturnType<typeof createTranslator>,
@@ -200,6 +201,7 @@ const normalizeHistoryRecord = (
       : [],
     durationPass: safeBool(row.duration_pass),
     finalScore,
+    feedbackMode: String(row.feedback_mode || ""),
     grammarErrorCategories: Array.isArray(row.grammar_error_categories)
       ? row.grammar_error_categories.map(String).filter(Boolean)
       : [],
@@ -229,7 +231,9 @@ const normalizeHistoryRecord = (
 
   return {
     ...baseRecord,
-    statusLabel: statusShortLabel(baseRecord, translate),
+    statusLabel: baseRecord.feedbackMode === "chatgpt_handoff"
+      ? [translate("chatgpt.history"), baseRecord.requiresHumanReview ? translate("review.status_short_review") : ""].filter(Boolean).join(" · ")
+      : statusShortLabel(baseRecord, translate),
   };
 };
 

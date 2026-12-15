@@ -181,6 +181,18 @@ fn open_local_provider_download(provider: String) -> Result<(), String> {
     { let _ = url; Err("Download page is only available on macOS".into()) }
 }
 
+#[tauri::command]
+fn open_chatgpt() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("/usr/bin/open").arg("https://chatgpt.com/").status()
+            .map_err(|_| "ChatGPT could not be opened. Open https://chatgpt.com/ in your browser.".to_string())?;
+        if status.success() { Ok(()) } else { Err("ChatGPT could not be opened. Open https://chatgpt.com/ in your browser.".into()) }
+    }
+    #[cfg(not(target_os = "macos"))]
+    { Err("Open https://chatgpt.com/ in your browser.".into()) }
+}
+
 fn validate_draft_confirmation(label: &str, message: &str) -> Result<(), String> {
     if label != "main"
         || message.is_empty()
@@ -255,7 +267,7 @@ const DRAFT_BRIDGE_JS: &str = r#"({
 })"#;
 
 fn bridge(runtime: &desktop::Runtime) -> String {
-    format!("window.__VOSTAVO_DESKTOP__ = Object.freeze(Object.assign({{}}, {}, {{ confirmDraft: (message) => window.__TAURI_INTERNALS__.invoke(\"confirm_draft_action\", {{ message }}), setUnsavedTake: (message) => window.__TAURI_INTERNALS__.invoke(\"set_unsaved_take\", {{ message }}), respondToQuit: (id, accepted) => window.__TAURI_INTERNALS__.invoke(\"respond_to_quit\", {{ id, accepted }}), localProviderAppAvailable: (provider) => window.__TAURI_INTERNALS__.invoke(\"local_provider_app_available\", {{ provider }}), launchLocalProviderApp: (provider) => window.__TAURI_INTERNALS__.invoke(\"launch_local_provider_app\", {{ provider }}), openLocalProviderDownload: (provider) => window.__TAURI_INTERNALS__.invoke(\"open_local_provider_download\", {{ provider }}), saveLearnerBackup: (backupId) => window.__TAURI_INTERNALS__.invoke(\"save_learner_backup\", {{ backupId }}), draftSupportEmail: (bundleId, recipient) => window.__TAURI_INTERNALS__.invoke(\"draft_support_email\", {{ bundleId, recipient }}), saveSupportBundle: (bundleId) => window.__TAURI_INTERNALS__.invoke(\"save_support_bundle\", {{ bundleId }}), microphoneInputVolume: (deviceLabel) => window.__TAURI_INTERNALS__.invoke(\"microphone_input_volume\", {{ deviceLabel }}), setMicrophoneInputVolume: (deviceLabel, volume) => window.__TAURI_INTERNALS__.invoke(\"set_microphone_input_volume\", {{ deviceLabel, volume }}), openSoundInputSettings: () => window.__TAURI_INTERNALS__.invoke(\"open_sound_input_settings\"), draftStore: Object.freeze({}) }}));", serde_json::json!({
+    format!("window.__VOSTAVO_DESKTOP__ = Object.freeze(Object.assign({{}}, {}, {{ confirmDraft: (message) => window.__TAURI_INTERNALS__.invoke(\"confirm_draft_action\", {{ message }}), setUnsavedTake: (message) => window.__TAURI_INTERNALS__.invoke(\"set_unsaved_take\", {{ message }}), respondToQuit: (id, accepted) => window.__TAURI_INTERNALS__.invoke(\"respond_to_quit\", {{ id, accepted }}), localProviderAppAvailable: (provider) => window.__TAURI_INTERNALS__.invoke(\"local_provider_app_available\", {{ provider }}), launchLocalProviderApp: (provider) => window.__TAURI_INTERNALS__.invoke(\"launch_local_provider_app\", {{ provider }}), openLocalProviderDownload: (provider) => window.__TAURI_INTERNALS__.invoke(\"open_local_provider_download\", {{ provider }}), openChatgpt: () => window.__TAURI_INTERNALS__.invoke(\"open_chatgpt\"), saveLearnerBackup: (backupId) => window.__TAURI_INTERNALS__.invoke(\"save_learner_backup\", {{ backupId }}), draftSupportEmail: (bundleId, recipient) => window.__TAURI_INTERNALS__.invoke(\"draft_support_email\", {{ bundleId, recipient }}), saveSupportBundle: (bundleId) => window.__TAURI_INTERNALS__.invoke(\"save_support_bundle\", {{ bundleId }}), microphoneInputVolume: (deviceLabel) => window.__TAURI_INTERNALS__.invoke(\"microphone_input_volume\", {{ deviceLabel }}), setMicrophoneInputVolume: (deviceLabel, volume) => window.__TAURI_INTERNALS__.invoke(\"set_microphone_input_volume\", {{ deviceLabel, volume }}), openSoundInputSettings: () => window.__TAURI_INTERNALS__.invoke(\"open_sound_input_settings\"), draftStore: Object.freeze({}) }}));", serde_json::json!({
         "apiBaseUrl": runtime.api_base_url, "sessionToken": runtime.session_token,
         "mediaToken": runtime.media_token,
         "deploymentMode": "local", "launchMode": runtime.launch_mode,
@@ -299,7 +311,7 @@ fn main() {
         }
     }));
     let app = builder
-        .invoke_handler(tauri::generate_handler![confirm_draft_action, set_unsaved_take, respond_to_quit, local_provider_app_available, launch_local_provider_app, open_local_provider_download, support::save_support_bundle, support::save_learner_backup, support::draft_support_email, input_volume::microphone_input_volume, input_volume::set_microphone_input_volume, input_volume::open_sound_input_settings,
+        .invoke_handler(tauri::generate_handler![confirm_draft_action, set_unsaved_take, respond_to_quit, local_provider_app_available, launch_local_provider_app, open_local_provider_download, open_chatgpt, support::save_support_bundle, support::save_learner_backup, support::draft_support_email, input_volume::microphone_input_volume, input_volume::set_microphone_input_volume, input_volume::open_sound_input_settings,
             draft_store::draft_list, draft_store::draft_recovery_ids, draft_store::draft_save_setup, draft_store::draft_replace_setup, draft_store::draft_detach_retry, draft_store::draft_import_legacy_brief, draft_store::draft_begin_take,
             draft_store::draft_write_take_chunk, draft_store::draft_abort_take, draft_store::draft_abort_take_for_draft, draft_store::draft_finish_take, draft_store::draft_load_take_chunk,
             draft_store::draft_mark_submission, draft_store::draft_discard, draft_store::draft_expire])

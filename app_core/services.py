@@ -1300,6 +1300,7 @@ def history_rows(log_dir: str | Path | None = None) -> list[dict[str, Any]]:
                 "eligibility": assessment_eligibility,
                 "content_validity_pass": checks.get("content_validity_pass"),
                 "practice": meta.get("practice") if isinstance(meta.get("practice"), dict) else None,
+                "feedback_mode": "chatgpt_handoff" if meta.get("provider") == "chatgpt_handoff" else "",
                 "duration_sec": duration,
                 "word_count": words,
                 "elapsed_wpm": words * 60 / duration if words is not None and duration and duration > 0 else None,

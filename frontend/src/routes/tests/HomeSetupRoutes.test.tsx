@@ -82,6 +82,23 @@ const optionalTutorReadiness = () => {
 };
 
 describe("Home and Runtime Setup routes", () => {
+  it("keeps OpenRouter primary and chooses the keyless handoff under Other ways", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    expect(await screen.findByText(/Vostavo is for ages 16 and up\./)).toBeVisible();
+    expect(screen.getByText("Under 18? Ask a parent or guardian to review and approve this step.", { exact: false })).toBeVisible();
+    await openOtherWays();
+    expect(screen.getByText("Use my ChatGPT (copy & paste, no key)")).toBeVisible();
+    expect(screen.getByText("Ages 16–17: ChatGPT requires a parent or guardian’s permission.")).toBeVisible();
+    fireEvent.click(screen.getByTestId("chatgpt-handoff-choose"));
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("chatgpt_handoff");
+    expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
+    await screen.findByTestId("setup.layout");
+    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "chatgpt_handoff"));
+    fireEvent.click(screen.getByRole("link", { name: "Practice" }));
+    expect(await screen.findByTestId("home.start_new")).toBeVisible();
+  });
   it("confirms a native quit in the accessible webview dialog", async () => {
     const respondToQuit = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("__VOSTAVO_DESKTOP__", { respondToQuit });
@@ -1152,7 +1169,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("keeps a successful test on a new connection after saving and activating it", async () => {
+  it("switches from handoff to a newly saved local Tutor connection", async () => {
     mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "not_configured"));
     mockedGetRuntime.mockResolvedValue({
       configured: false, provider: "", model: "", base_url: "",
@@ -1189,13 +1206,17 @@ describe("Home and Runtime Setup routes", () => {
         }],
       };
     });
-    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
 
     fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "local-model" } });
     fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
     await screen.findByText(/Connection to .* succeeded/);
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
     expect(screen.getByText("Start speaking opens the recording step. Finish the device checks before you record; the microphone check is required there.")).toBeVisible();
   });
 
@@ -1570,6 +1591,41 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByText("OpenRouter access: New OpenRouter account")).toBeVisible();
   });
 
+  it("leaves handoff mode when a ChatGPT account connection completes", async () => {
+    let connected = false;
+    let pendingServed = false;
+    mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "",
+      requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockImplementation(async () => ({
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: connected ? "chatgpt-account" : "",
+      asr_provider: "local", connections: connected ? [{
+        connection_id: "chatgpt-account", provider_key: "chatgpt", provider_choice: "chatgpt",
+        provider_label: "ChatGPT", label: "Connected account", model: "gpt-test", base_url: "https://chatgpt.com",
+        is_default: true, is_local: false, requires_api_key: true, has_api_key: true,
+        secret_state: "present", last_test_status: "", last_tested_at: "",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: { persistent: true },
+      }] : [],
+    }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const path = String(url);
+      if (path.endsWith("/pending") && !pendingServed) {
+        pendingServed = true;
+        return new Response(JSON.stringify({ attempt_id: "account-attempt" }));
+      }
+      if (path.endsWith("/attempts/account-attempt")) {
+        connected = true;
+        return new Response(JSON.stringify({ status: "connected", connection_id: "chatgpt-account", persistent: true }));
+      }
+      return new Response("{}");
+    }));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+    await openOtherWays();
+    fireEvent.change(await screen.findByTestId("runtime_connection.provider"), { target: { value: "chatgpt" } });
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"), { timeout: 3_000 });
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
+  });
+
   it("preserves saved-secret clear confirmation and save flow for existing connections", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: true,
@@ -1760,6 +1816,31 @@ describe("Home and Runtime Setup routes", () => {
     expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2);
     expect(mockedPutRuntimeSettings.mock.calls[1][0]).not.toHaveProperty("last_test_status");
     expect(mockedPostRuntimeSettingsTestConnection.mock.calls.every(([request]) => request.discover_only)).toBe(true);
+  });
+
+  it("does not reuse handoff readiness when saving an untested Tutor", async () => {
+    const settings = {
+      ui_locale: "en", whisper_model: "small", active_connection_id: "local-1", asr_provider: "local",
+      connections: [{
+        connection_id: "local-1", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama local", label: "Local tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent",
+        last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
+        openrouter_app_title: "", provider_metadata: {},
+      }],
+    } as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>;
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue(settings);
+    mockedPutRuntimeSettings.mockResolvedValue(settings);
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "local-1", feedbackMode: "chatgpt_handoff", setupComplete: true } } });
+    await openOtherWays();
+    fireEvent.click(await screen.findByTestId("runtime_connection.save_connection"));
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(store.getState().preferences.setupComplete).toBe(false);
   });
 
   it("does not reuse a saved-key test after replacing that key and saving again", async () => {

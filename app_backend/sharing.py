@@ -32,6 +32,14 @@ def destination(provider, model, connection_id='', base_url='', mode=''):
 
 
 def assessment_route(state, settings, selection):
+    if selection.get('provider') == 'chatgpt_handoff':
+        # Manual handoff only transcribes on this Mac. No account, model, or
+        # configured cloud fallback is part of this route.
+        audio = {'provider': 'local', 'model': DEFAULT_WHISPER_MODEL, 'connection_id': '', 'host': '', 'local': True, 'mode': ''}
+        analysis = {'provider': 'chatgpt_handoff', 'model': '', 'connection_id': '', 'host': '', 'local': True, 'mode': ''}
+        canonical = {'version': 1, 'audio': audio, 'analysis': analysis, 'fallback': None, 'endpoints': {}}
+        return {**canonical, 'available': True,
+                'fingerprint': hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()}
     selected = active_connection(state.prefs)
     raw_provider = selection.get('provider') or (selected.provider_kind if selected else state.prefs.provider)
     provider = provider_kind_from_choice(raw_provider)

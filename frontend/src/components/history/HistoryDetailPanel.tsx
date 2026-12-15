@@ -211,6 +211,8 @@ export const HistoryDetailPanel = ({
         })}
       </p>
       <HistoryDetailDigest locale={locale} summary={summary} translate={translate} />
+      {(payload?.meta as JsonRecord | undefined)?.provider === "chatgpt_handoff" &&
+        <p data-testid="history-chatgpt-handoff">{translate("chatgpt.history")}</p>}
       {summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null && (
         <p role="status" data-testid="history-coaching-unavailable" style={{ margin: 0, color: "var(--color-warning)", fontWeight: 700 }}>
           {translate("review.coaching_unavailable_completed")}

@@ -393,6 +393,7 @@ class AssessmentStatusResponse(BaseModel):
 
 
 class HistoryRow(BaseModel):
+    feedback_mode: str = ""
     eligibility: dict[str, Any] | None = None
     content_validity_pass: Any = None
     timestamp: str = ""

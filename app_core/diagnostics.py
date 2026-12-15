@@ -311,12 +311,12 @@ def _ai_tutor_readiness(state) -> ReadinessCheck:
     return check
 
 
-def _speech_recognition_readiness(state, paths: AppDataPaths) -> ReadinessCheck:
+def _speech_recognition_readiness(state, paths: AppDataPaths, *, force_local: bool = False) -> ReadinessCheck:
     settings = read_settings(paths.root)
     selected = active_connection(state.prefs)
     local_tutor_asr = selected is not None and selected.default_model in CLOUD_TUTOR_MODELS
     check = ReadinessCheck(key="speech_recognition", state="available", blocking=True, reason="available")
-    if settings.asr_provider == "groq" and not local_tutor_asr:
+    if settings.asr_provider == "groq" and not local_tutor_asr and not force_local:
         check.detail_args = {"provider": "groq", "model": settings.asr_model}
         connection = next((item for item in state.prefs.connections
                            if item.connection_id == settings.asr_connection_id and item.provider_kind == "groq"), None)
@@ -332,7 +332,7 @@ def _speech_recognition_readiness(state, paths: AppDataPaths) -> ReadinessCheck:
     return check
 
 
-def collect_readiness(state, paths: AppDataPaths) -> ReadinessResponse:
+def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = False) -> ReadinessResponse:
     """Check saved practice prerequisites without maintenance scans or cloud calls.
 
     Local service probes use a bounded four-second timeout.
@@ -341,8 +341,9 @@ def collect_readiness(state, paths: AppDataPaths) -> ReadinessResponse:
     media = _media_diagnostic()
     storage = _app_data_writable_diagnostic(paths)
     checks = [
-        _ai_tutor_readiness(state),
-        _speech_recognition_readiness(state, paths),
+        (ReadinessCheck(key="ai_tutor", state="available", blocking=True, reason="available",
+                        detail_args={"provider": "chatgpt_handoff"}) if chatgpt_handoff else _ai_tutor_readiness(state)),
+        _speech_recognition_readiness(state, paths, force_local=chatgpt_handoff),
         ReadinessCheck(
             key="media_decoder", blocking=True,
             state="available" if media.status == "ok" else "unavailable",

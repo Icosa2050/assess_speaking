@@ -54,6 +54,7 @@ export const HomeRoute = () => {
   const microphoneStatus = useAppStore(state => state.microphoneStatus);
   const microphoneSetupPassed = useAppStore(state => state.microphoneSetupPassed);
   const review = useAppStore((state) => state.review);
+  const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
   const beginNewSession = useAppStore((state) => state.beginNewSession);
   const draftRecovery = useDraftRecovery();
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
@@ -85,7 +86,7 @@ export const HomeRoute = () => {
   // A saved connection that has not passed its readiness check keeps Home in setup mode,
   // unless a stored review can be resumed: Review opens without a working tutor.
   const aiTutorCheck = readinessQuery.data?.checks.find((check) => check.key === "ai_tutor");
-  const runtimeConfigured = Boolean(runtimeQuery.data?.configured) &&
+  const runtimeConfigured = (feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured)) &&
     (!aiTutorCheck || aiTutorCheck.blocking === false || aiTutorCheck.state === "available" || hasReviewState(review));
   const diagnosticsItems = diagnosticsQuery.data?.items ?? [];
   const actionableDiagnostics = diagnosticsItems.filter((item) =>

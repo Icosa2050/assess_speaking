@@ -24,6 +24,7 @@ const warningMessage = (value: string, translate: Translate): string => {
   if (!normalized) {
     return "";
   }
+  if (normalized === "llm_skipped_manual_handoff") return "";
 
   const mapping: Record<string, string> = {
     transcript_uncertain: "review.transcript_uncertain",

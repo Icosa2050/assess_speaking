@@ -36,6 +36,30 @@ def test_endpoint_locality_comes_from_actual_host(endpoint, local):
     assert len(route['fingerprint'])==64
 
 
+def test_chatgpt_handoff_route_is_local_without_an_account_or_model(tmp_path):
+    settings = CloudSettings(asr_provider='groq', asr_connection_id='speech',
+                             paid_fallback_enabled=True, fallback_connection_id='fallback',
+                             openrouter_modes={'fallback': 'paid'})
+    route = assessment_route(state(), settings, {'provider': 'chatgpt_handoff', 'llm_model': '', 'whisper': 'large-v3-turbo'})
+    assert route['available'] and route['audio']['local'] and route['analysis']['local']
+    assert route['fallback'] is None and route['analysis']['model'] == ''
+    assert 'chatgpt.com' not in json.dumps(route)
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / 'cache', port=8766)
+    write_settings(config.app_data.root, settings)
+    app = create_app(config)
+    client = TestClient(app)
+    accepted = client.post('/v1/assessment-route', json={'provider': 'chatgpt_handoff', 'llm_model': '', 'whisper': 'large-v3-turbo'}).json()
+    with patch.object(app.state.job_manager, 'submit', return_value=AssessmentCreateResponse(
+        assessment_id='fixture', status=JobStatus.QUEUED)) as submit:
+        response = client.post('/v1/assessments', json={**assessment_body(), 'provider': 'chatgpt_handoff',
+            'llm_model': '', 'sharing_fingerprint': accepted['fingerprint']})
+    assert response.status_code == 200, response.text
+    request = submit.call_args.args[0]
+    assert request.provider == 'chatgpt_handoff' and request.llm_model == '' and request.llm_api_key == ''
+    assert submit.call_args.kwargs == {}
+
+
 def test_fingerprint_tracks_routes_but_not_authentication_or_model_catalog_refresh():
     primary=connection('chatgpt',base_url='',secret_ref='secret-private',provider_metadata={'models':[{'slug':'fixture-model'}]})
     speech=connection('groq',connection_id='speech',base_url='',secret_ref='speech-private')

@@ -162,6 +162,67 @@ describe("Review route", () => {
     });
   });
 
+  it("builds the handoff request from retained take metadata after the live draft changes", async () => {
+    const payload = {
+      ...reviewPayload,
+      meta: { ...reviewPayload.meta, practice: { goal: "B1", prompt_text: "Describe your old trip.", target_duration_sec: 90 } },
+      report: { ...reviewPayload.report, input: { provider: "chatgpt_handoff", asr_provider: "faster_whisper",
+        expected_language: "it", theme: "Old trip", target_duration_sec: 90 }, warnings: ["llm_skipped_manual_handoff"] },
+    };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      draft: { ...validDraftState.draft, cefrLevel: "C1", promptText: "Describe your new job.", durationSec: 120 },
+      review: { reportId: "retained-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
+    } });
+    const preview = await screen.findByTestId("chatgpt-request-preview");
+    expect((preview as HTMLTextAreaElement).value).toContain("Italian learner transcript at target CEFR B1");
+    expect((preview as HTMLTextAreaElement).value).toContain("Practice task (90 seconds): Describe your old trip.");
+    expect((preview as HTMLTextAreaElement).value).not.toContain("Describe your new job.");
+    expect(screen.getByText(/The recording stays on this Mac/)).toBeVisible();
+  });
+
+  it("uses cautious privacy copy for an unknown ASR provider", async () => {
+    const payload = { ...reviewPayload,
+      meta: { ...reviewPayload.meta, asr_provider: "faster_whisper" },
+      report: { ...reviewPayload.report,
+        input: { provider: "chatgpt_handoff", asr_provider: "future_cloud", expected_language: "en" },
+        warnings: ["llm_skipped_manual_handoff"],
+      },
+    };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "unknown-asr", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
+    } });
+    expect(await screen.findByText(/This action sends no recording to ChatGPT/)).toBeVisible();
+    expect(screen.queryByText(/The recording stays on this Mac/)).not.toBeInTheDocument();
+  });
+
+  it("shows that handoff skipped a connected Tutor and switches the next take back", async () => {
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "small", active_connection_id: "conn-primary", asr_provider: "local",
+      connections: [{
+        connection_id: "conn-primary", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama local", label: "My Tutor", model: "test", base_url: "http://localhost:11434",
+        is_default: true, is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent",
+        last_test_status: "passed", last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }],
+    });
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { provider: "chatgpt_handoff", asr_provider: "faster_whisper", expected_language: "en" },
+      warnings: ["llm_skipped_manual_handoff"],
+    } };
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      preferences: { ...validDraftState.preferences, feedbackMode: "chatgpt_handoff" },
+      review: { reportId: "handoff-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
+    } });
+    const option = await screen.findByTestId("review-handoff-tutor-option");
+    expect(within(option).getByText("This take was prepared for ChatGPT copy and paste. Vostavo did not use your connected Tutor (Ollama local).")).toBeVisible();
+    fireEvent.click(within(option).getByTestId("review-use-tutor-instead"));
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(within(option).getByText("Your next take will use your connected Tutor (Ollama local).")).toBeVisible();
+  });
+
   it.each(["en", "de", "it", "fr", "es"] as const)("shows compact bilingual feedback in %s", async (locale) => {
     const payload = { ...reviewPayload, report: { ...reviewPayload.report, warnings: [],
       coaching: { summary: "Your answer has a clear topic.",

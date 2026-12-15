@@ -324,14 +324,46 @@ describe("Settings route", () => {
     ]});
     mockedGetRuntimeSettings.mockResolvedValueOnce(runtimeSettings()).mockResolvedValue(updated);
     mockedPostRuntimeSettingsSetDefault.mockResolvedValue(updated);
-    const { store } = renderWithProviders(<AppFrame />, {initialEntries: ["/settings"], locale: "en"});
+    const { store } = renderWithProviders(<AppFrame />, {initialEntries: ["/settings"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff" } }});
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     await screen.findAllByText("Alpha runtime");
     fireEvent.change(screen.getByTestId("settings.connection_id"), {target: {value: "conn-alpha"}});
     expect(screen.getByTestId("settings.connection_row_set_default")).toHaveAccessibleName("Make default: Alpha runtime");
     fireEvent.click(screen.getByTestId("settings.connection_row_set_default"));
     await waitFor(() => expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("conn-alpha"));
     await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("conn-alpha"));
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
     expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-alpha");
+  });
+
+  it("shows and switches the feedback mode without changing the saved Tutor", async () => {
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+    const mode = await screen.findByTestId("settings-feedback-mode");
+    expect(within(mode).getByText("Current: ChatGPT copy and paste")).toBeVisible();
+    const useTutor = within(mode).getByTestId("settings-use-tutor");
+    await waitFor(() => expect(useTutor).toBeEnabled());
+    fireEvent.click(useTutor);
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(within(mode).getByText("Current: Connected Tutor (OpenRouter)")).toBeVisible();
+    expect(store.getState().preferences.activeConnectionId).toBe("conn-bravo");
+    fireEvent.click(within(mode).getByTestId("settings-use-handoff"));
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("chatgpt_handoff");
+  });
+
+  it("shows how to set up a Tutor when only handoff is available", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ active_connection_id: "", connections: [] }));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+    const mode = await screen.findByTestId("settings-feedback-mode");
+    expect(within(mode).getByTestId("settings-use-tutor")).toBeDisabled();
+    expect(within(mode).getByText("No Tutor connection is active. Set one up to use it for feedback.")).toBeVisible();
+    expect(store.getState().preferences.setupComplete).toBe(true);
+    expect(within(mode).getByRole("button", { name: "Set up a Tutor" })).toBeVisible();
   });
 
   it("surfaces active selection failures without changing the stored active connection", async () => {
