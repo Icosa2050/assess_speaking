@@ -140,13 +140,26 @@ def test_audio_duration_is_checked_before_expensive_inference(tmp_path):
         wav.setnchannels(1)
         wav.setsampwidth(2)
         wav.setframerate(16000)
-        wav.writeframes(b'\0' * 16000 * 2 * 2)
+        wav.writeframes(b'\x40\x00' * 16000 * 2)
     validate_audio_duration(clip)
     with patch('app_backend.uploads.MAX_AUDIO_SECONDS', 1):
         with pytest.raises(ValueError, match='at most'):
             validate_audio_duration(clip)
     clip.write_bytes(b'not audio')
     with pytest.raises(ValueError, match='could not be decoded'):
+        validate_audio_duration(clip)
+
+
+def test_silent_audio_is_rejected_before_asr(tmp_path):
+    import wave
+    from app_backend.uploads import validate_audio_duration
+    clip = tmp_path / 'silent.wav'
+    with wave.open(str(clip), 'wb') as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(b'\0' * 16000 * 2 * 2)
+    with pytest.raises(ValueError, match="didn't hear anything"):
         validate_audio_duration(clip)
 
 

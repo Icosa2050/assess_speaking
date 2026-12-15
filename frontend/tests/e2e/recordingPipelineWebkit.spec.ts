@@ -4,6 +4,105 @@ import { expect, test } from "../fixtures";
 
 test.use({ browserName: "webkit", launchOptions: {} });
 
+test("WebKit warns on silence, then bounds a long synthetic take", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.clock.install();
+  await page.addInitScript(() => {
+    localStorage.setItem("vostavo.microphone-check.v1", JSON.stringify({
+      version: 1, deviceId: "", voiceProcessing: true, passedAt: Date.now(),
+    }));
+    let captureNumber = 0;
+    const createAnalyser = AudioContext.prototype.createAnalyser;
+    AudioContext.prototype.createAnalyser = function () {
+      const analyser = createAnalyser.call(this);
+      analyser.getFloatTimeDomainData = samples => samples.fill(captureNumber === 1 ? 0 : 0.02);
+      return analyser;
+    };
+    const rate = 8_000;
+    const count = rate * 12;
+    const wave = (silent: boolean) => {
+      const bytes = new ArrayBuffer(44 + count * 2);
+      const view = new DataView(bytes);
+      const label = (offset: number, value: string) => {
+        for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+      };
+      label(0, "RIFF"); view.setUint32(4, 0xffffffff, true);
+      label(8, "WAVEfmt "); view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+      view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+      view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+      label(36, "data"); view.setUint32(40, 0xffffffff, true);
+      if (!silent) for (let i = 0; i < count; i++) {
+        view.setInt16(44 + i * 2, Math.round(5000 * Math.sin(2 * Math.PI * 440 * i / rate)), true);
+      }
+      return new Uint8Array(bytes);
+    };
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {
+      static isTypeSupported() { return false; }
+      state = "inactive"; mimeType = "audio/wav";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      startedAt = 0;
+      emittedSamples = 0;
+      interval = 0;
+      bytes = wave(captureNumber === 1);
+      emit() {
+        const end = Math.min(count, Math.floor((performance.now() - this.startedAt) * rate / 1_000));
+        if (end <= this.emittedSamples) return;
+        const from = this.emittedSamples === 0 ? 0 : 44 + this.emittedSamples * 2;
+        this.ondataavailable?.({ data: new Blob([this.bytes.slice(from, 44 + end * 2)]) });
+        this.emittedSamples = end;
+      }
+      start() { this.state = "recording"; this.startedAt = performance.now(); this.interval = window.setInterval(() => this.emit(), 500); }
+      requestData() { this.emit(); }
+      stop() { this.state = "inactive"; window.clearInterval(this.interval); this.emit(); this.onstop?.(); }
+    } });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      getUserMedia: async () => {
+        captureNumber += 1;
+        (window as Window & { safetyCaptureCount?: number }).safetyCaptureCount = captureNumber;
+        const context = new AudioContext();
+        const oscillator = context.createOscillator();
+        oscillator.frequency.value = 440;
+        const gain = context.createGain();
+        gain.gain.value = captureNumber === 1 ? 0 : 0.1;
+        const output = context.createMediaStreamDestination();
+        oscillator.connect(gain); gain.connect(output);
+        oscillator.start();
+        await context.resume();
+        const track = output.stream.getAudioTracks()[0];
+        const stop = track.stop.bind(track);
+        track.stop = () => { stop(); oscillator.stop(); void context.close(); };
+        return output.stream;
+      },
+      enumerateDevices: async () => [], addEventListener: () => undefined, removeEventListener: () => undefined,
+    } });
+  });
+  await injectDraftBridge(page);
+  await backend(page, { uploads: 0, assessments: 0 });
+  await page.goto("/session-setup");
+  await page.getByTestId("setup.speaker_id").fill("WebKit safety limits");
+  await page.getByTestId("setup.learning_language").selectOption("it");
+  await page.getByTestId("setup.recommended_start").click();
+  await page.getByTestId("setup.continue").click();
+  await page.getByTestId("speak.record_start").click();
+  await expect(page.getByTestId("speak.recording_status")).toContainText("Speak now", { timeout: 12_000 });
+  expect(await page.evaluate(() => (window as Window & { safetyCaptureCount?: number }).safetyCaptureCount)).toBe(1);
+  await page.clock.runFor(32_000);
+  await expect(page.getByTestId("speak.silence_warning")).toContainText("Still there?");
+  await page.clock.runFor(5_500);
+  await expect(page.getByTestId("speak.recording_status")).toContainText("We didn't hear anything");
+  await expect(page.locator("audio[src]")).toHaveCount(0);
+  await page.getByTestId("speak.try_again").click();
+  await expect(page.getByTestId("speak.recording_timer")).toHaveAttribute("data-recording", "true", { timeout: 12_000 });
+  expect(await page.evaluate(() => (window as Window & { safetyCaptureCount?: number }).safetyCaptureCount)).toBe(2);
+  await page.clock.runFor(1_000);
+  const secondNow = await page.evaluate(() => Date.now());
+  await page.clock.setFixedTime(new Date(secondNow + 300_500));
+  await expect(page.getByTestId("speak.recording_status")).toContainText("5-minute limit", { timeout: 12_000 });
+  await expect(page.locator("audio[src]")).toBeVisible();
+});
+
 test("WebKit captures a five-second sample and waits for teardown before Play", async ({ page }) => {
   await stubReadyReadiness(page);
   await page.addInitScript(() => {

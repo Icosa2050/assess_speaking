@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import tempfile
 import threading
 import time
@@ -11,7 +12,7 @@ from unittest import mock
 
 from app_backend.config import build_backend_runtime_config
 from app_backend.contracts import AssessmentCreateRequest, AssessmentCreateResponse, ErrorCode, JobStatus
-from app_backend.jobs import AssessmentBusyError, JobManager, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json, _update_job_file, _write_json, prunable_job_metadata_files
+from app_backend.jobs import AssessmentBusyError, JobManager, LOCAL_ASR_TIMEOUT_SEC, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json, _update_job_file, _write_json, prunable_job_metadata_files
 from app_core.cloud_policy import locked_file
 from assessment_runtime.runner import AssessmentRunResult
 from test_schemas import _report_data
@@ -811,11 +812,14 @@ class BackendJobsTests(unittest.TestCase):
                     saved_payload=saved_payload,
                 )
 
-            with mock.patch("app_backend.jobs.validate_audio_duration"), mock.patch.dict("app_backend.jobs.os.environ", {}, clear=True), mock.patch(
+            with mock.patch("app_backend.jobs.validate_audio_duration"), mock.patch.dict("app_backend.jobs.os.environ", {}, clear=True), mock.patch("app_backend.jobs.signal.setitimer") as asr_timer, mock.patch(
                 "app_backend.jobs.execute_assessment_run",
                 side_effect=fake_execute,
             ):
                 _job_worker(str(job_file), request_payload, str(audio_path))
+
+                self.assertIn(mock.call(signal.ITIMER_REAL, LOCAL_ASR_TIMEOUT_SEC), asr_timer.call_args_list)
+                self.assertEqual(asr_timer.call_args, mock.call(signal.ITIMER_REAL, 0))
 
                 self.assertEqual(os.environ["LLM_API_KEY"], "sk-worker")
                 self.assertEqual(os.environ["OPENROUTER_API_KEY"], "sk-worker")
@@ -934,6 +938,25 @@ class BackendJobsTests(unittest.TestCase):
         self.assertIn("exited unexpectedly with code 9", status.error.detail)
         process.join.assert_called_once_with(timeout=0.1)
         self.assertNotIn(assessment_id, manager._processes)
+
+    @unittest.skipUnless(hasattr(signal, "SIGALRM"), "POSIX alarm required")
+    def test_get_status_explains_local_asr_worker_timeout(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8772)
+            manager = JobManager(config)
+            assessment_id = "asmt_asr_timeout"
+            job_file = config.jobs_dir / f"{assessment_id}.json"
+            job_file.write_text(json.dumps({"assessment_id": assessment_id, "status": "running", "phase": "transcribing"}), encoding="utf-8")
+            process = mock.Mock()
+            process.is_alive.return_value = False
+            process.exitcode = -signal.SIGALRM
+            manager._processes[assessment_id] = process
+
+            status = manager.get_status(assessment_id)
+
+        self.assertEqual(status.status, JobStatus.FAILED)
+        self.assertIn("Speech recognition took too long", status.error.detail)
+        self.assertIn("recording is saved", status.error.detail)
 
     def test_cancel_marks_queued_job_cancelled_without_worker_process(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:

@@ -1,8 +1,10 @@
 """Streaming audio decoding through the packaged PyAV libraries."""
 from __future__ import annotations
 
+from array import array
 from pathlib import Path
 import shutil
+import sys
 import time
 import wave
 
@@ -89,9 +91,20 @@ def write_chunks(path: Path, directory: Path, seconds: float) -> list[Path]:
 
 
 def validate_duration(path: Path, max_seconds: float) -> None:
-    size = sum(len(block) for block in pcm_blocks(path, max_seconds=max_seconds + 1))
+    size = 0
+    audible_samples = 0
+    for block in pcm_blocks(path, max_seconds=max_seconds + 1):
+        size += len(block)
+        if audible_samples < RATE // 10:
+            samples = array("h")
+            samples.frombytes(block)
+            if sys.byteorder != "little":
+                samples.byteswap()
+            audible_samples += sum(abs(sample) > 16 for sample in samples)
     if size > max_seconds * RATE * 2:
-        raise MediaDecodeError("Recordings can be at most 20 minutes. Split this recording into oral practice parts and retry.")
+        raise MediaDecodeError("Recordings can be at most 5 minutes. Choose a shorter take and retry.")
+    if audible_samples < RATE // 10:
+        raise MediaDecodeError("We didn't hear anything. Try again or test your microphone.")
 
 
 def write_flac_range(source: Path, destination: Path, start: float, end: float, *, reserve_bytes: int = 0) -> None:

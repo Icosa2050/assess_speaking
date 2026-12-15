@@ -41,6 +41,7 @@ TERMINAL_JOB_STATUSES_NORMALIZED = {status.lower() for status in TERMINAL_JOB_ST
 QUIET_WARNING_MARGIN_SEC = 30
 CLOUD_ASR_RESPONSE_TIMEOUT_SEC = 660
 CLOUD_LLM_RESPONSE_TIMEOUT_SEC = 360
+LOCAL_ASR_TIMEOUT_SEC = 15 * 60
 
 logger = logging.getLogger(__name__)
 
@@ -253,6 +254,9 @@ def _update_job_file(
 
 def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str, credentials=None) -> None:
     path = Path(job_file)
+    asr_alarm_supported = hasattr(signal, "setitimer") and threading.current_thread() is threading.main_thread()
+    previous_alarm_handler = signal.getsignal(signal.SIGALRM) if asr_alarm_supported else None
+
     _update_job_file(
         path,
         status=JobStatus.RUNNING.value,
@@ -264,6 +268,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
     )
 
     def _status_callback(phase: str) -> None:
+        if asr_alarm_supported:
+            signal.setitimer(signal.ITIMER_REAL, LOCAL_ASR_TIMEOUT_SEC if phase == "transcribing" and request_payload.get("asr_provider") != "groq" else 0)
         _update_job_file(
             path,
             status=JobStatus.RUNNING.value,
@@ -322,6 +328,10 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
     from assessment_runtime.cloud_transport import completion, provenance
     transport_token = completion.set(cloud_request if request_payload.get("cloud_broker") else None)
     provenance_token = provenance.set(cloud_records)
+    if asr_alarm_supported:
+        # The default signal action kills a worker even if native ASR is stuck
+        # in a C extension and Python cannot run a signal handler.
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
     try:
         request_api_key = str(request_payload.get("llm_api_key") or "").strip()
         if request_api_key and request_payload.get("provider") not in {"chatgpt", "xai", "groq"}:
@@ -401,6 +411,9 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         )
 
     finally:
+        if asr_alarm_supported:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous_alarm_handler)
         completion.reset(transport_token)
         provenance.reset(provenance_token)
 
@@ -836,9 +849,11 @@ class JobManager:
             payload["completed_at"] = _now_iso()
             payload["updated_at"] = payload["completed_at"]
             payload["phase_started_at"] = payload["completed_at"]
+            timed_out_asr = hasattr(signal, "SIGALRM") and process.exitcode == -signal.SIGALRM and payload.get("last_phase") == "transcribing"
             payload["error"] = ErrorResponse(
                 code=ErrorCode.RUNTIME,
-                detail=f"Assessment worker exited unexpectedly with code {process.exitcode}.",
+                detail="Speech recognition took too long. Your recording is saved. Try again or use a shorter take."
+                if timed_out_asr else f"Assessment worker exited unexpectedly with code {process.exitcode}.",
             ).model_dump()
             _write_json(_job_file(self._config.jobs_dir, assessment_id), payload)
         logger.info("Assessment finished: %s status=%s", assessment_id, payload.get("status"))
