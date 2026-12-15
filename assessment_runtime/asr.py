@@ -396,12 +396,13 @@ def _cache_bytes(cache_root: Path) -> int:
 def _xet_cache_root() -> Path | None:
     # Bootstrap may set HF_HOME after this module imports Hub constants. Xet
     # reads its cache environment when downloading, so resolve it then too.
-    explicit = os.environ.get("HF_XET_CACHE")
-    if explicit:
-        return Path(explicit).expanduser()
-    home = os.environ.get("HF_HOME")
-    if home:
-        return Path(home).expanduser() / "xet"
+    if "HF_XET_CACHE" in os.environ:
+        explicit = os.environ["HF_XET_CACHE"]
+        return Path(explicit).expanduser() if explicit else None
+    if "HF_HOME" in os.environ:
+        return Path(os.environ["HF_HOME"]).expanduser() / "xet"
+    if "XDG_CACHE_HOME" in os.environ:
+        return Path(os.environ["XDG_CACHE_HOME"]).expanduser() / "huggingface" / "xet"
     return Path(HF_XET_CACHE) if HF_XET_CACHE else None
 
 

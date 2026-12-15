@@ -290,7 +290,7 @@ class AsrTests(unittest.TestCase):
                 ]),
                 mock.patch.object(asr, "_plan_snapshot_download", return_value=planned),
                 mock.patch.object(asr, "_whisper_cache_root", return_value=cache_root),
-                mock.patch.dict(asr.os.environ, {"HF_HOME": str(xet_cache.parent), "HF_XET_CACHE": ""}),
+                mock.patch.dict(asr.os.environ, {"HF_HOME": str(xet_cache.parent)}, clear=True),
                 mock.patch.object(asr, "HF_XET_CACHE", str(Path(tmpdir) / "stale-xet-cache")),
                 mock.patch.object(asr, "_check_download_disk_space"),
                 mock.patch.object(asr, "hf_hub_download", side_effect=xet_download),
@@ -299,6 +299,10 @@ class AsrTests(unittest.TestCase):
                 asr.ensure_model_downloaded("large-v3-turbo", progress_callback=on_progress)
             self.assertTrue(any(event.get("stage") == "downloading" and event.get("downloaded_bytes", 0) >= 300 for event in events))
             self.assertEqual(events[-1]["stage"], "ready")
+
+    def test_xet_cache_explicit_empty_override_does_not_watch_hf_home(self):
+        with mock.patch.dict(asr.os.environ, {"HF_XET_CACHE": "", "HF_HOME": "/tmp/hf"}, clear=True):
+            self.assertIsNone(asr._xet_cache_root())
 
     def test_xet_reconstruction_tqdm_reports_bytes_before_download_finishes(self):
         with TemporaryDirectory() as tmpdir:

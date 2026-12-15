@@ -630,7 +630,7 @@
     "recording_window_covered": "Mantén visible la ventana de Vostavo. macOS pausa el micrófono mientras la ventana está cubierta; la grabación continuará cuando vuelvas.",
     "recording_warming": "Conectando el micrófono. Espera a que aparezca «Habla ahora» antes de empezar tu respuesta.",
     "recording_speak_now": "Habla ahora: la grabación ha comenzado.",
-    "playback_preparing": "Preparando tu grabación mientras se cierra el micrófono…",
+    "playback_preparing": "Preparando tu grabación…",
     "playback_play": "Reproducir",
     "recording_live": "Grabando… {seconds} s",
     "result_ready_title": "Tu resultado está listo",
