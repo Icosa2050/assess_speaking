@@ -1166,7 +1166,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("keeps a successful test on a new connection after saving and activating it", async () => {
+  it("switches from handoff to a newly saved local Tutor connection", async () => {
     mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "not_configured"));
     mockedGetRuntime.mockResolvedValue({
       configured: false, provider: "", model: "", base_url: "",
@@ -1203,13 +1203,17 @@ describe("Home and Runtime Setup routes", () => {
         }],
       };
     });
-    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
 
     fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "local-model" } });
     fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
     await screen.findByText(/Connection to .* succeeded/);
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
     expect(screen.getByText("Start speaking opens the recording step. Finish the device checks before you record; the microphone check is required there.")).toBeVisible();
   });
 

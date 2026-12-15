@@ -543,6 +543,7 @@ export const SetupRoute = () => {
       const savedConnectionId = connection.connection_id || response.active_connection_id;
       const { restored, restoreFailed } = await restorePreviousActiveConnection(response.active_connection_id);
       setActiveConnectionId(restored?.active_connection_id || response.active_connection_id);
+      setFeedbackMode("openrouter");
       setSetupComplete(working && response.connections.length > 0);
       setFormStatus(working ? "saved" : "saved-untested");
       const saved = response.connections.find(c => c.connection_id === savedConnectionId);
@@ -636,6 +637,7 @@ export const SetupRoute = () => {
               })();
               return;
             }
+            setFeedbackMode("openrouter");
             if (!returningToSettings) { void runtimeSettingsQuery.refetch(); return; }
             void (async () => {
               try {

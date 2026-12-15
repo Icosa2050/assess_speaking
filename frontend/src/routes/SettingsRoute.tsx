@@ -79,6 +79,7 @@ export const SettingsRoute = () => {
   const setUiLocale = useAppStore((state) => state.setUiLocale);
   const setAppearance = useAppStore((state) => state.setAppearance);
   const setActiveConnectionId = useAppStore((state) => state.setActiveConnectionId);
+  const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
   const setSetupComplete = useAppStore((state) => state.setSetupComplete);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
   const translate = useMemo(() => createTranslator(locale), [locale]);
@@ -188,6 +189,7 @@ export const SettingsRoute = () => {
     try {
       const response = await apiClient.postRuntimeSettingsSetDefault(connectionId);
       setActiveConnectionId(response.active_connection_id);
+      setFeedbackMode("openrouter");
       setSetupComplete(response.connections.length > 0);
       setSelectedConnectionId(connectionId);
       await handleInvalidateRuntime();

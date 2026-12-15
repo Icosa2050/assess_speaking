@@ -324,13 +324,17 @@ describe("Settings route", () => {
     ]});
     mockedGetRuntimeSettings.mockResolvedValueOnce(runtimeSettings()).mockResolvedValue(updated);
     mockedPostRuntimeSettingsSetDefault.mockResolvedValue(updated);
-    const { store } = renderWithProviders(<AppFrame />, {initialEntries: ["/settings"], locale: "en"});
+    const { store } = renderWithProviders(<AppFrame />, {initialEntries: ["/settings"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff" } }});
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     await screen.findAllByText("Alpha runtime");
     fireEvent.change(screen.getByTestId("settings.connection_id"), {target: {value: "conn-alpha"}});
     expect(screen.getByTestId("settings.connection_row_set_default")).toHaveAccessibleName("Make default: Alpha runtime");
     fireEvent.click(screen.getByTestId("settings.connection_row_set_default"));
     await waitFor(() => expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("conn-alpha"));
     await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("conn-alpha"));
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
     expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-alpha");
   });
 
