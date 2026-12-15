@@ -226,6 +226,7 @@ export const RuntimeConnectionForm = ({
   const modelEditedRef = useRef(false);
   const [replaceSecret, setReplaceSecret] = useState(false);
   const [showAdvancedProviders, setShowAdvancedProviders] = useState(false);
+  const previousAccountRoutesAllowed = useRef(accountRoutesAllowed);
 
   useEffect(() => {
     setDraft(normalizeDraft(initialDraft));
@@ -240,12 +241,16 @@ export const RuntimeConnectionForm = ({
   }, [initialDraftSeed, initialSecretState, resetToken]);
 
   useEffect(() => {
+    if (accountRoutesAllowed && !previousAccountRoutesAllowed.current) {
+      setDraft(normalizeDraft(initialDraft));
+    }
+    previousAccountRoutesAllowed.current = accountRoutesAllowed;
     if (!accountRoutesAllowed && !LOCAL_PROVIDER_CHOICES.has(draft.provider_choice)) {
       setDraft((current) => ({ ...current, connection_id: "", provider_choice: "ollama_local",
         label: providerLabel(translate, "ollama_local"), model: RECOMMENDED_LOCAL_TUTOR_MODEL,
         base_url: providerDefaultBaseUrl("ollama_local"), api_key: "" }));
     }
-  }, [accountRoutesAllowed, draft.provider_choice, translate]);
+  }, [accountRoutesAllowed, draft.provider_choice, initialDraftSeed, translate]);
 
   const normalizedInitialDraft = useMemo(
     () => normalizeDraft(initialDraft),
