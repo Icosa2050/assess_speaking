@@ -23,6 +23,7 @@ import type {
 import { createTranslator } from "@/lib/i18n";
 import { MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
 import { capturedAudioSeconds } from "@/lib/setup/audioCapture";
+import { readAgeBand } from "@/lib/setup/ageGate";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { DraftStoreError, draftStoreErrorKey, normalizeTakeMime, sameDraftAttempt } from "@/lib/state/draftStore";
@@ -197,7 +198,7 @@ const flowErrorText = (error: unknown, translate: ReturnType<typeof createTransl
 
 export const SpeakRoute = () => {
   const queryClient = useQueryClient();
-  const chatgptHandoff = useAppStore(state => state.preferences.feedbackMode === "chatgpt_handoff");
+  const practiceOnlyPreference = useAppStore(state => state.preferences.feedbackMode === "chatgpt_handoff");
   const navigate = useNavigate();
   const setMicrophoneStatus = useAppStore(state => state.setMicrophoneStatus);
   const locale = useAppStore((state) => state.preferences.uiLocale);
@@ -250,6 +251,9 @@ export const SpeakRoute = () => {
     () => selectRuntimeSettingsConnection(runtimeSettingsQuery.data),
     [runtimeSettingsQuery.data],
   );
+  const ageBand = readAgeBand();
+  const localRouteForTeen = Boolean(activeRuntimeConnection?.is_local && runtimeSettingsQuery.data?.asr_provider !== "groq");
+  const chatgptHandoff = practiceOnlyPreference || (ageBand === "16_17" && !localRouteForTeen);
 
   useEffect(() => {
     setCurrentPage("speak");
@@ -747,7 +751,17 @@ export const SpeakRoute = () => {
         : "";
 
   const handleSubmit = async (resumeAssessmentId?: string, consentConfirmed = false) => {
+    const currentAge = readAgeBand();
+    if (currentAge === "under_16" || (!currentAge && requiresCloudConsent(sharingQuery.data))) {
+      setRecordingError(translate(currentAge === "under_16" ? "primary_setup.under_16_body" : "primary_setup.age_required"));
+      navigate("/runtime-setup", { state: { returnTo: "/speak" } });
+      return;
+    }
     if (handoffWaitingForPlayback || draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || localSaveUncertain || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
+      return;
+    }
+    if (currentAge === "16_17" && requiresCloudConsent(sharingQuery.data)) {
+      setRecordingError(translate("primary_setup.teen_no_tutor"));
       return;
     }
     const cloudFeedback = requiresCloudConsent(sharingQuery.data);
@@ -1078,7 +1092,7 @@ export const SpeakRoute = () => {
           : {}),
       };
       const terminalRetry = receipt?.lastConfirmedPhase === "failed" || receipt?.lastConfirmedPhase === "cancelled";
-      const replayingFrozen = Boolean(receipt?.assessmentRequestId && !terminalRetry);
+      const replayingFrozen = Boolean(receipt?.assessmentRequestId && !terminalRetry && currentAge === "18_plus");
       let bodyFields: Record<string, unknown> = request;
       if (replayingFrozen && receipt) {
         const frozen = JSON.parse(receipt.frozenRequestBody) as Record<string, unknown>;

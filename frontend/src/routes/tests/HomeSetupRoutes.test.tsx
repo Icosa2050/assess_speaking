@@ -91,6 +91,30 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByTestId("chatgpt-handoff-choose")).not.toBeInTheDocument();
     expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
   });
+  it.each([
+    ["cloud Tutor", "openrouter", "openrouter", "meta/muse-ember-1.1:free", "local"],
+    ["cloud transcription", "ollama", "ollama_local", "llama3.2:3b", "groq"],
+  ])("routes a teen with saved %s to practice only", async (_case, providerKey, providerChoice, model, asrProvider) => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: providerKey, model,
+      base_url: providerKey === "ollama" ? "http://localhost:11434/v1" : "https://openrouter.ai/api/v1",
+      requires_api_key: providerKey !== "ollama", has_api_key: providerKey !== "ollama" });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "saved", asr_provider: asrProvider, connections: [{
+        connection_id: "saved", provider_key: providerKey, provider_choice: providerChoice,
+        provider_label: providerKey, label: "Saved Tutor", model,
+        base_url: providerKey === "ollama" ? "http://localhost:11434/v1" : "https://openrouter.ai/api/v1",
+        is_default: true, is_local: providerKey === "ollama", requires_api_key: providerKey !== "ollama",
+        has_api_key: providerKey !== "ollama", secret_state: providerKey === "ollama" ? "absent" : "present",
+        last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
+        openrouter_app_title: "", provider_metadata: {},
+      }] });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
+    fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "16_17" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+  });
   it("confirms a native quit in the accessible webview dialog", async () => {
     const respondToQuit = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("__VOSTAVO_DESKTOP__", { respondToQuit });

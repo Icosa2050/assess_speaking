@@ -251,6 +251,18 @@ def test_frozen_helper_declares_the_same_mac_os_floor() -> None:
     assert ast.literal_eval(minimum) == build_macos.MINIMUM_MACOS
 
 
+def test_frozen_helper_includes_free_tutor_model_config() -> None:
+    source = (build_macos.ROOT / "packaging/vostavo-backend.spec").read_text()
+    spec = ast.parse(source)
+    data_assignment = next(node for node in spec.body if isinstance(node, ast.Assign)
+                           and any(isinstance(target, ast.Name) and target.id == 'datas' for target in node.targets))
+    assert isinstance(data_assignment.value, ast.List)
+    assert any(isinstance(item, ast.Tuple) and len(item.elts) == 2
+               and ast.get_source_segment(source, item.elts[0]) == "str(root / 'app_core/free_tutor_models.json')"
+               and ast.literal_eval(item.elts[1]) == 'app_core'
+               for item in data_assignment.value.elts)
+
+
 def test_developer_id_profile_must_authorize_exact_app_and_keychain_group() -> None:
     app_id = 'L98MZWWR98.com.vostavo.desktop'
     signing_certificate = b'signing certificate fixture'

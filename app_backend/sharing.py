@@ -44,7 +44,7 @@ def assessment_route(state, settings, selection):
     raw_provider = selection.get('provider') or (selected.provider_kind if selected else state.prefs.provider)
     provider = provider_kind_from_choice(raw_provider)
     model = selection.get('llm_model') or (selected.default_model if selected else '')
-    if model in CLOUD_TUTOR_MODELS:
+    if model in CLOUD_TUTOR_MODELS or (provider == 'openrouter' and model.endswith(':free')):
         settings = settings.model_copy(update={'asr_provider': 'local'})
     base = selection.get('llm_base_url') or (selected.base_url if selected else '')
     whisper = DEFAULT_WHISPER_MODEL

@@ -22,7 +22,7 @@
   "primary_setup": {
     "title": "Bereit für deine erste Übung",
     "body": "Verbinde dich für Feedback. Danach wählst du Englisch oder Italienisch und sprichst oder lädst eine Aufnahme hoch. Bei lokaler Spracherkennung bleibt das Audio auf diesem Mac.",
-    "sharing": "Für diesen Tutor bleibt Audio auf deinem Mac. Nach deiner Zustimmung gehen deine gesprochenen Wörter und die Übung an OpenRouter und {recipient}. Dein OpenRouter-Konto kann belastet werden.",
+    "sharing": "Für diesen Tutor bleibt Audio auf deinem Mac. Nach deiner Zustimmung gehen deine gesprochenen Wörter und die Übung an OpenRouter und {recipient}. Dieser Einrichtungsweg nutzt nur ein kostenloses Modell und stoppt, wenn es nicht verfügbar ist.",
     "speech_status_failed": "Der Sprachmodell-Download konnte nicht geprüft werden. Deine Übung ist sicher.",
     "retry_speech_check": "Erneut prüfen",
     "connect": "Mit OpenRouter verbinden",

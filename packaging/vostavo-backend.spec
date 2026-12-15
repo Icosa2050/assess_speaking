@@ -9,7 +9,8 @@ from scripts.license_gate import bundled_distribution_names, canonical_distribut
 root = Path(SPECPATH).parent
 version = json.loads((root / 'frontend/src-tauri/tauri.conf.json').read_text())['version']
 datas = [(str(root / 'locales'), 'locales'), (str(root / 'samples/cefr'), 'samples/cefr'),
-         (str(root / 'assessment_runtime/data'), 'assessment_runtime/data')]
+         (str(root / 'assessment_runtime/data'), 'assessment_runtime/data'),
+         (str(root / 'app_core/free_tutor_models.json'), 'app_core')]
 binaries = []
 ffmpeg_libdir = Path(os.environ['VOSTAVO_LGPL_FFMPEG_LIBDIR'])
 if not ffmpeg_libdir.is_dir():

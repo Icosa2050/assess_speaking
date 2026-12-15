@@ -22,7 +22,7 @@
   "primary_setup": {
     "title": "Preparati al primo esercizio",
     "body": "Continua per collegare il feedback gratuito, poi scegli inglese o italiano e parla oppure carica una registrazione.",
-    "sharing": "La registrazione resta su questo Mac. Dopo il tuo consenso, le parole trascritte e l’esercizio vengono inviati a OpenRouter e {recipient}. Vostavo usa solo modelli gratuiti e si ferma se non sono disponibili.",
+    "sharing": "La registrazione resta su questo Mac. Dopo il tuo consenso, le parole trascritte e l’esercizio vengono inviati a OpenRouter e {recipient}. Questa configurazione usa solo un modello gratuito e si ferma se non è disponibile.",
     "teen_body": "Puoi esercitarti e conservare la registrazione su questo Mac. In questa versione, il feedback cloud con un account è disponibile solo agli adulti.",
     "under_16_body": "Vostavo è per persone dai 16 anni in su. Non puoi ancora continuare la configurazione.",
     "teen_no_tutor": "Il feedback cloud richiede almeno 18 anni. Puoi comunque esercitarti e riascoltare la registrazione qui; il Tutor non è ancora disponibile su questo Mac.",

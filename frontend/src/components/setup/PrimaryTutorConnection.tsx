@@ -28,12 +28,18 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
   const [message, setMessage] = useState("");
   const operation = useRef(0);
   const mounted = useRef(false);
+  const pendingAuthorization = useRef(false);
   const connectedCallback = useRef(onConnected);
-  const lastStartSignal = useRef(0);
+  const lastStartSignal = useRef(startSignal);
   connectedCallback.current = onConnected;
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; operation.current += 1; onWorkingChange?.(false); };
+    return () => {
+      mounted.current = false;
+      operation.current += 1;
+      if (pendingAuthorization.current) void cloudRequest("/openrouter/cancel", "POST").catch(() => undefined);
+      onWorkingChange?.(false);
+    };
   }, []);
   useEffect(() => { onWorkingChange?.(busy || Boolean(attempt)); }, [busy, attempt, onWorkingChange]);
 
@@ -59,14 +65,6 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
       setRetryConnection(null);
       throw new Error(translate("primary_setup.login_missing"));
     }
-    const cloud = await cloudRequest<{ settings: CloudSettings }>();
-    if (!current()) return;
-    await cloudRequest("", "PUT", { ...cloud.settings,
-      openrouter_modes: { ...cloud.settings.openrouter_modes, [created.connection_id]: 'free' },
-      paid_fallback_enabled: false,
-      fallback_connection_id: '',
-    });
-    if (!current()) return;
     if (!created.model) {
       await apiClient.putRuntimeSettings({
         ui_locale: locale,
@@ -83,6 +81,14 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
         },
       });
     }
+    if (!current()) return;
+    const cloud = await cloudRequest<{ settings: CloudSettings }>();
+    if (!current()) return;
+    await cloudRequest("", "PUT", { ...cloud.settings,
+      openrouter_modes: { ...cloud.settings.openrouter_modes, [created.connection_id]: 'free' },
+      paid_fallback_enabled: false,
+      fallback_connection_id: '',
+    });
     if (!current()) return;
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["runtime", "settings"] }),
@@ -123,7 +129,7 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
       } catch (error) {
         if (current()) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
       } finally {
-        if (current() && !pending) { setBusy(false); setAttempt(null); }
+        if (current() && !pending) { pendingAuthorization.current = false; setBusy(false); setAttempt(null); }
       }
     };
     void poll();
@@ -132,11 +138,15 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
 
   const start = async () => {
     const generation = ++operation.current;
+    pendingAuthorization.current = true;
     setBusy(true);
     setMessage("");
     try {
       const result = await cloudRequest<Attempt>("/openrouter/sign-in", "POST");
-      if (!mounted.current || operation.current !== generation) return;
+      if (!mounted.current || operation.current !== generation) {
+        void cloudRequest("/openrouter/cancel", "POST").catch(() => undefined);
+        return;
+      }
       setAttempt(result);
       try {
         await cloudRequest(`/openrouter/attempts/${result.attempt_id}/open-browser`, "POST");
@@ -145,7 +155,10 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
         if (mounted.current && operation.current === generation) setMessage(translate("primary_setup.open_browser"));
       }
     } catch (error) {
-      if (mounted.current && operation.current === generation) setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
+      if (mounted.current && operation.current === generation) {
+        pendingAuthorization.current = false;
+        setMessage(error instanceof Error ? error.message : translate("primary_setup.login_failed"));
+      }
     } finally { if (mounted.current && operation.current === generation) setBusy(false); }
   };
 
@@ -157,6 +170,7 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
 
   const cancel = async () => {
     const generation = ++operation.current;
+    pendingAuthorization.current = false;
     setAttempt(null);
     setRetryConnection(null);
     setBusy(true);
@@ -169,7 +183,7 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
   };
 
   const retrySetup = async () => {
-    if (!retryConnection) return;
+    if (!retryConnection || attempt) return;
     const generation = ++operation.current;
     setBusy(true);
     setMessage("");
@@ -181,7 +195,7 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
   };
 
   return <div style={{ display: "grid", gap: "0.75rem", justifyItems: "start" }}>
-    {retryConnection ? <Button size="large" variant="secondary" disabled={busy} onClick={() => void retrySetup()}
+    {retryConnection ? <Button size="large" variant="secondary" disabled={busy || Boolean(attempt)} onClick={() => void retrySetup()}
       data-testid="primary_setup.retry_configuration">{translate("primary_setup.retry_configuration")}</Button> : null}
     {attempt ? <>
       <p role="status">{translate("primary_setup.waiting")}</p>

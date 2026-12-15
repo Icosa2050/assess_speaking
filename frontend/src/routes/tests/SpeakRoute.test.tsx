@@ -718,6 +718,7 @@ describe("Speak route", () => {
   const getUserMedia = vi.fn();
 
   beforeEach(() => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
     window.localStorage.removeItem("assess-speaking.first-take-recorded");
     vi.mocked(apiClient.getUploadLimits).mockResolvedValue({ max_bytes: 104857600, available_bytes: 104857600 });
     vi.clearAllMocks();
@@ -2616,6 +2617,51 @@ describe("Speak route", () => {
     expect(within(statusPanel).getByTestId("speak.optional_context")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Morning run")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Mention two concrete examples.")).toBeInTheDocument();
+  });
+
+  it("keeps a direct teen Speak visit on local practice with a saved cloud account", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter",
+      model: "meta/muse-ember-1.1:free", base_url: "https://openrouter.ai/api/v1",
+      requires_api_key: true, has_api_key: true });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "cloud", asr_provider: "groq", connections: [{
+        connection_id: "cloud", provider_key: "openrouter", provider_choice: "openrouter",
+        provider_label: "OpenRouter", label: "Saved cloud Tutor", model: "meta/muse-ember-1.1:free",
+        base_url: "https://openrouter.ai/api/v1", is_default: true, is_local: false,
+        requires_api_key: true, has_api_key: true, secret_state: "present", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    await waitFor(() => expect(vi.mocked(apiClient.getSharingRoute)).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "chatgpt_handoff", llm_model: "" })));
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
+      provider: "chatgpt_handoff", llm_model: "", cloud_feedback_consent: false,
+    })));
+  });
+
+  it("asks for an age before submitting a direct cloud Speak visit", async () => {
+    window.localStorage.removeItem("vostavo.setup.age-band.v1");
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter",
+      model: "meta/muse-ember-1.1:free", base_url: "https://openrouter.ai/api/v1",
+      requires_api_key: true, has_api_key: true });
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true,
+      fingerprint: "b".repeat(64), audio: { provider: "local", model: "large-v3-turbo",
+        connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "openrouter",
+        model: "meta/muse-ember-1.1:free", connection_id: "cloud", host: "openrouter.ai",
+        local: false, mode: "free" }, fallback: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
   });
 
   it("shows explicit failure handling and automatically hands completed work to Review", async () => {

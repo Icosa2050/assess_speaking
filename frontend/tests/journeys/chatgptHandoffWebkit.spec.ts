@@ -5,6 +5,19 @@ test.use({ browserName: "webkit", launchOptions: {}, viewport: { width: 1440, he
 
 test("WebKit keeps a 16–17 learner in local practice without account or copy and paste", async ({ page }) => {
   test.setTimeout(120_000);
+  const fixtureBase = process.env.VOSTAVO_FIXTURE_BACKEND_URL!;
+  expect(new URL(fixtureBase).hostname).toBe("127.0.0.1");
+  const stored = await (await page.request.get(`${fixtureBase}/v1/runtime/settings`, {
+    headers: { "X-Vostavo-Client": "desktop" },
+  })).json();
+  for (const connection of stored.connections ?? []) {
+    if (connection.provider_choice === "ollama_local") {
+      const removed = await page.request.delete(`${fixtureBase}/v1/runtime/settings/connections/${encodeURIComponent(connection.connection_id)}`, {
+        headers: { "X-Vostavo-Client": "desktop" },
+      });
+      expect(removed.ok()).toBeTruthy();
+    }
+  }
   let connectionTests = 0;
   await page.route("**/v1/runtime/settings/test-connection", route => {
     connectionTests++;

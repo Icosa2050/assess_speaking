@@ -22,7 +22,7 @@
   "primary_setup": {
     "title": "Préparez votre premier exercice",
     "body": "Connectez-vous pour recevoir des commentaires, puis choisissez l’anglais ou l’italien et parlez ou importez un enregistrement. Avec la transcription locale, l’audio reste sur ce Mac.",
-    "sharing": "Pour ce Tuteur, l’audio reste sur votre Mac. Après votre accord, vos paroles transcrites et l’exercice vont à OpenRouter et à {recipient} pour le retour. Votre compte OpenRouter peut être facturé.",
+    "sharing": "Pour ce Tuteur, l’audio reste sur votre Mac. Après votre accord, vos paroles transcrites et l’exercice vont à OpenRouter et à {recipient} pour le retour. Cette configuration utilise uniquement un modèle gratuit et s’arrête s’il n’est pas disponible.",
     "speech_status_failed": "Impossible de vérifier le téléchargement du modèle vocal. Votre exercice est conservé.",
     "retry_speech_check": "Réessayer la vérification",
     "connect": "Connecter OpenRouter",

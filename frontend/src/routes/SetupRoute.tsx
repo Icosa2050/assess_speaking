@@ -238,7 +238,8 @@ export const SetupRoute = () => {
     activeConnection.model === PRIMARY_TUTOR_ROUTE.model &&
     cloudSettingsQuery.data?.settings.openrouter_modes[activeConnection.connection_id] === "free";
   const localTutorAsr = activeConnection?.model === "google/gemini-3.8-flash" ||
-    activeConnection?.model === "anthropic/claude-sonnet-5.5";
+    activeConnection?.model === "anthropic/claude-sonnet-5.5" ||
+    activeConnection?.provider_choice === "openrouter" && activeConnection.model.endsWith(":free");
   const whisperDownload = useWhisperModelDownload(selectedWhisperModel, {
     enabled: feedbackMode === "chatgpt_handoff" || runtimeSettings?.asr_provider !== "groq" || localTutorAsr,
   });
@@ -333,6 +334,8 @@ export const SetupRoute = () => {
   const setupReady = canRecord(requiredRows);
   const setupCanContinue = canEnterSpeak(requiredRows);
   const aiTutorReady = readinessRows.some((row) => row.key === "ai_tutor" && row.status === "ready");
+  const localTutorReady = Boolean(activeConnection?.is_local && aiTutorReady && feedbackMode !== "chatgpt_handoff");
+  const fullyLocalTutorReady = localTutorReady && runtimeSettings?.asr_provider !== "groq";
   const returnCheck = requiredRows.find((row) => row.key !== "microphone" && isBlockingSetupReadinessRow(row) && !canContinueWithCheck(row.status));
 
   const initialDraft = buildDraftFromConnection(editingConnection, translate);
@@ -437,6 +440,26 @@ export const SetupRoute = () => {
     setPendingOtherWaysTarget(id);
   };
 
+  const continueToPractice = (target: string, connectIfNeeded = false) => {
+    if (!ageBand || ageBand === "under_16") {
+      setAgeMessage(translate(ageBand === "under_16" ? "primary_setup.under_16_body" : "primary_setup.age_required"));
+      scrollToSetupSection("primary-setup-path");
+      return;
+    }
+    if (ageBand === "16_17") {
+      if (fullyLocalTutorReady) setFeedbackMode("openrouter");
+      else { setFeedbackMode("chatgpt_handoff"); setSetupComplete(true); }
+      navigate(target);
+      return;
+    }
+    if (connectIfNeeded && !primaryConnected && !fullyLocalTutorReady) {
+      setConnectRequest((value) => value + 1);
+      return;
+    }
+    setFeedbackMode("openrouter");
+    navigate(target);
+  };
+
   const handleSetupReadinessAction = (key: SetupReadinessKey) => {
     if (key === "microphone") {
       scrollToSetupSection("runtime-setup-microphone");
@@ -454,12 +477,7 @@ export const SetupRoute = () => {
       else scrollToSetupSection(target.value);
       return;
     }
-    if (!ageBand || ageBand === "under_16") {
-      setAgeMessage(translate(ageBand === "under_16" ? "primary_setup.under_16_body" : "primary_setup.age_required"));
-      scrollToSetupSection("primary-setup-path");
-      return;
-    }
-    navigate(target.value);
+    continueToPractice(target.value);
   };
 
   const handleTestConnection = async (connection: RuntimeConnectionDraft) => {
@@ -612,18 +630,9 @@ export const SetupRoute = () => {
         </label>
         {ageBand === "16_17" && !activeConnection?.is_local ? <p role="status" className={styles.ageNote}>{translate("primary_setup.teen_no_tutor")}</p> : null}
         {ageMessage ? <p role="alert" className={styles.ageNote}>{ageMessage}</p> : null}
-        <Button size="large" variant="primary" disabled={primaryConnecting} onClick={() => {
-          if (!ageBand) { setAgeMessage(translate("primary_setup.age_required")); return; }
-          if (ageBand === "under_16") { setAgeMessage(translate("primary_setup.under_16_body")); return; }
-          if (ageBand === "16_17") {
-            if (activeConnection?.is_local && aiTutorReady) setFeedbackMode("openrouter");
-            else { setFeedbackMode("chatgpt_handoff"); setSetupComplete(true); }
-            navigate("/session-setup");
-            return;
-          }
-          if (primaryConnected || activeConnection?.is_local && aiTutorReady) { setFeedbackMode("openrouter"); navigate("/session-setup"); }
-          else setConnectRequest((value) => value + 1);
-        }} data-testid="primary_setup.continue">{translate("primary_setup.continue")}</Button>
+        <Button size="large" variant="primary" disabled={primaryConnecting}
+          onClick={() => continueToPractice("/session-setup", true)}
+          data-testid="primary_setup.continue">{translate("primary_setup.continue")}</Button>
         {mayUseAccountRoutes(ageBand) ? <PrimaryTutorConnection locale={locale} startSignal={connectRequest}
           onWorkingChange={setPrimaryConnecting}
           onConnected={(id) => { setActiveConnectionId(id); setFeedbackMode("openrouter"); setSetupComplete(false); }} /> : null}
@@ -758,7 +767,7 @@ export const SetupRoute = () => {
       </details>
       {returningToSpeak ? <StatusBanner title={translate(setupCanContinue ? "first_run.continue_to_speak_title" : "first_run.speak_return_title")} tone={setupCanContinue ? "success" : "warning"}>
         {returnCheck ? translate("first_run.speak_return_body", { check: translate(returnCheck.titleKey) }) : translate("first_run.speak_return_ready_body")}
-        {setupCanContinue ? <Button onClick={() => navigate("/speak")}>{translate("first_run.return_to_speak")}</Button> : null}
+        {setupCanContinue ? <Button onClick={() => continueToPractice("/speak")}>{translate("first_run.return_to_speak")}</Button> : null}
       </StatusBanner> : null}
       <Card as="section" className={styles.path} data-testid="runtime_setup.local_path">
         <p className={styles.eyebrow}>{translate(recommendedLocalPath ? "first_run.local_path_eyebrow" : "first_run.current_path_eyebrow")}</p>
@@ -781,7 +790,7 @@ export const SetupRoute = () => {
           <Button variant="secondary" onClick={() => void handleInvalidateRuntime()}>
             {translate("first_run.check_again")}
           </Button>
-          {setupCanContinue && ageBand && ageBand !== "under_16" ? <Button onClick={() => navigate("/session-setup")}>{translate("first_run.choose_task")}</Button> : null}
+          {setupCanContinue && ageBand && ageBand !== "under_16" ? <Button onClick={() => continueToPractice("/session-setup")}>{translate("first_run.choose_task")}</Button> : null}
         </div>
         <p role="status" className={styles.checkStatus}>
           {translate(setupReady ? "first_run.checks_ready" : setupCanContinue ? "first_run.continue_to_speak_body" : requiredRows.some((row) => isBlockingSetupReadinessRow(row) && row.status === "loading") ? "first_run.checks_loading" : "first_run.checks_next")}

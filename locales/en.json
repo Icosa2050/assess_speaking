@@ -22,7 +22,7 @@
   "primary_setup": {
     "title": "Get ready for your first practice",
     "body": "Continue to connect free feedback, then choose English or Italian and speak or upload a recording.",
-    "sharing": "Your recording stays on this Mac. After you agree, your spoken words and practice task go to OpenRouter and {recipient}. Vostavo uses free models only and stops if a free route is unavailable.",
+    "sharing": "Your recording stays on this Mac. After you agree, your spoken words and practice task go to OpenRouter and {recipient}. This setup route uses a free model only and stops if a free route is unavailable.",
     "teen_body": "You can practise and keep your recording on this Mac. Account-based cloud feedback is available only to adults in this release.",
     "under_16_body": "Vostavo is for people aged 16 or older. You cannot continue setup yet.",
     "teen_no_tutor": "Cloud feedback needs age 18 or older. You can still practise and review your recording here; feedback from a Tutor is not available on this Mac yet.",

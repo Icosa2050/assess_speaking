@@ -46,6 +46,7 @@ test("adult first-run uses one Continue and free OpenRouter browser sign-in", as
   await page.route("**/v1/runtime/cloud", route => {
     if (route.request().method() === "PUT") {
       const body = route.request().postDataJSON();
+      expect(savedModel).toBe(PRIMARY_TUTOR_ROUTE.model);
       expect(body.paid_fallback_enabled).toBe(false);
       expect(body.fallback_connection_id).toBe("");
       savedMode = body.openrouter_modes["adult-connection"];

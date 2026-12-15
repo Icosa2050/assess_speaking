@@ -227,6 +227,7 @@ export const RuntimeConnectionForm = ({
   const [replaceSecret, setReplaceSecret] = useState(false);
   const [showAdvancedProviders, setShowAdvancedProviders] = useState(false);
   const previousAccountRoutesAllowed = useRef(accountRoutesAllowed);
+  const forcedLocalDraft = useRef<RuntimeConnectionDraft | null>(null);
 
   useEffect(() => {
     setDraft(normalizeDraft(initialDraft));
@@ -242,13 +243,22 @@ export const RuntimeConnectionForm = ({
 
   useEffect(() => {
     if (accountRoutesAllowed && !previousAccountRoutesAllowed.current) {
-      setDraft(normalizeDraft(initialDraft));
+      if (forcedLocalDraft.current && JSON.stringify(normalizeDraft(draft)) === JSON.stringify(forcedLocalDraft.current)) {
+        setDraft(normalizeDraft(initialDraft));
+      }
+      forcedLocalDraft.current = null;
     }
     previousAccountRoutesAllowed.current = accountRoutesAllowed;
     if (!accountRoutesAllowed && !LOCAL_PROVIDER_CHOICES.has(draft.provider_choice)) {
-      setDraft((current) => ({ ...current, connection_id: "", provider_choice: "ollama_local",
-        label: providerLabel(translate, "ollama_local"), model: RECOMMENDED_LOCAL_TUTOR_MODEL,
-        base_url: providerDefaultBaseUrl("ollama_local"), api_key: "" }));
+      setDraft((current) => {
+        const local = normalizeDraft({ ...current, connection_id: "", provider_choice: "ollama_local",
+          label: providerLabel(translate, "ollama_local"), model: RECOMMENDED_LOCAL_TUTOR_MODEL,
+          base_url: providerDefaultBaseUrl("ollama_local"), api_key: "" });
+        forcedLocalDraft.current = local;
+        return local;
+      });
+      setClearStage("idle");
+      setReplaceSecret(false);
     }
   }, [accountRoutesAllowed, draft.provider_choice, initialDraftSeed, translate]);
 
@@ -320,10 +330,14 @@ export const RuntimeConnectionForm = ({
       ? PROVIDER_CHOICES.filter((option) => option === "ollama_local")
       : PROVIDER_CHOICES;
   const providerCanUseApiKey = !LOCAL_PROVIDER_CHOICES.has(providerChoice);
-  const savedSecretPresent = initialSecretState === "present";
+  const visibleSecretState = normalizedDraft.connection_id &&
+    normalizedDraft.connection_id === normalizedInitialDraft.connection_id &&
+    normalizedDraft.provider_choice === normalizedInitialDraft.provider_choice
+      ? initialSecretState : "absent";
+  const savedSecretPresent = visibleSecretState === "present";
   const showApiKeyField =
     variant === "settings" ||
-    initialSecretState === "missing" ||
+    visibleSecretState === "missing" ||
     (providerCanUseApiKey && (!savedSecretPresent || replaceSecret));
   const visibleDetectedModels = detectedModelsProvider && providerChoice !== detectedModelsProvider ? [] : detectedModels;
   const selectedDetectedModel = visibleDetectedModels.includes(normalizedDraft.model) ? normalizedDraft.model : "";
@@ -332,7 +346,7 @@ export const RuntimeConnectionForm = ({
       ? "confirming-clear"
       : clearStage === "undo"
         ? "cleared-undoable"
-        : initialSecretState;
+        : visibleSecretState;
 
   const updateDraft = (updates: Partial<RuntimeConnectionDraft>) => {
     if ("model" in updates) modelEditedRef.current = true;
@@ -742,7 +756,7 @@ export const RuntimeConnectionForm = ({
                 {translate(`${copyRoot}.clear_saved_key_undo`)}
               </button>
             </>
-          ) : initialSecretState === "present" ? (
+          ) : visibleSecretState === "present" ? (
             <>
               <p style={{ margin: 0, lineHeight: 1.55, color: "var(--color-text-muted)" }}>
                 {translate(initialSecretPersistent ? `${copyRoot}.secret_saved_state` : "settings.secret_session_only_state")}
@@ -762,13 +776,13 @@ export const RuntimeConnectionForm = ({
                 </p>
               ) : null}
             </>
-          ) : initialSecretState === "missing" ? (
+          ) : visibleSecretState === "missing" ? (
             <p style={{ margin: 0, lineHeight: 1.55, color: "var(--color-warning)" }}>
               {translate(`${copyRoot}.secret_missing_state`)}
             </p>
           ) : null}
 
-          {(initialSecretState === "present" || initialSecretState === "missing") && clearStage === "idle" ? (
+          {(visibleSecretState === "present" || visibleSecretState === "missing") && clearStage === "idle" ? (
             <button
               type="button"
               onClick={() => setClearStage("confirming")}

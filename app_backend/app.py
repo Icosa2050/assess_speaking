@@ -893,7 +893,9 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 state = _load_persisted_state(runtime_config)
                 cloud = read_settings(runtime_config.app_data.root)
                 from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
-                if request.llm_model in CLOUD_TUTOR_MODELS or request.provider == "chatgpt_handoff":
+                if (request.llm_model in CLOUD_TUTOR_MODELS or
+                        request.provider == "openrouter" and request.llm_model.endswith(":free") or
+                        request.provider == "chatgpt_handoff"):
                     cloud = cloud.model_copy(update={"asr_provider": "local"})
                 if cloud.asr_provider == "local":
                     request = request.model_copy(update={"whisper": DEFAULT_WHISPER_MODEL})
