@@ -179,6 +179,8 @@ jobs:
           echo "Runner image: ${ImageOS}-${ImageVersion}"
       - name: Restore apt archives
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        timeout-minutes: 3
+        continue-on-error: true
         with:
           path: ${{ runner.temp }}/apt-debs
           key: apt-v1-${{ steps.runner-image.outputs.key }}-${{ matrix.cache }}-${{ hashFiles('scripts/install_ci_apt_deps.sh', 'frontend/package-lock.json') }}
@@ -239,6 +241,8 @@ jobs:
           echo "Runner image: ${ImageOS}-${ImageVersion}"
       - name: Restore apt archives
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        timeout-minutes: 3
+        continue-on-error: true
         with:
           path: ${{ runner.temp }}/apt-debs
           key: apt-v1-${{ steps.runner-image.outputs.key }}-system-${{ hashFiles('scripts/install_ci_apt_deps.sh') }}-libgl1-libglib2.0-0-ffmpeg
