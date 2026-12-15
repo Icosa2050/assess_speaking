@@ -101,32 +101,12 @@
     [
       "e2e/onboardingViewportWebkit.spec.ts",
       "",
-      "first setup and upload actions stay in a 1440×810 view"
+      "adult first-run uses one Continue and free OpenRouter browser sign-in"
     ],
     [
       "e2e/onboardingViewportWebkit.spec.ts",
       "",
-      "browser login completes the primary Tutor connection without a model step"
-    ],
-    [
-      "e2e/onboardingViewportWebkit.spec.ts",
-      "",
-      "failed model setup retries the same authorized connection"
-    ],
-    [
-      "e2e/onboardingViewportWebkit.spec.ts",
-      "",
-      "reconnect configures the newly authorized account"
-    ],
-    [
-      "e2e/onboardingViewportWebkit.spec.ts",
-      "",
-      "leaving setup stops a delayed key-limit check before any settings write"
-    ],
-    [
-      "e2e/onboardingViewportWebkit.spec.ts",
-      "",
-      "cancelled login does not save a model after a delayed settings read"
+      "ages 16–17 enter practice without any account flow"
     ],
     [
       "e2e/p3RcWebkit.spec.ts",
