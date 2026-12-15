@@ -82,8 +82,9 @@ def test_legacy_cloud_resume_requires_consent_in_current_request(tmp_path):
 
 def test_groq_language_uncertainty_withholds_grade_and_positive_coaching(tmp_path):
     with backend(tmp_path, 'free') as app:
-        app.configure(groq_asr=True)
-        identity = app.submit()
+        _, paid = app.configure(groq_asr=True)
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        identity = app.submit(paid=True)
         status = app.wait(identity)
         assert status['status'] == 'completed', status.get('error')
         report = status['payload']['report']
@@ -94,3 +95,14 @@ def test_groq_language_uncertainty_withholds_grade_and_positive_coaching(tmp_pat
         assert status['summary']['score_overall'] is None
         assert not any(c['phase'] == 'coaching' for c in app.dispatches())
         assert report['checks']['language_pass'] is None
+
+
+def test_free_tutor_keeps_audio_local_when_groq_asr_was_saved(tmp_path):
+    with backend(tmp_path, 'free') as app:
+        app.configure(groq_asr=True)
+        identity = app.submit()
+        status = app.wait(identity)
+        assert status['status'] == 'completed', status.get('error')
+        report = status['payload']['report']
+        assert report['input']['asr_provider'] == 'faster_whisper'
+        assert not any(c['phase'] == 'asr' and c['route'] == 'groq' for c in app.dispatches())
