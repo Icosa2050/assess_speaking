@@ -257,8 +257,9 @@ describe("Speak route", () => {
     expect(adapter.discard).not.toHaveBeenCalled();
   });
 
-  it("keeps a recovered take usable but blocks Submit until its retry parent is verified", async () => {
+  it.each(["record", "upload"] as const)("keeps a recovered %s take usable until its retry parent is verified", async (method) => {
     const saved = savedDraftFixture();
+    saved.take = { ...saved.take!, inputMethod: method };
     saved.setup = { ...saved.setup, retryOfSessionId: "prior-attempt", retryGoalEligible: true };
     const adapter = draftAdapterFixture([saved]);
     mockedGetHistoryDetail.mockRejectedValueOnce(new ApiClientError(503, { code: "runtime_error", detail: "Helper starting" }))
@@ -275,11 +276,12 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
-    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ retry_of_session_id: "prior-attempt" });
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ retry_of_session_id: "prior-attempt", input_method: method });
   });
 
-  it("submits a recovered take without a restored parent after a missing-history check", async () => {
+  it.each(["record", "upload"] as const)("submits a recovered %s take without a restored parent after a missing-history check", async (method) => {
     const saved = savedDraftFixture();
+    saved.take = { ...saved.take!, inputMethod: method };
     saved.setup = { ...saved.setup, retryOfSessionId: "imported-attempt", retryGoalEligible: true };
     const adapter = draftAdapterFixture([saved]);
     mockedGetHistoryDetail.mockRejectedValueOnce(new ApiClientError(503, { code: "runtime_error", detail: "Helper starting" }))
@@ -295,7 +297,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
-    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ retry_of_session_id: "" });
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ retry_of_session_id: "", input_method: method });
   });
 
   it("blocks assessment Retry while a replacement recording is active", async () => {
@@ -1039,6 +1041,9 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(store.getState().recording.assessmentState).toBe("uncertain"));
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ input_method: method });
+    const frozenReceipt = adapter.markSubmission.mock.calls.find(([, status]) => status === "assessment_uncertain")?.[2];
+    expect(JSON.parse(frozenReceipt!.frozenRequestBody)).toMatchObject({ input_method: method });
     expect(screen.getByTestId("speak.remove_recording")).toBeDisabled();
     expect(screen.getByTestId("speak.input_mode_record")).toBeDisabled();
     expect(screen.getByTestId("speak.input_mode_upload")).toBeDisabled();
@@ -1803,13 +1808,14 @@ describe("Speak route", () => {
     expect(setUnsavedTake).toHaveBeenLastCalledWith(expect.stringContaining("Closing Vostavo loses the unsaved take"));
   });
 
-  it("replays frozen label, notes, model and retry origin with the same ID after restart", async () => {
+  it.each(["record", "upload"] as const)("replays frozen %s source, label, notes, model and retry origin after restart", async (method) => {
     const saved = savedDraftFixture();
+    saved.take = { ...saved.take!, inputMethod: method };
     saved.status = "assessment_uncertain";
     saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "assessment-one",
       assessmentId: "", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "upload",
       frozenRequestBody: JSON.stringify({ request_id: "assessment-one", sharing_fingerprint: "a".repeat(64),
-        audio_id: "audio-1", whisper: "large-v3-turbo", provider: "ollama_local", llm_model: "old-model",
+        audio_id: "audio-1", input_method: method, whisper: "large-v3-turbo", provider: "ollama_local", llm_model: "old-model",
         expected_language: "en", feedback_language: "de", speaker_id: "bern", task_family: "opinion_monologue",
         theme: "The pros and cons of working from home", target_duration_sec: 120,
         prompt_id: "work-home-b2", prompt_text: "Give your opinion on working from home.",
@@ -1821,7 +1827,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
-    expect(mockedCreateAssessment.mock.calls[0][0]).toEqual(expect.objectContaining({ request_id: "assessment-one",
+    expect(mockedCreateAssessment.mock.calls[0][0]).toEqual(expect.objectContaining({ request_id: "assessment-one", input_method: method,
       resume_assessment_id: "asmt-failed", label: "Original label", notes: "Original notes", llm_model: "old-model", feedback_language: "de" }));
     expect(mockedUploadAudio).not.toHaveBeenCalled();
   });
