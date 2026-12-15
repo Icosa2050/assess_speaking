@@ -135,6 +135,7 @@ describe("Review route", () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64),
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null });
@@ -334,6 +335,25 @@ describe("Review route", () => {
     fireEvent.click(resume);
     fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent")).getByRole("button", { name: "Agree and get Tutor feedback" }));
     await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledWith("report-1", expect.any(String), cloudRoute.fingerprint, true));
+  });
+
+  it("keeps a teen's retained cloud analysis on this Mac", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true,
+      fingerprint: "f".repeat(64), audio: { provider: "local", model: "small", connection_id: "",
+        host: "", local: true, mode: "" }, analysis: { provider: "openrouter", model: "model:free",
+        connection_id: "account", host: "openrouter.ai", local: false, mode: "free" }, fallback: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cloud feedback needs age 18 or older");
+    expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 
   it("keeps polling a graded result until resumed coaching completes", async () => {
