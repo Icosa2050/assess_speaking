@@ -51,6 +51,7 @@ export interface AppPreferencesState {
   appearance: Appearance;
   activeConnectionId: string;
   setupComplete: boolean;
+  feedbackMode: "openrouter" | "chatgpt_handoff";
 }
 
 export interface SessionDraft {
@@ -124,7 +125,17 @@ export const buildAppPreferences = (
   appearance: overrides.appearance ?? readAppearance(),
   activeConnectionId: overrides.activeConnectionId ?? "",
   setupComplete: overrides.setupComplete ?? false,
+  feedbackMode: overrides.feedbackMode ?? readFeedbackMode(),
 });
+
+const FEEDBACK_MODE_KEY = "vostavo.tutor.feedback-mode.v1";
+function readFeedbackMode(): AppPreferencesState["feedbackMode"] {
+  try { return window.localStorage.getItem(FEEDBACK_MODE_KEY) === "chatgpt_handoff" ? "chatgpt_handoff" : "openrouter"; }
+  catch { return "openrouter"; }
+}
+export function persistFeedbackMode(mode: AppPreferencesState["feedbackMode"]): void {
+  try { window.localStorage.setItem(FEEDBACK_MODE_KEY, mode); } catch { /* The choice still works for this visit. */ }
+}
 
 export const buildSessionDraft = (
   overrides: Partial<SessionDraft> = {},

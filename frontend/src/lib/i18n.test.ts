@@ -7,6 +7,14 @@ const placeholders = (text: string) =>
   [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
 
 describe("translation catalog integrity", () => {
+  it("states the app-wide minimum age and ChatGPT guardian rule in all five locales", () => {
+    expect(t("primary_setup.age_16", { locale: "en" })).toBe("Vostavo is for ages 16 and up.");
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      expect(t("primary_setup.age_16", { locale })).not.toMatch(/^\[/);
+      expect(t("chatgpt.guardian_note", { locale })).not.toMatch(/^\[/);
+      expect(t("tutor.consent_under_18", { locale })).not.toMatch(/^\[/);
+    }
+  });
   afterEach(() => { Reflect.deleteProperty(window, "__VOSTAVO_DESKTOP__"); });
   const englishKeys = flattenLocaleKeys(loadLocaleMessages("en"));
 

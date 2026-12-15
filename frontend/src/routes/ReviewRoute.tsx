@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ReviewSummary, reviewEligibilityState, selectReviewSummary } from "@/components/review/ReviewSummary";
 import { ReviewResult } from "@/components/review/ReviewResult";
+import { ChatgptHandoff } from "@/components/review/ChatgptHandoff";
 import { CompactFixList } from "@/components/review/CompactFixList";
 import { WarningsPanel } from "@/components/review/WarningsPanel";
 import { Icon } from "@/components/ui/Icon";
@@ -155,6 +156,7 @@ export const ReviewRoute = () => {
   const review = useAppStore((state) => state.review);
   const draft = useAppStore((state) => state.draft);
   const retainedReport = (review.payload.report || {}) as Record<string, unknown>;
+  const handoffReport = (retainedReport.input as Record<string, unknown> | undefined)?.provider === "chatgpt_handoff";
   const warnings = Array.isArray(retainedReport.warnings) ? retainedReport.warnings : [];
   const interruptedAnalysis = warnings.some(warning =>
     ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema"].includes(String(warning)));
@@ -378,7 +380,15 @@ export const ReviewRoute = () => {
       </section>}
 
       <ReviewResult summary={summary} translate={translate} />
-      <section
+      <ChatgptHandoff key={summary.reportId} transcript={summary.transcript}
+        task={draft.promptText || draft.themeLabel} language={draft.learningLanguageLabel || draft.learningLanguage}
+        level={draft.cefrLevel} durationSec={draft.durationSec} translate={translate} initiallyOpen={handoffReport} />
+      {handoffReport && <div className={styles.actionRow}>
+        <Button variant="primary" onClick={handleTryAgain} data-testid="review-action-try-again">{translate("review.try_again")}</Button>
+        <Button variant="secondary" onClick={handleChangeTask} data-testid="review-action-new-setup">{translate("review.new_setup")}</Button>
+        <Button variant="quiet" onClick={() => navigate("/history")} data-testid="review-action-view-history">{translate("review.view_history")}</Button>
+      </div>}
+      {!handoffReport && <section
         style={nextStepCardStyle}
         data-testid="review-next-step-card"
         data-semantic-id="review-next-step-card"
@@ -527,7 +537,7 @@ export const ReviewRoute = () => {
             </div>
           </div>
         </div>
-      </section>
+      </section>}
       <ReviewSummary
         hideCoachSummary
         hideNextStep

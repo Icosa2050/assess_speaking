@@ -7,7 +7,7 @@ import { createQueryClient, queryKeys } from "@/lib/query/queryClient";
 
 import { AppFrame } from "@/App";
 import { createTranslator } from "@/lib/i18n";
-import { formatTrendSummary, verifiedComparisonParentId } from "@/routes/HistoryRoute";
+import { formatTrendSummary, normalizeHistoryRecord, verifiedComparisonParentId } from "@/routes/HistoryRoute";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { draftAdapterFixture, savedDraftFixture } from "@/test/draftAdapterFixture";
 
@@ -136,6 +136,11 @@ const historyRows = [
     band: "5",
   },
 ];
+
+it("marks a locally transcribed handoff take without claiming its answer is stored", () => {
+  const record = normalizeHistoryRecord({ ...historyRows[0], feedback_mode: "chatgpt_handoff" }, "en", createTranslator("en"));
+  expect(record.statusLabel).toBe("Feedback in ChatGPT (not stored in Vostavo)");
+});
 
 const detailPayload = (sessionId: string, options: { review?: boolean; topicPass?: boolean } = {}) => ({
   meta: {

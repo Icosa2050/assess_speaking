@@ -193,6 +193,7 @@ const flowErrorText = (error: unknown, translate: ReturnType<typeof createTransl
 
 export const SpeakRoute = () => {
   const queryClient = useQueryClient();
+  const chatgptHandoff = useAppStore(state => state.preferences.feedbackMode === "chatgpt_handoff");
   const navigate = useNavigate();
   const setMicrophoneStatus = useAppStore(state => state.setMicrophoneStatus);
   const locale = useAppStore((state) => state.preferences.uiLocale);
@@ -558,8 +559,10 @@ export const SpeakRoute = () => {
     finally { if (selectionId === selectionIdRef.current) setDurationChecking(false); }
   };
 
-  const sharingSelection = { provider: runtimeQuery.data?.provider || "", llm_model: runtimeQuery.data?.model || "", llm_base_url: runtimeQuery.data?.base_url || "", whisper: effectiveWhisperModel };
-  const sharingQuery = useSharingRoute(sharingSelection, Boolean(runtimeQuery.data?.configured));
+  const sharingSelection = { provider: chatgptHandoff ? "chatgpt_handoff" : runtimeQuery.data?.provider || "",
+    llm_model: chatgptHandoff ? "" : runtimeQuery.data?.model || "",
+    llm_base_url: chatgptHandoff ? "" : runtimeQuery.data?.base_url || "", whisper: effectiveWhisperModel };
+  const sharingQuery = useSharingRoute(sharingSelection, chatgptHandoff || Boolean(runtimeQuery.data?.configured));
   const assessmentStatusQuery = useQuery({
     queryKey: queryKeys.assessment(recording.job.assessmentId || "pending"),
     queryFn: ({ signal }) => apiClient.getAssessmentStatus(recording.job.assessmentId, { signal }),
@@ -1045,8 +1048,8 @@ export const SpeakRoute = () => {
         ...(retryAssessmentId ? { resume_assessment_id: retryAssessmentId } : {}),
         audio_id: savedUpload.current.audioId,
         whisper: effectiveWhisperModel,
-        provider: runtime?.provider || "",
-        llm_model: runtime?.model || "",
+        provider: chatgptHandoff ? "chatgpt_handoff" : runtime?.provider || "",
+        llm_model: chatgptHandoff ? "" : runtime?.model || "",
         expected_language: draft.learningLanguage,
         feedback_language: locale,
         speaker_id: draft.speakerId,
@@ -1060,7 +1063,7 @@ export const SpeakRoute = () => {
         retry_of_session_id: draft.retryOfSessionId,
         label: recording.labelInput || undefined,
         notes: recording.notesInput || undefined,
-        llm_base_url: runtime?.base_url || undefined,
+        llm_base_url: chatgptHandoff ? undefined : runtime?.base_url || undefined,
         ...(isOpenRouterRuntime
           ? {
               openrouter_http_referer: openrouterHttpReferer || undefined,

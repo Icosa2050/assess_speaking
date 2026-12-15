@@ -82,6 +82,20 @@ const optionalTutorReadiness = () => {
 };
 
 describe("Home and Runtime Setup routes", () => {
+  it("keeps OpenRouter primary and chooses the keyless handoff under Other ways", async () => {
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    expect(await screen.findByText(/Vostavo is for ages 16 and up\./)).toBeVisible();
+    expect(screen.getByText("Under 18? Ask a parent or guardian to review and approve this step.", { exact: false })).toBeVisible();
+    await openOtherWays();
+    expect(screen.getByText("Use my ChatGPT (copy & paste, no key)")).toBeVisible();
+    expect(screen.getByText("Ages 16–17: ChatGPT requires a parent or guardian’s permission.")).toBeVisible();
+    fireEvent.click(screen.getByTestId("chatgpt-handoff-choose"));
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("chatgpt_handoff");
+    expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
+    await screen.findByTestId("setup.layout");
+    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "chatgpt_handoff"));
+  });
   it("confirms a native quit in the accessible webview dialog", async () => {
     const respondToQuit = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("__VOSTAVO_DESKTOP__", { respondToQuit });

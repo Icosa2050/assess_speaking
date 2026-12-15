@@ -301,6 +301,8 @@ def _report_grammar_categories(report: dict) -> str:
 
 
 def _analysis_endpoint_local(base_url: str, *, provider: str, cloud_broker: bool = False) -> bool:
+    if provider == "chatgpt_handoff":
+        return True
     # Managed OpenRouter requests use the official endpoint even if a saved
     # connection carries a loopback URL from an older/manual setup.
     if cloud_broker and provider == "openrouter":
@@ -878,8 +880,9 @@ def run_assessment(
     cloud_broker: bool = False,
 ) -> dict:
     settings = Settings.from_env()
-    chosen_provider = _infer_provider(provider, llm_model, settings)
-    chosen_model = _resolve_model(chosen_provider, llm_model, settings)
+    manual_handoff = provider == "chatgpt_handoff"
+    chosen_provider = "chatgpt_handoff" if manual_handoff else _infer_provider(provider, llm_model, settings)
+    chosen_model = "" if manual_handoff else _resolve_model(chosen_provider, llm_model, settings)
     chosen_language = expected_language or settings.expected_language
     chosen_profile_key = (
         str(language_profile_key).strip().lower()
@@ -892,8 +895,8 @@ def run_assessment(
     chosen_asr_provider = asr_provider or settings.asr_provider
     chosen_min_words = min_word_count if min_word_count is not None else settings.min_word_count
     chosen_llm_timeout = llm_timeout_sec if llm_timeout_sec is not None else settings.llm_timeout_sec
-    chosen_llm_base_url = _resolve_llm_base_url(chosen_provider, llm_base_url, settings)
-    chosen_llm_api_key = llm_api_key if llm_api_key is not None else (None if chosen_provider in {"chatgpt", "xai", "groq"} else _resolve_llm_api_key(chosen_provider))
+    chosen_llm_base_url = "" if manual_handoff else _resolve_llm_base_url(chosen_provider, llm_base_url, settings)
+    chosen_llm_api_key = None if manual_handoff else llm_api_key if llm_api_key is not None else (None if chosen_provider in {"chatgpt", "xai", "groq"} else _resolve_llm_api_key(chosen_provider))
     chosen_asr_compute_type = asr_compute_type or settings.asr_compute_type
     chosen_asr_fallback = (
         settings.asr_fallback_compute_type
@@ -1024,6 +1027,9 @@ def run_assessment(
         if hard_language_mismatch:
             warnings.extend(["language_mismatch", "llm_skipped_language_mismatch"])
             errors.append(f"Detected language '{detected_language}' does not match expected '{chosen_language}'.")
+            timings_ms["llm"] = 0.0
+        elif manual_handoff:
+            warnings.append("llm_skipped_manual_handoff")
             timings_ms["llm"] = 0.0
         else:
             if not asr_language_pass:

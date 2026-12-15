@@ -26,6 +26,7 @@ import {
   buildRecordingState,
   buildReviewState,
   buildSessionDraft,
+  persistFeedbackMode,
   hasRecordingAttachment,
   hasSetupDraft,
   type AppPreferencesState,
@@ -72,6 +73,7 @@ export interface AppStoreActions {
   setAppearance: (appearance: Appearance) => void;
   setActiveConnectionId: (connectionId: string) => void;
   setSetupComplete: (setupComplete: boolean) => void;
+  setFeedbackMode: (mode: AppPreferencesState["feedbackMode"]) => void;
   setCurrentPage: (pageId: string) => void;
   setReturnTo: (pageId: string) => void;
   beginNewSession: (options?: { preservePreferences?: boolean }) => void;
@@ -163,6 +165,10 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
           setupComplete: Boolean(setupComplete),
         },
       })),
+    setFeedbackMode: (mode) => {
+      persistFeedbackMode(mode);
+      set((state) => ({ preferences: { ...state.preferences, feedbackMode: mode } }));
+    },
     setCurrentPage: (pageId) =>
       set((state) => ({
         navigation: {

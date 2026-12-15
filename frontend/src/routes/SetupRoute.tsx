@@ -170,6 +170,8 @@ export const SetupRoute = () => {
   const setActiveConnectionId = useAppStore((state) => state.setActiveConnectionId);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
   const setSetupComplete = useAppStore((state) => state.setSetupComplete);
+  const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
+  const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
   const setupComplete = useAppStore((state) => state.preferences.setupComplete);
 
   const translate = createTranslator(locale);
@@ -227,7 +229,7 @@ export const SetupRoute = () => {
   const localTutorAsr = activeConnection?.model === "google/gemini-3.8-flash" ||
     activeConnection?.model === "anthropic/claude-sonnet-5.5";
   const whisperDownload = useWhisperModelDownload(selectedWhisperModel, {
-    enabled: runtimeSettings?.asr_provider !== "groq" || localTutorAsr,
+    enabled: feedbackMode === "chatgpt_handoff" || runtimeSettings?.asr_provider !== "groq" || localTutorAsr,
   });
   const whisperStatusQuery = whisperDownload.statusQuery;
   const autoWhisperStarted = useRef(false);
@@ -293,7 +295,7 @@ export const SetupRoute = () => {
   });
 
   const readinessSpeechProvider = readinessQuery.data?.checks.find((check) => check.key === "speech_recognition")?.detail_args.provider;
-  const cloudAsr = !localTutorAsr && (readinessSpeechProvider
+  const cloudAsr = feedbackMode !== "chatgpt_handoff" && !localTutorAsr && (readinessSpeechProvider
     ? readinessSpeechProvider === "groq"
     : runtimeSettings?.asr_provider === "groq");
   useEffect(() => {
@@ -577,11 +579,11 @@ export const SetupRoute = () => {
         <h2>{translate("primary_setup.title")}</h2>
         <p>{translate("primary_setup.body")}</p>
         <p>{translate("primary_setup.sharing", { recipient: modelProviderName(primaryConnected ? activeConnection!.model : PRIMARY_TUTOR_ROUTE.model) })}</p>
-        <p className={styles.ageNote}>{translate("tutor.consent_under_18")}</p>
-        {primaryConnected ? <Button size="large" variant="primary" onClick={() => navigate("/session-setup")}
+        <p className={styles.ageNote}>{translate("primary_setup.age_16")} {translate("tutor.consent_under_18")}</p>
+        {primaryConnected ? <Button size="large" variant="primary" onClick={() => { setFeedbackMode("openrouter"); navigate("/session-setup"); }}
           data-testid="primary_setup.choose_practice">{translate("primary_setup.choose_practice")}</Button>
           : <PrimaryTutorConnection locale={locale}
-              onConnected={(id) => { setActiveConnectionId(id); setSetupComplete(false); }} />}
+              onConnected={(id) => { setActiveConnectionId(id); setFeedbackMode("openrouter"); setSetupComplete(false); }} />}
         {whisperDownload.isBusy || whisperDownloadView.phase === "failed" || whisperStatusQuery.isError ? <div className={styles.primaryDownload}>
           <p role={whisperDownloadView.phase === "failed" || whisperStatusQuery.isError ? "alert" : "status"}>
             {whisperStatusQuery.isError ? translate("primary_setup.speech_status_failed") : whisperStatusMessage}
@@ -595,6 +597,11 @@ export const SetupRoute = () => {
       </Card> : null}
       <details className={styles.otherWays} open={otherWaysOpen} onToggle={(event) => setOtherWaysOpen(event.currentTarget.open)}>
         <summary>{translate("primary_setup.other_ways")}</summary>
+      {!returningToSettings ? <section className={styles.handoffOption} data-testid="chatgpt-handoff-option">
+        <div><h3>{translate("chatgpt.option_title")}</h3><p>{translate("chatgpt.option_body")}</p><p>{translate("chatgpt.guardian_note")}</p></div>
+        <Button type="button" onClick={() => { setFeedbackMode("chatgpt_handoff"); setSetupComplete(true); navigate("/session-setup"); }}
+          data-testid="chatgpt-handoff-choose">{translate("chatgpt.option_action")}</Button>
+      </section> : null}
       <div id="runtime-setup-cloud">
         <Disclosure title={translate("first_run.other_routes")} open={cloudDisclosureOpen} onToggle={(event) => {
           setCloudOptionsOpen(event.currentTarget.open);

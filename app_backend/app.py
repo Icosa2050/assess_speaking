@@ -557,9 +557,10 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         return response
 
     @app.get("/v1/readiness", response_model=ReadinessResponse, tags=[PRODUCT_API_TAG])
-    def readiness() -> ReadinessResponse:
+    def readiness(feedback_mode: str = "openrouter") -> ReadinessResponse:
         state = _load_persisted_state(runtime_config)
-        response = collect_readiness(state, runtime_config.app_data)
+        response = collect_readiness(state, runtime_config.app_data,
+                                     chatgpt_handoff=feedback_mode == "chatgpt_handoff")
         if _whisper_download_active():
             for check in response.checks:
                 if check.key == "speech_recognition" and check.detail_args.get("provider") == "local":
@@ -892,7 +893,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 state = _load_persisted_state(runtime_config)
                 cloud = read_settings(runtime_config.app_data.root)
                 from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
-                if request.llm_model in CLOUD_TUTOR_MODELS:
+                if request.llm_model in CLOUD_TUTOR_MODELS or request.provider == "chatgpt_handoff":
                     cloud = cloud.model_copy(update={"asr_provider": "local"})
                 if cloud.asr_provider == "local":
                     request = request.model_copy(update={"whisper": DEFAULT_WHISPER_MODEL})
@@ -905,6 +906,12 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                     (route['audio'], route['analysis'], route['fallback'])
                 ):
                     raise _http_error(400, ErrorCode.VALIDATION, "Confirm cloud Tutor sharing before starting the assessment.")
+                if request.provider == "chatgpt_handoff":
+                    if request.llm_model or request.llm_base_url or request.llm_api_key:
+                        raise ValueError("ChatGPT handoff uses no model, endpoint, or key. Refresh the local route and retry.")
+                    return app.state.job_manager.submit(request.model_copy(update={
+                        "whisper": DEFAULT_WHISPER_MODEL, "llm_model": "", "llm_api_key": "",
+                    }))
                 if cloud.asr_provider == "groq" or request.provider in {"chatgpt", "xai", "groq"} or cloud.openrouter_modes.get(state.prefs.active_connection_id):
                     from app_backend.cloud_runtime import CloudRuntime
                     selected = active_connection(state.prefs)
