@@ -1052,6 +1052,7 @@ export const SpeakRoute = () => {
         sharing_fingerprint: sharingQuery.data.fingerprint,
         ...(retryAssessmentId ? { resume_assessment_id: retryAssessmentId } : {}),
         audio_id: savedUpload.current.audioId,
+        input_method: recording.inputMethod === "record" ? "record" : "upload",
         whisper: effectiveWhisperModel,
         provider: chatgptHandoff ? "chatgpt_handoff" : runtime?.provider || "",
         llm_model: chatgptHandoff ? "" : runtime?.model || "",

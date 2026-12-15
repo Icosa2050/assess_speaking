@@ -23,6 +23,7 @@ const MAX_CAPTURE_BYTES = 32 * 1024 * 1024;
 const SILENCE_BEFORE_SPEECH_MS = 30_000;
 const SILENCE_AFTER_SPEECH_MS = 20_000;
 const SILENCE_WARNING_MS = 5_000;
+const METER_SAMPLE_STALE_MS = 1_000;
 const MEDIA_PERMISSION_TIMEOUT_MS = 8_000;
 const AUDIO_GRAPH_RESUME_TIMEOUT_MS = 8_000;
 // VPIO can take about three seconds to deliver input on macOS. Probe the
@@ -719,9 +720,30 @@ export const RecorderPanel = ({
         }
         return false;
       };
+      let lastMeterReadAt: number | null = null;
+      let meterUnavailableAfterCue = false;
+      let silenceWaitPaused = false;
+      const pauseSilenceWait = () => {
+        if (!captureReadyRef.current) return;
+        meterUnavailableAfterCue = true;
+        silenceWaitPaused = true;
+        silenceRef.current.aboveSince = 0;
+        silenceRef.current.warningAt = 0;
+        setSilenceWarning(false);
+      };
       const checkSilence = () => {
-        if (!captureReadyRef.current || stoppedAtRef.current || recorderRef.current?.state !== "recording" || !meterGraph.current) return;
+        if (!captureReadyRef.current || stoppedAtRef.current || recorderRef.current?.state !== "recording") return;
         const now = Date.now();
+        if (!meterGraph.current || meterContext.current?.state !== "running" || track.muted ||
+          lastMeterReadAt === null || now - lastMeterReadAt >= METER_SAMPLE_STALE_MS) {
+          pauseSilenceWait();
+          return;
+        }
+        if (silenceWaitPaused) {
+          silenceWaitPaused = false;
+          silenceRef.current.lastSpeechAt = now;
+          return;
+        }
         const quietFor = now - silenceRef.current.lastSpeechAt;
         const threshold = silenceRef.current.heardSpeech ? SILENCE_AFTER_SPEECH_MS : SILENCE_BEFORE_SPEECH_MS;
         if (quietFor < threshold) return;
@@ -729,8 +751,9 @@ export const RecorderPanel = ({
           silenceRef.current.warningAt = now;
           setSilenceWarning(true);
         } else if (now - silenceRef.current.warningAt >= SILENCE_WARNING_MS) {
-          autoStopReasonRef.current = silenceRef.current.heardSpeech ? "silence" : "empty";
-          stopRecording({ discard: !silenceRef.current.heardSpeech });
+          const mayContainSpeech = silenceRef.current.heardSpeech || meterUnavailableAfterCue;
+          autoStopReasonRef.current = mayContainSpeech ? "silence" : "empty";
+          stopRecording({ discard: !mayContainSpeech });
         }
       };
       const fallbackWarmupMs = microphoneVoiceProcessing ? 4_000 : 1_500;
@@ -824,14 +847,17 @@ export const RecorderPanel = ({
         if (enforceCaptureLimit()) return;
         if (track.readyState === "ended") { inputEnded(); return; }
         if (track.muted) {
+          pauseSilenceWait();
           if (!mutedSince) mutedSince = Date.now();
           setSignalWarning(translate("speak.recording_input_muted_warning"));
           if (Date.now() - mutedSince >= INPUT_MUTED_TIMEOUT_MS) inputInterrupted("muted");
           return;
         }
         mutedSince = 0;
-        if (!meter || !monitor) return;
+        if (!meter || !monitor) { pauseSilenceWait(); return; }
         if (meterContext.current?.state !== "running") {
+          lastMeterReadAt = null;
+          pauseSilenceWait();
           signal.current = null;
           setSignalWarning(translate("speak.meter_unavailable"));
           markCaptureReady();
@@ -840,6 +866,14 @@ export const RecorderPanel = ({
         signal.current = monitor;
         const { rms, peak } = meter.read();
         const now = Date.now();
+        if (!Number.isFinite(rms) || !Number.isFinite(peak)) {
+          lastMeterReadAt = null;
+          pauseSilenceWait();
+          setSignalWarning(translate("speak.meter_unavailable"));
+          return;
+        }
+        if (lastMeterReadAt === null || now - lastMeterReadAt >= METER_SAMPLE_STALE_MS) pauseSilenceWait();
+        lastMeterReadAt = now;
         if (captureReadyRef.current) {
           if (rms >= 0.001) {
             if (!silenceRef.current.aboveSince) silenceRef.current.aboveSince = now;

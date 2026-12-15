@@ -8,6 +8,7 @@ import signal
 import sys
 import json
 from pathlib import Path
+from typing import Literal
 
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import Request
@@ -16,7 +17,8 @@ MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 DISK_RESERVE_BYTES = 512 * 1024 * 1024
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 COPY_CHUNK_BYTES = 1024 * 1024
-MAX_AUDIO_SECONDS = 5 * 60
+MAX_UPLOAD_SECONDS = 20 * 60
+MAX_RECORDING_SECONDS = 5 * 60
 
 
 def ensure_copy_space(destination: Path, size: int) -> None:
@@ -24,8 +26,11 @@ def ensure_copy_space(destination: Path, size: int) -> None:
         raise UploadRejected("Disk space ran low. Free some space and retry.", 507, "storage_error")
 
 
-def validate_audio_duration(path: Path) -> None:
+def validate_audio_duration(path: Path, *, input_method: Literal["record", "upload"] = "upload") -> None:
     """Bound decoding even for compressed files with absent/untrusted duration."""
+    if input_method not in {"record", "upload"}:
+        raise ValueError("Choose Record or Upload and retry.")
+    max_seconds = MAX_RECORDING_SECONDS if input_method == "record" else MAX_UPLOAD_SECONDS
     # Run bundled native decoding in a killable subprocess, with no PCM expansion
     # in memory or on disk. The result file contains only a bounded status object.
     with tempfile.NamedTemporaryFile(suffix=".json") as result_file:
@@ -38,7 +43,9 @@ def validate_audio_duration(path: Path) -> None:
             command = [sys.executable]
             if not getattr(sys, "frozen", False):
                 command.append(str(Path(__file__).resolve().parents[1] / "scripts/run_backend.py"))
-            command.extend(["--validate-audio", str(path), "--max-seconds", str(MAX_AUDIO_SECONDS), "--validation-result", result_file.name])
+            command.extend(["--validate-audio", str(path), "--max-seconds", str(max_seconds), "--validation-result", result_file.name])
+            if input_method == "record":
+                command.append("--require-speech")
             decoder = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             decoder.wait(timeout=90)
             try:

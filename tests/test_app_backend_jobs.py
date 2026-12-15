@@ -36,7 +36,7 @@ class BackendJobsTests(unittest.TestCase):
             })
             request = AssessmentCreateRequest(audio_id=upload.audio_id, whisper="tiny", provider="ollama",
                 llm_model="new-model", expected_language="en", feedback_language="en", speaker_id="test",
-                task_family="generic", theme="test", target_duration_sec=90,
+                task_family="generic", theme="test", target_duration_sec=90, input_method="record",
                 resume_assessment_id="asmt_prior")
             process = mock.Mock()
             process.is_alive.return_value = False
@@ -44,7 +44,9 @@ class BackendJobsTests(unittest.TestCase):
                 created = manager.submit(request)
             worker_request = create_process.call_args.kwargs["args"][1]
             self.assertEqual(worker_request["coaching_resume_payload"], retained)
+            self.assertEqual(worker_request["input_method"], "record")
             saved_job = _read_json(config.jobs_dir / f"{created.assessment_id}.json")
+            self.assertEqual(saved_job["request"]["input_method"], "record")
             self.assertNotIn("coaching_resume_payload", saved_job["request"])
             report["warnings"] = []
             _write_json(config.jobs_dir / "asmt_prior.json", {
@@ -81,9 +83,10 @@ class BackendJobsTests(unittest.TestCase):
             _job_worker(str(job_file), {
                 "whisper": "tiny", "provider": "ollama", "llm_model": "new-model",
                 "theme": "travel", "task_family": "generic", "speaker_id": "test",
-                "target_duration_sec": 90, "log_dir": str(root),
+                "target_duration_sec": 90, "log_dir": str(root), "input_method": "record",
                 "coaching_resume_payload": retained,
             }, str(root / "clip.wav"))
+            _duration.assert_called_once_with(root / "clip.wav", input_method="record")
             failed = _read_json(job_file)
             self.assertEqual(failed["status"], "failed")
             self.assertEqual(failed["payload"]["report"]["scores"]["final"], 3.7)

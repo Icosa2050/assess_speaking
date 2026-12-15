@@ -190,7 +190,7 @@ export const RehearsalRoute = () => {
         }
         abort.signal.throwIfAborted();
         let job;
-        try { job = await apiClient.createAssessment({ sharing_fingerprint: refreshed.data.fingerprint, cloud_feedback_consent: cloudFeedback && (consentConfirmed || rememberedConsent), audio_id: part.audioId, whisper: refreshed.data.audio.local ? refreshed.data.audio.model : current.runtime.whisper,
+        try { job = await apiClient.createAssessment({ sharing_fingerprint: refreshed.data.fingerprint, cloud_feedback_consent: cloudFeedback && (consentConfirmed || rememberedConsent), audio_id: part.audioId, input_method: "record", whisper: refreshed.data.audio.local ? refreshed.data.audio.model : current.runtime.whisper,
           provider: refreshed.data.analysis.provider, llm_model: refreshed.data.analysis.model,
           expected_language: current.language, feedback_language: current.runtime.feedbackLanguage, speaker_id: current.speaker,
           task_family: part.taskFamily || "free_monologue", theme: part.prompt, target_duration_sec: part.durationSec, target_cefr: current.goal,

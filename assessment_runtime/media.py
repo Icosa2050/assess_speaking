@@ -90,20 +90,23 @@ def write_chunks(path: Path, directory: Path, seconds: float) -> list[Path]:
     return paths
 
 
-def validate_duration(path: Path, max_seconds: float) -> None:
+def validate_duration(path: Path, max_seconds: float, *, require_speech: bool = False) -> None:
     size = 0
     audible_samples = 0
     for block in pcm_blocks(path, max_seconds=max_seconds + 1):
         size += len(block)
-        if audible_samples < RATE // 10:
+        if require_speech and audible_samples < RATE // 10:
             samples = array("h")
             samples.frombytes(block)
             if sys.byteorder != "little":
                 samples.byteswap()
             audible_samples += sum(abs(sample) > 16 for sample in samples)
     if size > max_seconds * RATE * 2:
-        raise MediaDecodeError("Recordings can be at most 5 minutes. Choose a shorter take and retry.")
-    if audible_samples < RATE // 10:
+        duration = f"{max_seconds / 60:g} minutes" if max_seconds >= 60 and max_seconds % 60 == 0 else f"{max_seconds:g} seconds"
+        noun = "Recordings" if require_speech else "Audio files"
+        choice = "take" if require_speech else "file"
+        raise MediaDecodeError(f"{noun} can be at most {duration}. Choose a shorter {choice} and retry.")
+    if require_speech and audible_samples < RATE // 10:
         raise MediaDecodeError("We didn't hear anything. Try again or test your microphone.")
 
 

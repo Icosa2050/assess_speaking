@@ -344,7 +344,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             os.environ["OPENROUTER_HTTP_REFERER"] = str(request_payload["openrouter_http_referer"])
         if request_payload.get("openrouter_app_title"):
             os.environ["OPENROUTER_APP_TITLE"] = str(request_payload["openrouter_app_title"])
-        validate_audio_duration(Path(audio_path))
+        validate_audio_duration(Path(audio_path), input_method=request_payload.get("input_method", "upload"))
         result = execute_assessment_run(
             AssessmentRunRequest(
                 audio=Path(audio_path),

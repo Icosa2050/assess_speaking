@@ -94,7 +94,7 @@ it("asks before uploading a cloud rehearsal and submits the confirmed consent", 
   expect(apiClient.uploadAudio).not.toHaveBeenCalled();
   expect(apiClient.createAssessment).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
-  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));
+  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true, input_method: "record" })));
   expect(apiClient.uploadAudio).toHaveBeenCalledTimes(1);
 });
 

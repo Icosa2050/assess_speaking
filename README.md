@@ -100,9 +100,10 @@ coaching. The local verification uses Qwen2.5 3B Instruct; Ollama's Qwen GGUF
 was not compatible with the installed LM Studio loader. Use one provider at a
 time; history separates results when the model or analysis settings change.
 
-Uploads use multipart HTTP with progress and cancellation. Maximum: **100 MiB
-and 20 minutes** per file; available disk space can lower the byte limit. The
-recorder stops after five minutes. Failed uploads retain the selected recording;
+File uploads use multipart HTTP with progress and cancellation. They allow up to
+**100 MiB and 20 minutes** per file; available disk space can lower the byte limit.
+The built-in recorder stops after **five minutes**, and its takes are checked for
+silence before speech recognition. Failed uploads retain the selected recording;
 **Save a copy** keeps a local backup before leaving or reloading the page.
 Only one assessment runs at a time. The practice backend allows up to 180 seconds
 per model request by default, whether started by the launcher or the packaged app.

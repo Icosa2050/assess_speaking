@@ -857,6 +857,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(1));
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ input_method: "upload" });
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     expect(screen.getByTestId("speak.media_state")).toHaveTextContent("Audio uploaded and saved. Start the assessment to continue.");
     expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "retry.wav");
@@ -1148,6 +1149,7 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ input_method: "upload" });
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
   });
 
@@ -1708,6 +1710,7 @@ describe("Speak route", () => {
     expect(vi.mocked(trimRecordedTake)).toHaveBeenCalledWith(expect.objectContaining({ type: "audio/mp4" }), expect.any(Number), 0.05, 0.15);
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ input_method: "record" });
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
     expect(screen.queryByText("raw recording MIME error")).not.toBeInTheDocument();
   });
