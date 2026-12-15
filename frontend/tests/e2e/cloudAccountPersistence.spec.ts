@@ -9,6 +9,7 @@ test("real backend persists cloud settings and a usable PKCE account after reloa
     return route.abort("blockedbyclient");
   });
   await page.goto("/runtime-setup#runtime-setup-cloud");
+  await page.getByTestId("primary_setup.age").selectOption("18_plus");
   const panel=page.getByRole("region",{name:"Cloud services"});
   await panel.getByLabel("Monthly OpenRouter app budget (USD)").fill("7");
   await panel.getByRole("button",{name:"Save cloud settings",exact:true}).click();
