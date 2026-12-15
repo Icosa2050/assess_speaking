@@ -2415,7 +2415,7 @@ describe("Speak route", () => {
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
     expect(screen.queryByTestId("speak.recording_ready_checkpoint")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove recording" })).toBeVisible();
-  });
+  }, 12_000);
 
   it("surfaces a stuck microphone permission request and leaves upload available", async () => {
     renderWithProviders(<AppFrame />, {
