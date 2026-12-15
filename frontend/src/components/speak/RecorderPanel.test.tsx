@@ -78,16 +78,18 @@ it("pauses an attached preview before replacement capture hides its controls", a
   expect(onPlaybackChange).toHaveBeenCalledWith(false);
   expect(audio).not.toHaveAttribute("controls");
 });
-it("keeps playback locked through repeated cleanup until the original context closes", async () => {
+it("shows disabled Play for a first take and keeps it locked until the original context closes", async () => {
   vi.useFakeTimers();
-  const probe = vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(35);
+  let finishTrim: (seconds: number) => void = () => undefined;
+  const probe = vi.spyOn(capture, "capturedAudioSeconds").mockImplementation(() =>
+    new Promise<number | undefined>(resolve => { finishTrim = resolve; }));
   let finishClose: () => void = () => undefined;
   const close = vi.fn(() => new Promise<void>(resolve => { finishClose = resolve; }));
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
   vi.stubGlobal("AudioContext", class {
     state = "running"; destination = {};
     resume = vi.fn().mockResolvedValue(undefined); close = close;
-    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: vi.fn() }; }
+    createAnalyser() { return { ...node(), fftSize: 2048, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0.04) }; }
     createMediaStreamSource() { return node(); }
     createGain() { return { ...node(), gain: { value: 0 } }; }
   });
@@ -96,22 +98,34 @@ it("keeps playback locked through repeated cleanup until the original context cl
     static isTypeSupported() { return true; }
     state = "inactive"; mimeType = "audio/webm";
     onstop?: () => void; ondataavailable?: (event: { data: Blob }) => void;
-    start() { this.state = "recording"; }
+    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["first audio"]) }); }
     requestData() { this.ondataavailable?.({ data: new Blob(["audio"]) }); }
     stop() { this.state = "inactive"; this.onstop?.(); }
   });
   try {
     const selected = vi.fn();
-    const { rerender } = render(<RecorderPanel {...props} previewUrl="blob:retained" onFileSelected={selected} />);
+    const { rerender } = render(<RecorderPanel {...props} onFileSelected={selected} />);
     await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(/speak\.recording_(speak_now|live)/);
     fireEvent.click(screen.getByTestId("speak.record_stop"));
     expect(close).toHaveBeenCalledOnce();
+    expect(document.querySelector("audio")).toBeNull();
+    expect(screen.getByTestId("speak.playback_waiting")).toBeDisabled();
+    expect(screen.getByText("speak.playback_preparing")).toBeVisible();
+    await act(async () => { finishTrim(35); await Promise.resolve(); });
     rerender(<RecorderPanel {...props} inputMode="upload" previewUrl="blob:retained" onFileSelected={selected} />);
     const audio = document.querySelector("audio") as HTMLAudioElement;
     await act(async () => { await vi.advanceTimersByTimeAsync(3_500); });
     expect(audio).not.toHaveAttribute("controls");
+    expect(audio).toHaveStyle({ display: "none" });
+    expect(screen.getByTestId("speak.playback_waiting")).toBeDisabled();
+    expect(screen.getByTestId("speak.playback_waiting")).toHaveTextContent("speak.playback_play");
+    expect(screen.getByText("speak.playback_preparing")).toBeVisible();
     await act(async () => { finishClose(); await Promise.resolve(); await vi.advanceTimersByTimeAsync(0); });
     expect(audio).toHaveAttribute("controls");
+    expect(audio).not.toHaveStyle({ display: "none" });
+    expect(screen.queryByTestId("speak.playback_waiting")).not.toBeInTheDocument();
   } finally { probe.mockRestore(); }
 });
 it("unlocks the retained preview and permits another capture after a hung graph close", async () => {

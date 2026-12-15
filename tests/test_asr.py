@@ -266,7 +266,7 @@ class AsrTests(unittest.TestCase):
     def test_xet_chunk_cache_growth_reports_bytes_without_tqdm_callbacks(self):
         with TemporaryDirectory() as tmpdir:
             cache_root = Path(tmpdir) / "whisper"
-            xet_cache = Path(tmpdir) / "xet"
+            xet_cache = Path(tmpdir) / "huggingface" / "xet"
             observed = threading.Event()
             events = []
             def on_progress(event):
@@ -290,13 +290,50 @@ class AsrTests(unittest.TestCase):
                 ]),
                 mock.patch.object(asr, "_plan_snapshot_download", return_value=planned),
                 mock.patch.object(asr, "_whisper_cache_root", return_value=cache_root),
-                mock.patch.object(asr, "HF_XET_CACHE", str(xet_cache)),
+                mock.patch.dict(asr.os.environ, {"HF_HOME": str(xet_cache.parent)}, clear=True),
+                mock.patch.object(asr, "HF_XET_CACHE", str(Path(tmpdir) / "stale-xet-cache")),
                 mock.patch.object(asr, "_check_download_disk_space"),
                 mock.patch.object(asr, "hf_hub_download", side_effect=xet_download),
                 mock.patch.object(asr, "_initialize_whisper_model", return_value=(object(), "default", False)),
             ):
                 asr.ensure_model_downloaded("large-v3-turbo", progress_callback=on_progress)
             self.assertTrue(any(event.get("stage") == "downloading" and event.get("downloaded_bytes", 0) >= 300 for event in events))
+            self.assertEqual(events[-1]["stage"], "ready")
+
+    def test_xet_cache_explicit_empty_override_does_not_watch_hf_home(self):
+        with mock.patch.dict(asr.os.environ, {"HF_XET_CACHE": "", "HF_HOME": "/tmp/hf"}, clear=True):
+            self.assertIsNone(asr._xet_cache_root())
+
+    def test_xet_reconstruction_tqdm_reports_bytes_before_download_finishes(self):
+        with TemporaryDirectory() as tmpdir:
+            planned = [SimpleNamespace(filename="model.bin", file_size=1000, commit_hash="abc123",
+                                       local_path=str(Path(tmpdir) / "snapshot" / "model.bin"), will_download=True)]
+            events = []
+
+            def xet_download(_repo_id, filename, revision, tqdm_class=None, cache_dir=None):
+                self.assertIsNotNone(tqdm_class)
+                # Xet creates separate transfer and reconstruction bars. The
+                # latter counts bytes assembled into the requested model file.
+                transfer = tqdm_class(total=1000, initial=0, desc="model.bin: downloading bytes")
+                reconstruction = tqdm_class(total=1000, initial=0, desc="model.bin: reconstructing file")
+                transfer.update(120)
+                reconstruction.update(300)
+                self.assertTrue(any(event.get("stage") == "downloading" and
+                                    event.get("downloaded_bytes", 0) >= 300 for event in events))
+                return str(Path(tmpdir) / "snapshot" / filename)
+
+            with (
+                mock.patch.object(asr, "WhisperModel", object()),
+                mock.patch.object(asr, "describe_model_availability", side_effect=[
+                    {"cached": False, "cached_path": None}, {"cached": True, "cached_path": str(Path(tmpdir) / "snapshot")},
+                ]),
+                mock.patch.object(asr, "_plan_snapshot_download", return_value=planned),
+                mock.patch.object(asr, "_whisper_cache_root", return_value=Path(tmpdir) / "whisper"),
+                mock.patch.object(asr, "_check_download_disk_space"),
+                mock.patch.object(asr, "hf_hub_download", side_effect=xet_download),
+                mock.patch.object(asr, "_initialize_whisper_model", return_value=(object(), "default", False)),
+            ):
+                asr.ensure_model_downloaded("large-v3-turbo", progress_callback=events.append)
             self.assertEqual(events[-1]["stage"], "ready")
 
     def test_xet_cache_growth_counts_prior_files_only_once(self):

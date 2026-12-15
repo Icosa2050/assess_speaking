@@ -1310,7 +1310,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(status).toHaveTextContent("Speech model download in progress"));
     expect(status).not.toHaveTextContent("ready");
     expect(screen.getByRole("progressbar", { name: "Whisper model download progress" })).not.toHaveAttribute("value");
-    expect(screen.getByText(/Connecting and preparing speech model files.*elapsed/)).toBeVisible();
+    expect(screen.getByText(/Downloading speech model.*elapsed/)).toBeVisible();
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.speech_recognition")).toHaveAttribute("data-status", "setup"));
   });
 
