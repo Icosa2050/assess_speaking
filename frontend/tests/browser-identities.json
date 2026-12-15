@@ -726,7 +726,7 @@
     [
       "journeys/chatgptHandoffWebkit.spec.ts",
       "",
-      "WebKit chooses local ChatGPT handoff, previews, copies and opens a mocked browser"
+      "WebKit keeps a 16–17 learner in local practice without account or copy and paste"
     ],
     [
       "journeys/webkitPractice.spec.ts",
