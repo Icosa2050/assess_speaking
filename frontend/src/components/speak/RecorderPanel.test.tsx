@@ -110,8 +110,14 @@ it("keeps playback locked through repeated cleanup until the original context cl
     const audio = document.querySelector("audio") as HTMLAudioElement;
     await act(async () => { await vi.advanceTimersByTimeAsync(3_500); });
     expect(audio).not.toHaveAttribute("controls");
+    expect(audio).toHaveStyle({ display: "none" });
+    expect(screen.getByTestId("speak.playback_waiting")).toBeDisabled();
+    expect(screen.getByTestId("speak.playback_waiting")).toHaveTextContent("speak.playback_play");
+    expect(screen.getByText("speak.playback_preparing")).toBeVisible();
     await act(async () => { finishClose(); await Promise.resolve(); await vi.advanceTimersByTimeAsync(0); });
     expect(audio).toHaveAttribute("controls");
+    expect(audio).not.toHaveStyle({ display: "none" });
+    expect(screen.queryByTestId("speak.playback_waiting")).not.toBeInTheDocument();
   } finally { probe.mockRestore(); }
 });
 it("unlocks the retained preview and permits another capture after a hung graph close", async () => {

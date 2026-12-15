@@ -285,7 +285,9 @@ def _download_progress_tqdm_class(reporter: _DownloadReporter, filename: str) ->
             reporter.start_file(filename, total, initial)
 
         def update(self, n: int | float = 1) -> None:
-            super().update(n)
+            # tqdm's disabled update is a no-op, including its byte counter.
+            # Keep the bar silent while forwarding Xet's reconstruction bytes.
+            self.n += n
             reporter.update_file(int(self.n), int(self.total or 0))
 
     return _ProgressTqdm
@@ -389,6 +391,18 @@ def _cache_bytes(cache_root: Path) -> int:
             except OSError:
                 continue
     return total
+
+
+def _xet_cache_root() -> Path | None:
+    # Bootstrap may set HF_HOME after this module imports Hub constants. Xet
+    # reads its cache environment when downloading, so resolve it then too.
+    explicit = os.environ.get("HF_XET_CACHE")
+    if explicit:
+        return Path(explicit).expanduser()
+    home = os.environ.get("HF_HOME")
+    if home:
+        return Path(home).expanduser() / "xet"
+    return Path(HF_XET_CACHE) if HF_XET_CACHE else None
 
 
 def _model_repo_id(model_size: str) -> str:
@@ -640,7 +654,7 @@ def ensure_model_downloaded(
         baseline_bytes = _cache_bytes(cache_root)
         # hf_xet stores incoming chunks in its own cache before materializing
         # the model blob under cache_root. Watch both without double-counting.
-        xet_cache = Path(HF_XET_CACHE) if HF_XET_CACHE else None
+        xet_cache = _xet_cache_root()
         baseline_xet_bytes = _cache_bytes(xet_cache) if xet_cache else 0
         stop_probe = threading.Event()
 

@@ -1109,9 +1109,15 @@ export const RecorderPanel = ({
           }}
           style={{
             width: "100%",
+            display: playbackReady ? undefined : "none",
           }}
         />
-        {!playbackReady ? <p role="status">{translate("speak.playback_preparing")}</p> : null}
+        {!playbackReady ? <>
+          <Button type="button" disabled data-testid="speak.playback_waiting">
+            {translate("speak.playback_play")}
+          </Button>
+          <p role="status">{translate("speak.playback_preparing")}</p>
+        </> : null}
         <a href={previewUrl} download={downloadName || "practice-recording.webm"} data-testid="speak.download_recording">
           {translate("speak.download_recording")}
         </a>
