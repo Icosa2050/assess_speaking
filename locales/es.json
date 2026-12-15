@@ -43,7 +43,7 @@
     "other_ways": "Otras formas",
     "language_note": "Idioma de la aplicación: español. Elige el idioma de práctica en el siguiente paso.",
     "choose_practice": "Elegir práctica",
-    "age_16": "Vostavo es para mayores de 16 años."
+    "age_16": "Vostavo es para personas de 16 años o más."
   },
   "tutor": {
     "setup_intro": "El Tutor en la nube usa el modelo OpenRouter elegido tras tu consentimiento para compartir la transcripción. Elige Ollama local para correcciones sin conexión y sin reglas escritas por el modelo.",
@@ -1477,6 +1477,7 @@
     "preview_intro": "Lee y edita la solicitud completa antes de copiarla.",
     "preview_label": "Vista previa de la solicitud",
     "consent": "La grabación permanece en este Mac. La transcripción y la tarea llegan a ChatGPT solo cuando las pegas y envías. La respuesta de ChatGPT permanece en ChatGPT.",
+    "consent_cloud_asr": "Esta acción no envía la grabación a ChatGPT. La transcripción y la tarea llegan a ChatGPT solo cuando las pegas y envías. La respuesta de ChatGPT permanece en ChatGPT.",
     "copy_open": "Copiar solicitud y abrir ChatGPT",
     "no_transcript": "La transcripción está vacía. Revisa el intento en Revisión y vuelve a intentarlo.",
     "clipboard_failed": "No se pudo copiar la solicitud. Selecciona todo en la vista previa y copia manualmente, o prueba Copiar otra vez.",
@@ -1490,6 +1491,9 @@
     "next_send": "Léela y luego pulsa Enviar.",
     "privacy_tip": "Consejo de privacidad: ChatGPT Configuración > Controles de datos > desactiva «Mejorar el modelo para todos».",
     "history": "Comentarios en ChatGPT (no guardados en Vostavo)",
+    "runtime_detail": "Comentarios: copiar y pegar en ChatGPT · Whisper local {whisper}",
+    "language_unspecified": "idioma no especificado",
+    "level_unspecified": "nivel no especificado",
     "request_intro": "Da comentarios en español sobre esta transcripción de una persona que aprende {language}, con nivel MCER objetivo {level}.",
     "request_task": "Tarea de práctica ({duration} segundos): {task}",
     "request_rubric": "Revisa cada frase para detectar errores reales de gramática, concordancia, verbos, orden de palabras, preposiciones, artículos y elección de palabras. Para cada error, cita las palabras exactas, da una corrección mínima que conserve el significado y explica la regla precisa. No trates preferencias de estilo como errores. Da un resumen breve, 2–3 prioridades, ejercicios orales basados en mis frases, una tarea concreta para repetir y un comentario prudente sobre este intento frente al nivel objetivo.",

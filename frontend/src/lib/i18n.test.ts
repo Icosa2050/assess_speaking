@@ -9,6 +9,7 @@ const placeholders = (text: string) =>
 describe("translation catalog integrity", () => {
   it("states the app-wide minimum age and ChatGPT guardian rule in all five locales", () => {
     expect(t("primary_setup.age_16", { locale: "en" })).toBe("Vostavo is for ages 16 and up.");
+    expect(t("primary_setup.age_16", { locale: "es" })).toContain("16 años o más");
     for (const locale of SUPPORTED_UI_LOCALES) {
       expect(t("primary_setup.age_16", { locale })).not.toMatch(/^\[/);
       expect(t("chatgpt.guardian_note", { locale })).not.toMatch(/^\[/);

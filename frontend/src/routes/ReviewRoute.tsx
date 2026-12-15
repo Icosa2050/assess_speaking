@@ -156,7 +156,11 @@ export const ReviewRoute = () => {
   const review = useAppStore((state) => state.review);
   const draft = useAppStore((state) => state.draft);
   const retainedReport = (review.payload.report || {}) as Record<string, unknown>;
-  const handoffReport = (retainedReport.input as Record<string, unknown> | undefined)?.provider === "chatgpt_handoff";
+  const retainedInput = (retainedReport.input || {}) as Record<string, unknown>;
+  const retainedMeta = (review.payload.meta || {}) as Record<string, unknown>;
+  const retainedPractice = (retainedMeta.practice || {}) as Record<string, unknown>;
+  const retainedBaseline = (review.payload.baseline_comparison || {}) as Record<string, unknown>;
+  const handoffReport = retainedInput.provider === "chatgpt_handoff";
   const warnings = Array.isArray(retainedReport.warnings) ? retainedReport.warnings : [];
   const interruptedAnalysis = warnings.some(warning =>
     ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema"].includes(String(warning)));
@@ -183,6 +187,13 @@ export const ReviewRoute = () => {
   const applySetup = useAppStore((state) => state.applySetup);
 
   const translate = createTranslator(locale);
+  const retainedLanguageCode = String(retainedInput.expected_language || "");
+  const translatedLanguage = translate(`locale.${retainedLanguageCode}`);
+  const handoffLanguage = translatedLanguage.startsWith("[")
+    ? retainedLanguageCode || translate("chatgpt.language_unspecified") : translatedLanguage;
+  const handoffLevel = String(retainedPractice.goal || retainedBaseline.level || translate("chatgpt.level_unspecified"));
+  const handoffTask = String(retainedPractice.prompt_text || retainedInput.theme || "");
+  const handoffDuration = Number(retainedInput.target_duration_sec || retainedPractice.target_duration_sec) || 90;
   const hasReview = hasReviewState(review);
   useEffect(() => {
     if (review.reportId) {
@@ -381,8 +392,9 @@ export const ReviewRoute = () => {
 
       <ReviewResult summary={summary} translate={translate} />
       <ChatgptHandoff key={summary.reportId} transcript={summary.transcript}
-        task={draft.promptText || draft.themeLabel} language={draft.learningLanguageLabel || draft.learningLanguage}
-        level={draft.cefrLevel} durationSec={draft.durationSec} translate={translate} initiallyOpen={handoffReport} />
+        task={handoffTask} language={handoffLanguage} level={handoffLevel} durationSec={handoffDuration}
+        recordingStayedLocal={retainedInput.asr_provider === "local"} onTryAgain={handleTryAgain}
+        translate={translate} initiallyOpen={handoffReport} />
       {handoffReport && <div className={styles.actionRow}>
         <Button variant="primary" onClick={handleTryAgain} data-testid="review-action-try-again">{translate("review.try_again")}</Button>
         <Button variant="secondary" onClick={handleChangeTask} data-testid="review-action-new-setup">{translate("review.new_setup")}</Button>

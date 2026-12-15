@@ -802,6 +802,23 @@ describe("Speak route", () => {
     expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   });
 
+  it("describes keyless handoff instead of a saved OpenRouter runtime", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "vendor/model",
+      base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: false });
+    mockedGetAssessmentStatus.mockResolvedValue({ assessment_id: "asmt-1", status: "queued", phase: "queued",
+      progress: 0, error: null, report_path: null, payload: null, summary: null });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
+      appState: { ...validDraftState, preferences: { ...validDraftState.preferences, feedbackMode: "chatgpt_handoff" } } });
+    await screen.findByTestId("speak.input_mode_upload");
+    act(() => store.getState().setRecordingAssessing({ assessmentId: "asmt-1", status: "queued" }));
+    const panel = await screen.findByTestId("speak.status_panel");
+    expect(panel).toHaveTextContent("Your assessment is queued.");
+    expect(panel).not.toHaveTextContent("Review will use openrouter");
+    expect(panel).not.toHaveTextContent("missing its API key");
+    fireEvent.click(within(panel).getByText("Add optional context"));
+    expect(within(panel).getByTestId("speak.runtime_detail")).toHaveTextContent("ChatGPT copy and paste · local Whisper");
+  });
+
   it("enables the Review navigation link when a report exists", async () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],

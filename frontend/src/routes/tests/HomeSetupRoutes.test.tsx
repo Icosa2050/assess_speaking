@@ -83,6 +83,7 @@ const optionalTutorReadiness = () => {
 
 describe("Home and Runtime Setup routes", () => {
   it("keeps OpenRouter primary and chooses the keyless handoff under Other ways", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false });
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
     expect(await screen.findByText(/Vostavo is for ages 16 and up\./)).toBeVisible();
     expect(screen.getByText("Under 18? Ask a parent or guardian to review and approve this step.", { exact: false })).toBeVisible();
@@ -95,6 +96,8 @@ describe("Home and Runtime Setup routes", () => {
     expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
     await screen.findByTestId("setup.layout");
     await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "chatgpt_handoff"));
+    fireEvent.click(screen.getByRole("link", { name: "Practice" }));
+    expect(await screen.findByTestId("home.start_new")).toBeVisible();
   });
   it("confirms a native quit in the accessible webview dialog", async () => {
     const respondToQuit = vi.fn().mockResolvedValue(undefined);

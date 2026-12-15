@@ -231,7 +231,9 @@ export const normalizeHistoryRecord = (
 
   return {
     ...baseRecord,
-    statusLabel: baseRecord.feedbackMode === "chatgpt_handoff" ? translate("chatgpt.history") : statusShortLabel(baseRecord, translate),
+    statusLabel: baseRecord.feedbackMode === "chatgpt_handoff"
+      ? [translate("chatgpt.history"), baseRecord.requiresHumanReview ? translate("review.status_short_review") : ""].filter(Boolean).join(" · ")
+      : statusShortLabel(baseRecord, translate),
   };
 };
 

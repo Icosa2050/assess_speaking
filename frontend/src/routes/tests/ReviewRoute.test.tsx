@@ -162,6 +162,24 @@ describe("Review route", () => {
     });
   });
 
+  it("builds the handoff request from retained take metadata after the live draft changes", async () => {
+    const payload = {
+      ...reviewPayload,
+      meta: { ...reviewPayload.meta, practice: { goal: "B1", prompt_text: "Describe your old trip.", target_duration_sec: 90 } },
+      report: { ...reviewPayload.report, input: { provider: "chatgpt_handoff", asr_provider: "local",
+        expected_language: "it", theme: "Old trip", target_duration_sec: 90 }, warnings: ["llm_skipped_manual_handoff"] },
+    };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      draft: { ...validDraftState.draft, cefrLevel: "C1", promptText: "Describe your new job.", durationSec: 120 },
+      review: { reportId: "retained-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
+    } });
+    const preview = await screen.findByTestId("chatgpt-request-preview");
+    expect((preview as HTMLTextAreaElement).value).toContain("Italian learner transcript at target CEFR B1");
+    expect((preview as HTMLTextAreaElement).value).toContain("Practice task (90 seconds): Describe your old trip.");
+    expect((preview as HTMLTextAreaElement).value).not.toContain("Describe your new job.");
+  });
+
   it.each(["en", "de", "it", "fr", "es"] as const)("shows compact bilingual feedback in %s", async (locale) => {
     const payload = { ...reviewPayload, report: { ...reviewPayload.report, warnings: [],
       coaching: { summary: "Your answer has a clear topic.",

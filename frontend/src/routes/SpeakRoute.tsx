@@ -104,6 +104,7 @@ const buildStatusMessage = ({
   lifecycleState,
   provider,
   requiresApiKey,
+  manualHandoff,
   model,
   errorMessage,
   translate,
@@ -115,13 +116,16 @@ const buildStatusMessage = ({
   model: string;
   provider: string;
   requiresApiKey: boolean;
+  manualHandoff: boolean;
   translate: ReturnType<typeof createTranslator>;
 }): string => {
   if (lifecycleState === "queued") {
+    if (manualHandoff) return translate("speak.job_status_queued");
     return translate("speak.job_status_queued_provider", { provider, model });
   }
 
   if (lifecycleState === "running") {
+    if (manualHandoff) return translate("speak.job_status_running");
     return translate(
       requiresApiKey ? "speak.job_status_running_remote_provider" : "speak.job_status_running_local_provider",
       { provider, model },
@@ -689,6 +693,7 @@ export const SpeakRoute = () => {
     model: runtime?.model || "-",
     provider: runtime?.provider || "-",
     requiresApiKey: Boolean(runtime?.requires_api_key),
+    manualHandoff: chatgptHandoff,
     translate,
   });
   const sessionSummary = translate("speak.session_summary", {
@@ -697,7 +702,7 @@ export const SpeakRoute = () => {
     duration: `${draft.durationSec} s`,
     speaker: draft.speakerId || "-",
   });
-  const runtimeDetail = translate("speak.runtime_detail", {
+  const runtimeDetail = chatgptHandoff ? translate("chatgpt.runtime_detail", { whisper: effectiveWhisperModel }) : translate("speak.runtime_detail", {
     provider: runtime?.provider || "-",
     model: runtime?.model || "-",
     whisper: effectiveWhisperModel,
@@ -1064,7 +1069,7 @@ export const SpeakRoute = () => {
         label: recording.labelInput || undefined,
         notes: recording.notesInput || undefined,
         llm_base_url: chatgptHandoff ? undefined : runtime?.base_url || undefined,
-        ...(isOpenRouterRuntime
+        ...(isOpenRouterRuntime && !chatgptHandoff
           ? {
               openrouter_http_referer: openrouterHttpReferer || undefined,
               openrouter_app_title: openrouterAppTitle || undefined,
@@ -1463,7 +1468,7 @@ export const SpeakRoute = () => {
             submitDescribedBy="speak-recording-status"
             translate={translate}
             warningMessage={
-              runtime?.requires_api_key && !runtime.has_api_key
+              !chatgptHandoff && runtime?.requires_api_key && !runtime.has_api_key
                 ? translate(runtime.provider === "chatgpt" || runtime.provider === "xai" || runtime.provider === "groq" ? "chatgpt.missing_access" : "speak.openrouter_missing_key")
                 : null
             }
