@@ -96,9 +96,8 @@ test("a saved local Tutor becomes practice only with a one-time notice", async (
   await expect(page.getByText("Local Tutor feedback is not available")).toHaveCount(0);
 
   connectionKind = "openai_compatible";
-  await page.goto("/settings");
   await page.evaluate(() => localStorage.removeItem("vostavo.local-tutor-migration.v1"));
-  await page.reload();
+  await page.goto("/settings");
   await expect(page.getByRole("status").filter({ hasText: "Local Tutor feedback is not available" })).toBeVisible();
   await expect(page.getByTestId("settings-use-tutor")).toBeDisabled();
   await expect(page.getByText("Old local Tutor")).toHaveCount(0);
