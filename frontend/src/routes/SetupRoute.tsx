@@ -334,6 +334,7 @@ export const SetupRoute = () => {
   const setupReady = canRecord(requiredRows);
   const setupCanContinue = canEnterSpeak(requiredRows);
   const aiTutorReady = readinessRows.some((row) => row.key === "ai_tutor" && row.status === "ready");
+  const existingTutorReady = aiTutorReady && feedbackMode !== "chatgpt_handoff";
   const localTutorReady = Boolean(activeConnection?.is_local && aiTutorReady && feedbackMode !== "chatgpt_handoff");
   const fullyLocalTutorReady = localTutorReady && runtimeSettings?.asr_provider !== "groq" &&
     cloudSettingsQuery.data?.settings.paid_fallback_enabled === false;
@@ -454,12 +455,12 @@ export const SetupRoute = () => {
       navigate(target);
       return;
     }
-    if (connectIfNeeded && !HAS_GATED_FREE_TUTOR && !fullyLocalTutorReady) {
+    if (connectIfNeeded && !HAS_GATED_FREE_TUTOR && !fullyLocalTutorReady && !existingTutorReady) {
       setAgeMessage(translate("primary_setup.no_gated_model"));
       setOtherWaysOpen(true);
       return;
     }
-    if (connectIfNeeded && !primaryConnected && !fullyLocalTutorReady) {
+    if (connectIfNeeded && !primaryConnected && !fullyLocalTutorReady && !existingTutorReady) {
       setConnectRequest((value) => value + 1);
       return;
     }

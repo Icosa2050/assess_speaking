@@ -91,6 +91,30 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByTestId("chatgpt-handoff-choose")).not.toBeInTheDocument();
     expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
   });
+  it("continues with a ready ChatGPT Tutor without replacing its connection", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "chatgpt", model: "gpt-test",
+      base_url: "https://chatgpt.com", requires_api_key: true, has_api_key: true });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "chatgpt-account", asr_provider: "local", connections: [{
+        connection_id: "chatgpt-account", provider_key: "chatgpt", provider_choice: "chatgpt",
+        provider_label: "ChatGPT", label: "Connected account", model: "gpt-test", base_url: "https://chatgpt.com",
+        is_default: true, is_local: false, requires_api_key: true, has_api_key: true,
+        secret_state: "present", last_test_status: "passed", last_tested_at: "2026-12-16T00:00:00Z",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: { persistent: true },
+      }] });
+    const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true,
+        preferences: { activeConnectionId: "chatgpt-account", feedbackMode: "openrouter" } } });
+    await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
+    fireEvent.click(screen.getByTestId("primary_setup.continue"));
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(store.getState().preferences.activeConnectionId).toBe("chatgpt-account");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
+  });
   it.each([
     ["cloud Tutor", "openrouter", "openrouter", "meta/muse-ember-1.1:free", "local"],
     ["cloud transcription", "ollama", "ollama_local", "llama3.2:3b", "groq"],
