@@ -296,6 +296,7 @@ saved secret exists, never by copying keys or secret references into the bundle.
 - The Playwright config starts the shared frontend on `127.0.0.1:4173` and the
   localhost-only backend on `127.0.0.1:8800`, so the browser lanes exercise the
   same local guest desktop stack the Tauri shell uses.
+- On macOS inside the Codex sandbox, Playwright omits WebKit tests because its launch crashes there; CI still runs them. Set `VOSTAVO_FORCE_WEBKIT=1` for an approved run outside the sandbox that inherits `CODEX_SANDBOX`.
 - If a Playwright executable is missing, rerun the browser installation command
   above using the pinned project CLI. Keep the default bundled Chromium for
   these tests. On macOS, a restricted agent shell can also prevent browser
