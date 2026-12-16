@@ -163,6 +163,9 @@ async function advanceSafety(ms: number) {
 
 it("warns and discards a silent take after the cue, with actions to retry and test the mic", async () => {
   safetyCapture(() => 0);
+  vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, postCueSeconds) => ({
+    file, duration: postCueSeconds, hasSignal: false,
+  }));
   const selected = vi.fn();
   const setup = vi.fn();
   render(<RecorderPanel {...props} onFileSelected={selected} onSetupMicrophone={setup} />);
@@ -172,6 +175,7 @@ it("warns and discards a silent take after the cue, with actions to retry and te
   await advanceSafety(30_000);
   expect(screen.getByTestId("speak.silence_warning")).toHaveTextContent("speak.recording_silence_warning");
   await advanceSafety(5_100);
+  expect(capture.trimRecordedTake).toHaveBeenCalledOnce();
   expect(selected).not.toHaveBeenCalled();
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_nothing_heard");
   fireEvent.click(screen.getByTestId("speak.test_microphone"));
@@ -179,6 +183,20 @@ it("warns and discards a silent take after the cue, with actions to retry and te
   fireEvent.click(screen.getByTestId("speak.try_again"));
   await advanceSafety(0);
   expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+});
+
+it("keeps audible short speech bursts when the live meter never reaches its sustained threshold", async () => {
+  let burstStart = 0;
+  safetyCapture(() => burstStart && (Date.now() - burstStart) % 600 < 200 ? 0.02 : 0);
+  const selected = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={selected} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await advanceSafety(2_000);
+  burstStart = Date.now();
+  await advanceSafety(35_100);
+  expect(capture.trimRecordedTake).toHaveBeenCalledOnce();
+  expect(selected).toHaveBeenCalledOnce();
+  expect(screen.queryByTestId("speak.try_again")).not.toBeInTheDocument();
 });
 
 it("keeps speech already captured when a later silence warning expires", async () => {

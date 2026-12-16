@@ -404,8 +404,12 @@ export const RecorderPanel = ({
       });
       // Saving a file cannot grant setup calibration. Preserve the take even if
       // the input needs attention, and require a new setup sample next time.
-      if (interruption) onMicrophoneStatusChange?.(interruption === "lost" ? "missing" : "silent");
-      else if (signal.current) onMicrophoneStatusChange?.(signal.current.result);
+      // The silence auto-stop has already offered Try again. Keep the prior
+      // microphone setup valid so that action can start a fresh take.
+      if (autoStopReason !== "empty") {
+        if (interruption) onMicrophoneStatusChange?.(interruption === "lost" ? "missing" : "silent");
+        else if (signal.current) onMicrophoneStatusChange?.(signal.current.result);
+      }
       if (interruption) setRecorderMessage(translate(`speak.recording_input_${interruption}_saved`));
       setRecorderPhase("finalizing");
       let trimmed: Awaited<ReturnType<typeof trimRecordedTake>>;
@@ -753,7 +757,9 @@ export const RecorderPanel = ({
         } else if (now - silenceRef.current.warningAt >= SILENCE_WARNING_MS) {
           const mayContainSpeech = silenceRef.current.heardSpeech || meterUnavailableAfterCue;
           autoStopReasonRef.current = mayContainSpeech ? "silence" : "empty";
-          stopRecording({ discard: !mayContainSpeech });
+          // Meter readings can miss short speech bursts. Decode the captured
+          // take before deciding it is empty.
+          stopRecording();
         }
       };
       const fallbackWarmupMs = microphoneVoiceProcessing ? 4_000 : 1_500;

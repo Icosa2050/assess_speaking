@@ -156,6 +156,7 @@ def transcribe(
     asr_provider: str = "faster_whisper",
     file_strategy: str = "auto",
     chunk_duration_sec: float = 20 * 60,
+    on_model_ready: Callable[[], None] | None = None,
 ) -> dict:
     return _transcribe(
         path,
@@ -166,6 +167,7 @@ def transcribe(
         asr_provider=asr_provider,
         file_strategy=file_strategy,
         chunk_duration_sec=chunk_duration_sec,
+        **({"on_model_ready": on_model_ready} if on_model_ready is not None else {}),
     )
 
 
@@ -873,6 +875,7 @@ def run_assessment(
     pause_threshold_offset_db: Optional[float] = None,
     dry_run: bool = False,
     status_callback: Callable[[str], None] | None = None,
+    on_local_asr_ready: Callable[[], None] | None = None,
     stage_cache_dir: Path | None = None,
     cloud_asr: Callable[[], dict] | None = None,
     llm_connection_id: str = "",
@@ -1002,7 +1005,8 @@ def run_assessment(
         asr_result = cached("transcript", {"asr_provider": chosen_asr_provider, "model": whisper_model, "normalization_policy": "groq_v3" if cloud_asr else LOCAL_ASR_DECODING_POLICY, "compute": chosen_asr_compute_type, "fallback": chosen_asr_fallback, "language": chosen_language},
             lambda: cloud_asr() if cloud_asr else transcribe(
                 tmp_wav, whisper_model, language=chosen_language, compute_type=chosen_asr_compute_type,
-                fallback_compute_type=chosen_asr_fallback, asr_provider=chosen_asr_provider))
+                fallback_compute_type=chosen_asr_fallback, asr_provider=chosen_asr_provider,
+                **({"on_model_ready": on_local_asr_ready} if on_local_asr_ready is not None else {})))
         timings_ms["asr"] = _elapsed_ms(stage_start)
 
         metrics = metrics_from(

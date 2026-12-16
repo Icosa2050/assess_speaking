@@ -46,6 +46,7 @@ class AssessmentRunRequest:
     llm_connection_id: str = ""
     cloud_broker: bool = False
     coaching_resume_payload: dict[str, Any] | None = None
+    on_local_asr_ready: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -231,6 +232,7 @@ def _execute_assessment_run(
         pause_threshold_offset_db=request.pause_threshold_offset_db,
         dry_run=request.dry_run,
         status_callback=status_callback,
+        **({"on_local_asr_ready": request.on_local_asr_ready} if request.on_local_asr_ready is not None else {}),
         **({"stage_cache_dir": request.stage_cache_dir} if request.stage_cache_dir else {}),
         **({"cloud_asr": request.cloud_asr} if request.cloud_asr else {}),
         **({"llm_connection_id": request.llm_connection_id} if request.llm_connection_id else {}),

@@ -55,8 +55,8 @@ def _utility_mode() -> None:
         parser.add_argument("--validation-result", type=Path, required=True)
         args = parser.parse_args()
         try:
-            validate_duration(args.validate_audio, args.max_seconds, require_speech=args.require_speech)
-            result = {"ok": True}
+            duration_sec = validate_duration(args.validate_audio, args.max_seconds, require_speech=args.require_speech)
+            result = {"ok": True, "duration_sec": duration_sec}
         except (ValueError, OSError, ImportError) as exc:
             result = {"ok": False, "detail": str(exc)}
         args.validation_result.write_text(json.dumps(result), encoding="utf-8")

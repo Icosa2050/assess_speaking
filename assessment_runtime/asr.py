@@ -740,6 +740,7 @@ def transcribe_file(
     asr_provider: str = DEFAULT_ASR_PROVIDER,
     file_strategy: str = "auto",
     chunk_duration_sec: float = 20 * 60,
+    on_model_ready: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     provider = _resolve_asr_provider(asr_provider)
     normalized_strategy = _normalize_file_strategy(file_strategy)
@@ -748,6 +749,8 @@ def transcribe_file(
         compute_type=compute_type,
         fallback_compute_type=fallback_compute_type,
     )
+    if on_model_ready is not None:
+        on_model_ready()
 
     if normalized_strategy == "native":
         if not provider.capabilities.supports_native_file_transcription:
@@ -829,6 +832,7 @@ def transcribe(
     asr_provider: str = DEFAULT_ASR_PROVIDER,
     file_strategy: str = "auto",
     chunk_duration_sec: float = 20 * 60,
+    on_model_ready: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     return transcribe_file(
         path,
@@ -839,4 +843,5 @@ def transcribe(
         asr_provider=asr_provider,
         file_strategy=file_strategy,
         chunk_duration_sec=chunk_duration_sec,
+        on_model_ready=on_model_ready,
     )

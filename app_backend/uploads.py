@@ -7,6 +7,7 @@ import subprocess
 import signal
 import sys
 import json
+import math
 from pathlib import Path
 from typing import Literal
 
@@ -26,7 +27,7 @@ def ensure_copy_space(destination: Path, size: int) -> None:
         raise UploadRejected("Disk space ran low. Free some space and retry.", 507, "storage_error")
 
 
-def validate_audio_duration(path: Path, *, input_method: Literal["record", "upload"] = "upload") -> None:
+def validate_audio_duration(path: Path, *, input_method: Literal["record", "upload"] = "upload") -> float:
     """Bound decoding even for compressed files with absent/untrusted duration."""
     if input_method not in {"record", "upload"}:
         raise ValueError("Choose Record or Upload and retry.")
@@ -54,6 +55,10 @@ def validate_audio_duration(path: Path, *, input_method: Literal["record", "uplo
                 raise ValueError("This file could not be decoded as audio. Choose a playable recording and retry.") from None
             if not result.get("ok"):
                 raise ValueError(result.get("detail") or "This file could not be decoded as audio.")
+            duration_sec = result.get("duration_sec")
+            if not isinstance(duration_sec, (int, float)) or not math.isfinite(duration_sec) or duration_sec <= 0:
+                raise ValueError("This file could not be decoded as audio. Choose a playable recording and retry.")
+            return float(duration_sec)
         except subprocess.TimeoutExpired as exc:
             raise ValueError("Audio decoding took too long. Export a shorter MP3 or WAV and retry.") from exc
         except FileNotFoundError as exc:

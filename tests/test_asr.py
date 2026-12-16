@@ -399,6 +399,25 @@ class AsrTests(unittest.TestCase):
         self.assertEqual(result["text"], "native:sample.wav")
         self.assertEqual(result["detected_language"], "it")
 
+    def test_model_ready_callback_runs_after_loading_and_before_transcription(self):
+        events = []
+
+        class DummyProvider:
+            provider_id = "dummy"
+            capabilities = asr.ASRCapabilities()
+
+            def load_model(self, **_kwargs):
+                events.append("load")
+                return asr.LoadedASRModel(object(), "default", False)
+
+            def transcribe_file_native(self, *_args, **_kwargs):
+                events.append("transcribe")
+                return {"text": "ok", "words": []}
+
+        with mock.patch.object(asr, "_resolve_asr_provider", return_value=DummyProvider()):
+            asr.transcribe_file(Path("sample.wav"), on_model_ready=lambda: events.append("ready"))
+        self.assertEqual(events, ["load", "ready", "transcribe"])
+
     def test_transcribe_with_chunked_strategy_merges_chunk_offsets(self):
         class DummyProvider:
             provider_id = "dummy"

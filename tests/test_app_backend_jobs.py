@@ -797,6 +797,7 @@ class BackendJobsTests(unittest.TestCase):
                 "llm_api_key": "sk-worker",
                 "openrouter_http_referer": "https://example.test/app",
                 "openrouter_app_title": "Vostavo Desktop",
+                "input_method": "record",
             }
 
             def fake_execute(run_request, status_callback):
@@ -806,6 +807,8 @@ class BackendJobsTests(unittest.TestCase):
                 self.assertEqual(run_request.llm_timeout_sec, 180.0)
                 self.assertTrue(run_request.dry_run)
                 status_callback("transcribing")
+                self.assertNotIn(mock.call(signal.ITIMER_REAL, LOCAL_ASR_TIMEOUT_SEC), asr_timer.call_args_list)
+                run_request.on_local_asr_ready()
                 return AssessmentRunResult(
                     meta={},
                     output={"report": {}},
@@ -815,7 +818,7 @@ class BackendJobsTests(unittest.TestCase):
                     saved_payload=saved_payload,
                 )
 
-            with mock.patch("app_backend.jobs.validate_audio_duration"), mock.patch.dict("app_backend.jobs.os.environ", {}, clear=True), mock.patch("app_backend.jobs.signal.setitimer") as asr_timer, mock.patch(
+            with mock.patch("app_backend.jobs.validate_audio_duration", return_value=300), mock.patch.dict("app_backend.jobs.os.environ", {}, clear=True), mock.patch("app_backend.jobs.signal.setitimer") as asr_timer, mock.patch(
                 "app_backend.jobs.execute_assessment_run",
                 side_effect=fake_execute,
             ):
@@ -838,6 +841,28 @@ class BackendJobsTests(unittest.TestCase):
             self.assertEqual(payload["summary"]["band"], "B2")
             self.assertEqual(payload["summary"]["next_focus"], "Use clearer connectors.")
             self.assertEqual(payload["report_path"], str(report_path.resolve()))
+
+    def test_nineteen_minute_upload_gets_scaled_asr_deadline_after_model_load(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            job_file = root / "upload.json"
+            _write_json(job_file, {"assessment_id": "upload", "status": "queued"})
+            request_payload = {"input_method": "upload", "whisper": "large-v3-turbo", "provider": "ollama",
+                               "theme": "test", "task_family": "generic", "speaker_id": "test",
+                               "target_duration_sec": 90, "log_dir": str(root)}
+
+            def fake_execute(run_request, status_callback):
+                status_callback("transcribing")
+                self.assertFalse(any(call.args[1] > 0 for call in asr_timer.call_args_list))
+                run_request.on_local_asr_ready()
+                self.assertIn(mock.call(signal.ITIMER_REAL, 57 * 60), asr_timer.call_args_list)
+                return AssessmentRunResult(meta={}, output={}, stdout_json="{}", report={}, report_path=None, saved_payload={})
+
+            with mock.patch("app_backend.jobs.validate_audio_duration", return_value=19 * 60), mock.patch(
+                "app_backend.jobs.signal.setitimer"
+            ) as asr_timer, mock.patch("app_backend.jobs.execute_assessment_run", side_effect=fake_execute):
+                _job_worker(str(job_file), request_payload, str(root / "long-upload.wav"))
+            self.assertEqual(_read_json(job_file)["status"], "completed")
 
     def test_worker_environment_llm_timeout_overrides_practice_default(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:

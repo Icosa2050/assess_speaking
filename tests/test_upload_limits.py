@@ -141,7 +141,7 @@ def test_audio_duration_is_checked_before_expensive_inference(tmp_path):
         wav.setsampwidth(2)
         wav.setframerate(16000)
         wav.writeframes(b'\x40\x00' * 16000 * 2)
-    validate_audio_duration(clip, input_method='record')
+    assert validate_audio_duration(clip, input_method='record') == pytest.approx(2.0)
     with patch('app_backend.uploads.MAX_RECORDING_SECONDS', 1):
         with pytest.raises(ValueError, match='at most'):
             validate_audio_duration(clip, input_method='record')
@@ -160,7 +160,7 @@ def test_six_minute_upload_is_allowed_but_recorder_take_is_rejected(tmp_path):
         wav.setframerate(16000)
         wav.writeframes(b'\x40\x00' * 1600)
         wav.writeframes(b'\0' * (6 * 60 * 16000 - 1600) * 2)
-    validate_audio_duration(clip, input_method='upload')
+    assert validate_audio_duration(clip, input_method='upload') == pytest.approx(360.0)
     with pytest.raises(ValueError, match='5 minutes'):
         validate_audio_duration(clip, input_method='record')
 

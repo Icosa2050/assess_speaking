@@ -90,7 +90,7 @@ def write_chunks(path: Path, directory: Path, seconds: float) -> list[Path]:
     return paths
 
 
-def validate_duration(path: Path, max_seconds: float, *, require_speech: bool = False) -> None:
+def validate_duration(path: Path, max_seconds: float, *, require_speech: bool = False) -> float:
     size = 0
     audible_samples = 0
     for block in pcm_blocks(path, max_seconds=max_seconds + 1):
@@ -108,6 +108,7 @@ def validate_duration(path: Path, max_seconds: float, *, require_speech: bool = 
         raise MediaDecodeError(f"{noun} can be at most {duration}. Choose a shorter {choice} and retry.")
     if require_speech and audible_samples < RATE // 10:
         raise MediaDecodeError("We didn't hear anything. Try again or test your microphone.")
+    return size / (RATE * 2)
 
 
 def write_flac_range(source: Path, destination: Path, start: float, end: float, *, reserve_bytes: int = 0) -> None:

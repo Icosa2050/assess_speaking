@@ -42,6 +42,12 @@ QUIET_WARNING_MARGIN_SEC = 30
 CLOUD_ASR_RESPONSE_TIMEOUT_SEC = 660
 CLOUD_LLM_RESPONSE_TIMEOUT_SEC = 360
 LOCAL_ASR_TIMEOUT_SEC = 15 * 60
+LOCAL_ASR_MAX_TIMEOUT_SEC = 60 * 60
+
+
+def _local_asr_timeout_sec(duration_sec: float) -> int:
+    """Allow up to three times the validated audio length, bounded to one hour."""
+    return min(LOCAL_ASR_MAX_TIMEOUT_SEC, max(LOCAL_ASR_TIMEOUT_SEC, math.ceil(3 * duration_sec)))
 
 logger = logging.getLogger(__name__)
 
@@ -269,7 +275,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
 
     def _status_callback(phase: str) -> None:
         if asr_alarm_supported:
-            signal.setitimer(signal.ITIMER_REAL, LOCAL_ASR_TIMEOUT_SEC if phase == "transcribing" and request_payload.get("asr_provider") != "groq" else 0)
+            signal.setitimer(signal.ITIMER_REAL, 0)
         _update_job_file(
             path,
             status=JobStatus.RUNNING.value,
@@ -344,7 +350,12 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             os.environ["OPENROUTER_HTTP_REFERER"] = str(request_payload["openrouter_http_referer"])
         if request_payload.get("openrouter_app_title"):
             os.environ["OPENROUTER_APP_TITLE"] = str(request_payload["openrouter_app_title"])
-        validate_audio_duration(Path(audio_path), input_method=request_payload.get("input_method", "upload"))
+        validated_duration_sec = validate_audio_duration(Path(audio_path), input_method=request_payload.get("input_method", "upload"))
+        def arm_local_asr_alarm() -> None:
+            # Model initialization and any first-use download finish before
+            # this callback; only native transcription gets the alarm.
+            if asr_alarm_supported:
+                signal.setitimer(signal.ITIMER_REAL, _local_asr_timeout_sec(validated_duration_sec))
         result = execute_assessment_run(
             AssessmentRunRequest(
                 audio=Path(audio_path),
@@ -376,6 +387,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 label=request_payload.get("label", ""),
                 notes=request_payload.get("notes", ""),
                 no_log=False,
+                on_local_asr_ready=arm_local_asr_alarm if request_payload.get("asr_provider") != "groq" else None,
             ),
             status_callback=_status_callback,
         )
@@ -852,7 +864,7 @@ class JobManager:
             timed_out_asr = hasattr(signal, "SIGALRM") and process.exitcode == -signal.SIGALRM and payload.get("last_phase") == "transcribing"
             payload["error"] = ErrorResponse(
                 code=ErrorCode.RUNTIME,
-                detail="Speech recognition took too long. Your recording is saved. Try again or use a shorter take."
+                detail="Speech recognition took too long. Your audio file is saved. Try again or choose a shorter one."
                 if timed_out_asr else f"Assessment worker exited unexpectedly with code {process.exitcode}.",
             ).model_dump()
             _write_json(_job_file(self._config.jobs_dir, assessment_id), payload)
