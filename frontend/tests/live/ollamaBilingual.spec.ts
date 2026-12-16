@@ -73,6 +73,9 @@ const test = base.extend<{ speechFile: string; speechSample: string; speechPage:
 
 const backend = `http://127.0.0.1:${process.env.VOSTAVO_LIVE_BACKEND_PORT || "8816"}`;
 const provider = process.env.LOCAL_E2E_PROVIDER || "ollama";
+// Local Tutor journeys exercise preserved development code only; release UI has no local Tutor.
+base.skip(provider !== "openrouter" && process.env.VOSTAVO_DEV_LOCAL_TUTOR !== "1",
+  "Local Tutor journeys require VOSTAVO_DEV_LOCAL_TUTOR=1");
 if (!["ollama", "lmstudio", "openrouter"].includes(provider)) throw new Error(`Unsupported live provider: ${provider}`);
 const providerChoice = provider === "openrouter" ? "openrouter" : `${provider}_local`;
 const providerName = provider === "lmstudio" ? "LM Studio" : provider === "openrouter" ? "OpenRouter" : "Ollama";

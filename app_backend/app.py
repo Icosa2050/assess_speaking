@@ -66,6 +66,7 @@ from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictErro
 from app_backend.maintenance import execute_cleanup
 from app_backend.whisper_downloads import WhisperDownloadManager
 from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, local_ollama_pull_url, pull_ollama_model
+from app_core.tutor_capabilities import local_tutor_enabled
 from app_backend.support_bundle import (
     build_storage_summary,
     create_support_bundle as create_support_bundle_archive,
@@ -747,6 +748,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
 
     @app.get("/v1/runtime/ollama-model", response_model=OllamaModelPullResponse, tags=[LOCAL_RUNTIME_TAG])
     def runtime_ollama_model_status() -> OllamaModelPullResponse:
+        if not local_tutor_enabled():
+            return OllamaModelPullResponse()
         try:
             destination = saved_ollama_pull_destination()
         except ValueError:
@@ -755,6 +758,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
 
     @app.post("/v1/runtime/ollama-model/pull", response_model=OllamaModelPullResponse, status_code=202, tags=[LOCAL_RUNTIME_TAG])
     def runtime_ollama_model_pull() -> OllamaModelPullResponse:
+        if not local_tutor_enabled():
+            raise _http_error(400, ErrorCode.VALIDATION, "Local Tutor downloads are unavailable in this version.")
         try:
             destination = saved_ollama_pull_destination()
         except ValueError:

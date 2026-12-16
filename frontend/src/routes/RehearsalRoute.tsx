@@ -11,6 +11,7 @@ import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentStatusResponse, JsonRecord } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
+import { LOCAL_TUTOR_ENABLED } from "@/lib/setup/tutorCapabilities";
 import { readAgeBand } from "@/lib/setup/ageGate";
 import { isReviewableTake } from "@/lib/recordingPolicy";
 import { useAppStore } from "@/lib/state/appStore";
@@ -71,7 +72,10 @@ export const RehearsalRoute = () => {
   const runtime = useQuery({ queryKey: ["runtime"], queryFn: () => apiClient.getRuntime() });
   const settings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
 
-  const sharingQuery = useSharingRoute();
+  const practiceOnly = feedbackMode === "chatgpt_handoff" || (!LOCAL_TUTOR_ENABLED && readAgeBand() === "16_17");
+  const sharingQuery = useSharingRoute(practiceOnly ? {
+    provider: "chatgpt_handoff", llm_model: "", whisper: LOCAL_WHISPER_MODEL,
+  } : undefined);
 
   useEffect(() => {
     mounted.current = true;
@@ -136,9 +140,10 @@ export const RehearsalRoute = () => {
     }
   };
   const start = () => operate(async () => {
-    if (!runtime.data?.configured || !speaker.trim()) return;
-    const next = createRehearsal(language, goal, speaker, { provider: runtime.data.provider || "", model: runtime.data.model || "",
-      baseUrl: runtime.data.base_url || "", whisper: LOCAL_WHISPER_MODEL, feedbackLanguage: locale });
+    if ((!runtime.data?.configured && !practiceOnly) || !speaker.trim()) return;
+    const next = createRehearsal(language, goal, speaker, { provider: practiceOnly ? "chatgpt_handoff" : runtime.data?.provider || "",
+      model: practiceOnly ? "" : runtime.data?.model || "", baseUrl: practiceOnly ? "" : runtime.data?.base_url || "",
+      whisper: LOCAL_WHISPER_MODEL, feedbackLanguage: locale });
     await persist(next); setReports({}); setReportLoadStates({}); setFile(null);
   });
   const remaining = session?.preparationEndsAt ? secondsRemaining(session.preparationEndsAt) : 0;
@@ -258,9 +263,9 @@ export const RehearsalRoute = () => {
       <label>{t("language")}<select data-testid="rehearsal-language" value={language} onChange={event => { setLanguage(event.target.value as RehearsalLanguage); updateDraft({ learningLanguage: event.target.value, learningLanguageLabel: event.target.value === "it" ? "Italiano" : "English" }); }}><option value="en">English</option><option value="it">Italiano</option></select></label>
       <label>{t("goal")}<select data-testid="rehearsal-goal" value={goal} onChange={event => { setGoal(event.target.value as CefrLevel); updateDraft({ cefrLevel: event.target.value as CefrLevel }); }}>{["B1", "B2", "C1"].map(level => <option key={level}>{level}</option>)}</select></label>
       <p>{t("outline")}</p><p>{t("scope")}</p>
-      {!runtime.data?.configured && <Link to="/runtime-setup">{t("configure")}</Link>}
+      {!runtime.data?.configured && !practiceOnly && <Link to="/runtime-setup">{t("configure")}</Link>}
       {!microphoneSetupPassed && <p>{translate("speak.microphone_setup_required")} <Link to="/runtime-setup#runtime-setup-microphone">{translate("runtime_setup.setup_guide_check_microphone")}</Link></p>}
-      <button data-testid="rehearsal-create" disabled={busy || !speaker.trim() || !runtime.data?.configured || !settings.data || !microphoneSetupPassed} onClick={start}>{t("create")}</button>
+      <button data-testid="rehearsal-create" disabled={busy || !speaker.trim() || (!runtime.data?.configured && !practiceOnly) || !settings.data || !microphoneSetupPassed} onClick={start}>{t("create")}</button>
     </div>
     <h2>{t("saved")}</h2>
     {saved.length === 0 && <p>{t("empty")}</p>}
@@ -271,9 +276,16 @@ export const RehearsalRoute = () => {
   </section>;
 
   const recorded = session.parts.filter(part => part.recorded).length;
+  const practiceRoute = practiceOnly || sharingQuery.data?.analysis?.provider === "chatgpt_handoff";
+  const selectedAnalysis = sharingQuery.data?.available ? sharingQuery.data.analysis : null;
+  const savedPracticeResults = session.runtime.provider === "chatgpt_handoff" &&
+    session.parts.every(part => Boolean(part.reportId));
   return <section className={styles.page} data-testid="rehearsal-screen">
     <header><p className={styles.eyebrow}>{session.language.toUpperCase()} · {t("goal")} {session.goal} · {session.speaker}</p><h1>{t("title")}</h1>
-      <p>{t("feedback_model", { provider: session.runtime.provider, model: session.runtime.model })}</p>
+      <p>{practiceRoute || savedPracticeResults
+        ? translate("runtime_setup.setup_guide_ai_practice_only")
+        : t("feedback_model", { provider: selectedAnalysis?.provider || session.runtime.provider,
+          model: selectedAnalysis?.model || session.runtime.model })}</p>
       <p>{t("saved_notice")}</p><progress value={recorded} max={session.parts.length} aria-label={t("parts_saved")} /> <span>{recorded}/{session.parts.length} {t("parts_saved")}</span>
     </header>
     {error && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
@@ -297,8 +309,8 @@ export const RehearsalRoute = () => {
     </div>}
     {session.phase === "review" && <>
       <SharingSummary route={sharingQuery.data} locale={locale} />
-      <div className={styles.card}><h2>{t("review")}</h2><p>{t("review_body")}</p>
-        {session.parts.some(part => !part.reportId) && <button data-testid="rehearsal-analyse" disabled={busy || (!sharingQuery.data?.available && session.parts.some(part => !part.reportId && !part.jobId))} onClick={() => analyse()}>{t("analyse")}</button>}
+      <div className={styles.card}><h2>{t("review")}</h2><p>{t(practiceRoute || savedPracticeResults ? "practice_review_body" : "review_body")}</p>
+        {session.parts.some(part => !part.reportId) && <button data-testid="rehearsal-analyse" disabled={busy || (!sharingQuery.data?.available && session.parts.some(part => !part.reportId && !part.jobId))} onClick={() => analyse()}>{t(practiceRoute ? "transcribe" : "analyse")}</button>}
         {cloudConsentPending && <section data-testid="rehearsal-cloud-tutor-consent" style={{ display: "grid", gap: "0.75rem" }}>
           <h3>{translate("tutor.consent_title")}</h3>
           <CloudConsentDetails route={sharingQuery.data} locale={locale} />
@@ -315,7 +327,12 @@ export const RehearsalRoute = () => {
       </div>
       {session.parts.map((part, i) => {
         const loadedReport = Boolean(reports[part.reportId || ""]?.report);
-        const report = record(reports[part.reportId || ""]?.report);
+        const payload = record(reports[part.reportId || ""]);
+        const report = record(payload.report);
+        const savedProvider = record(report.input).provider;
+        const practiceResults = (typeof savedProvider === "string" ? savedProvider : session.runtime.provider) === "chatgpt_handoff";
+        const transcript = [payload.transcript_full, payload.transcript_preview, report.transcript_preview]
+          .find((value): value is string => typeof value === "string" && Boolean(value.trim()))?.trim() ?? "";
         const metrics = record(report.metrics); const coaching = record(report.coaching);
         const scores = record(report.scores); const warnings = Array.isArray(report.warnings) ? report.warnings : [];
         const eligibility = reviewEligibilityState({ report });
@@ -337,23 +354,28 @@ export const RehearsalRoute = () => {
           <h3>{t("part", { number: i + 1, total: session.parts.length })} · {clockText(part.durationSec)}</h3><p>{part.prompt}</p>
           <RehearsalAudio session={session} index={i} label={t("playback")} unavailable={t("audio_missing")} downloadLabel={translate("speak.download_recording")} />
           {part.reportId ? <>
-            <dl className={styles.metrics}>{[["duration", metrics.duration_sec], ["wpm", metrics.wpm], ["score", assessable ? scores.final : null]].map(([label, value]) => <div key={String(label)}><dt>{t(String(label))}</dt><dd>{typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "—"}</dd></div>)}</dl>
-            {!loadedReport && reportLoadStates[part.reportId] === "failed" && <p role="status" data-testid={`rehearsal-report-missing-${i}`}>{t("report_missing")}</p>}
-            {!loadedReport && reportLoadStates[part.reportId] !== "failed" && <p data-testid={`rehearsal-report-loading-${i}`}>{t("report_loading")}</p>}
-            {loadedReport && !assessable && <p role="status" data-testid={`rehearsal-ineligible-${i}`}>{translate(eligibilityMessage)}</p>}
-            {assessable && (!report.rubric || warnings.includes("coaching_unavailable")) && <p>{translate("review.general_practice_tips")}</p>}
+            <dl className={styles.metrics}>{[["duration", metrics.duration_sec], ["wpm", metrics.wpm],
+              ...(practiceResults ? [] : [["score", assessable ? scores.final : null]])].map(([label, value]) => <div key={String(label)}><dt>{t(String(label))}</dt><dd>{typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "—"}</dd></div>)}</dl>
+            {!loadedReport && reportLoadStates[part.reportId] === "failed" && <p role="status" data-testid={`rehearsal-report-missing-${i}`}>{t(practiceResults ? "practice_report_missing" : "report_missing")}</p>}
+            {!loadedReport && reportLoadStates[part.reportId] !== "failed" && <p data-testid={`rehearsal-report-loading-${i}`}>{t(practiceResults ? "practice_report_loading" : "report_loading")}</p>}
+            {loadedReport && practiceResults && <div data-testid={`rehearsal-transcript-${i}`}>
+              <h4>{translate("review.transcript_title")}</h4>
+              <p style={{ whiteSpace: "pre-wrap" }}>{transcript || t("transcript_missing")}</p>
+            </div>}
+            {loadedReport && !practiceResults && !assessable && <p role="status" data-testid={`rehearsal-ineligible-${i}`}>{translate(eligibilityMessage)}</p>}
+            {!practiceResults && assessable && (!report.rubric || warnings.includes("coaching_unavailable")) && <p>{translate("review.general_practice_tips")}</p>}
             {warnings.includes("transcript_uncertain") && <p>{translate("review.transcript_uncertain")}</p>}
-            {assessable && <p lang={compactFeedback && coachingSummary.preview ? feedbackLanguage : undefined} data-testid={`rehearsal-coaching-summary-${i}`}>{coachingSummary.preview || t("report_missing")}</p>}
-            {compactFeedback && <CompactFixList fixes={compactFixes} practiceLanguage={practiceLanguage}
+            {!practiceResults && assessable && <p lang={compactFeedback && coachingSummary.preview ? feedbackLanguage : undefined} data-testid={`rehearsal-coaching-summary-${i}`}>{coachingSummary.preview || t("report_missing")}</p>}
+            {!practiceResults && compactFeedback && <CompactFixList fixes={compactFixes} practiceLanguage={practiceLanguage}
               feedbackLanguage={feedbackLanguage} translate={translate} testId={`rehearsal-compact-fixes-${i}`} headingLevel={4} />}
-            {assessable && nextStep.preview && <strong lang={compactFeedback ? feedbackLanguage : undefined} data-testid={`rehearsal-next-step-${i}`}>{nextStep.preview}</strong>}
-            {assessable && (coachingSummary.full || nextStep.full) && <details className={styles.fullFeedback} data-testid={`rehearsal-full-feedback-${i}`}>
+            {!practiceResults && assessable && nextStep.preview && <strong lang={compactFeedback ? feedbackLanguage : undefined} data-testid={`rehearsal-next-step-${i}`}>{nextStep.preview}</strong>}
+            {!practiceResults && assessable && (coachingSummary.full || nextStep.full) && <details className={styles.fullFeedback} data-testid={`rehearsal-full-feedback-${i}`}>
               <summary>{translate("review.legacy_full_text")}</summary>
               {coachingSummary.full && <p><strong>{translate("review.legacy_full_summary")}</strong> {coachingSummary.full}</p>}
               {nextStep.full && <p><strong>{translate("review.legacy_full_focus")}</strong> {nextStep.full}</p>}
             </details>}
             <button data-testid={`rehearsal-retry-${i}`} disabled={busy} onClick={() => operate(async () => { const next = retryPart(session, i); await persist(next); setReports({}); setReportLoadStates({}); setFile(null); })}>{t("retry")}</button>
-          </> : <p>{part.jobId ? t("in_progress") : t("awaiting_analysis")}</p>}
+          </> : <p>{part.jobId ? t(practiceResults ? "practice_in_progress" : "in_progress") : t(practiceResults ? "practice_awaiting_transcript" : "awaiting_analysis")}</p>}
         </article>;
       })}
     </>}

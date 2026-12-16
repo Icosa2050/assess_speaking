@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { decideSetupContinue, type SetupContinueDecision } from "@/lib/setup/continuePolicy";
 import type { AgeBand } from "@/lib/setup/ageGate";
+import { isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
+vi.mock("@/lib/setup/tutorCapabilities", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/setup/tutorCapabilities")>(), LOCAL_TUTOR_ENABLED: false,
+}));
 
 const ages = [
   { label: "unset", value: null },
@@ -35,14 +39,11 @@ const expected = (age: AgeBand | null, connection: Connection, settings: "loadin
   if (!age) return stay("age_required");
   if (age === "under_16") return stay("under_16");
   const local = connection === "local" || connection === "local_groq" || connection === "local_fallback";
-  if (age === "16_17") {
-    if (local && settings === "loading") return stay("wait");
-    return go(connection === "local" ? "openrouter" : "chatgpt_handoff");
-  }
+  if (age === "16_17" || local) return go("chatgpt_handoff");
   if (!connectIfNeeded) return go(null);
   if (settings === "loading") return stay("wait");
-  if (local || connection === "paid_or_key" || connection === "pkce_free" && gatePassed) return go("openrouter");
-  return stay(gatePassed ? "sign_in" : "other_ways");
+  if (connection === "paid_or_key" || connection === "pkce_free" && gatePassed) return go("openrouter");
+  return gatePassed ? stay("sign_in") : go("chatgpt_handoff");
 };
 
 describe("Setup Continue decision matrix", () => {
@@ -76,7 +77,7 @@ describe("Setup Continue decision matrix", () => {
     }
   });
 
-  it("waits for normal Tutor readiness before changing a saved practice-only mode", () => {
+  it("keeps a saved local connection on the practice path even if it is ready", () => {
     const input = {
       ageBand: "16_17", savedFeedbackMode: "chatgpt_handoff",
       activeConnectionIsLocal: true, asrProvider: "local", paidFallbackEnabled: false,
@@ -84,10 +85,27 @@ describe("Setup Continue decision matrix", () => {
       normalTutorReady: false, normalTutorPending: true, hasGatedFreeTutor: false,
       primaryConnected: false, connectIfNeeded: true, target: "/session-setup",
     } as const;
-    expect(decideSetupContinue(input).action).toBe("wait");
-    expect(decideSetupContinue({ ...input, ageBand: "18_plus" }).action).toBe("wait");
+    expect(decideSetupContinue(input).feedbackMode).toBe("chatgpt_handoff");
+    expect(decideSetupContinue({ ...input, ageBand: "18_plus" }).feedbackMode).toBe("chatgpt_handoff");
     expect(decideSetupContinue({ ...input, normalTutorReady: true, normalTutorPending: false })).toEqual({
-      action: "navigate", feedbackMode: "openrouter", route: "/session-setup", signIn: false,
+      action: "navigate", feedbackMode: "chatgpt_handoff", route: "/session-setup", signIn: false,
     });
+  });
+
+  it("routes a custom localhost Tutor to practice and keeps Ollama Cloud available for adults", () => {
+    const base = {
+      ageBand: "18_plus", savedFeedbackMode: null, asrProvider: "local", paidFallbackEnabled: false,
+      cloudSettingsPending: false, savedTutorReady: true, savedTutorPending: false,
+      normalTutorReady: true, normalTutorPending: false, hasGatedFreeTutor: false,
+      primaryConnected: false, connectIfNeeded: true, target: "/session-setup",
+    } as const;
+    const customLocal = isLocalTutorConnection({ provider_choice: "openai_compatible", base_url: "http://127.0.0.1:8000/v1" });
+    const ollamaCloud = isLocalTutorConnection({ provider_choice: "ollama_cloud", base_url: "https://ollama.com/api" });
+    expect(customLocal).toBe(true);
+    expect(ollamaCloud).toBe(false);
+    expect(isLocalTutorConnection({ provider_choice: "openai_compatible", base_url: "http://localhost.:8000/v1" })).toBe(true);
+    expect(isLocalTutorConnection({ provider_choice: "openai_compatible", base_url: "https://models.example.test/localhost/v1" })).toBe(false);
+    expect(decideSetupContinue({ ...base, activeConnectionIsLocal: customLocal }).feedbackMode).toBe("chatgpt_handoff");
+    expect(decideSetupContinue({ ...base, activeConnectionIsLocal: ollamaCloud }).feedbackMode).toBe("openrouter");
   });
 });

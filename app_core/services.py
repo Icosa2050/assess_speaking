@@ -55,6 +55,7 @@ from app_core.state import (
     normalize_openrouter_app_title,
     normalize_openrouter_http_referer,
 )
+from app_core.tutor_capabilities import is_local_tutor_endpoint
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +171,7 @@ def build_provider_connection(
         sanitized_base_url or default_setup_base_url(provider_choice) or default_base_url(connection.provider_kind)
     ).strip()
     connection.secret_ref = str(connection.secret_ref or connection_secret_ref(connection.connection_id)).strip()
-    connection.is_local = provider_choice in {"ollama_local", "lmstudio_local"} or "localhost" in connection.base_url or "127.0.0.1" in connection.base_url
+    connection.is_local = provider_choice in {"ollama_local", "lmstudio_local"} or is_local_tutor_endpoint(connection.base_url)
     connection.auth_mode = "bearer" if requires_api_key(connection.provider_kind) or str(api_key or "").strip() else "none"
     metadata: dict[str, Any] = {}
     if connection.provider_kind == "openrouter":

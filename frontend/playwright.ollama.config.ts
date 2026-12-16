@@ -34,13 +34,15 @@ export default defineConfig({
     {
       command: `${quote(process.env.VOSTAVO_TEST_PYTHON || path.join(root, ".venv/bin/python"))} scripts/run_backend.py --host 127.0.0.1 --port ${backendPort} --app-data-dir ${quote(path.join(data, "app"))} --cache-dir ${quote(path.join(data, "cache"))}`,
       cwd: root, url: `${backend}/v1/health`, reuseExistingServer: false,
-      env: { LLM_TIMEOUT_SEC: "180", HF_HUB_OFFLINE: "1", PYTHON_KEYRING_BACKEND: "scripts.journey_keyring.MemoryKeyring" },
+      env: { LLM_TIMEOUT_SEC: "180", HF_HUB_OFFLINE: "1", PYTHON_KEYRING_BACKEND: "scripts.journey_keyring.MemoryKeyring",
+        ...(process.env.VOSTAVO_DEV_LOCAL_TUTOR === "1" ? { VOSTAVO_DEV_LOCAL_TUTOR: "1" } : {}) },
       timeout: 120_000, gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
     },
     {
       command: `${quote(process.execPath)} node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${frontendPort} --strictPort`,
       cwd: path.join(root, "frontend"), url: `http://127.0.0.1:${frontendPort}`, reuseExistingServer: false,
-      env: { VITE_LOCAL_API_BASE_URL: backend },
+      env: { VITE_LOCAL_API_BASE_URL: backend,
+        ...(process.env.VOSTAVO_DEV_LOCAL_TUTOR === "1" ? { VITE_DEV_LOCAL_TUTOR: "1" } : {}) },
       gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
     },
   ],

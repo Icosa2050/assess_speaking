@@ -55,6 +55,26 @@ def assert_release_free_tutor_gate(root: Path = ROOT) -> None:
         raise RuntimeError('Release blocked: the default free Tutor model has not passed the Tutor gate.') from exc
 
 
+def assert_release_local_tutor_disabled(root: Path = ROOT) -> None:
+    """The 1.0 release cannot expose a local Tutor that failed its quality gate."""
+    try:
+        config = json.loads((root / 'app_core/tutor_capabilities.json').read_text(encoding='utf-8'))
+        frontend_override = ''
+        for name in ('.env', '.env.local', '.env.production', '.env.production.local'):
+            path = root / 'frontend' / name
+            if not path.exists():
+                continue
+            for line in path.read_text(encoding='utf-8').splitlines():
+                match = re.match(r'^\s*VITE_DEV_LOCAL_TUTOR\s*=\s*["\']?([^"\'\s#]*)', line)
+                if match:
+                    frontend_override = match.group(1)
+        frontend_override = os.environ.get('VITE_DEV_LOCAL_TUTOR', frontend_override)
+        if config['local_tutor'] is not False or os.environ.get('VOSTAVO_DEV_LOCAL_TUTOR') == '1' or frontend_override == '1':
+            raise ValueError('Local Tutor capability enabled')
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError('Release blocked: local Tutor must be disabled.') from exc
+
+
 def notice_command(python: Path, notices: Path, helper: Path, source_version: str,
                    source_archive: Path, source_url: str, source_sha256: str,
                    *, release: bool, allow_gpl_ffmpeg_distribution: bool) -> list:
@@ -472,6 +492,7 @@ def main(argv=None):
         profile_claims = load_profile(profile_source, config['identifier'], team.group(1), signing_cert_sha1)
     if release:
         assert_release_free_tutor_gate(ROOT)
+        assert_release_local_tutor_disabled(ROOT)
     BUILD.mkdir(exist_ok=True)
     python = BUILD / 'venv/bin/python'
     if not python.exists():

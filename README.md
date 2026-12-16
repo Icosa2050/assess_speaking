@@ -2,17 +2,20 @@
 
 ![Vostavo logo](branding/vostavo-logo-playful.svg)
 
-A local speaking training ground for English and Italian. Choose B1, B2 or C1 as
-your practice goal, record a response, get coaching, retry, and compare attempts.
+A speaking practice app for English and Italian. Choose B1, B2 or C1 as your
+practice goal, record a response, read the transcript, retry, and compare attempts.
+Adults can connect a cloud Tutor for feedback. Local Tutor feedback is unavailable
+in the 1.0 release because no tested local model passed its quality gate.
 
 Internal repo and module names still use `assess_speaking` in places for compatibility.
 
-Pipeline: **Transcription (faster-whisper)** -> **Deterministic metrics** -> **schema-validated CEFR-style rubric** via **OpenRouter** (default), **Ollama** (local), or a generic **OpenAI-compatible** endpoint.
+Pipeline: **Local transcription (faster-whisper)** -> **practice and transcript**;
+with an adult's cloud Tutor connection, **schema-validated CEFR-style feedback**.
 
 Current CLI/runtime contract:
 
 1. OpenRouter as the default remote scoring path.
-2. Local Ollama support through `--provider ollama --llm-model ...`.
+2. Local Ollama support remains in development code for a future release.
 3. Structured nested `report` output with validated:
    - `input`
    - `metrics`
@@ -29,13 +32,6 @@ Current CLI/runtime contract:
 ## 0) Prerequisites
 ```bash
 brew install ffmpeg
-```
-
-Optional local LLM mode:
-```bash
-brew install ollama
-ollama pull qwen3.5:4b
-ollama list
 ```
 
 Remote LLM mode (default):
@@ -78,27 +74,17 @@ On a fresh checkout, first run `./scripts/setup_env.sh`,
 prerequisites; it does not install packages automatically. `scripts/run_app.py`
 is the backend/bootstrap tool and does not open the practice UI.
 
-1. Open **Set up local AI**. If Ollama is not installed, use **Get Ollama**,
-   then copy the command shown there (`ollama pull qwen3.5:4b`) and run it in
-   Terminal.
-2. **Ollama local** starts with the recommended model **qwen3.5:4b**. Test the
-   connection, then save. A save without a passing test is shown as "Saved, but
-   not working yet" and the setup checklist stays open.
-3. Use **Download speech model (1.6 GB)** in Setup once. Vostavo uses local
+1. Open **Get ready to practise** and choose your age group. Adults can connect
+   a cloud Tutor under **Other ways**; everyone aged 16 or older can practise
+   without feedback.
+2. Use **Download speech model (1.6 GB)** in Setup once. Vostavo uses local
    `large-v3-turbo` for transcription and works offline after the download.
-4. Open **Session Setup**, enter a learner name, select English or Italian and
+3. Open **Session Setup**, enter a learner name, select English or Italian and
    a B1/B2/C1 goal, then continue to **Speak**.
-5. Record 60–180 seconds, listen to it, then submit. Allow the browser's microphone
+4. Record 60–180 seconds, listen to it, then submit. Allow the browser's microphone
    prompt when recording. An existing audio file also works.
-6. On **Review**, choose one improvement and **Try again**. Open **History** to
-   compare measurements and listen to both attempts.
-
-For **LM Studio**, start its local server, load a text-generation model, select
-**LM Studio (local)** in Runtime Setup, detect/select the model, test and save.
-The server URL is `http://127.0.0.1:1234/v1`. An embedding model cannot provide
-coaching. The local verification uses Qwen2.5 3B Instruct; Ollama's Qwen GGUF
-was not compatible with the installed LM Studio loader. Use one provider at a
-time; history separates results when the model or analysis settings change.
+5. Review your transcript, then try again. With a cloud Tutor connection,
+   Review also shows feedback. History keeps the recordings and attempts.
 
 File uploads use multipart HTTP with progress and cancellation. They allow up to
 **100 MiB and 20 minutes** per file; available disk space can lower the byte limit.
@@ -139,7 +125,6 @@ Optional flags `-v/--voice`, `-t/--text`, `-o/--output`, `--language`, and `--ce
 ```bash
 python assess_speaking.py --list-ollama
 python assess_speaking.py --selftest --provider openrouter --llm-model google/gemini-3.1-pro-preview
-python assess_speaking.py --selftest --provider ollama --llm-model qwen3.5:4b
 ```
 
 ## 5) Run an assessment
@@ -150,12 +135,6 @@ python assess_speaking.py sample.wav \
   --theme "la mia città" \
   --target-duration-sec 120 \
   --llm-timeout 30 > report.json
-```
-
-Local Ollama mode:
-```bash
-python assess_speaking.py sample.wav --provider ollama --llm-model qwen3.5:4b > report.json
-cat report.json
 ```
 
 Every run is also stored in `reports/` (structured JSON + `history.csv`). Use
@@ -403,10 +382,8 @@ the live runtime-health opt-in.
 ## Notes
 - Default provider is **OpenRouter**.
 - Use `--llm-timeout` or `LLM_TIMEOUT_SEC` to bound remote rubric requests.
-- **Ollama** remains available as the local provider option.
-- The recommended local model is `qwen3.5:4b`. Other local options:
-  `llama3.2:3b` (fast), `qwen2.5:14b` (stronger); pick according to RAM and
-  speed requirements.
+- Local Ollama and LM Studio clients remain in development code. The release
+  app does not offer a local Tutor model.
 - Objective metrics include **WPM**, pauses (≥300 ms), filler count, cohesion
   markers, and a heuristic complexity index (relative clauses / conditionals).
 - If the rubric path degrades or the detected language does not match the
@@ -467,11 +444,9 @@ Run from the repository root with Node 24, the locked frontend install, and the 
 # Only ASR and AI feedback are fixtures; no model or API key is required.
 NODE_ENV=development node frontend/node_modules/playwright/cli.js test --config frontend/playwright.journeys.config.ts
 
-# Real local transcription and Ollama feedback across English/Italian B1/B2/C1.
-# Start Ollama first. The default model is qwen3.5:4b; Whisper large-v3-turbo must be cached.
-# The runner copies the cached model into the journey's isolated cache.
-ollama pull qwen3.5:4b
-./scripts/python.sh scripts/run_live_journeys.py --providers ollama
+# Development-only local Tutor regression checks. They do not establish
+# release quality. Set VOSTAVO_DEV_LOCAL_TUTOR=1 and select an installed model.
+VOSTAVO_DEV_LOCAL_TUTOR=1 ./scripts/python.sh scripts/run_live_journeys.py --providers ollama
 ```
 
 The live suite also checks model discovery, provider connection, B1 retries, feedback language, report persistence and saved-audio playback. Override `OLLAMA_E2E_MODEL` to use another installed tutor model. It fails when real feedback falls back or prerequisites are missing. These suites use separate ports and fresh temporary app-data directories; they leave the normal app's configuration/history alone. Workers share their run's isolated directory. Keep `workers: 1` and `retries: 0`; simultaneous invocations of the same suite need different ports. Temporary test reports remain available for diagnosis, and screenshots are saved under `frontend/output/playwright/`.

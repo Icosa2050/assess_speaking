@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudSettingsPanel, cloudRequest } from "@/components/setup/CloudSettingsPanel";
 import { PrimaryTutorConnection } from "@/components/setup/PrimaryTutorConnection";
 import { LocalTutorAppHelp } from "@/components/setup/LocalTutorAppHelp";
+import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { RuntimeConnectionForm } from "@/components/setup/RuntimeConnectionForm";
 import { ConnectionStatusPanel } from "@/components/setup/ConnectionStatusPanel";
 import { MicrophoneTestPanel, useMicrophoneTest } from "@/components/setup/MicrophoneTestPanel";
@@ -255,12 +256,14 @@ export const SetupRoute = () => {
   const whisperItem = findDiagnostic(diagnosticsItems, "whisper");
   const readinessQuery = useReadiness();
   const checkTutor = feedbackMode === "chatgpt_handoff" &&
-    (mayUseAccountRoutes(ageBand) || ageBand === "16_17" && Boolean(activeConnection?.is_local));
+    (mayUseAccountRoutes(ageBand) || LOCAL_TUTOR_ENABLED && ageBand === "16_17" && Boolean(activeConnection?.is_local));
   const tutorReadinessQuery = useReadiness("openrouter", checkTutor);
   const [connectionDraft, setConnectionDraft] = useState<RuntimeConnectionDraft | null>(null);
-  const editingConnection = requestedConnectionId && requestedConnectionId !== "__new__"
+  const selectedEditingConnection = requestedConnectionId && requestedConnectionId !== "__new__"
     ? runtimeSettings?.connections.find((connection) => connection.connection_id === requestedConnectionId) ?? null
     : requestedConnectionId === "__new__" ? null : activeConnection;
+  const editingConnection = !LOCAL_TUTOR_ENABLED && isLocalTutorConnection(selectedEditingConnection)
+    ? null : selectedEditingConnection;
   const missingRequestedConnection = Boolean(requestedConnectionId && requestedConnectionId !== "__new__" && runtimeSettings && !editingConnection);
   useEffect(() => {
     if (returningToSettings && runtimeSettings && !missingRequestedConnection && focusedNavigationKey.current !== location.key) {
@@ -325,9 +328,9 @@ export const SetupRoute = () => {
   useEffect(() => {
     if (cloudDisclosureOpen) setCloudPanelOpened(true);
   }, [cloudDisclosureOpen]);
-  const recommendedLocalPath = !cloudAsr &&
+  const recommendedLocalPath = LOCAL_TUTOR_ENABLED && !cloudAsr &&
     ["ollama", "ollama_local"].includes(activeConnection?.provider_choice ?? runtime?.provider ?? "");
-  const canPullRecommendedModel = Boolean(activeConnection && connectionDraft &&
+  const canPullRecommendedModel = LOCAL_TUTOR_ENABLED && Boolean(activeConnection && connectionDraft &&
     editingConnection?.connection_id === activeConnection.connection_id &&
     connectionDraft.connection_id === activeConnection.connection_id &&
     ["ollama", "ollama_local"].includes(activeConnection.provider_choice) &&
@@ -343,7 +346,7 @@ export const SetupRoute = () => {
   const getContinueDecision = (target: string, connectIfNeeded = false) => decideSetupContinue({
     ageBand,
     savedFeedbackMode: feedbackMode,
-    activeConnectionIsLocal: Boolean(activeConnection?.is_local),
+    activeConnectionIsLocal: isLocalTutorConnection(activeConnection),
     asrProvider: runtimeSettings?.asr_provider,
     paidFallbackEnabled: cloudSettingsQuery.data?.settings?.paid_fallback_enabled,
     cloudSettingsPending: cloudSettingsQuery.isPending,
@@ -635,7 +638,7 @@ export const SetupRoute = () => {
       {!returningToSettings ? <Card as="section" className={styles.primaryPath} id="primary-setup-path" data-testid="primary_setup.path">
         <p className={styles.eyebrow}>{translate("primary_setup.language_note")}</p>
         <h2>{translate("primary_setup.title")}</h2>
-        <p>{translate(ageBand === "16_17" ? "primary_setup.teen_body" : ageBand === "under_16" ? "primary_setup.under_16_body" : HAS_GATED_FREE_TUTOR ? "primary_setup.body" : "primary_setup.no_gated_model")}</p>
+        <p>{translate(ageBand === "16_17" ? "primary_setup.teen_body" : ageBand === "under_16" ? "primary_setup.under_16_body" : HAS_GATED_FREE_TUTOR ? "primary_setup.body" : "primary_setup.practice_body")}</p>
         {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <p>{translate("primary_setup.sharing", { recipient: modelProviderName(PRIMARY_TUTOR_ROUTE.model) })}</p> : null}
         <label className={styles.ageChoice}>
           <span>{translate("primary_setup.age_question")}</span>
@@ -651,7 +654,7 @@ export const SetupRoute = () => {
             <option value="18_plus">{translate("primary_setup.age_18_plus")}</option>
           </select>
         </label>
-        {ageBand === "16_17" && !activeConnection?.is_local ? <p role="status" className={styles.ageNote}>{translate("primary_setup.teen_no_tutor")}</p> : null}
+        {ageBand === "16_17" ? <p role="status" className={styles.ageNote}>{translate("primary_setup.teen_no_tutor")}</p> : null}
         {ageMessage ? <p role="alert" className={styles.ageNote}>{ageMessage}</p> : null}
         <Button size="large" variant="primary" disabled={primaryConnecting || primaryContinueDecision.action === "wait"}
           onClick={() => continueToPractice("/session-setup", true)}
@@ -710,7 +713,12 @@ export const SetupRoute = () => {
             {translate("first_run.connection_retry_body")}
           </StatusBanner>
         ) : null}
-        {(!returningToSettings || (runtimeSettings && !missingRequestedConnection)) ? <RuntimeConnectionForm
+        {!mayUseAccountRoutes(ageBand) && !LOCAL_TUTOR_ENABLED && returningToSettings ? <>
+          <p role="status">{translate(ageBand === "16_17" ? "primary_setup.teen_no_tutor"
+            : ageBand === "under_16" ? "primary_setup.under_16_body" : "primary_setup.age_required")}</p>
+          <Button onClick={() => returnToSettings()}>{translate("settings.cancel")}</Button>
+        </> : null}
+        {(mayUseAccountRoutes(ageBand) || LOCAL_TUTOR_ENABLED) && (!returningToSettings || (runtimeSettings && !missingRequestedConnection)) ? <RuntimeConnectionForm
           onAccountConnected={(id, notice) => {
             if (notice) setFormStatusMessage(notice);
             if (!id) {
@@ -768,7 +776,8 @@ export const SetupRoute = () => {
           variant={returningToSettings ? "settings" : "runtime-setup"}
           accountRoutesAllowed={mayUseAccountRoutes(ageBand)}
         /> : null}
-        {returningToSettings && (missingRequestedConnection || runtimeSettingsQuery.isError) ? <Button onClick={() => returnToSettings()}>{translate("settings.cancel")}</Button> : null}
+        {returningToSettings && (mayUseAccountRoutes(ageBand) || LOCAL_TUTOR_ENABLED) &&
+          (missingRequestedConnection || runtimeSettingsQuery.isError) ? <Button onClick={() => returnToSettings()}>{translate("settings.cancel")}</Button> : null}
       </div>
 
       <details style={cardStyle}>

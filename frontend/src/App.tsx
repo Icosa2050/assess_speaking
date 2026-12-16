@@ -1,6 +1,6 @@
-import { lazy, useEffect, useMemo } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 import { applyAppearance, systemPrefersDark } from "@/lib/state/appearance";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
 import { SavedLocale } from "@/components/shell/SavedLocale";
@@ -16,6 +16,8 @@ import { hasSetupDraft } from "@/lib/state/sessionDraft";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
 import { useWhisperDownloadCompletion } from "@/lib/setup/useWhisperModelDownload";
+import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
+import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { HomeRoute } from "@/routes/HomeRoute";
 
 const RehearsalRoute = lazy(() => import("@/routes/RehearsalRoute").then(module => ({ default: module.RehearsalRoute })));
@@ -61,6 +63,7 @@ const routeDefinitions: AppRouteDefinition[] = [
 ];
 
 export const AppFrame = () => {
+  const navigate = useNavigate();
   useEffect(() => {
     const desktopWindow = window as Window & { __VOSTAVO_DESKTOP_QUIT_REQUEST__?: (id: number, message: string) => void };
     desktopWindow.__VOSTAVO_DESKTOP_QUIT_REQUEST__ = (id, message) => {
@@ -71,6 +74,24 @@ export const AppFrame = () => {
   const location = useLocation();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const appearance = useAppStore((state) => state.preferences.appearance);
+  const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
+  const [localTutorNotice, setLocalTutorNotice] = useState(false);
+  const runtimeSettings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings(), enabled: !LOCAL_TUTOR_ENABLED });
+  useEffect(() => {
+    const settings = runtimeSettings.data;
+    if (!settings || LOCAL_TUTOR_ENABLED) return;
+    const active = settings.connections.find((connection) => connection.connection_id === settings.active_connection_id) ??
+      settings.connections.find((connection) => connection.is_default);
+    if (!settings.connections.some(isLocalTutorConnection)) return;
+    if (isLocalTutorConnection(active)) setFeedbackMode("chatgpt_handoff");
+    try {
+      const noticeKey = "vostavo.local-tutor-migration.v1";
+      if (window.localStorage.getItem(noticeKey) !== "shown") {
+        window.localStorage.setItem(noticeKey, "shown");
+        setLocalTutorNotice(true);
+      }
+    } catch { setLocalTutorNotice(true); }
+  }, [runtimeSettings.data, setFeedbackMode]);
   useEffect(() => {
     applyAppearance(appearance, systemPrefersDark());
     if (appearance !== "system" || typeof window.matchMedia !== "function") return;
@@ -156,6 +177,12 @@ export const AppFrame = () => {
   return (
     <>
     <LocalDraftConfirmation locale={locale} />
+    {localTutorNotice ? <div role="status" style={{ padding: "0.75rem 1rem" }}>
+      {translate("primary_setup.local_tutor_migrated")}{" "}
+      {mayUseAccountRoutes(readAgeBand()) ? <button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-connection")}>
+        {translate("primary_setup.cloud_tutor_option")}</button> : null}
+      {" "}<button type="button" onClick={() => setLocalTutorNotice(false)}>{translate("primary_setup.dismiss_notice")}</button>
+    </div> : null}
     <Routes>
       <Route
         element={

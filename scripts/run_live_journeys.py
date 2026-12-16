@@ -64,7 +64,7 @@ def discover(provider: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--providers", default="ollama,lmstudio,openrouter")
+    parser.add_argument("--providers", default="openrouter")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--probe-only", action="store_true")
@@ -75,6 +75,8 @@ def main() -> int:
     parser.add_argument("--grep", help="Optional Playwright test filter (recorded in the manifest)")
     args = parser.parse_args()
     providers = args.providers.split(",")
+    if any(provider in {"ollama", "lmstudio"} for provider in providers) and os.environ.get("VOSTAVO_DEV_LOCAL_TUTOR") != "1":
+        parser.error("Local Tutor journeys require VOSTAVO_DEV_LOCAL_TUTOR=1 (development only)")
     if not providers or len(set(providers)) != len(providers) or any(p not in ("ollama", "lmstudio", "openrouter") for p in providers):
         parser.error("providers must be a unique selection of ollama, lmstudio and openrouter")
     providers = [p for p in ("ollama", "lmstudio", "openrouter") if p in providers]

@@ -1,4 +1,5 @@
 import type { AgeBand } from "@/lib/setup/ageGate";
+import { LOCAL_TUTOR_ENABLED } from "@/lib/setup/tutorCapabilities";
 
 type FeedbackMode = "openrouter" | "chatgpt_handoff";
 
@@ -38,6 +39,9 @@ export const decideSetupContinue = (input: SetupContinueInput): SetupContinueDec
   if (!input.ageBand) return stay("age_required");
   if (input.ageBand === "under_16") return stay("under_16");
 
+  if (!LOCAL_TUTOR_ENABLED && input.ageBand === "16_17") return navigate(input.target, "chatgpt_handoff");
+  if (!LOCAL_TUTOR_ENABLED && input.activeConnectionIsLocal) return navigate(input.target, "chatgpt_handoff");
+
   // A saved practice-only preference cannot establish whether a configured Tutor works.
   const needsNormalProbe = input.savedFeedbackMode === "chatgpt_handoff" &&
     (input.ageBand === "18_plus" || input.activeConnectionIsLocal);
@@ -55,6 +59,6 @@ export const decideSetupContinue = (input: SetupContinueInput): SetupContinueDec
   if (!input.connectIfNeeded) return navigate(input.target, null);
   if (input.cloudSettingsPending || tutorPending) return stay("wait");
   if (tutorReady || input.primaryConnected) return navigate(input.target, "openrouter");
-  if (!input.hasGatedFreeTutor) return stay("other_ways");
+  if (!input.hasGatedFreeTutor) return navigate(input.target, "chatgpt_handoff");
   return stay("sign_in");
 };

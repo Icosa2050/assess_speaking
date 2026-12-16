@@ -13,6 +13,10 @@ import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
+import { routeUsesCloud } from "@/lib/setup/assessmentAgePolicy";
+import { useSharingRoute } from "@/lib/setup/sharing";
+import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
+import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { displayWhisperCachePath, LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore } from "@/lib/state/appStore";
 import { SUPPORTED_UI_LOCALES, type UiLocale } from "@/lib/state/sessionDraft";
@@ -119,25 +123,34 @@ export const SettingsRoute = () => {
     setSelectedUiLocale(nextLocale);
     if (nextLocale && nextLocale !== locale) setUiLocale(nextLocale);
     setSelectedConnectionId((current) => {
-      if (current && data.connections.some((connection) => connection.connection_id === current)) return current;
+      const visible = data.connections.filter((connection) => LOCAL_TUTOR_ENABLED || !isLocalTutorConnection(connection));
+      if (current && visible.some((connection) => connection.connection_id === current)) return current;
       const requested = (location.state as SettingsLocationState | null)?.focusConnectionId;
-      if (requested && data.connections.some((connection) => connection.connection_id === requested)) return requested;
-      return data.active_connection_id || data.connections.find((connection) => connection.is_default)?.connection_id || "";
+      if (requested && visible.some((connection) => connection.connection_id === requested)) return requested;
+      if (visible.some((connection) => connection.connection_id === data.active_connection_id)) return data.active_connection_id;
+      return visible.find((connection) => connection.is_default)?.connection_id || visible[0]?.connection_id || "";
     });
   }, [runtimeSettingsQuery.data, setUiLocale, location.state]);
 
-  const connections = useMemo(() => toSavedConnectionRecords(runtimeSettingsQuery.data?.connections ?? []), [runtimeSettingsQuery.data?.connections]);
+  const connections = useMemo(() => toSavedConnectionRecords((runtimeSettingsQuery.data?.connections ?? [])
+    .filter((connection) => LOCAL_TUTOR_ENABLED || !isLocalTutorConnection(connection))), [runtimeSettingsQuery.data?.connections]);
   const requestedConnectionId = (location.state as SettingsLocationState | null)?.focusConnectionId;
-  const displayedConnectionId = selectedConnectionId ?? (
+  const displayedConnectionId = selectedConnectionId && connections.some((connection) => connection.connectionId === selectedConnectionId)
+    ? selectedConnectionId : (
     requestedConnectionId && connections.some((connection) => connection.connectionId === requestedConnectionId)
       ? requestedConnectionId
-      : runtimeSettingsQuery.data?.active_connection_id || connections.find((connection) => connection.isDefault)?.connectionId || ""
+      : connections.find((connection) => connection.connectionId === runtimeSettingsQuery.data?.active_connection_id)?.connectionId ||
+        connections.find((connection) => connection.isDefault)?.connectionId || connections[0]?.connectionId || ""
   );
   const activeConnection = useMemo(() => {
     const data = runtimeSettingsQuery.data;
     return data?.connections.find((connection) => connection.connection_id === data.active_connection_id) ??
       data?.connections.find((connection) => connection.is_default) ?? null;
   }, [runtimeSettingsQuery.data]);
+  const teenSharingQuery = useSharingRoute(undefined, LOCAL_TUTOR_ENABLED && readAgeBand() === "16_17" &&
+    isLocalTutorConnection(activeConnection));
+  const teenLocalTutorAllowed = LOCAL_TUTOR_ENABLED && readAgeBand() === "16_17" &&
+    isLocalTutorConnection(activeConnection) && teenSharingQuery.data?.available && !routeUsesCloud(teenSharingQuery.data);
   useEffect(() => {
     if (runtimeSettingsQuery.data?.active_connection_id) setActiveConnectionId(runtimeSettingsQuery.data.active_connection_id);
     setSetupComplete(preferences.feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured) || (runtimeSettingsQuery.data?.connections.length ?? 0) > 0);
@@ -281,7 +294,8 @@ export const SettingsRoute = () => {
               : translate("settings.feedback_mode_unavailable"),
         })}</p>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-          <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={!activeConnection && !runtimeQuery.data?.configured}
+          <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={!(mayUseAccountRoutes(readAgeBand()) || teenLocalTutorAllowed) ||
+            (!activeConnection && !runtimeQuery.data?.configured) || (!LOCAL_TUTOR_ENABLED && isLocalTutorConnection(activeConnection))}
             onClick={() => setFeedbackMode("openrouter")} data-testid="settings-use-tutor">
             {translate("settings.feedback_mode_use_tutor")}
           </Button>

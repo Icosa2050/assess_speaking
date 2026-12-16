@@ -89,6 +89,7 @@ def test_uncertain_live_tutor_feedback_stays_ungraded(state):
 
 @pytest.mark.parametrize("selection", ["lmstudio", "openrouter", "ollama,lmstudio"])
 def test_unavailable_requested_provider_fails_before_running_journeys(monkeypatch, tmp_path, selection):
+    monkeypatch.setenv("VOSTAVO_DEV_LOCAL_TUTOR", "1")
     output = tmp_path / "run"
     monkeypatch.setattr("sys.argv", ["run_live_journeys.py", "--providers", selection, "--output", str(output)])
     def unavailable(provider):
