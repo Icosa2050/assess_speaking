@@ -196,7 +196,6 @@ export const RecorderPanel = ({
   statusTone: "error" | "info" | "success" | "warning";
   translate: Translate;
 }) => {
-  const recordingLimitSeconds = Math.min(maxSeconds, MAX_RECORDING_SECONDS);
   const [recorderPhase, setRecorderPhase] = useState<RecorderPhase>("idle");
   const [recorderMessage, setRecorderMessage] = useState("");
   const [interruptedTake, setInterruptedTake] = useState<"lost" | "muted" | null>(null);
@@ -239,7 +238,7 @@ export const RecorderPanel = ({
   const confirmationPendingRef = useRef(false);
   const startedAtRef = useRef(0);
   const captureStartedAtRef = useRef(0);
-  const autoStopReasonRef = useRef<"silence" | "empty" | "limit" | null>(null);
+  const autoStopReasonRef = useRef<"silence" | "empty" | "limit" | "part_limit" | null>(null);
   const silenceRef = useRef({ heardSpeech: false, lastSpeechAt: 0, aboveSince: 0, warningAt: 0 });
   const stoppedAtRef = useRef(0);
   const stopFallbackRef = useRef<number | null>(null);
@@ -354,10 +353,10 @@ export const RecorderPanel = ({
       const autoStopReason = autoStopReasonRef.current;
       const captureEndedAt = stoppedAtRef.current || Date.now();
       const postCueSeconds = startedAtRef.current ? (captureEndedAt - startedAtRef.current) / 1000 : 0;
-      // A late browser callback can stop capture after the deadline. Keep only
-      // the answer before that deadline, measured from the media request.
+      // A late callback can stop capture after either deadline. Keep the
+      // shorter of the part's post-cue budget and the remaining safety budget.
       const allowedAnswerSeconds = Math.max(
-        0, recordingLimitSeconds - (startedAtRef.current - captureStartedAtRef.current) / 1000,
+        0, Math.min(maxSeconds, MAX_RECORDING_SECONDS - (startedAtRef.current - captureStartedAtRef.current) / 1000),
       );
       const inputTrack = streamRef.current?.getAudioTracks?.()[0] ?? streamRef.current?.getTracks()[0];
       const interruption = inputInterruptionRef.current ?? (!stoppedAtRef.current && captureReadyRef.current && inputTrack?.readyState === "ended" ? "lost"
@@ -380,7 +379,7 @@ export const RecorderPanel = ({
       if (shouldDiscard) {
         elapsedSecondsRef.current = takeSeconds ?? 0;
         setElapsedSeconds(takeSeconds ?? 0);
-        if (autoStopReason === "empty" || autoStopReason === "limit") {
+        if (autoStopReason === "empty" || autoStopReason === "limit" || autoStopReason === "part_limit") {
           setNothingHeard(true);
           setRecorderPhase("error");
           setRecorderMessage(translate("speak.recording_nothing_heard"));
@@ -451,13 +450,14 @@ export const RecorderPanel = ({
       if (mountedRef.current) {
         const shortNotice = !isReviewableTake(duration) ? translate("speak.recording_too_short") : "";
         setInterruptedTake(interruption);
-        setRecorderMessage(autoStopReason === "limit" ? translate(recordingLimitSeconds === MAX_RECORDING_SECONDS ? "speak.recording_limit_reached" : "speak.recording_part_limit_reached")
+        setRecorderMessage(autoStopReason === "limit" ? translate("speak.recording_limit_reached")
+          : autoStopReason === "part_limit" ? translate("speak.recording_part_limit_reached")
           : interruption
           ? `${translate(`speak.recording_input_${interruption}_saved`)}${shortNotice ? ` ${shortNotice}` : ""}`
           : shortNotice);
       }
     },
-    [cleanupRecorder, onFileSelected, onMicrophoneStatusChange, recordingLimitSeconds, takeSeconds, translate],
+    [cleanupRecorder, maxSeconds, onFileSelected, onMicrophoneStatusChange, takeSeconds, translate],
   );
 
   const stopRecording = useCallback(
@@ -729,13 +729,13 @@ export const RecorderPanel = ({
       let recorderStartedAt = 0;
       let encodedBytes = 0;
       const enforceCaptureLimit = () => {
-        if (!stoppedAtRef.current && recorderRef.current?.state === "recording" &&
-          Date.now() - captureStartedAtRef.current >= recordingLimitSeconds * 1_000) {
-          autoStopReasonRef.current = "limit";
-          stopRecording({ discard: !captureReadyRef.current });
-          return true;
-        }
-        return false;
+        if (stoppedAtRef.current || recorderRef.current?.state !== "recording") return false;
+        const safetyDeadline = captureStartedAtRef.current + MAX_RECORDING_SECONDS * 1_000;
+        const partDeadline = startedAtRef.current ? startedAtRef.current + maxSeconds * 1_000 : Infinity;
+        if (Date.now() < Math.min(safetyDeadline, partDeadline)) return false;
+        autoStopReasonRef.current = partDeadline < safetyDeadline ? "part_limit" : "limit";
+        stopRecording({ discard: !captureReadyRef.current });
+        return true;
       };
       let lastMeterReadAt: number | null = null;
       let meterUnavailableAfterCue = false;

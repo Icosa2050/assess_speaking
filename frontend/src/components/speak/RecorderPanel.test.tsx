@@ -275,22 +275,44 @@ it("lets the learner keep recording through a silence warning", async () => {
   expect(screen.getByTestId("speak.silence_warning")).toBeInTheDocument();
 });
 
-it("stops at the whole-capture limit and keeps a spoken take", async () => {
+it("stops at the post-cue part limit and keeps a spoken take", async () => {
   safetyCapture(() => 0.02);
   const selected = vi.fn();
   render(<RecorderPanel {...props} onFileSelected={selected} maxSeconds={5} />);
   await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
-  await advanceSafety(5_000);
+  await advanceSafety(6_500);
   expect(selected).toHaveBeenCalledOnce();
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_part_limit_reached");
 });
 
-it("caps warm-up before the cue", async () => {
-  safetyCapture(() => 0);
+it("gives a rehearsal part its full time after permission and warm-up", async () => {
+  safetyCapture(() => 0.02);
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementationOnce(() => new Promise(resolve => {
+    window.setTimeout(() => resolve({ getTracks: () => [{ stop: vi.fn() }] } as unknown as MediaStream), 2_000);
+  }));
+  const selected = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={selected} maxSeconds={5} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await advanceSafety(2_000);
+  await advanceSafety(1_500);
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  await advanceSafety(4_900);
+  expect(screen.getByTestId("speak.record_stop")).toBeInTheDocument();
+  expect(selected).not.toHaveBeenCalled();
+  await advanceSafety(100);
+  expect(selected).toHaveBeenCalledOnce();
+  expect(selected.mock.calls[0][1]).toBe(5);
+  expect(vi.mocked(capture.trimRecordedTake).mock.calls[0][4]).toBe(5);
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_part_limit_reached");
+});
+
+it("keeps the five-minute safety cap before the cue", async () => {
+  const instances = safetyCapture(() => 0);
   const selected = vi.fn();
   render(<RecorderPanel {...props} onFileSelected={selected} maxSeconds={1} />);
   await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
-  await advanceSafety(1_000);
+  vi.setSystemTime(400_000);
+  await act(async () => { instances[0].emit(); await Promise.resolve(); });
   expect(selected).not.toHaveBeenCalled();
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_nothing_heard");
 });
@@ -301,18 +323,18 @@ it("enforces the wall-clock cap on encoded data when intervals are throttled", a
   vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, postCueSeconds, _cueGuardSeconds, _fadeInSeconds, maxDurationSeconds) => ({
     file, duration: Math.min(postCueSeconds, maxDurationSeconds ?? Infinity), hasSignal: true, hasSpeech: true,
   }));
-  render(<RecorderPanel {...props} onFileSelected={selected} maxSeconds={5} />);
+  render(<RecorderPanel {...props} onFileSelected={selected} />);
   await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
   await advanceSafety(2_000);
-  vi.setSystemTime(106_000);
+  vi.setSystemTime(401_000);
   await act(async () => { instances[0].emit(); await Promise.resolve(); });
   const [, postCueSeconds, , , maxDurationSeconds] = vi.mocked(capture.trimRecordedTake).mock.calls[0];
   expect(postCueSeconds).toBeGreaterThan(maxDurationSeconds!);
   expect(maxDurationSeconds).toBeGreaterThan(0);
-  expect(maxDurationSeconds).toBeLessThan(5);
+  expect(maxDurationSeconds).toBeLessThan(300);
   expect(selected).toHaveBeenCalledOnce();
   expect(selected.mock.calls[0][1]).toBeLessThanOrEqual(maxDurationSeconds!);
-  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_part_limit_reached");
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_limit_reached");
 });
 
 it("rejects a final recorder chunk that crosses the byte cap before decoding", async () => {
