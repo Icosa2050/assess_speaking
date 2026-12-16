@@ -101,7 +101,7 @@
     [
       "e2e/onboardingViewportWebkit.spec.ts",
       "",
-      "adult first-run uses one Continue and free OpenRouter browser sign-in"
+      "adult first-run explains why free Tutor sign-in is unavailable before the quality gate"
     ],
     [
       "e2e/onboardingViewportWebkit.spec.ts",
