@@ -125,10 +125,12 @@ function pcmWaveFile(samples: Float32Array, sampleRate: number, name: string, la
   return new File([bytes], name, { type: "audio/wav", lastModified });
 }
 
-/** Remove encoder warm-up from a recorded take before it can be attached or submitted. */
-export async function trimRecordedTake(file: File, postCueSeconds: number, cueGuardSeconds = 0, fadeInSeconds = 0): Promise<{ file: File; duration: number; hasSignal: boolean; decodedSeconds?: number }> {
+/** Remove encoder warm-up and optionally cap the retained answer before attach. */
+export async function trimRecordedTake(file: File, postCueSeconds: number, cueGuardSeconds = 0, fadeInSeconds = 0,
+                                      maxDurationSeconds?: number): Promise<{ file: File; duration: number; hasSignal: boolean; decodedSeconds?: number }> {
   if (typeof OfflineAudioContext === "undefined" || !Number.isFinite(postCueSeconds) || postCueSeconds <= 0 ||
-      !Number.isFinite(cueGuardSeconds) || cueGuardSeconds < 0 || !Number.isFinite(fadeInSeconds) || fadeInSeconds < 0) {
+      !Number.isFinite(cueGuardSeconds) || cueGuardSeconds < 0 || !Number.isFinite(fadeInSeconds) || fadeInSeconds < 0 ||
+      (maxDurationSeconds !== undefined && (!Number.isFinite(maxDurationSeconds) || maxDurationSeconds <= 0))) {
     throw new Error("Recorded audio cannot be trimmed");
   }
   const bounded = async <T>(work: Promise<T>): Promise<T> => {
@@ -145,10 +147,13 @@ export async function trimRecordedTake(file: File, postCueSeconds: number, cueGu
   // Align from the end: VPIO may start producing encoded frames after the
   // encoder clock starts, so wall-clock warm-up is not always media time.
   const trimAt = Math.max(0, decoded.duration - postCueSeconds + cueGuardSeconds);
-  const duration = decoded.duration - trimAt;
+  const duration = Math.min(decoded.duration - trimAt, maxDurationSeconds ?? Infinity);
   if (!Number.isFinite(duration) || duration <= 0) throw new Error("No audio after recording cue");
   const sampleRate = 16_000;
-  const renderer = new OfflineAudioContext(1, Math.ceil(duration * sampleRate), sampleRate);
+  // Round capped output down so a WAV cannot exceed the allowed duration by one sample.
+  const frames = maxDurationSeconds === undefined ? Math.ceil(duration * sampleRate) : Math.floor(duration * sampleRate);
+  if (frames <= 0) throw new Error("No audio after recording cue");
+  const renderer = new OfflineAudioContext(1, frames, sampleRate);
   const source = renderer.createBufferSource();
   source.buffer = decoded;
   source.connect(renderer.destination);

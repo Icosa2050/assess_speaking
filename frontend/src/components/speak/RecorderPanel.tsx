@@ -196,6 +196,7 @@ export const RecorderPanel = ({
   statusTone: "error" | "info" | "success" | "warning";
   translate: Translate;
 }) => {
+  const recordingLimitSeconds = Math.min(maxSeconds, MAX_RECORDING_SECONDS);
   const [recorderPhase, setRecorderPhase] = useState<RecorderPhase>("idle");
   const [recorderMessage, setRecorderMessage] = useState("");
   const [interruptedTake, setInterruptedTake] = useState<"lost" | "muted" | null>(null);
@@ -353,6 +354,11 @@ export const RecorderPanel = ({
       const autoStopReason = autoStopReasonRef.current;
       const captureEndedAt = stoppedAtRef.current || Date.now();
       const postCueSeconds = startedAtRef.current ? (captureEndedAt - startedAtRef.current) / 1000 : 0;
+      // A late browser callback can stop capture after the deadline. Keep only
+      // the answer before that deadline, measured from the media request.
+      const allowedAnswerSeconds = Math.max(
+        0, recordingLimitSeconds - (startedAtRef.current - captureStartedAtRef.current) / 1000,
+      );
       const inputTrack = streamRef.current?.getAudioTracks?.()[0] ?? streamRef.current?.getTracks()[0];
       const interruption = inputInterruptionRef.current ?? (!stoppedAtRef.current && captureReadyRef.current && inputTrack?.readyState === "ended" ? "lost"
         : !stoppedAtRef.current && captureReadyRef.current && inputTrack?.muted ? "muted" : null);
@@ -396,6 +402,14 @@ export const RecorderPanel = ({
         return;
       }
 
+      if (allowedAnswerSeconds <= 0) {
+        setRecorderPhase("error");
+        setNothingHeard(true);
+        setRecorderMessage(translate("speak.recording_nothing_heard"));
+        setElapsedSeconds(takeSeconds ?? 0);
+        return;
+      }
+
       const extension = recordingMimeExtension(selectedMimeType);
       const timestamp = new Date().toISOString().replace(/[^0-9]/g, "").slice(0, 14);
       const encodedFile = new File(chunks, `recording-${timestamp}.${extension}`, {
@@ -414,7 +428,7 @@ export const RecorderPanel = ({
       setRecorderPhase("finalizing");
       let trimmed: Awaited<ReturnType<typeof trimRecordedTake>>;
       try {
-        trimmed = await trimRecordedTake(encodedFile, postCueSeconds, 0.05, 0.15);
+        trimmed = await trimRecordedTake(encodedFile, postCueSeconds, 0.05, 0.15, allowedAnswerSeconds);
       } catch {
         if (mountedRef.current && requestIdRef.current === finalizationId) {
           setRecorderPhase("error");
@@ -438,13 +452,13 @@ export const RecorderPanel = ({
       if (mountedRef.current) {
         const shortNotice = !isReviewableTake(duration) ? translate("speak.recording_too_short") : "";
         setInterruptedTake(interruption);
-        setRecorderMessage(autoStopReason === "limit" ? translate(maxSeconds === MAX_RECORDING_SECONDS ? "speak.recording_limit_reached" : "speak.recording_part_limit_reached")
+        setRecorderMessage(autoStopReason === "limit" ? translate(recordingLimitSeconds === MAX_RECORDING_SECONDS ? "speak.recording_limit_reached" : "speak.recording_part_limit_reached")
           : interruption
           ? `${translate(`speak.recording_input_${interruption}_saved`)}${shortNotice ? ` ${shortNotice}` : ""}`
           : shortNotice);
       }
     },
-    [cleanupRecorder, maxSeconds, onFileSelected, onMicrophoneStatusChange, takeSeconds, translate],
+    [cleanupRecorder, onFileSelected, onMicrophoneStatusChange, recordingLimitSeconds, takeSeconds, translate],
   );
 
   const stopRecording = useCallback(
@@ -717,7 +731,7 @@ export const RecorderPanel = ({
       let encodedBytes = 0;
       const enforceCaptureLimit = () => {
         if (!stoppedAtRef.current && recorderRef.current?.state === "recording" &&
-          Date.now() - captureStartedAtRef.current >= maxSeconds * 1_000) {
+          Date.now() - captureStartedAtRef.current >= recordingLimitSeconds * 1_000) {
           autoStopReasonRef.current = "limit";
           stopRecording({ discard: !captureReadyRef.current });
           return true;

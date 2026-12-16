@@ -270,12 +270,20 @@ it("caps warm-up before the cue", async () => {
 it("enforces the wall-clock cap on encoded data when intervals are throttled", async () => {
   const instances = safetyCapture(() => 0.02);
   const selected = vi.fn();
+  vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, postCueSeconds, _cueGuardSeconds, _fadeInSeconds, maxDurationSeconds) => ({
+    file, duration: Math.min(postCueSeconds, maxDurationSeconds ?? Infinity), hasSignal: true,
+  }));
   render(<RecorderPanel {...props} onFileSelected={selected} maxSeconds={5} />);
   await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
   await advanceSafety(2_000);
   vi.setSystemTime(106_000);
   await act(async () => { instances[0].emit(); await Promise.resolve(); });
+  const [, postCueSeconds, , , maxDurationSeconds] = vi.mocked(capture.trimRecordedTake).mock.calls[0];
+  expect(postCueSeconds).toBeGreaterThan(maxDurationSeconds!);
+  expect(maxDurationSeconds).toBeGreaterThan(0);
+  expect(maxDurationSeconds).toBeLessThan(5);
   expect(selected).toHaveBeenCalledOnce();
+  expect(selected.mock.calls[0][1]).toBeLessThanOrEqual(maxDurationSeconds!);
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_part_limit_reached");
 });
 it("unlocks the retained preview and permits another capture after a hung graph close", async () => {
@@ -1259,7 +1267,7 @@ it("cues a learner who stays quiet through voice-processing warm-up and rejects 
   await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
   fireEvent.click(screen.getByTestId("speak.record_stop"));
   await act(async () => { await Promise.resolve(); });
-  expect(trimmed).toHaveBeenCalledWith(expect.any(File), 2, 0.05, 0.15);
+  expect(trimmed).toHaveBeenCalledWith(expect.any(File), 2, 0.05, 0.15, expect.any(Number));
   expect(selected).not.toHaveBeenCalled();
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_nothing_heard");
   expect(status).toHaveBeenLastCalledWith("silent");
