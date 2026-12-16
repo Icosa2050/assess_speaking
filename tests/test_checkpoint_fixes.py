@@ -60,6 +60,49 @@ def test_feedback_cache_tracks_connection_and_endpoint(tmp_path, monkeypatch, ch
     assert "first.invalid" not in manifest  # Identity is hashed, not published with replies.
 
 
+@pytest.mark.parametrize("transcribe_fails", [False, True])
+def test_local_asr_alarm_clears_before_transcript_checkpoint(tmp_path, monkeypatch, transcribe_fails):
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"fixture")
+    cache = tmp_path / "stages"
+    cache.mkdir()
+    events = []
+    original_run = StageCache.run
+
+    def observed_run(self, name, identity, produce):
+        if name != "transcript":
+            return original_run(self, name, identity, produce)
+
+        def before_publication():
+            value = produce()
+            events.append("checkpoint")
+            return value
+
+        return original_run(self, name, identity, before_publication)
+
+    def fake_transcribe(*_args, **kwargs):
+        kwargs["on_model_ready"]()
+        events.append("transcribe")
+        if transcribe_fails:
+            raise RuntimeError("asr failed")
+        return {"text": "ciao", "words": []}
+
+    def stop_after_transcript(*_args, **_kwargs):
+        raise RuntimeError("post-asr")
+
+    monkeypatch.setattr(StageCache, "run", observed_run)
+    monkeypatch.setattr(assess_speaking, "load_audio_features", lambda *_args, **_kwargs: {"duration_sec": 70.0, "pauses": []})
+    monkeypatch.setattr(assess_speaking, "transcribe", fake_transcribe)
+    monkeypatch.setattr(assess_speaking, "metrics_from", stop_after_transcript)
+    with pytest.raises(RuntimeError, match="asr failed" if transcribe_fails else "post-asr"):
+        assess_speaking.run_assessment(
+            source, provider="ollama", llm_model="fixture", stage_cache_dir=cache,
+            on_local_asr_ready=lambda: events.append("arm"),
+            on_local_asr_complete=lambda: events.append("disarm"),
+        )
+    assert events == ["arm", "transcribe", "disarm"] + ([] if transcribe_fails else ["checkpoint"])
+
+
 def test_worker_receives_backend_connection_snapshot(tmp_path, monkeypatch):
     config = build_backend_runtime_config(app_data_dir=tmp_path / "app", cache_dir=tmp_path / "cache", port=8764)
     manager = JobManager(config)

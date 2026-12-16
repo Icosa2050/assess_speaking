@@ -835,6 +835,8 @@ class BackendJobsTests(unittest.TestCase):
                 status_callback("transcribing")
                 self.assertNotIn(mock.call(signal.ITIMER_REAL, LOCAL_ASR_TIMEOUT_SEC), asr_timer.call_args_list)
                 run_request.on_local_asr_ready()
+                run_request.on_local_asr_complete()
+                self.assertEqual(asr_timer.call_args, mock.call(signal.ITIMER_REAL, 0))
                 return AssessmentRunResult(
                     meta={},
                     output={"report": {}},

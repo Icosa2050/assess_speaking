@@ -263,6 +263,10 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
     asr_alarm_supported = hasattr(signal, "setitimer") and threading.current_thread() is threading.main_thread()
     previous_alarm_handler = signal.getsignal(signal.SIGALRM) if asr_alarm_supported else None
 
+    def disarm_local_asr_alarm() -> None:
+        if asr_alarm_supported:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+
     _update_job_file(
         path,
         status=JobStatus.RUNNING.value,
@@ -274,8 +278,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
     )
 
     def _status_callback(phase: str) -> None:
-        if asr_alarm_supported:
-            signal.setitimer(signal.ITIMER_REAL, 0)
+        disarm_local_asr_alarm()
         _update_job_file(
             path,
             status=JobStatus.RUNNING.value,
@@ -388,6 +391,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 notes=request_payload.get("notes", ""),
                 no_log=False,
                 on_local_asr_ready=arm_local_asr_alarm if request_payload.get("asr_provider") != "groq" else None,
+                on_local_asr_complete=disarm_local_asr_alarm if request_payload.get("asr_provider") != "groq" else None,
             ),
             status_callback=_status_callback,
         )
@@ -424,7 +428,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
 
     finally:
         if asr_alarm_supported:
-            signal.setitimer(signal.ITIMER_REAL, 0)
+            disarm_local_asr_alarm()
             signal.signal(signal.SIGALRM, previous_alarm_handler)
         completion.reset(transport_token)
         provenance.reset(provenance_token)
