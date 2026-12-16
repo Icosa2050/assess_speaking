@@ -51,10 +51,19 @@ if compgen -G "$cache_dir/*.deb" >/dev/null; then
 fi
 
 started=$SECONDS
+dpkg_recovery_failed=0
 for attempt in 1 2; do
   if (( attempt == 1 )); then
     write_sources archive.ubuntu.com security.ubuntu.com
   else
+    # The first bound may have stopped apt while dpkg was unpacking packages.
+    # Clear that state before apt tries the alternate mirror. Missing packages
+    # may still make configure fail; let the second apt attempt repair them.
+    echo "Checking dpkg state before alternate Ubuntu mirror"
+    if ! python "$root/scripts/run_bounded_check.py" 60 sudo dpkg --configure -a; then
+      dpkg_recovery_failed=1
+      echo "::warning::dpkg recovery did not complete; retrying apt with the alternate mirror" >&2
+    fi
     echo "Primary Ubuntu mirror failed or was too slow; trying Azure Ubuntu mirror"
     write_sources azure.archive.ubuntu.com azure.archive.ubuntu.com
   fi
@@ -72,7 +81,11 @@ for attempt in 1 2; do
   fi
 
   if (( attempt == 2 )); then
-    echo "::error::dependency install failed (mirror): both bounded Ubuntu mirror attempts failed" >&2
+    if (( dpkg_recovery_failed )); then
+      echo "::error::dependency install failed (mirror/dpkg): recovery and the alternate mirror attempt failed" >&2
+    else
+      echo "::error::dependency install failed (mirror): both bounded Ubuntu mirror attempts failed" >&2
+    fi
     exit 1
   fi
 done

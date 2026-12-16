@@ -186,7 +186,7 @@ jobs:
           key: apt-v1-${{ steps.runner-image.outputs.key }}-${{ matrix.cache }}-${{ hashFiles('scripts/install_ci_apt_deps.sh', 'frontend/package-lock.json') }}
       - name: Install fixture browser and media dependencies
         id: apt-deps
-        timeout-minutes: 8
+        timeout-minutes: 9
         run: bash scripts/install_ci_apt_deps.sh browser ${{ matrix.browser }}
       - name: Install browser binaries
         id: browser-binaries
