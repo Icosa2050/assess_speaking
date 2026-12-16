@@ -793,6 +793,7 @@ export const SpeakRoute = () => {
     let pending: PendingSubmission | null = null;
     let hadPending = false;
     let pendingDigest = "";
+    let receiptLookupAbsent = false;
     const persistPending = () => {
       if (!pendingKey || !pending) return;
       try { writePendingSubmission(pendingKey, pending); }
@@ -996,7 +997,10 @@ export const SpeakRoute = () => {
             }
             return;
           }
-        } catch (error) { if (!isAbsentRequest(error)) throw error; }
+        } catch (error) {
+          if (!isAbsentRequest(error)) throw error;
+          receiptLookupAbsent = true;
+        }
       }
       if (savedUpload.current?.file !== attachedFile) {
         const replayingUpload = hadReceipt || hadPending || Boolean(uploadUnconfirmed && uploadIdentity.current?.file === attachedFile);
@@ -1099,6 +1103,17 @@ export const SpeakRoute = () => {
           : {}),
       };
       const terminalRetry = receipt?.lastConfirmedPhase === "failed" || receipt?.lastConfirmedPhase === "cancelled";
+      // The old request is confirmed absent. Release its identity before a teen
+      // submits the retained audio through a different, still-local route.
+      if (currentAge !== "18_plus" && receiptLookupAbsent && receiptDraft?.status === "assessment_uncertain" &&
+          receipt?.assessmentRequestId && !receipt.assessmentId && receipt.lastConfirmedPhase === "upload" &&
+          !requiresCloudConsent(sharingQuery.data) && receipt.requestFingerprint !== sharingQuery.data.fingerprint) {
+        const released = { ...receipt, assessmentRequestId: "", assessmentId: "", requestFingerprint: "",
+          frozenRequestBody: "", lastConfirmedPhase: "upload" as const };
+        await commitReceipt("uploaded", released);
+        receipt = released;
+        submission.current = null;
+      }
       let frozenLocal = false;
       if (receipt?.assessmentRequestId && !terminalRetry && currentAge !== "18_plus") {
         try {

@@ -71,6 +71,7 @@
     "consent_audio_groq": "Your audio goes to {provider} for speech recognition.",
     "consent_text_local": "Your spoken words and practice task stay on this Mac for local feedback.",
     "consent_fallback": "If the main Tutor route fails, the same text may go to {provider} ({host}) and {recipient}. This route is included in this consent.",
+    "consent_fallback_charge": "A paid fallback can charge your account if the main Tutor route fails.",
     "consent_openrouter_free": "On a free OpenRouter route, the model provider may store, train on, and publish your transcript and Tutor response in public datasets.",
     "consent_openrouter_paid": "On a paid OpenRouter route, Vostavo requires zero-data-retention routing and denies provider data collection, including training on your transcript. If your OpenRouter settings allow Safety Retention, a provider may still keep text for abuse prevention.",
     "consent_under_18": "Account-based cloud feedback is for adults aged 18 or older in this release.",

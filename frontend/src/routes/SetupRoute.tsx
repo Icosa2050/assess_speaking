@@ -448,6 +448,7 @@ export const SetupRoute = () => {
       return;
     }
     if (ageBand === "16_17") {
+      if (activeConnection?.is_local && cloudSettingsQuery.isPending) return;
       if (fullyLocalTutorReady) setFeedbackMode("openrouter");
       else { setFeedbackMode("chatgpt_handoff"); setSetupComplete(true); }
       navigate(target);
@@ -636,7 +637,7 @@ export const SetupRoute = () => {
         </label>
         {ageBand === "16_17" && !activeConnection?.is_local ? <p role="status" className={styles.ageNote}>{translate("primary_setup.teen_no_tutor")}</p> : null}
         {ageMessage ? <p role="alert" className={styles.ageNote}>{ageMessage}</p> : null}
-        <Button size="large" variant="primary" disabled={primaryConnecting}
+        <Button size="large" variant="primary" disabled={primaryConnecting || (ageBand === "16_17" && Boolean(activeConnection?.is_local) && cloudSettingsQuery.isPending)}
           onClick={() => continueToPractice("/session-setup", true)}
           data-testid="primary_setup.continue">{translate("primary_setup.continue")}</Button>
         {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <PrimaryTutorConnection locale={locale} startSignal={connectRequest}

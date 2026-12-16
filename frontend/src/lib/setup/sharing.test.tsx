@@ -47,6 +47,18 @@ describe("cloud consent route", () => {
     expect(cloudConsentKey(route)).not.toBe(`vostavo.tutor.cloud-consent.v2:${route.fingerprint}`);
   });
 
+  it("warns about a paid fallback beside a free primary route", () => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "b".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/model:free", connection_id: "free", host: "openrouter.ai", local: false, mode: "free" },
+      fallback: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" },
+    };
+    const { rerender } = render(<CloudConsentDetails route={route} locale="en" />);
+    expect(screen.getByText(/paid fallback can charge your account/i)).toBeVisible();
+    rerender(<CloudConsentDetails route={{ ...route, fallback: null }} locale="en" />);
+    expect(screen.queryByText(/paid fallback can charge your account/i)).not.toBeInTheDocument();
+  });
+
   it("renews consent when a fallback uses a free OpenRouter route", () => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },

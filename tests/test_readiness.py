@@ -186,6 +186,29 @@ def test_ungated_saved_primary_free_model_is_not_ready(readiness_env):
     assert route['available'] is False
 
 
+def test_pkce_connection_without_saved_access_mode_is_not_ready(readiness_env):
+    config, client, _, _, _ = readiness_env
+    save_selection(config, provider='openrouter', model='google/gemini-3.8-flash',
+                   metadata={'auth': 'openrouter-pkce'})
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('needs_setup', 'not_configured')
+    assert response['ready'] is False
+
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={'tutor': 'paid'}))
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('available', 'available')
+
+
+def test_manual_openrouter_connection_does_not_require_pkce_access_mode(readiness_env):
+    config, client, _, _, _ = readiness_env
+    save_selection(config, provider='openrouter', model='google/gemini-3.8-flash')
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('available', 'available')
+
+
 def test_diagnostics_contract_is_unchanged(readiness_env):
     config, client, _, health, _ = readiness_env
     save_selection(config)

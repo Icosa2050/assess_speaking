@@ -1862,6 +1862,36 @@ describe("Speak route", () => {
     })));
   });
 
+  it("releases a teen's absent request before using a changed local route", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false,
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    const saved = savedDraftFixture();
+    saved.status = "assessment_uncertain";
+    saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "old-local-request",
+      assessmentId: "", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "upload",
+      frozenRequestBody: JSON.stringify({ request_id: "old-local-request", sharing_fingerprint: "a".repeat(64),
+        audio_id: "audio-1", provider: "ollama", llm_model: "old-local-model", speaker_id: "bern",
+        cloud_feedback_consent: false }),
+    };
+    const adapter = draftAdapterFixture([saved]);
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "b".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "ollama", model: "new-local-model", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState,
+      draftAdapter: adapter });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledWith(expect.anything(), "uploaded",
+      expect.objectContaining({ assessmentRequestId: "", audioId: "audio-1" })));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ audio_id: "audio-1", sharing_fingerprint: "b".repeat(64) });
+    expect(mockedCreateAssessment.mock.calls[0][0].request_id).not.toBe("old-local-request");
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
+  });
+
   it("adds fresh consent when replaying a legacy frozen cloud request", async () => {
     const saved = savedDraftFixture();
     saved.status = "assessment_uncertain";

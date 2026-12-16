@@ -43,6 +43,8 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
       provider: route.fallback.provider === "openrouter" ? "OpenRouter" : route.fallback.provider, host: route.fallback.host,
       recipient: route.fallback.provider === "openrouter" ? modelProviderName(route.fallback.model) : route.fallback.provider,
     })}</p> : null}
+    {route.fallback && !route.fallback.local && openrouterDisclosureMode(route.fallback) === "paid" &&
+      <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor.consent_fallback_charge")}</p>}
     {openrouterModes.has("free") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_free")}</p>}
     {openrouterModes.has("paid") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_paid")}</p>}
     <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor.consent_under_18")}</p>

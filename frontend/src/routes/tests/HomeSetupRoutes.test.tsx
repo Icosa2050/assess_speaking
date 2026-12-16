@@ -111,6 +111,7 @@ describe("Home and Runtime Setup routes", () => {
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
       appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
     fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "16_17" } });
+    await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
     fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
     expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
@@ -135,6 +136,32 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
     fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
     expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+  });
+  it("waits for the local route check before a teen continues", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "local", asr_provider: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    let finishSettings!: (value: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finishSettings = resolve; })));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
+    fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "16_17" } });
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    expect(screen.getByTestId("primary_setup.continue")).toBeDisabled();
+    await act(async () => finishSettings(new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("primary_setup.continue"));
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
   });
   it("confirms a native quit in the accessible webview dialog", async () => {
