@@ -279,13 +279,15 @@ def _ai_tutor_readiness(state, paths: AppDataPaths) -> ReadinessCheck:
     # Allowlist display values: never forward health errors, endpoints, or secrets.
     check.detail_args = {key: str(runtime.detail_args[key]) for key in ("provider", "model") if key in runtime.detail_args}
     connection = active_connection(state.prefs)
+    openrouter_mode = None
     if (connection is not None and connection.provider_kind == 'openrouter' and
             connection.provider_metadata.get('auth') == 'openrouter-pkce'):
-        if connection.connection_id not in read_settings(paths.root).openrouter_modes:
+        openrouter_mode = read_settings(paths.root).openrouter_modes.get(connection.connection_id)
+        if openrouter_mode is None:
             check.state, check.reason = 'needs_setup', 'not_configured'
             return check
     if (connection is not None and connection.provider_kind == 'openrouter' and
-            connection.default_model.endswith(':free') and connection.provider_metadata.get('auth') == 'openrouter-pkce'):
+            connection.default_model.endswith(':free') and openrouter_mode == 'free'):
         from app_core.openrouter_cloud import ungated_primary_tutor_model, OpenRouterError
         try:
             if ungated_primary_tutor_model(connection.default_model):
