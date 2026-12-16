@@ -1161,7 +1161,7 @@ export const RecorderPanel = ({
               {translate("speak.recording_stop")}
             </Button>
           ) : null}
-          {nothingHeard && recorderPhase === "error" ? <div className={styles.retryActions}>
+          {nothingHeard && recorderPhase === "error" && microphoneSetupPassed ? <div className={styles.retryActions}>
             <Button type="button" data-testid="speak.try_again" onClick={() => { void handleStartRecording(false); }}>
               {translate("speak.recording_try_again")}
             </Button>

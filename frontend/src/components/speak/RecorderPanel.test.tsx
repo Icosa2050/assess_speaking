@@ -1244,9 +1244,12 @@ it("cues a learner who stays quiet through voice-processing warm-up and rejects 
     stop() { this.state = "inactive"; this.ondataavailable?.({ data: new Blob(["answer"]) }); this.onstop?.(); }
   });
   const selected = vi.fn();
+  const status = vi.fn();
+  const setup = vi.fn();
   const trimmed = vi.mocked(capture.trimRecordedTake);
   trimmed.mockImplementation(async (file, postCueSeconds) => ({ file, duration: postCueSeconds, hasSignal: false }));
-  render(<RecorderPanel {...props} microphoneVoiceProcessing onFileSelected={selected} goalSeconds={90} />);
+  const { rerender } = render(<RecorderPanel {...props} microphoneVoiceProcessing onFileSelected={selected} goalSeconds={90}
+    onMicrophoneStatusChange={status} onSetupMicrophone={setup} />);
   await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
   await act(async () => { await vi.advanceTimersByTimeAsync(3_999); });
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_warming");
@@ -1259,6 +1262,14 @@ it("cues a learner who stays quiet through voice-processing warm-up and rejects 
   expect(trimmed).toHaveBeenCalledWith(expect.any(File), 2, 0.05, 0.15);
   expect(selected).not.toHaveBeenCalled();
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_nothing_heard");
+  expect(status).toHaveBeenLastCalledWith("silent");
+  rerender(<RecorderPanel {...props} microphoneVoiceProcessing microphoneSetupPassed={false} onFileSelected={selected} goalSeconds={90}
+    onMicrophoneStatusChange={status} onSetupMicrophone={setup} />);
+  expect(screen.queryByTestId("speak.try_again")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("speak.test_microphone")).not.toBeInTheDocument();
+  expect(screen.getByTestId("speak.record_start")).toBeDisabled();
+  fireEvent.click(screen.getByTestId("speak.microphone_setup"));
+  expect(setup).toHaveBeenCalledOnce();
 });
 
 it("retries a live-input recorder that emits no bytes once before reporting failure", async () => {
