@@ -340,6 +340,7 @@ class AssessmentCreateRequest(BaseModel):
     request_id: str = Field(default="", max_length=128, pattern=r"^[a-zA-Z0-9_-]*$")
     resume_assessment_id: str = Field(default="", max_length=128, pattern=r"^[a-zA-Z0-9_-]*$")
     audio_id: str
+    input_method: Literal["record", "upload"] = "upload"
     whisper: str
     provider: str
     llm_model: str

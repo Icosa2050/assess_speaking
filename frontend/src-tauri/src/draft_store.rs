@@ -584,6 +584,7 @@ const SAFE_REQUEST_FIELDS: &[&str] = &[
     "request_id",
     "resume_assessment_id",
     "audio_id",
+    "input_method",
     "whisper",
     "provider",
     "llm_model",
@@ -3198,6 +3199,65 @@ mod tests {
         let mut restarted = store(&root);
         assert_eq!(restarted.list().unwrap()[0].submission.as_ref().unwrap().assessment_request_id, "assessment-two");
         assert_eq!(restarted.list().unwrap()[0].revision, retry.revision);
+    }
+    #[test]
+    fn input_method_survives_draft_restart_and_submission_retry() {
+        for method in ["record", "upload"] {
+            let root = TestRoot::new();
+            let mut first = store(&root);
+            let draft = first.save_setup(setup("Alex"), None, None).unwrap();
+            let bytes = b"saved take";
+            let mut source = take(bytes);
+            source.input_method = method.into();
+            let transfer = first.begin_take(draft.draft_id.clone(), draft.revision, source).unwrap();
+            first.write_take_chunk(&transfer, bytes.to_vec()).unwrap();
+            let ready = first.finish_take(&transfer).unwrap();
+            drop(first);
+
+            let mut reopened = store(&root);
+            assert_eq!(reopened.list().unwrap()[0].take.as_ref().unwrap().input_method, method);
+            let mut receipt = Submission {
+                upload_request_id: "upload-one".into(), audio_id: String::new(),
+                assessment_request_id: String::new(), assessment_id: String::new(),
+                request_fingerprint: String::new(), frozen_request_body: String::new(),
+                last_confirmed_phase: "none".into(),
+            };
+            let pending = reopened.mark_submission(&ready.draft_id, ready.revision, "upload_uncertain".into(), receipt.clone()).unwrap();
+            receipt.audio_id = "audio-one".into();
+            receipt.last_confirmed_phase = "upload".into();
+            let uploaded = reopened.mark_submission(&ready.draft_id, pending.revision, "uploaded".into(), receipt.clone()).unwrap();
+            receipt.assessment_request_id = "request-one".into();
+            receipt.request_fingerprint = "fingerprint".into();
+            receipt.frozen_request_body = serde_json::json!({
+                "audio_id": "audio-one", "request_id": "request-one",
+                "sharing_fingerprint": "fingerprint", "input_method": method,
+            }).to_string();
+            let uncertain = reopened.mark_submission(&ready.draft_id, uploaded.revision, "assessment_uncertain".into(), receipt.clone()).unwrap();
+            drop(reopened);
+
+            let mut resumed = store(&root);
+            let resumed_drafts = resumed.list().unwrap();
+            let saved = &resumed_drafts[0];
+            assert_eq!(saved.take.as_ref().unwrap().input_method, method);
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&saved.submission.as_ref().unwrap().frozen_request_body).unwrap()["input_method"], method);
+            receipt.assessment_id = "job-one".into();
+            receipt.last_confirmed_phase = "failed".into();
+            let failed = resumed.mark_submission(&ready.draft_id, uncertain.revision, "assessing".into(), receipt.clone()).unwrap();
+            receipt.assessment_request_id = "request-two".into();
+            receipt.assessment_id.clear();
+            receipt.last_confirmed_phase = "upload".into();
+            receipt.frozen_request_body = serde_json::json!({
+                "audio_id": "audio-one", "request_id": "request-two",
+                "sharing_fingerprint": "fingerprint", "input_method": method,
+            }).to_string();
+            resumed.mark_submission(&ready.draft_id, failed.revision, "assessment_uncertain".into(), receipt).unwrap();
+            drop(resumed);
+
+            let final_drafts = store(&root).list().unwrap();
+            let saved = &final_drafts[0];
+            assert_eq!(saved.take.as_ref().unwrap().input_method, method);
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&saved.submission.as_ref().unwrap().frozen_request_body).unwrap()["input_method"], method);
+        }
     }
     #[test]
     fn confirmed_route_rejection_releases_only_the_unaccepted_assessment_identity() {

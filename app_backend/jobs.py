@@ -41,6 +41,13 @@ TERMINAL_JOB_STATUSES_NORMALIZED = {status.lower() for status in TERMINAL_JOB_ST
 QUIET_WARNING_MARGIN_SEC = 30
 CLOUD_ASR_RESPONSE_TIMEOUT_SEC = 660
 CLOUD_LLM_RESPONSE_TIMEOUT_SEC = 360
+LOCAL_ASR_TIMEOUT_SEC = 15 * 60
+LOCAL_ASR_MAX_TIMEOUT_SEC = 60 * 60
+
+
+def _local_asr_timeout_sec(duration_sec: float) -> int:
+    """Allow up to three times the validated audio length, bounded to one hour."""
+    return min(LOCAL_ASR_MAX_TIMEOUT_SEC, max(LOCAL_ASR_TIMEOUT_SEC, math.ceil(3 * duration_sec)))
 
 logger = logging.getLogger(__name__)
 
@@ -253,6 +260,13 @@ def _update_job_file(
 
 def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str, credentials=None) -> None:
     path = Path(job_file)
+    asr_alarm_supported = hasattr(signal, "setitimer") and threading.current_thread() is threading.main_thread()
+    previous_alarm_handler = signal.getsignal(signal.SIGALRM) if asr_alarm_supported else None
+
+    def disarm_local_asr_alarm() -> None:
+        if asr_alarm_supported:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+
     _update_job_file(
         path,
         status=JobStatus.RUNNING.value,
@@ -264,6 +278,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
     )
 
     def _status_callback(phase: str) -> None:
+        disarm_local_asr_alarm()
         _update_job_file(
             path,
             status=JobStatus.RUNNING.value,
@@ -322,6 +337,10 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
     from assessment_runtime.cloud_transport import completion, provenance
     transport_token = completion.set(cloud_request if request_payload.get("cloud_broker") else None)
     provenance_token = provenance.set(cloud_records)
+    if asr_alarm_supported:
+        # The default signal action kills a worker even if native ASR is stuck
+        # in a C extension and Python cannot run a signal handler.
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
     try:
         request_api_key = str(request_payload.get("llm_api_key") or "").strip()
         if request_api_key and request_payload.get("provider") not in {"chatgpt", "xai", "groq"}:
@@ -334,7 +353,12 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             os.environ["OPENROUTER_HTTP_REFERER"] = str(request_payload["openrouter_http_referer"])
         if request_payload.get("openrouter_app_title"):
             os.environ["OPENROUTER_APP_TITLE"] = str(request_payload["openrouter_app_title"])
-        validate_audio_duration(Path(audio_path))
+        validated_duration_sec = validate_audio_duration(Path(audio_path), input_method=request_payload.get("input_method", "upload"))
+        def arm_local_asr_alarm() -> None:
+            # Model initialization and any first-use download finish before
+            # this callback; only native transcription gets the alarm.
+            if asr_alarm_supported:
+                signal.setitimer(signal.ITIMER_REAL, _local_asr_timeout_sec(validated_duration_sec))
         result = execute_assessment_run(
             AssessmentRunRequest(
                 audio=Path(audio_path),
@@ -366,6 +390,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 label=request_payload.get("label", ""),
                 notes=request_payload.get("notes", ""),
                 no_log=False,
+                on_local_asr_ready=arm_local_asr_alarm if request_payload.get("asr_provider") != "groq" else None,
+                on_local_asr_complete=disarm_local_asr_alarm if request_payload.get("asr_provider") != "groq" else None,
             ),
             status_callback=_status_callback,
         )
@@ -401,6 +427,9 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         )
 
     finally:
+        if asr_alarm_supported:
+            disarm_local_asr_alarm()
+            signal.signal(signal.SIGALRM, previous_alarm_handler)
         completion.reset(transport_token)
         provenance.reset(provenance_token)
 
@@ -601,6 +630,9 @@ class JobManager:
                 if saved.get("request_id") != request.request_id:
                     continue
                 comparable = {key: saved.get(key) for key in identity}
+                if "input_method" not in saved:
+                    # Jobs accepted before input_method existed used the upload policy.
+                    comparable["input_method"] = "upload"
                 if comparable != identity:
                     raise AssessmentIdentityConflictError("This submission ID already belongs to a different request or sharing route.")
                 return AssessmentCreateResponse(assessment_id=prior["assessment_id"], status=JobStatus(prior["status"]))
@@ -836,9 +868,11 @@ class JobManager:
             payload["completed_at"] = _now_iso()
             payload["updated_at"] = payload["completed_at"]
             payload["phase_started_at"] = payload["completed_at"]
+            timed_out_asr = hasattr(signal, "SIGALRM") and process.exitcode == -signal.SIGALRM and payload.get("last_phase") == "transcribing"
             payload["error"] = ErrorResponse(
                 code=ErrorCode.RUNTIME,
-                detail=f"Assessment worker exited unexpectedly with code {process.exitcode}.",
+                detail="Speech recognition took too long. Your audio file is saved. Try again or choose a shorter one."
+                if timed_out_asr else f"Assessment worker exited unexpectedly with code {process.exitcode}.",
             ).model_dump()
             _write_json(_job_file(self._config.jobs_dir, assessment_id), payload)
         logger.info("Assessment finished: %s status=%s", assessment_id, payload.get("status"))

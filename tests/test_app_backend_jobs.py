@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import tempfile
 import threading
 import time
@@ -11,7 +12,11 @@ from unittest import mock
 
 from app_backend.config import build_backend_runtime_config
 from app_backend.contracts import AssessmentCreateRequest, AssessmentCreateResponse, ErrorCode, JobStatus
-from app_backend.jobs import AssessmentBusyError, JobManager, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json, _update_job_file, _write_json, prunable_job_metadata_files
+from app_backend.jobs import (
+    AssessmentBusyError, AssessmentIdentityConflictError, JobManager,
+    LOCAL_ASR_TIMEOUT_SEC, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json,
+    _update_job_file, _write_json, prunable_job_metadata_files,
+)
 from app_core.cloud_policy import locked_file
 from assessment_runtime.runner import AssessmentRunResult
 from test_schemas import _report_data
@@ -35,7 +40,7 @@ class BackendJobsTests(unittest.TestCase):
             })
             request = AssessmentCreateRequest(audio_id=upload.audio_id, whisper="tiny", provider="ollama",
                 llm_model="new-model", expected_language="en", feedback_language="en", speaker_id="test",
-                task_family="generic", theme="test", target_duration_sec=90,
+                task_family="generic", theme="test", target_duration_sec=90, input_method="record",
                 resume_assessment_id="asmt_prior")
             process = mock.Mock()
             process.is_alive.return_value = False
@@ -43,7 +48,9 @@ class BackendJobsTests(unittest.TestCase):
                 created = manager.submit(request)
             worker_request = create_process.call_args.kwargs["args"][1]
             self.assertEqual(worker_request["coaching_resume_payload"], retained)
+            self.assertEqual(worker_request["input_method"], "record")
             saved_job = _read_json(config.jobs_dir / f"{created.assessment_id}.json")
+            self.assertEqual(saved_job["request"]["input_method"], "record")
             self.assertNotIn("coaching_resume_payload", saved_job["request"])
             report["warnings"] = []
             _write_json(config.jobs_dir / "asmt_prior.json", {
@@ -80,9 +87,10 @@ class BackendJobsTests(unittest.TestCase):
             _job_worker(str(job_file), {
                 "whisper": "tiny", "provider": "ollama", "llm_model": "new-model",
                 "theme": "travel", "task_family": "generic", "speaker_id": "test",
-                "target_duration_sec": 90, "log_dir": str(root),
+                "target_duration_sec": 90, "log_dir": str(root), "input_method": "record",
                 "coaching_resume_payload": retained,
             }, str(root / "clip.wav"))
+            _duration.assert_called_once_with(root / "clip.wav", input_method="record")
             failed = _read_json(job_file)
             self.assertEqual(failed["status"], "failed")
             self.assertEqual(failed["payload"]["report"]["scores"]["final"], 3.7)
@@ -239,6 +247,28 @@ class BackendJobsTests(unittest.TestCase):
             self.assertFalse(worker.is_alive())
             self.assertEqual(outcomes, ["admitted"])
             submit.assert_called_once()
+
+    def test_legacy_request_replay_defaults_missing_input_method(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            legacy_request = AssessmentCreateRequest(audio_id="same-audio", request_id="legacy-submit", whisper="tiny",
+                provider="ollama", llm_model="test", expected_language="en", feedback_language="en",
+                speaker_id="test", task_family="generic", theme="test", target_duration_sec=90).model_dump(
+                    exclude={"input_method"})
+            _write_json(config.jobs_dir / "asmt_legacy.json", {
+                "assessment_id": "asmt_legacy", "status": "queued", "request": legacy_request,
+            })
+            replay = AssessmentCreateRequest.model_validate(legacy_request)
+            self.assertEqual(replay.input_method, "upload")
+            with mock.patch.object(manager, "_submit") as submit:
+                response = manager.submit(replay)
+                self.assertEqual(response.assessment_id, "asmt_legacy")
+                self.assertEqual(response.status, JobStatus.QUEUED)
+                submit.assert_not_called()
+                with self.assertRaises(AssessmentIdentityConflictError):
+                    manager.submit(replay.model_copy(update={"input_method": "record"}))
+                submit.assert_not_called()
 
     def test_cloud_wait_rechecks_request_id_before_starting_another_worker(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
@@ -793,6 +823,7 @@ class BackendJobsTests(unittest.TestCase):
                 "llm_api_key": "sk-worker",
                 "openrouter_http_referer": "https://example.test/app",
                 "openrouter_app_title": "Vostavo Desktop",
+                "input_method": "record",
             }
 
             def fake_execute(run_request, status_callback):
@@ -802,6 +833,10 @@ class BackendJobsTests(unittest.TestCase):
                 self.assertEqual(run_request.llm_timeout_sec, 180.0)
                 self.assertTrue(run_request.dry_run)
                 status_callback("transcribing")
+                self.assertNotIn(mock.call(signal.ITIMER_REAL, LOCAL_ASR_TIMEOUT_SEC), asr_timer.call_args_list)
+                run_request.on_local_asr_ready()
+                run_request.on_local_asr_complete()
+                self.assertEqual(asr_timer.call_args, mock.call(signal.ITIMER_REAL, 0))
                 return AssessmentRunResult(
                     meta={},
                     output={"report": {}},
@@ -811,11 +846,14 @@ class BackendJobsTests(unittest.TestCase):
                     saved_payload=saved_payload,
                 )
 
-            with mock.patch("app_backend.jobs.validate_audio_duration"), mock.patch.dict("app_backend.jobs.os.environ", {}, clear=True), mock.patch(
+            with mock.patch("app_backend.jobs.validate_audio_duration", return_value=300), mock.patch.dict("app_backend.jobs.os.environ", {}, clear=True), mock.patch("app_backend.jobs.signal.setitimer") as asr_timer, mock.patch(
                 "app_backend.jobs.execute_assessment_run",
                 side_effect=fake_execute,
             ):
                 _job_worker(str(job_file), request_payload, str(audio_path))
+
+                self.assertIn(mock.call(signal.ITIMER_REAL, LOCAL_ASR_TIMEOUT_SEC), asr_timer.call_args_list)
+                self.assertEqual(asr_timer.call_args, mock.call(signal.ITIMER_REAL, 0))
 
                 self.assertEqual(os.environ["LLM_API_KEY"], "sk-worker")
                 self.assertEqual(os.environ["OPENROUTER_API_KEY"], "sk-worker")
@@ -831,6 +869,28 @@ class BackendJobsTests(unittest.TestCase):
             self.assertEqual(payload["summary"]["band"], "B2")
             self.assertEqual(payload["summary"]["next_focus"], "Use clearer connectors.")
             self.assertEqual(payload["report_path"], str(report_path.resolve()))
+
+    def test_nineteen_minute_upload_gets_scaled_asr_deadline_after_model_load(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            job_file = root / "upload.json"
+            _write_json(job_file, {"assessment_id": "upload", "status": "queued"})
+            request_payload = {"input_method": "upload", "whisper": "large-v3-turbo", "provider": "ollama",
+                               "theme": "test", "task_family": "generic", "speaker_id": "test",
+                               "target_duration_sec": 90, "log_dir": str(root)}
+
+            def fake_execute(run_request, status_callback):
+                status_callback("transcribing")
+                self.assertFalse(any(call.args[1] > 0 for call in asr_timer.call_args_list))
+                run_request.on_local_asr_ready()
+                self.assertIn(mock.call(signal.ITIMER_REAL, 57 * 60), asr_timer.call_args_list)
+                return AssessmentRunResult(meta={}, output={}, stdout_json="{}", report={}, report_path=None, saved_payload={})
+
+            with mock.patch("app_backend.jobs.validate_audio_duration", return_value=19 * 60), mock.patch(
+                "app_backend.jobs.signal.setitimer"
+            ) as asr_timer, mock.patch("app_backend.jobs.execute_assessment_run", side_effect=fake_execute):
+                _job_worker(str(job_file), request_payload, str(root / "long-upload.wav"))
+            self.assertEqual(_read_json(job_file)["status"], "completed")
 
     def test_worker_environment_llm_timeout_overrides_practice_default(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
@@ -934,6 +994,25 @@ class BackendJobsTests(unittest.TestCase):
         self.assertIn("exited unexpectedly with code 9", status.error.detail)
         process.join.assert_called_once_with(timeout=0.1)
         self.assertNotIn(assessment_id, manager._processes)
+
+    @unittest.skipUnless(hasattr(signal, "SIGALRM"), "POSIX alarm required")
+    def test_get_status_explains_local_asr_worker_timeout(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8772)
+            manager = JobManager(config)
+            assessment_id = "asmt_asr_timeout"
+            job_file = config.jobs_dir / f"{assessment_id}.json"
+            job_file.write_text(json.dumps({"assessment_id": assessment_id, "status": "running", "phase": "transcribing"}), encoding="utf-8")
+            process = mock.Mock()
+            process.is_alive.return_value = False
+            process.exitcode = -signal.SIGALRM
+            manager._processes[assessment_id] = process
+
+            status = manager.get_status(assessment_id)
+
+        self.assertEqual(status.status, JobStatus.FAILED)
+        self.assertIn("Speech recognition took too long", status.error.detail)
+        self.assertIn("audio file is saved", status.error.detail)
 
     def test_cancel_marks_queued_job_cancelled_without_worker_process(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:

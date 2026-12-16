@@ -117,6 +117,7 @@
   }
 }
 .panel { display: grid; gap: 0.875rem; }
+.retryActions { display: flex; flex-wrap: wrap; gap: 0.625rem; }
 .title { margin: 0; font-size: 1.35rem; color: var(--color-text); }
 .body { margin: 0; color: var(--color-text-muted); line-height: 1.55; }
 .controlButton.modeSelected[aria-pressed="true"],

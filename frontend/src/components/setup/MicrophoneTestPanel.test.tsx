@@ -43,7 +43,7 @@ beforeEach(() => {
   vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(5);
   // jsdom cannot decode audio: the cut sample keeps the recorded file and the mocked length.
   vi.spyOn(capture, "trimRecordedTake").mockImplementation(async file =>
-    ({ file, duration: (await capture.capturedAudioSeconds(file, true)) ?? 0, hasSignal: true }));
+    ({ file, duration: (await capture.capturedAudioSeconds(file, true)) ?? 0, hasSignal: true, hasSpeech: true }));
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
   Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:test-sample") });
   Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revoke });
@@ -498,7 +498,7 @@ it("does not let a loud ramp hide a quiet settled input", async () => {
 it("plays back only the settled five seconds", async () => {
   amplitude = 0.04;
   const trimmed = new File(["settled sample"], "microphone-test.wav", { type: "audio/wav" });
-  const trim = vi.spyOn(capture, "trimRecordedTake").mockResolvedValue({ file: trimmed, duration: 5, hasSignal: true });
+  const trim = vi.spyOn(capture, "trimRecordedTake").mockResolvedValue({ file: trimmed, duration: 5, hasSignal: true, hasSpeech: true });
   const { store } = renderWithProviders(<Test />); click(); await tick(5_100 + SETTLE);
   expect(store.getState().microphoneStatus).toBe("needs_review");
   expect(trim).toHaveBeenCalledOnce();
@@ -554,7 +554,7 @@ it("allows a full PCM sample when the encoded test file decoded but was short", 
   vi.spyOn(capture, "createMicrophonePcmCapture").mockReturnValue({
     begin: vi.fn(), finish: () => ({ file: pcm, seconds: 5 }), disconnect: vi.fn(),
   });
-  vi.mocked(capture.trimRecordedTake).mockResolvedValueOnce({ file: new File(["short"], "short.wav"), duration: 3, hasSignal: true });
+  vi.mocked(capture.trimRecordedTake).mockResolvedValueOnce({ file: new File(["short"], "short.wav"), duration: 3, hasSignal: true, hasSpeech: true });
   const { store } = renderWithProviders(<Test />, { appState: { microphoneVoiceProcessing: false } });
   click(); await tick(5_100);
   expect(store.getState().microphoneStatus).toBe("needs_review");

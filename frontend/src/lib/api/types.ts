@@ -279,6 +279,7 @@ export interface AssessmentCreateRequest {
   request_id?: string;
   resume_assessment_id?: string;
   audio_id: string;
+  input_method?: "record" | "upload";
   whisper: string;
   provider: string;
   llm_model: string;

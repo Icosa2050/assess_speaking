@@ -140,14 +140,43 @@ def test_audio_duration_is_checked_before_expensive_inference(tmp_path):
         wav.setnchannels(1)
         wav.setsampwidth(2)
         wav.setframerate(16000)
-        wav.writeframes(b'\0' * 16000 * 2 * 2)
-    validate_audio_duration(clip)
-    with patch('app_backend.uploads.MAX_AUDIO_SECONDS', 1):
+        wav.writeframes(b'\x40\x00' * 16000 * 2)
+    assert validate_audio_duration(clip, input_method='record') == pytest.approx(2.0)
+    with patch('app_backend.uploads.MAX_RECORDING_SECONDS', 1):
         with pytest.raises(ValueError, match='at most'):
-            validate_audio_duration(clip)
+            validate_audio_duration(clip, input_method='record')
     clip.write_bytes(b'not audio')
     with pytest.raises(ValueError, match='could not be decoded'):
         validate_audio_duration(clip)
+
+
+def test_six_minute_upload_is_allowed_but_recorder_take_is_rejected(tmp_path):
+    import wave
+    from app_backend.uploads import validate_audio_duration
+    clip = tmp_path / 'six-minutes.wav'
+    with wave.open(str(clip), 'wb') as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(b'\x40\x00' * 1600)
+        wav.writeframes(b'\0' * (6 * 60 * 16000 - 1600) * 2)
+    assert validate_audio_duration(clip, input_method='upload') == pytest.approx(360.0)
+    with pytest.raises(ValueError, match='5 minutes'):
+        validate_audio_duration(clip, input_method='record')
+
+
+def test_silent_recorder_audio_is_rejected_before_asr_but_upload_is_allowed(tmp_path):
+    import wave
+    from app_backend.uploads import validate_audio_duration
+    clip = tmp_path / 'silent.wav'
+    with wave.open(str(clip), 'wb') as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(b'\0' * 16000 * 2 * 2)
+    validate_audio_duration(clip, input_method='upload')
+    with pytest.raises(ValueError, match="didn't hear anything"):
+        validate_audio_duration(clip, input_method='record')
 
 
 def test_concurrent_assessment_is_refused_without_starting_worker(config):

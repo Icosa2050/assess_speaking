@@ -166,6 +166,11 @@
     [
       "e2e/recordingPipelineWebkit.spec.ts",
       "",
+      "WebKit warns on silence, then bounds a long synthetic take"
+    ],
+    [
+      "e2e/recordingPipelineWebkit.spec.ts",
+      "",
       "WebKit captures a five-second sample and waits for teardown before Play"
     ],
     [
