@@ -11,6 +11,7 @@ import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentStatusResponse, JsonRecord } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
+import { LOCAL_TUTOR_ENABLED } from "@/lib/setup/tutorCapabilities";
 import { readAgeBand } from "@/lib/setup/ageGate";
 import { isReviewableTake } from "@/lib/recordingPolicy";
 import { useAppStore } from "@/lib/state/appStore";
@@ -71,7 +72,10 @@ export const RehearsalRoute = () => {
   const runtime = useQuery({ queryKey: ["runtime"], queryFn: () => apiClient.getRuntime() });
   const settings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
 
-  const sharingQuery = useSharingRoute();
+  const practiceOnly = feedbackMode === "chatgpt_handoff" || (!LOCAL_TUTOR_ENABLED && readAgeBand() === "16_17");
+  const sharingQuery = useSharingRoute(practiceOnly ? {
+    provider: "chatgpt_handoff", llm_model: "", whisper: LOCAL_WHISPER_MODEL,
+  } : undefined);
 
   useEffect(() => {
     mounted.current = true;
@@ -136,9 +140,10 @@ export const RehearsalRoute = () => {
     }
   };
   const start = () => operate(async () => {
-    if (!runtime.data?.configured || !speaker.trim()) return;
-    const next = createRehearsal(language, goal, speaker, { provider: runtime.data.provider || "", model: runtime.data.model || "",
-      baseUrl: runtime.data.base_url || "", whisper: LOCAL_WHISPER_MODEL, feedbackLanguage: locale });
+    if ((!runtime.data?.configured && !practiceOnly) || !speaker.trim()) return;
+    const next = createRehearsal(language, goal, speaker, { provider: practiceOnly ? "chatgpt_handoff" : runtime.data?.provider || "",
+      model: practiceOnly ? "" : runtime.data?.model || "", baseUrl: practiceOnly ? "" : runtime.data?.base_url || "",
+      whisper: LOCAL_WHISPER_MODEL, feedbackLanguage: locale });
     await persist(next); setReports({}); setReportLoadStates({}); setFile(null);
   });
   const remaining = session?.preparationEndsAt ? secondsRemaining(session.preparationEndsAt) : 0;
@@ -258,9 +263,9 @@ export const RehearsalRoute = () => {
       <label>{t("language")}<select data-testid="rehearsal-language" value={language} onChange={event => { setLanguage(event.target.value as RehearsalLanguage); updateDraft({ learningLanguage: event.target.value, learningLanguageLabel: event.target.value === "it" ? "Italiano" : "English" }); }}><option value="en">English</option><option value="it">Italiano</option></select></label>
       <label>{t("goal")}<select data-testid="rehearsal-goal" value={goal} onChange={event => { setGoal(event.target.value as CefrLevel); updateDraft({ cefrLevel: event.target.value as CefrLevel }); }}>{["B1", "B2", "C1"].map(level => <option key={level}>{level}</option>)}</select></label>
       <p>{t("outline")}</p><p>{t("scope")}</p>
-      {!runtime.data?.configured && <Link to="/runtime-setup">{t("configure")}</Link>}
+      {!runtime.data?.configured && !practiceOnly && <Link to="/runtime-setup">{t("configure")}</Link>}
       {!microphoneSetupPassed && <p>{translate("speak.microphone_setup_required")} <Link to="/runtime-setup#runtime-setup-microphone">{translate("runtime_setup.setup_guide_check_microphone")}</Link></p>}
-      <button data-testid="rehearsal-create" disabled={busy || !speaker.trim() || !runtime.data?.configured || !settings.data || !microphoneSetupPassed} onClick={start}>{t("create")}</button>
+      <button data-testid="rehearsal-create" disabled={busy || !speaker.trim() || (!runtime.data?.configured && !practiceOnly) || !settings.data || !microphoneSetupPassed} onClick={start}>{t("create")}</button>
     </div>
     <h2>{t("saved")}</h2>
     {saved.length === 0 && <p>{t("empty")}</p>}
@@ -273,7 +278,9 @@ export const RehearsalRoute = () => {
   const recorded = session.parts.filter(part => part.recorded).length;
   return <section className={styles.page} data-testid="rehearsal-screen">
     <header><p className={styles.eyebrow}>{session.language.toUpperCase()} · {t("goal")} {session.goal} · {session.speaker}</p><h1>{t("title")}</h1>
-      <p>{t("feedback_model", { provider: session.runtime.provider, model: session.runtime.model })}</p>
+      <p>{practiceOnly || (!LOCAL_TUTOR_ENABLED && ["ollama", "lmstudio"].includes(session.runtime.provider))
+        ? translate("runtime_setup.setup_guide_ai_practice_only")
+        : t("feedback_model", { provider: session.runtime.provider, model: session.runtime.model })}</p>
       <p>{t("saved_notice")}</p><progress value={recorded} max={session.parts.length} aria-label={t("parts_saved")} /> <span>{recorded}/{session.parts.length} {t("parts_saved")}</span>
     </header>
     {error && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}

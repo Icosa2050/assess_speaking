@@ -20,6 +20,10 @@
     "reload_page": "Seite neu laden und fortfahren"
   },
   "primary_setup": {
+    "practice_body": "Übe mit einer Aufnahme und lokaler Spracherkennung. Lies das Transkript und versuche es erneut. Tutor-Feedback ist nur mit einer Cloud-Verbindung für Erwachsene verfügbar.",
+    "local_tutor_migrated": "Lokales Tutor-Feedback ist in dieser Version nicht verfügbar. Deine Übungen und Aufnahmen bleiben erhalten.",
+    "cloud_tutor_option": "Cloud-Tutor-Optionen ansehen",
+    "dismiss_notice": "Schließen",
     "title": "Bereit für deine erste Übung",
     "body": "Verbinde dich für Feedback. Danach wählst du Englisch oder Italienisch und sprichst oder lädst eine Aufnahme hoch. Bei lokaler Spracherkennung bleibt das Audio auf diesem Mac.",
     "sharing": "Für diesen Tutor bleibt Audio auf deinem Mac. Nach deiner Zustimmung gehen deine gesprochenen Wörter und die Übung an OpenRouter und {recipient}. Dieser Einrichtungsweg nutzt nur ein kostenloses Modell und stoppt, wenn es nicht verfügbar ist.",

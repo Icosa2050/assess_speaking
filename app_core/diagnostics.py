@@ -32,6 +32,7 @@ from app_core.runtime_resolver import active_connection, resolve_connection_runt
 from app_core.app_data import AppDataPaths
 from app_core.cloud_policy import read_settings
 from app_core.state import DEFAULT_WHISPER_MODEL
+from app_core.tutor_capabilities import local_tutor_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -360,10 +361,13 @@ def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = Fal
     """
     media = _media_diagnostic()
     storage = _app_data_writable_diagnostic(paths)
+    selected = active_connection(state.prefs)
+    practice_only = chatgpt_handoff or (selected is not None and selected.is_local and
+        selected.provider_kind in {"ollama", "lmstudio"} and not local_tutor_enabled())
     checks = [
         (ReadinessCheck(key="ai_tutor", state="needs_setup", blocking=False, reason="not_configured",
-                        detail_args={"provider": "chatgpt_handoff"}) if chatgpt_handoff else _ai_tutor_readiness(state, paths)),
-        _speech_recognition_readiness(state, paths, force_local=chatgpt_handoff),
+                        detail_args={"provider": "chatgpt_handoff"}) if practice_only else _ai_tutor_readiness(state, paths)),
+        _speech_recognition_readiness(state, paths, force_local=practice_only),
         ReadinessCheck(
             key="media_decoder", blocking=True,
             state="available" if media.status == "ok" else "unavailable",

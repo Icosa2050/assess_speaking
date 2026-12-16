@@ -37,6 +37,7 @@ export function fixtureConfig(lane: "default" | "connections" | "journeys", back
     PYTHONPATH: [path.join(repo, "tests/helpers/cloud_guard"), repo].join(path.delimiter),
     VOSTAVO_FIXTURE_GUARD_LOG: path.join(folder, "guards.jsonl"),
     VOSTAVO_HOME: path.join(folder, "app"), VOSTAVO_CACHE_HOME: path.join(folder, "cache"),
+    ...(lane === "journeys" && process.env.VOSTAVO_DEV_LOCAL_TUTOR === "1" ? { VOSTAVO_DEV_LOCAL_TUTOR: "1" } : {}),
     ...(lane === "journeys" ? { VOSTAVO_JOURNEY_AUDIO_DIR: path.join(folder, "audio") } : {}),
     HF_HOME: path.join(folder, "hf"), HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1",
   };
@@ -53,7 +54,8 @@ export function fixtureConfig(lane: "default" | "connections" | "journeys", back
     use: { baseURL: frontend, browserName: "chromium", headless: true, launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${audioPath}`] }, screenshot: "only-on-failure", trace: "retain-on-failure", video: "off" },
     webServer: [
       { command: `${quote(python)} tests/helpers/browser_fixture.py --root ${quote(folder)} --evidence ${quote(output)} -- ${script} ${args}`, cwd: repo, url: `${backend}/v1/health`, env: backendEnv, reuseExistingServer: false, stdout: "pipe", stderr: "pipe", timeout: 90_000, gracefulShutdown: { signal: "SIGTERM", timeout: 5000 } },
-      { command: `${quote(process.execPath)} node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${uiPort} --strictPort`, cwd: path.join(repo, "frontend"), url: frontend, env: { VITE_LOCAL_API_BASE_URL: backend }, reuseExistingServer: false, stdout: "ignore", stderr: "pipe", timeout: 60_000, gracefulShutdown: { signal: "SIGTERM", timeout: 5000 } },
+      { command: `${quote(process.execPath)} node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${uiPort} --strictPort`, cwd: path.join(repo, "frontend"), url: frontend, env: { VITE_LOCAL_API_BASE_URL: backend,
+        ...(lane === "journeys" && process.env.VOSTAVO_DEV_LOCAL_TUTOR === "1" ? { VITE_DEV_LOCAL_TUTOR: "1" } : {}) }, reuseExistingServer: false, stdout: "ignore", stderr: "pipe", timeout: 60_000, gracefulShutdown: { signal: "SIGTERM", timeout: 5000 } },
     ],
   };
 }

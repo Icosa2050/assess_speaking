@@ -5,6 +5,13 @@ from urllib.error import HTTPError, URLError
 import socket
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def enable_development_local_tutor(monkeypatch):
+    monkeypatch.setenv("VOSTAVO_DEV_LOCAL_TUTOR", "1")
+
+
 from fastapi.testclient import TestClient
 
 from app_backend.app import create_app
@@ -20,6 +27,7 @@ from assessment_runtime.theme_library import save_workspace_prefs
 def readiness_env(tmp_path, monkeypatch):
     # Bootstrap mutates environment variables: keep each scenario isolated.
     monkeypatch.setattr("os.environ", dict())
+    monkeypatch.setenv("VOSTAVO_DEV_LOCAL_TUTOR", "1")
     config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / "cache", port=8765)
     secrets = {"ai-secret": "private-ai-key", "asr-secret": "private-asr-key"}
     monkeypatch.setattr("app_core.runtime_resolver.get_secret", lambda ref: secrets.get(ref, ""))
@@ -61,6 +69,19 @@ def save_selection(config, *, provider="ollama", model="tutor-model", asr="local
         asr_provider=asr, asr_connection_id=asr_connection if asr == "groq" else "",
         asr_model="whisper-large-v3-turbo",
     ))
+
+
+def test_release_saved_local_connection_uses_practice_only(readiness_env, monkeypatch):
+    config, client, _, health, _ = readiness_env
+    save_selection(config, provider="ollama")
+    monkeypatch.delenv("VOSTAVO_DEV_LOCAL_TUTOR")
+    response = client.get("/v1/readiness")
+    assert response.status_code == 200
+    tutor = next(check for check in response.json()["checks"] if check["key"] == "ai_tutor")
+    assert tutor == {"key": "ai_tutor", "state": "needs_setup", "blocking": False,
+                     "reason": "not_configured", "detail_args": {"provider": "chatgpt_handoff"}}
+    assert health.call_count == 0
+    assert client.get("/v1/runtime/sharing").json()["available"] is False
 
 
 def pending_free_tutor_model(monkeypatch, tmp_path):

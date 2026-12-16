@@ -5,6 +5,7 @@ import type { ConnectionSecretState, RuntimeConnectionDraft } from "@/lib/api/ty
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { defaultModelForProvider, RECOMMENDED_LOCAL_TUTOR_MODEL } from "@/lib/setup/localTutor";
 import { TUTOR_CLOUD_MODELS } from "@/lib/setup/primaryTutorRoute";
+import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
 type RuntimeConnectionFormState =
@@ -249,7 +250,7 @@ export const RuntimeConnectionForm = ({
       forcedLocalDraft.current = null;
     }
     previousAccountRoutesAllowed.current = accountRoutesAllowed;
-    if (!accountRoutesAllowed && !LOCAL_PROVIDER_CHOICES.has(draft.provider_choice)) {
+    if (LOCAL_TUTOR_ENABLED && !accountRoutesAllowed && !LOCAL_PROVIDER_CHOICES.has(draft.provider_choice)) {
       setDraft((current) => {
         const local = normalizeDraft({ ...current, connection_id: "", provider_choice: "ollama_local",
           label: providerLabel(translate, "ollama_local"), model: RECOMMENDED_LOCAL_TUTOR_MODEL,
@@ -312,7 +313,8 @@ export const RuntimeConnectionForm = ({
         : status;
   const displayedStatusMessage = localValidationMessage || statusMessage;
 
-  const providerChoice = normalizedDraft.provider_choice || "ollama_local";
+  const providerChoice = !LOCAL_TUTOR_ENABLED && isLocalTutorConnection(normalizedDraft)
+    ? "openrouter" : normalizedDraft.provider_choice || "openrouter";
   const openRouterCustomModel = customOpenRouterModel || (providerChoice === "openrouter" &&
     Boolean(normalizedDraft.model) && !TUTOR_CLOUD_MODELS.some((model) => model.id === normalizedDraft.model));
   const copyRoot = variant === "settings" ? "settings" : "runtime_setup";
@@ -321,14 +323,15 @@ export const RuntimeConnectionForm = ({
       ? translate("settings.provider")
       : translate("runtime_setup.provider_label");
   const modelSelectEnabled = LOCAL_PROVIDER_CHOICES.has(providerChoice);
-  const selectedProviderIsAdvanced = providerChoice !== "ollama_local";
+  const selectedProviderIsAdvanced = providerChoice !== (LOCAL_TUTOR_ENABLED ? "ollama_local" : "openrouter");
   const advancedProvidersVisible =
     variant === "settings" || showAdvancedProviders || selectedProviderIsAdvanced;
+  const availableChoices = LOCAL_TUTOR_ENABLED ? PROVIDER_CHOICES : PROVIDER_CHOICES.filter((choice) => !LOCAL_PROVIDER_CHOICES.has(choice));
   const providerChoices = !accountRoutesAllowed
-    ? PROVIDER_CHOICES.filter((option) => LOCAL_PROVIDER_CHOICES.has(option))
+    ? availableChoices.filter((option) => LOCAL_PROVIDER_CHOICES.has(option))
     : variant === "runtime-setup" && !advancedProvidersVisible
-      ? PROVIDER_CHOICES.filter((option) => option === "ollama_local")
-      : PROVIDER_CHOICES;
+      ? availableChoices.filter((option) => option === "openrouter")
+      : availableChoices;
   const providerCanUseApiKey = !LOCAL_PROVIDER_CHOICES.has(providerChoice);
   const visibleSecretState = normalizedDraft.connection_id &&
     normalizedDraft.connection_id === normalizedInitialDraft.connection_id &&

@@ -983,9 +983,9 @@ describe("Home and Runtime Setup routes", () => {
     const nav = screen.getByRole("navigation", { name: "Main navigation" });
 
     expect(await screen.findByTestId("runtime_setup.screen")).toBeVisible();
-    expect(document.title).toBe("Set up local AI");
+    expect(document.title).toBe("Get ready to practise");
     expect(within(nav).getByText("Practice")).toBeVisible();
-    expect(within(nav).getByRole("link", { name: "Set up local AI" })).toHaveAttribute(
+    expect(within(nav).getByRole("link", { name: "Get ready to practise" })).toHaveAttribute(
       "href",
       "/runtime-setup",
     );
@@ -1011,7 +1011,7 @@ describe("Home and Runtime Setup routes", () => {
     const nav = screen.getByRole("navigation", { name: "Main navigation" });
     expect(await screen.findByRole("button", { name: "Get ready to practice" })).toBeVisible();
     expect(within(nav).getByRole("group", { name: "Return to step" })).toBeVisible();
-    expect(within(nav).getByRole("link", { name: "Set up local AI" })).toHaveAttribute("href", "/runtime-setup");
+    expect(within(nav).getByRole("link", { name: "Get ready to practise" })).toHaveAttribute("href", "/runtime-setup");
     expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   });
 

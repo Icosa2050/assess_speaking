@@ -20,6 +20,10 @@
     "reload_page": "Recarga esta página para continuar"
   },
   "primary_setup": {
+    "practice_body": "Practica con una grabación y reconocimiento de voz local. Lee la transcripción e inténtalo de nuevo. El feedback del Tutor requiere que un adulto conecte una opción en la nube.",
+    "local_tutor_migrated": "El feedback del Tutor local no está disponible en esta versión. Tus prácticas y grabaciones siguen disponibles.",
+    "cloud_tutor_option": "Ver opciones de Tutor en la nube",
+    "dismiss_notice": "Cerrar",
     "title": "Prepara tu primera práctica",
     "body": "Conéctate para recibir comentarios. Después elige inglés o italiano y habla o sube una grabación. Con reconocimiento local, el audio permanece en este Mac.",
     "sharing": "Para esta ruta del Tutor, el audio permanece en tu Mac. Tras aceptar, tus palabras y la tarea se envían a OpenRouter y {recipient} para recibir comentarios. Esta configuración usa solo un modelo gratuito y se detiene si no está disponible.",

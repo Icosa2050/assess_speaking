@@ -27,6 +27,22 @@ def test_release_blocks_ungated_free_tutor_candidate(tmp_path: Path) -> None:
     build_macos.assert_release_free_tutor_gate(tmp_path)
 
 
+def test_release_blocks_local_tutor_capability_and_dev_override(tmp_path: Path, monkeypatch) -> None:
+    config = tmp_path / 'app_core/tutor_capabilities.json'
+    config.parent.mkdir()
+    config.write_text('{"local_tutor": false}')
+    build_macos.assert_release_local_tutor_disabled(tmp_path)
+    config.write_text('{"local_tutor": true}')
+    with pytest.raises(RuntimeError, match='local Tutor'):
+        build_macos.assert_release_local_tutor_disabled(tmp_path)
+    config.write_text('{"local_tutor": false}')
+    for key in ('VOSTAVO_DEV_LOCAL_TUTOR', 'VITE_DEV_LOCAL_TUTOR'):
+        monkeypatch.setenv(key, '1')
+        with pytest.raises(RuntimeError, match='local Tutor'):
+            build_macos.assert_release_local_tutor_disabled(tmp_path)
+        monkeypatch.delenv(key)
+
+
 def test_release_notices_require_general_licence_clearance(tmp_path: Path) -> None:
     args = (tmp_path / 'python', tmp_path / 'notices', tmp_path / 'helper', '7.1.1',
             tmp_path / 'source.tar.gz', 'https://example.test/source.tar.gz', 'a' * 64)

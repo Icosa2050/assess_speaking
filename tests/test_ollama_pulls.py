@@ -19,6 +19,22 @@ from app_core.state import ProviderConnection
 from assessment_runtime.theme_library import save_workspace_prefs
 
 
+@pytest.fixture(autouse=True)
+def enable_development_local_tutor(monkeypatch):
+    monkeypatch.setenv("VOSTAVO_DEV_LOCAL_TUTOR", "1")
+
+
+def test_release_does_not_offer_or_start_ollama_download(tmp_path, monkeypatch):
+    monkeypatch.delenv("VOSTAVO_DEV_LOCAL_TUTOR")
+    config = build_backend_runtime_config(app_data_dir=tmp_path / "app", cache_dir=tmp_path / "cache", port=8766)
+    with patch("app_backend.app.pull_ollama_model") as pull, TestClient(create_app(config)) as client:
+        assert client.get("/v1/runtime/ollama-model").json()["download"] is None
+        response = client.post("/v1/runtime/ollama-model/pull")
+        assert response.status_code == 400
+        assert "unavailable" in response.json()["detail"]["detail"]
+        pull.assert_not_called()
+
+
 @pytest.mark.parametrize("candidate,expected", [
     ("http://localhost:11434", "http://localhost:11434/api/pull"),
     ("http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/api/pull"),

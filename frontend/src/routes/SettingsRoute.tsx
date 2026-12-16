@@ -13,6 +13,8 @@ import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
+import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
+import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { displayWhisperCachePath, LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore } from "@/lib/state/appStore";
 import { SUPPORTED_UI_LOCALES, type UiLocale } from "@/lib/state/sessionDraft";
@@ -126,7 +128,8 @@ export const SettingsRoute = () => {
     });
   }, [runtimeSettingsQuery.data, setUiLocale, location.state]);
 
-  const connections = useMemo(() => toSavedConnectionRecords(runtimeSettingsQuery.data?.connections ?? []), [runtimeSettingsQuery.data?.connections]);
+  const connections = useMemo(() => toSavedConnectionRecords((runtimeSettingsQuery.data?.connections ?? [])
+    .filter((connection) => LOCAL_TUTOR_ENABLED || !isLocalTutorConnection(connection))), [runtimeSettingsQuery.data?.connections]);
   const requestedConnectionId = (location.state as SettingsLocationState | null)?.focusConnectionId;
   const displayedConnectionId = selectedConnectionId ?? (
     requestedConnectionId && connections.some((connection) => connection.connectionId === requestedConnectionId)
@@ -281,7 +284,8 @@ export const SettingsRoute = () => {
               : translate("settings.feedback_mode_unavailable"),
         })}</p>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-          <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={!activeConnection && !runtimeQuery.data?.configured}
+          <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={!mayUseAccountRoutes(readAgeBand()) ||
+            (!activeConnection && !runtimeQuery.data?.configured) || (!LOCAL_TUTOR_ENABLED && isLocalTutorConnection(activeConnection))}
             onClick={() => setFeedbackMode("openrouter")} data-testid="settings-use-tutor">
             {translate("settings.feedback_mode_use_tutor")}
           </Button>

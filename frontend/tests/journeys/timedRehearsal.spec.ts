@@ -3,6 +3,8 @@ import { expect, test } from "../fixtures";
 import { playAndSeek } from "../live/workflowEvidence";
 
 const backend = process.env.VOSTAVO_FIXTURE_BACKEND_URL!;
+// Preserve the full local-model journey for explicit development runs only.
+test.skip(process.env.VOSTAVO_DEV_LOCAL_TUTOR !== "1", "Local Tutor journey requires the development flag");
 for (const language of ["en", "it"] as const) {
   test.describe(`timed rehearsal ${language}`, () => {
     test.use({ locale: language });

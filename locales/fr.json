@@ -20,6 +20,10 @@
     "reload_page": "Rechargez cette page pour continuer"
   },
   "primary_setup": {
+    "practice_body": "Entraînez-vous avec un enregistrement et la reconnaissance vocale locale. Lisez la transcription et réessayez. Le retour du tuteur exige une option cloud connectée par un adulte.",
+    "local_tutor_migrated": "Le retour du tuteur local n’est pas disponible dans cette version. Vos exercices et enregistrements restent disponibles.",
+    "cloud_tutor_option": "Voir les options de tuteur cloud",
+    "dismiss_notice": "Fermer",
     "title": "Préparez votre premier exercice",
     "body": "Connectez-vous pour recevoir des commentaires, puis choisissez l’anglais ou l’italien et parlez ou importez un enregistrement. Avec la transcription locale, l’audio reste sur ce Mac.",
     "sharing": "Pour ce Tuteur, l’audio reste sur votre Mac. Après votre accord, vos paroles transcrites et l’exercice vont à OpenRouter et à {recipient} pour le retour. Cette configuration utilise uniquement un modèle gratuit et s’arrête s’il n’est pas disponible.",

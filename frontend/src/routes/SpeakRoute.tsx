@@ -25,6 +25,7 @@ import { MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
 import { capturedAudioSeconds } from "@/lib/setup/audioCapture";
 import { readAgeBand } from "@/lib/setup/ageGate";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
+import { LOCAL_TUTOR_ENABLED } from "@/lib/setup/tutorCapabilities";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { DraftStoreError, draftStoreErrorKey, normalizeTakeMime, sameDraftAttempt } from "@/lib/state/draftStore";
@@ -250,7 +251,7 @@ export const SpeakRoute = () => {
     () => selectRuntimeSettingsConnection(runtimeSettingsQuery.data),
     [runtimeSettingsQuery.data],
   );
-  const localRouteForTeen = Boolean(activeRuntimeConnection?.is_local && runtimeSettingsQuery.data?.asr_provider !== "groq" &&
+  const localRouteForTeen = Boolean(LOCAL_TUTOR_ENABLED && activeRuntimeConnection?.is_local && runtimeSettingsQuery.data?.asr_provider !== "groq" &&
     cloudSettingsQuery.data?.settings.paid_fallback_enabled === false);
   const [captureFeedbackMode, setCaptureFeedbackMode] = useState<"chatgpt_handoff" | "openrouter" | null>(null);
   const currentFeedbackMode = practiceOnlyPreference || (ageBand === "16_17" && !localRouteForTeen)

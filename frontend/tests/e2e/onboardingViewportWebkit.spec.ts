@@ -13,7 +13,7 @@ const onScreen = async (page: import("@playwright/test").Page, testId: string) =
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(810);
 };
 
-test("adult first-run explains why free Tutor sign-in is unavailable before the quality gate", async ({ page }) => {
+test("adult first-run can choose practice without an untested Tutor", async ({ page }) => {
   await injectDraftBridge(page);
   await backend(page, { uploads: 0, assessments: 0 });
   await page.route("**/v1/readiness", route => route.fulfill({ json: {
@@ -32,8 +32,7 @@ test("adult first-run explains why free Tutor sign-in is unavailable before the 
   await expect(page.getByTestId("runtime_connection.model")).not.toBeVisible();
   await page.screenshot({ path: "/tmp/asp88-adult.png", fullPage: false });
   await page.getByTestId("primary_setup.continue").click();
-  await expect(page.getByRole("alert").filter({ hasText: /No free Tutor model has passed the quality check yet/ })).toBeVisible();
-  await expect(page.getByText("Other ways", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/session-setup$/);
   expect(signIns).toBe(0);
 });
 
@@ -58,4 +57,30 @@ test("ages 16–17 enter practice without any account flow", async ({ page }) =>
   await page.getByTestId("primary_setup.continue").click();
   await expect(page).toHaveURL(/\/session-setup$/);
   expect(signIns).toBe(0);
+});
+
+test("a saved local Tutor becomes practice only with a one-time notice", async ({ page }) => {
+  await injectDraftBridge(page);
+  await backend(page, { uploads: 0, assessments: 0 });
+  await page.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
+  await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+    ui_locale: "en", whisper_model: "large-v3-turbo", asr_provider: "local",
+    active_connection_id: "old-local", connections: [{
+      connection_id: "old-local", provider_key: "ollama", provider_choice: "ollama_local",
+      provider_label: "Ollama local", label: "Old local Tutor", model: "qwen3.5:4b",
+      base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+      requires_api_key: false, has_api_key: false, secret_state: "absent",
+      last_test_status: "passed", last_tested_at: "", openrouter_http_referer: "",
+      openrouter_app_title: "", provider_metadata: {},
+    }],
+  } }));
+  await page.goto("/settings");
+  await expect(page.getByRole("status").filter({ hasText: "Local Tutor feedback is not available" })).toBeVisible();
+  await expect(page.getByTestId("settings-use-tutor")).toBeDisabled();
+  await expect(page.getByText("Old local Tutor")).toHaveCount(0);
+  await page.getByRole("button", { name: "See cloud Tutor options" }).click();
+  await expect(page).toHaveURL(/\/runtime-setup/);
+  await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
+  await page.reload();
+  await expect(page.getByText("Local Tutor feedback is not available")).toHaveCount(0);
 });

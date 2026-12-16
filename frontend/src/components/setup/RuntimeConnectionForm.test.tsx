@@ -2,6 +2,9 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RuntimeConnectionForm } from "./RuntimeConnectionForm";
+vi.mock("@/lib/setup/tutorCapabilities", () => ({ LOCAL_TUTOR_ENABLED: true,
+  isLocalTutorConnection: (connection: { provider_choice: string } | null) =>
+    connection?.provider_choice === "ollama_local" || connection?.provider_choice === "lmstudio_local" }));
 
 const models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
 afterEach(cleanup);
@@ -9,15 +12,14 @@ afterEach(cleanup);
 describe("OpenRouter Tutor model setup", () => {
   const draft = { label: "Tutor", base_url: "https://openrouter.ai/api/v1", provider_choice: "openrouter", model: "google/gemini-3.8-flash" };
 
-  it("keeps an edited local draft when adult account routes become available", () => {
+  it("restores the adult cloud draft after the temporary local age-gate draft", () => {
     const props = { locale: "en" as const, initialDraft: draft, initialSecretState: "absent" as const,
       onTest: vi.fn(), onSave: vi.fn() };
     const { rerender } = render(<RuntimeConnectionForm {...props} accountRoutesAllowed={false} />);
     expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
-    fireEvent.change(screen.getByTestId("runtime_connection.model"), { target: { value: "my-local-model" } });
     rerender(<RuntimeConnectionForm {...props} accountRoutesAllowed />);
-    expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
-    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("my-local-model");
+    expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("google/gemini-3.8-flash");
   });
 
   it("hides saved cloud key controls after the age gate creates a new local draft", () => {
