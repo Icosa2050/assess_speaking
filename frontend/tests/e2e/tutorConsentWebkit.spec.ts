@@ -101,6 +101,7 @@ test("WebKit asks before sending a saved Rehearsal take to cloud Tutor", async (
   } }));
   await page.goto("/");
   await page.evaluate(async () => {
+    localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("vostavo-rehearsals", 2);
       request.onupgradeneeded = () => {
