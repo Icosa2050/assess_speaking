@@ -49,7 +49,7 @@ test("stopped Ollama shows recovery actions and automatically rechecks when it s
   await page.goto("/");
   // Home shows one setup button: the hero button in setup mode, or the status-card button once practice is possible.
   await page.getByTestId("home.setup_guide_button").or(page.getByTestId("home.runtime_setup_button")).click();
-  await page.getByTestId("primary_setup.age").selectOption("16_17");
+  await page.getByTestId("primary_setup.age").selectOption("18_plus");
   const tutor = page.getByTestId("runtime_setup.setup_guide.ai_tutor");
   await expect(tutor).toHaveAttribute("data-status", "setup");
   await expect(tutor).toContainText("Ollama isn't running at localhost:11434.");

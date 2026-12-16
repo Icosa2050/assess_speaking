@@ -14,6 +14,7 @@ const wav = () => {
 };
 
 const save = async (page: Page) => {
+  await page.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
   await page.goto("/session-setup");
   await page.getByTestId("setup.speaker_id").fill("Alex");
   await page.getByTestId("setup.learning_language").selectOption("it");

@@ -212,6 +212,7 @@ test("interrupted Ollama coaching keeps the estimate and gives a Resume instruct
 });
 
 test("WebKit asks for current cloud consent before resuming a local assessment", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
   const requests: Requests = { uploads: 0, assessments: 0 };
   await backend(page, requests);
   const payload = {
