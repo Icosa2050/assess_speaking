@@ -253,11 +253,31 @@ it.each(["en", "it"] as const)("shows the saved practice transcript without Tuto
     },
   } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
   renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
-    appState: { preferences: { feedbackMode: "chatgpt_handoff" }, draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+    appState: { preferences: { feedbackMode: "openrouter" }, draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
   fireEvent.click(await screen.findByRole("button", { name: /IT.*Alex/ }));
   expect(await screen.findByTestId("rehearsal-transcript-0")).toHaveTextContent("Ho parlato del mio viaggio a Roma.");
   expect(screen.getByTestId("rehearsal-result-0")).not.toHaveTextContent(locale === "it" ? "Punteggio di pratica" : "Practice score");
   expect(screen.queryByTestId("rehearsal-coaching-summary-0")).not.toBeInTheDocument();
+});
+
+it("shows the current cloud route for an old local rehearsal awaiting analysis", async () => {
+  const session = createRehearsal("en", "B1", "Alex", {
+    provider: "ollama_local", model: "old-local-model", baseUrl: "http://localhost:11434",
+    whisper: "small", feedbackLanguage: "en",
+  });
+  session.phase = "review";
+  session.parts[0] = { ...session.parts[0], recorded: true };
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "b".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "cloud-model", connection_id: "cloud", host: "openrouter.ai", local: false, mode: "free" },
+    fallback: null });
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale: "en",
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  expect(await screen.findByText(/Feedback: openrouter · cloud-model/)).toBeVisible();
+  expect(screen.queryByText(/No AI Tutor is connected/)).not.toBeInTheDocument();
 });
 
 it("withholds retained compact corrections when a rehearsal part is ineligible", async () => {

@@ -57,18 +57,29 @@ test("ages 16–17 enter practice without any account flow", async ({ page }) =>
   await page.getByTestId("primary_setup.continue").click();
   await expect(page).toHaveURL(/\/session-setup$/);
   expect(signIns).toBe(0);
+
+  await page.route("**/v1/runtime", route => route.fulfill({ json: { configured: false } }));
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Set up a Tutor" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Cloud feedback needs age 18 or older/ })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
 });
 
 test("a saved local Tutor becomes practice only with a one-time notice", async ({ page }) => {
   await injectDraftBridge(page);
   await backend(page, { uploads: 0, assessments: 0 });
   await page.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
+  let connectionKind: "ollama_local" | "openai_compatible" | "ollama_cloud" = "ollama_local";
   await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
     ui_locale: "en", whisper_model: "large-v3-turbo", asr_provider: "local",
     active_connection_id: "old-local", connections: [{
-      connection_id: "old-local", provider_key: "ollama", provider_choice: "ollama_local",
-      provider_label: "Ollama local", label: "Old local Tutor", model: "qwen3.5:4b",
-      base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+      connection_id: "old-local", provider_key: connectionKind === "openai_compatible" ? "openai_compatible" : "ollama",
+      provider_choice: connectionKind, provider_label: connectionKind,
+      label: connectionKind === "ollama_cloud" ? "Ollama Cloud Tutor" : "Old local Tutor", model: "qwen3.5:4b",
+      base_url: connectionKind === "openai_compatible" ? "http://[::1]:8000/v1"
+        : connectionKind === "ollama_cloud" ? "https://ollama.com/api" : "http://localhost:11434/v1",
+      is_default: true, is_local: connectionKind !== "ollama_cloud",
       requires_api_key: false, has_api_key: false, secret_state: "absent",
       last_test_status: "passed", last_tested_at: "", openrouter_http_referer: "",
       openrouter_app_title: "", provider_metadata: {},
@@ -83,4 +94,23 @@ test("a saved local Tutor becomes practice only with a one-time notice", async (
   await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
   await page.reload();
   await expect(page.getByText("Local Tutor feedback is not available")).toHaveCount(0);
+
+  connectionKind = "openai_compatible";
+  await page.goto("/settings");
+  await page.evaluate(() => localStorage.removeItem("vostavo.local-tutor-migration.v1"));
+  await page.reload();
+  await expect(page.getByRole("status").filter({ hasText: "Local Tutor feedback is not available" })).toBeVisible();
+  await expect(page.getByTestId("settings-use-tutor")).toBeDisabled();
+  await expect(page.getByText("Old local Tutor")).toHaveCount(0);
+
+  await page.goto("/runtime-setup");
+  await page.getByTestId("primary_setup.continue").click();
+  await expect(page).toHaveURL(/\/session-setup$/);
+  expect(await page.evaluate(() => localStorage.getItem("vostavo.tutor.feedback-mode.v1"))).toBe("chatgpt_handoff");
+
+  connectionKind = "ollama_cloud";
+  await page.goto("/settings");
+  await expect(page.getByTestId("settings-use-tutor")).toBeEnabled();
+  await expect(page.getByTestId("settings.connection_id")).toHaveValue("old-local");
+  await expect(page.getByTestId("settings.connection_id").getByRole("option", { name: "Ollama Cloud Tutor" })).toHaveCount(1);
 });

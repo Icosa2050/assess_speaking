@@ -549,6 +549,7 @@
     },
     "setup_guide_progress_caption": "Comprobaciones necesarias listas",
     "model_required": "Escribe el nombre de un modelo antes de guardar.",
+    "local_endpoint_unavailable": "Un tutor en este Mac no está disponible en esta versión. Elige un proveedor en la nube o una dirección remota, o vuelve a Solo práctica.",
     "save_untested": "Guardado, pero aún no funciona. Prueba la conexión para terminar de configurar el tutor de IA.",
     "connection_errors": {
       "local_not_running": "{app} no se está ejecutando. Abre la app {app} y vuelve a intentarlo.",

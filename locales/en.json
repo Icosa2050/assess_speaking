@@ -549,6 +549,7 @@
     },
     "setup_guide_progress_caption": "Required checks ready",
     "model_required": "Enter a model name before saving.",
+    "local_endpoint_unavailable": "A Tutor on this Mac is unavailable in this version. Choose a cloud provider or a remote endpoint, or return to Practice only.",
     "save_untested": "Saved, but not working yet. Test the connection to finish setting up the AI tutor.",
     "connection_errors": {
       "local_not_running": "{app} is not running. Open the {app} app, then try again.",

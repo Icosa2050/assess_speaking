@@ -313,7 +313,7 @@ export const RuntimeConnectionForm = ({
         : status;
   const displayedStatusMessage = localValidationMessage || statusMessage;
 
-  const providerChoice = !LOCAL_TUTOR_ENABLED && isLocalTutorConnection(normalizedDraft)
+  const providerChoice = !LOCAL_TUTOR_ENABLED && LOCAL_PROVIDER_CHOICES.has(normalizedDraft.provider_choice)
     ? "openrouter" : normalizedDraft.provider_choice || "openrouter";
   const openRouterCustomModel = customOpenRouterModel || (providerChoice === "openrouter" &&
     Boolean(normalizedDraft.model) && !TUTOR_CLOUD_MODELS.some((model) => model.id === normalizedDraft.model));
@@ -363,6 +363,10 @@ export const RuntimeConnectionForm = ({
 
   const validateDraft = (candidate: RuntimeConnectionDraft, { requireModel = false } = {}): boolean => {
     setModelMissing(false);
+    if (!LOCAL_TUTOR_ENABLED && isLocalTutorConnection(candidate)) {
+      setLocalValidationMessage(translate("runtime_setup.local_endpoint_unavailable"));
+      return false;
+    }
     if (candidate.provider_choice === "groq" && !GROQ_FEEDBACK_MODELS.some((model) => model.id === candidate.model)) {
       setLocalValidationMessage(translate("runtime_setup.groq_models.choose"));
       return false;

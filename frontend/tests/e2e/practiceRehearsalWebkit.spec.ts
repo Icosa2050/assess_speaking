@@ -43,8 +43,9 @@ for (const language of ["en", "it"] as const) {
       await injectDraftBridge(page);
       await backend(page, { uploads: 0, assessments: 0 });
       await page.addInitScript(() => {
-        localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
-        localStorage.setItem("vostavo.tutor.feedback-mode.v1", "chatgpt_handoff");
+        localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+        // The saved result remains practice-only after the adult selects a Tutor.
+        localStorage.setItem("vostavo.tutor.feedback-mode.v1", "openrouter");
       });
       await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
         ui_locale: language, whisper_model: "large-v3-turbo", asr_provider: "local",

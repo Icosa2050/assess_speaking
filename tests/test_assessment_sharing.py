@@ -65,6 +65,36 @@ def test_chatgpt_handoff_route_is_local_without_an_account_or_model(tmp_path):
     assert submit.call_args.kwargs == {}
 
 
+def test_release_allows_ollama_cloud_through_route_and_assessment(tmp_path, monkeypatch):
+    monkeypatch.delenv('VOSTAVO_DEV_LOCAL_TUTOR', raising=False)
+    cloud_connection = connection('ollama', base_url='https://ollama.com/api', is_local=False,
+                                  provider_metadata={'deployment': 'cloud'}, secret_ref='cloud-secret')
+    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / 'cache', port=8766)
+    save_workspace_prefs(config.app_data.reports_dir, {
+        'provider': 'ollama', 'model': cloud_connection.default_model, 'active_connection_id': 'primary',
+        'connections': serialize_connections([cloud_connection]), 'setup_complete': True,
+    })
+    app = create_app(config)
+    client = TestClient(app)
+    route = client.post('/v1/assessment-route', json={'provider': 'ollama_cloud',
+        'llm_model': cloud_connection.default_model}).json()
+    assert route['available'] and route['analysis']['host'] == 'ollama.com' and not route['analysis']['local']
+    with patch.object(app.state.job_manager, 'submit', return_value=AssessmentCreateResponse(
+        assessment_id='fixture', status=JobStatus.QUEUED)) as submit:
+        response = client.post('/v1/assessments', json={**assessment_body(), 'provider': 'ollama',
+            'sharing_fingerprint': route['fingerprint'], 'cloud_feedback_consent': True})
+    assert response.status_code == 200, response.text
+    submit.assert_called_once()
+
+
+def test_release_blocks_custom_loopback_tutor_route(monkeypatch):
+    monkeypatch.delenv('VOSTAVO_DEV_LOCAL_TUTOR', raising=False)
+    for host in ('localhost', '127.0.0.1', '[::1]'):
+        custom = connection('openai_compatible', base_url=f'http://{host}:8000/v1', is_local=True)
+        route = assessment_route(state(custom), CloudSettings(), {})
+        assert not route['available'] and route['analysis']['local']
+
+
 def test_fingerprint_tracks_routes_but_not_authentication_or_model_catalog_refresh():
     primary=connection('chatgpt',base_url='',secret_ref='secret-private',provider_metadata={'models':[{'slug':'fixture-model'}]})
     speech=connection('groq',connection_id='speech',base_url='',secret_ref='speech-private')

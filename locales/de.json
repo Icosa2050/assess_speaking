@@ -549,6 +549,7 @@
     },
     "setup_guide_progress_caption": "Erforderliche Prüfungen bereit",
     "model_required": "Gib vor dem Speichern einen Modellnamen ein.",
+    "local_endpoint_unavailable": "Ein Tutor auf diesem Mac ist in dieser Version nicht verfügbar. Wähle einen Cloud-Anbieter oder einen entfernten Endpunkt oder kehre zu Nur Üben zurück.",
     "save_untested": "Gespeichert, funktioniert aber noch nicht. Teste die Verbindung, um den KI-Tutor fertig einzurichten.",
     "connection_errors": {
       "local_not_running": "{app} läuft nicht. Öffne die App {app} und versuche es erneut.",

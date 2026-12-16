@@ -28,6 +28,8 @@ def test_release_blocks_ungated_free_tutor_candidate(tmp_path: Path) -> None:
 
 
 def test_release_blocks_local_tutor_capability_and_dev_override(tmp_path: Path, monkeypatch) -> None:
+    for key in ('VOSTAVO_DEV_LOCAL_TUTOR', 'VITE_DEV_LOCAL_TUTOR'):
+        monkeypatch.delenv(key, raising=False)
     config = tmp_path / 'app_core/tutor_capabilities.json'
     config.parent.mkdir()
     config.write_text('{"local_tutor": false}')
@@ -41,6 +43,13 @@ def test_release_blocks_local_tutor_capability_and_dev_override(tmp_path: Path, 
         with pytest.raises(RuntimeError, match='local Tutor'):
             build_macos.assert_release_local_tutor_disabled(tmp_path)
         monkeypatch.delenv(key)
+    env_file = tmp_path / 'frontend/.env.local'
+    env_file.parent.mkdir()
+    env_file.write_text('VITE_DEV_LOCAL_TUTOR=1\n')
+    with pytest.raises(RuntimeError, match='local Tutor'):
+        build_macos.assert_release_local_tutor_disabled(tmp_path)
+    (tmp_path / 'frontend/.env.production').write_text('VITE_DEV_LOCAL_TUTOR=0\n')
+    build_macos.assert_release_local_tutor_disabled(tmp_path)
 
 
 def test_release_notices_require_general_licence_clearance(tmp_path: Path) -> None:

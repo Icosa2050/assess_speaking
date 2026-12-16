@@ -549,6 +549,7 @@
     },
     "setup_guide_progress_caption": "Vérifications requises prêtes",
     "model_required": "Saisis un nom de modèle avant d’enregistrer.",
+    "local_endpoint_unavailable": "Un tuteur sur ce Mac n’est pas disponible dans cette version. Choisis un fournisseur cloud ou une adresse distante, ou reviens au mode entraînement seul.",
     "save_untested": "Enregistré, mais pas encore fonctionnel. Teste la connexion pour terminer la configuration du tuteur IA.",
     "connection_errors": {
       "local_not_running": "{app} n’est pas lancé. Ouvre l’app {app}, puis réessaie.",

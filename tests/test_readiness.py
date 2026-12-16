@@ -84,6 +84,24 @@ def test_release_saved_local_connection_uses_practice_only(readiness_env, monkey
     assert client.get("/v1/runtime/sharing").json()["available"] is False
 
 
+def test_release_custom_loopback_connection_uses_practice_only(readiness_env, monkeypatch):
+    config, client, _, health, _ = readiness_env
+    custom = ProviderConnection(connection_id="tutor", provider_kind="openai_compatible",
+        default_model="local-model", base_url="http://[::1]:8000/v1", is_local=True,
+        secret_ref="ai-secret", provider_metadata={"deployment": "custom"})
+    save_workspace_prefs(config.app_data.reports_dir, {
+        "connections": serialize_connections([custom]), "active_connection_id": "tutor",
+        "whisper_model": "medium", "setup_complete": True,
+    })
+    monkeypatch.delenv("VOSTAVO_DEV_LOCAL_TUTOR")
+    response = client.get("/v1/readiness")
+    assert response.status_code == 200
+    tutor = next(check for check in response.json()["checks"] if check["key"] == "ai_tutor")
+    assert tutor["state"] == "needs_setup" and tutor["blocking"] is False
+    assert client.get("/v1/runtime/sharing").json()["available"] is False
+    health.assert_not_called()
+
+
 def pending_free_tutor_model(monkeypatch, tmp_path):
     model = 'meta/muse-ember-1.1:free'
     path = tmp_path / 'pending_free_tutor_models.json'
@@ -336,8 +354,11 @@ def test_reachable_local_service_requires_saved_model(readiness_env, provider, m
 
 
 @pytest.mark.parametrize("has_key", [True, False])
-def test_ollama_cloud_checks_credential_without_network(readiness_env, has_key):
+@pytest.mark.parametrize("release", [False, True])
+def test_ollama_cloud_checks_credential_without_network(readiness_env, monkeypatch, has_key, release):
     config, client, secrets, health, _ = readiness_env
+    if release:
+        monkeypatch.delenv("VOSTAVO_DEV_LOCAL_TUTOR")
     connection = ProviderConnection(
         connection_id="tutor", provider_kind="ollama", default_model="cloud-model",
         base_url="https://ollama.com/v1", is_local=False, secret_ref="ai-secret",

@@ -346,7 +346,7 @@ export const SetupRoute = () => {
   const getContinueDecision = (target: string, connectIfNeeded = false) => decideSetupContinue({
     ageBand,
     savedFeedbackMode: feedbackMode,
-    activeConnectionIsLocal: Boolean(activeConnection?.is_local),
+    activeConnectionIsLocal: isLocalTutorConnection(activeConnection),
     asrProvider: runtimeSettings?.asr_provider,
     paidFallbackEnabled: cloudSettingsQuery.data?.settings?.paid_fallback_enabled,
     cloudSettingsPending: cloudSettingsQuery.isPending,
@@ -713,6 +713,11 @@ export const SetupRoute = () => {
             {translate("first_run.connection_retry_body")}
           </StatusBanner>
         ) : null}
+        {!mayUseAccountRoutes(ageBand) && !LOCAL_TUTOR_ENABLED && returningToSettings ? <>
+          <p role="status">{translate(ageBand === "16_17" ? "primary_setup.teen_no_tutor"
+            : ageBand === "under_16" ? "primary_setup.under_16_body" : "primary_setup.age_required")}</p>
+          <Button onClick={() => returnToSettings()}>{translate("settings.cancel")}</Button>
+        </> : null}
         {(mayUseAccountRoutes(ageBand) || LOCAL_TUTOR_ENABLED) && (!returningToSettings || (runtimeSettings && !missingRequestedConnection)) ? <RuntimeConnectionForm
           onAccountConnected={(id, notice) => {
             if (notice) setFormStatusMessage(notice);
@@ -771,7 +776,8 @@ export const SetupRoute = () => {
           variant={returningToSettings ? "settings" : "runtime-setup"}
           accountRoutesAllowed={mayUseAccountRoutes(ageBand)}
         /> : null}
-        {returningToSettings && (missingRequestedConnection || runtimeSettingsQuery.isError) ? <Button onClick={() => returnToSettings()}>{translate("settings.cancel")}</Button> : null}
+        {returningToSettings && (mayUseAccountRoutes(ageBand) || LOCAL_TUTOR_ENABLED) &&
+          (missingRequestedConnection || runtimeSettingsQuery.isError) ? <Button onClick={() => returnToSettings()}>{translate("settings.cancel")}</Button> : null}
       </div>
 
       <details style={cardStyle}>

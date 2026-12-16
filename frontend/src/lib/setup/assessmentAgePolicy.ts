@@ -23,7 +23,7 @@ export const assessmentAgeRestriction = (age: AgeBand | null, route?: SharingRou
 
 export const assessmentFeedbackRestriction = (age: AgeBand | null, route: SharingRoute | undefined,
   feedbackMode: AppPreferencesState["feedbackMode"]): AssessmentAgeMessageKey | null =>
-  (!LOCAL_TUTOR_ENABLED && ["ollama", "lmstudio"].includes(route?.analysis?.provider || "")
+  (!LOCAL_TUTOR_ENABLED && route?.analysis?.local && route.analysis.provider !== "chatgpt_handoff"
     ? "primary_setup.practice_only_tutor" : null) ||
   assessmentAgeRestriction(age, route) || (feedbackMode === "chatgpt_handoff" && routeUsesCloud(route)
     ? "primary_setup.practice_only_tutor" : null);

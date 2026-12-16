@@ -9,7 +9,7 @@ from app_core.runtime_providers import normalize_provider, runtime_base_url, SUP
 from app_core.state import DEFAULT_WHISPER_MODEL
 from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
 from app_core.openrouter_cloud import ungated_primary_tutor_model, OpenRouterError
-from app_core.tutor_capabilities import local_tutor_enabled
+from app_core.tutor_capabilities import is_local_tutor_connection, local_tutor_enabled
 
 
 def destination(provider, model, connection_id='', base_url='', mode=''):
@@ -45,9 +45,6 @@ def assessment_route(state, settings, selection):
     selected = active_connection(state.prefs)
     raw_provider = selection.get('provider') or (selected.provider_kind if selected else state.prefs.provider)
     provider = provider_kind_from_choice(raw_provider)
-    if provider in {'ollama', 'lmstudio'} and not local_tutor_enabled():
-        return {'version': 1, 'available': False, 'audio': None, 'analysis': None,
-                'fallback': None, 'fingerprint': ''}
     model = selection.get('llm_model') or (selected.default_model if selected else '')
     if isinstance(model, str) and (model in CLOUD_TUTOR_MODELS or (provider == 'openrouter' and model.endswith(':free'))):
         settings = settings.model_copy(update={'asr_provider': 'local'})
@@ -81,6 +78,8 @@ def assessment_route(state, settings, selection):
         if not selected and provider not in {'ollama', 'lmstudio', 'openai_compatible'}:
             raise ValueError('Select a saved analysis account.')
         route['analysis'], endpoints['analysis'] = destination(provider, model, selected.connection_id if selected else '', base, settings.openrouter_modes.get(selected.connection_id, '') if selected else '')
+        if (is_local_tutor_connection(selected) or route['analysis']['local']) and not local_tutor_enabled():
+            raise ValueError('Local Tutor is unavailable in this release.')
         if settings.paid_fallback_enabled:
             alternate = next((c for c in state.prefs.connections if c.connection_id == settings.fallback_connection_id and c.provider_kind == 'openrouter'), None)
             if not alternate or not alternate.secret_ref:

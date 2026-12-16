@@ -276,13 +276,16 @@ export const RehearsalRoute = () => {
   </section>;
 
   const recorded = session.parts.filter(part => part.recorded).length;
-  const practiceResults = practiceOnly || (!LOCAL_TUTOR_ENABLED &&
-    ["ollama", "ollama_local", "lmstudio", "lmstudio_local"].includes(session.runtime.provider));
+  const practiceRoute = practiceOnly || sharingQuery.data?.analysis?.provider === "chatgpt_handoff";
+  const selectedAnalysis = sharingQuery.data?.available ? sharingQuery.data.analysis : null;
+  const savedPracticeResults = session.runtime.provider === "chatgpt_handoff" &&
+    session.parts.every(part => Boolean(part.reportId));
   return <section className={styles.page} data-testid="rehearsal-screen">
     <header><p className={styles.eyebrow}>{session.language.toUpperCase()} · {t("goal")} {session.goal} · {session.speaker}</p><h1>{t("title")}</h1>
-      <p>{practiceResults
+      <p>{practiceRoute || savedPracticeResults
         ? translate("runtime_setup.setup_guide_ai_practice_only")
-        : t("feedback_model", { provider: session.runtime.provider, model: session.runtime.model })}</p>
+        : t("feedback_model", { provider: selectedAnalysis?.provider || session.runtime.provider,
+          model: selectedAnalysis?.model || session.runtime.model })}</p>
       <p>{t("saved_notice")}</p><progress value={recorded} max={session.parts.length} aria-label={t("parts_saved")} /> <span>{recorded}/{session.parts.length} {t("parts_saved")}</span>
     </header>
     {error && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
@@ -306,8 +309,8 @@ export const RehearsalRoute = () => {
     </div>}
     {session.phase === "review" && <>
       <SharingSummary route={sharingQuery.data} locale={locale} />
-      <div className={styles.card}><h2>{t("review")}</h2><p>{t(practiceResults ? "practice_review_body" : "review_body")}</p>
-        {session.parts.some(part => !part.reportId) && <button data-testid="rehearsal-analyse" disabled={busy || (!sharingQuery.data?.available && session.parts.some(part => !part.reportId && !part.jobId))} onClick={() => analyse()}>{t(practiceResults ? "transcribe" : "analyse")}</button>}
+      <div className={styles.card}><h2>{t("review")}</h2><p>{t(practiceRoute || savedPracticeResults ? "practice_review_body" : "review_body")}</p>
+        {session.parts.some(part => !part.reportId) && <button data-testid="rehearsal-analyse" disabled={busy || (!sharingQuery.data?.available && session.parts.some(part => !part.reportId && !part.jobId))} onClick={() => analyse()}>{t(practiceRoute ? "transcribe" : "analyse")}</button>}
         {cloudConsentPending && <section data-testid="rehearsal-cloud-tutor-consent" style={{ display: "grid", gap: "0.75rem" }}>
           <h3>{translate("tutor.consent_title")}</h3>
           <CloudConsentDetails route={sharingQuery.data} locale={locale} />
@@ -326,6 +329,8 @@ export const RehearsalRoute = () => {
         const loadedReport = Boolean(reports[part.reportId || ""]?.report);
         const payload = record(reports[part.reportId || ""]);
         const report = record(payload.report);
+        const savedProvider = record(report.input).provider;
+        const practiceResults = (typeof savedProvider === "string" ? savedProvider : session.runtime.provider) === "chatgpt_handoff";
         const transcript = [payload.transcript_full, payload.transcript_preview, report.transcript_preview]
           .find((value): value is string => typeof value === "string" && Boolean(value.trim()))?.trim() ?? "";
         const metrics = record(report.metrics); const coaching = record(report.coaching);

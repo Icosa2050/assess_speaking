@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { decideSetupContinue, type SetupContinueDecision } from "@/lib/setup/continuePolicy";
 import type { AgeBand } from "@/lib/setup/ageGate";
-vi.mock("@/lib/setup/tutorCapabilities", () => ({ LOCAL_TUTOR_ENABLED: false }));
+import { isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
+vi.mock("@/lib/setup/tutorCapabilities", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/setup/tutorCapabilities")>(), LOCAL_TUTOR_ENABLED: false,
+}));
 
 const ages = [
   { label: "unset", value: null },
@@ -87,5 +90,20 @@ describe("Setup Continue decision matrix", () => {
     expect(decideSetupContinue({ ...input, normalTutorReady: true, normalTutorPending: false })).toEqual({
       action: "navigate", feedbackMode: "chatgpt_handoff", route: "/session-setup", signIn: false,
     });
+  });
+
+  it("routes a custom localhost Tutor to practice and keeps Ollama Cloud available for adults", () => {
+    const base = {
+      ageBand: "18_plus", savedFeedbackMode: null, asrProvider: "local", paidFallbackEnabled: false,
+      cloudSettingsPending: false, savedTutorReady: true, savedTutorPending: false,
+      normalTutorReady: true, normalTutorPending: false, hasGatedFreeTutor: false,
+      primaryConnected: false, connectIfNeeded: true, target: "/session-setup",
+    } as const;
+    const customLocal = isLocalTutorConnection({ provider_choice: "openai_compatible", base_url: "http://127.0.0.1:8000/v1" });
+    const ollamaCloud = isLocalTutorConnection({ provider_choice: "ollama_cloud", base_url: "https://ollama.com/api" });
+    expect(customLocal).toBe(true);
+    expect(ollamaCloud).toBe(false);
+    expect(decideSetupContinue({ ...base, activeConnectionIsLocal: customLocal }).feedbackMode).toBe("chatgpt_handoff");
+    expect(decideSetupContinue({ ...base, activeConnectionIsLocal: ollamaCloud }).feedbackMode).toBe("openrouter");
   });
 });
