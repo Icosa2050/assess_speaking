@@ -306,6 +306,56 @@ it("gives a rehearsal part its full time after permission and warm-up", async ()
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_part_limit_reached");
 });
 
+it("keeps all 180 rehearsal seconds after an empty retry and 10-second warm-up", async () => {
+  safetyCapture(() => 0.02);
+  let attempts = 0;
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    private attempt = 0;
+    start() {
+      this.state = "recording";
+      this.attempt = ++attempts;
+      if (this.attempt === 2) {
+        window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["first frames"]) }), 5_400);
+        window.setTimeout(() => this.ondataavailable?.({ data: new Blob(["live frames"]) }), 10_000);
+      }
+    }
+    requestData() { /* The first attempt has no bytes; the second has timed frames. */ }
+    stop() {
+      this.state = "inactive";
+      if (this.attempt === 2) {
+        this.ondataavailable?.({ data: new Blob(["tail"]) });
+        this.onstop?.();
+      }
+    }
+  });
+  vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, postCueSeconds, _cueGuardSeconds, _fadeInSeconds, maxDurationSeconds) => ({
+    file, duration: Math.min(postCueSeconds, maxDurationSeconds ?? Infinity), hasSignal: true, hasSpeech: true,
+  }));
+  const selected = vi.fn();
+  const started = vi.fn();
+  render(<RecorderPanel {...props} microphoneVoiceProcessing onFileSelected={selected} onRecordingStarted={started} maxSeconds={180} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await advanceSafety(5_500);
+  expect(attempts).toBe(2);
+  expect(started).not.toHaveBeenCalled();
+  await advanceSafety(9_999);
+  expect(started).not.toHaveBeenCalled();
+  await advanceSafety(1);
+  expect(started).toHaveBeenCalledOnce();
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_speak_now");
+  await advanceSafety(179_900);
+  expect(screen.getByTestId("speak.record_stop")).toBeInTheDocument();
+  expect(selected).not.toHaveBeenCalled();
+  await advanceSafety(100);
+  expect(selected).toHaveBeenCalledOnce();
+  expect(selected.mock.calls[0][1]).toBe(180);
+  expect(vi.mocked(capture.trimRecordedTake).mock.calls[0][4]).toBe(180);
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_part_limit_reached");
+});
+
 it("keeps the five-minute safety cap before the cue", async () => {
   const instances = safetyCapture(() => 0);
   const selected = vi.fn();
