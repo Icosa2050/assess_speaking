@@ -139,9 +139,9 @@ const historyRows = [
 
 it("marks a locally transcribed handoff take without claiming its answer is stored", () => {
   const record = normalizeHistoryRecord({ ...historyRows[0], feedback_mode: "chatgpt_handoff" }, "en", createTranslator("en"));
-  expect(record.statusLabel).toBe("Feedback in ChatGPT (not stored in Vostavo)");
+  expect(record.statusLabel).toBe("Practice saved, no Tutor feedback");
   const review = normalizeHistoryRecord({ ...historyRows[0], feedback_mode: "chatgpt_handoff", requires_human_review: true }, "en", createTranslator("en"));
-  expect(review.statusLabel).toContain("Feedback in ChatGPT (not stored in Vostavo)");
+  expect(review.statusLabel).toContain("Practice saved, no Tutor feedback");
   expect(review.statusLabel).toContain(createTranslator("en")("review.status_short_review"));
 });
 

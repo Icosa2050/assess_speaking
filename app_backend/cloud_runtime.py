@@ -127,6 +127,8 @@ class CloudRuntime:
         key = self._key(connection)
         if connection.provider_kind == 'openrouter':
             if connection.connection_id not in self.settings.openrouter_modes:
+                if connection.provider_metadata.get('auth') == 'openrouter-pkce':
+                    raise CloudPolicyError('Finish configuring OpenRouter access before assessment.')
                 # Existing manual connections retain their explicit selected route. They never enable managed fallback.
                 from assessment_runtime.llm_client import _chat_completion
                 extra = {'response_format': {'type': 'json_schema', 'json_schema': message['schema']}} if message.get('schema') else {}

@@ -272,13 +272,30 @@ def _microphone_diagnostic() -> StartupDiagnostic:
     )
 
 
-def _ai_tutor_readiness(state) -> ReadinessCheck:
+def _ai_tutor_readiness(state, paths: AppDataPaths) -> ReadinessCheck:
     diagnostics = {item.key: item for item in _runtime_diagnostics(state, include_runtime_health=False)}
     runtime = diagnostics["runtime"]
     check = ReadinessCheck(key="ai_tutor", state="available", blocking=True, reason="available")
     # Allowlist display values: never forward health errors, endpoints, or secrets.
     check.detail_args = {key: str(runtime.detail_args[key]) for key in ("provider", "model") if key in runtime.detail_args}
     connection = active_connection(state.prefs)
+    openrouter_mode = None
+    if (connection is not None and connection.provider_kind == 'openrouter' and
+            connection.provider_metadata.get('auth') == 'openrouter-pkce'):
+        openrouter_mode = read_settings(paths.root).openrouter_modes.get(connection.connection_id)
+        if openrouter_mode is None:
+            check.state, check.reason = 'needs_setup', 'not_configured'
+            return check
+    if (connection is not None and connection.provider_kind == 'openrouter' and
+            connection.default_model.endswith(':free') and openrouter_mode == 'free'):
+        from app_core.openrouter_cloud import ungated_primary_tutor_model, OpenRouterError
+        try:
+            if ungated_primary_tutor_model(connection.default_model):
+                check.state, check.reason = 'needs_setup', 'model_unavailable'
+                return check
+        except OpenRouterError:
+            check.state, check.reason = 'needs_setup', 'model_unavailable'
+            return check
     if connection is not None and connection.provider_kind in {"ollama", "lmstudio"}:
         check.detail_args["connection_scope"] = "local" if connection.is_local else "cloud"
     if connection is not None and connection.is_local and connection.provider_kind in {"ollama", "lmstudio"}:
@@ -314,7 +331,10 @@ def _ai_tutor_readiness(state) -> ReadinessCheck:
 def _speech_recognition_readiness(state, paths: AppDataPaths, *, force_local: bool = False) -> ReadinessCheck:
     settings = read_settings(paths.root)
     selected = active_connection(state.prefs)
-    local_tutor_asr = selected is not None and selected.default_model in CLOUD_TUTOR_MODELS
+    local_tutor_asr = selected is not None and (
+        selected.default_model in CLOUD_TUTOR_MODELS or
+        selected.provider_kind == "openrouter" and selected.default_model.endswith(":free")
+    )
     check = ReadinessCheck(key="speech_recognition", state="available", blocking=True, reason="available")
     if settings.asr_provider == "groq" and not local_tutor_asr and not force_local:
         check.detail_args = {"provider": "groq", "model": settings.asr_model}
@@ -341,8 +361,8 @@ def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = Fal
     media = _media_diagnostic()
     storage = _app_data_writable_diagnostic(paths)
     checks = [
-        (ReadinessCheck(key="ai_tutor", state="available", blocking=True, reason="available",
-                        detail_args={"provider": "chatgpt_handoff"}) if chatgpt_handoff else _ai_tutor_readiness(state)),
+        (ReadinessCheck(key="ai_tutor", state="needs_setup", blocking=False, reason="not_configured",
+                        detail_args={"provider": "chatgpt_handoff"}) if chatgpt_handoff else _ai_tutor_readiness(state, paths)),
         _speech_recognition_readiness(state, paths, force_local=chatgpt_handoff),
         ReadinessCheck(
             key="media_decoder", blocking=True,

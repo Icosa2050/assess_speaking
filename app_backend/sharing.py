@@ -8,6 +8,7 @@ from app_core.runtime_resolver import active_connection
 from app_core.runtime_providers import normalize_provider, runtime_base_url, SUPPORTED_PROVIDERS, SETUP_PROVIDER_CHOICES, provider_kind_from_choice
 from app_core.state import DEFAULT_WHISPER_MODEL
 from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
+from app_core.openrouter_cloud import ungated_primary_tutor_model, OpenRouterError
 
 
 def destination(provider, model, connection_id='', base_url='', mode=''):
@@ -44,13 +45,24 @@ def assessment_route(state, settings, selection):
     raw_provider = selection.get('provider') or (selected.provider_kind if selected else state.prefs.provider)
     provider = provider_kind_from_choice(raw_provider)
     model = selection.get('llm_model') or (selected.default_model if selected else '')
-    if model in CLOUD_TUTOR_MODELS:
+    if isinstance(model, str) and (model in CLOUD_TUTOR_MODELS or (provider == 'openrouter' and model.endswith(':free'))):
         settings = settings.model_copy(update={'asr_provider': 'local'})
     base = selection.get('llm_base_url') or (selected.base_url if selected else '')
     whisper = DEFAULT_WHISPER_MODEL
     route = {'version': 1, 'available': False, 'audio': None, 'analysis': None, 'fallback': None, 'fingerprint': ''}
     endpoints = {}
     try:
+        if not isinstance(model, str):
+            raise ValueError('Choose a valid analysis model.')
+        if (selected and selected.provider_kind == 'openrouter' and
+                selected.provider_metadata.get('auth') == 'openrouter-pkce' and
+                selected.connection_id not in settings.openrouter_modes):
+            raise ValueError('Finish configuring OpenRouter access before assessment.')
+        if (selected and selected.provider_kind == 'openrouter' and
+                selected.provider_metadata.get('auth') == 'openrouter-pkce' and
+                settings.openrouter_modes.get(selected.connection_id) == 'free' and
+                ungated_primary_tutor_model(model)):
+            raise ValueError('The selected free Tutor model has not passed the quality check.')
         if raw_provider not in SUPPORTED_PROVIDERS and raw_provider not in SETUP_PROVIDER_CHOICES:
             raise ValueError("Unknown provider")
         if selected and (provider != normalize_provider(selected.provider_kind) or model != selected.default_model or (selection.get('llm_base_url') and runtime_base_url(provider, base) != runtime_base_url(provider, selected.base_url))):
@@ -74,7 +86,7 @@ def assessment_route(state, settings, selection):
         canonical['endpoints'] = endpoints
         route['fingerprint'] = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
         route['available'] = True
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OpenRouterError):
         # Return partial known destinations without reflecting secret endpoint text.
         route['available'] = False
     return route

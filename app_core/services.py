@@ -181,6 +181,9 @@ def build_provider_connection(
             ),
             "app_title": normalize_openrouter_app_title(openrouter_app_title),
         }
+        if (existing_connection is not None and existing_connection.provider_kind == "openrouter"
+                and existing_connection.provider_metadata.get("auth") == "openrouter-pkce"):
+            metadata["auth"] = "openrouter-pkce"
     elif connection.provider_kind == "ollama":
         metadata = {"deployment": "local" if provider_choice == "ollama_local" or connection.is_local else "cloud"}
     elif connection.provider_kind == "lmstudio":

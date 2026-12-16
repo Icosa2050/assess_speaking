@@ -42,6 +42,19 @@ def output(args):
     return run(args, capture_output=True, text=True).stdout.strip()
 
 
+def assert_release_free_tutor_gate(root: Path = ROOT) -> None:
+    """Block a release while the primary free Tutor remains an untested candidate."""
+    try:
+        config = json.loads((root / 'app_core/free_tutor_models.json').read_text(encoding='utf-8'))
+        if (not isinstance(config['default'], str) or not config['default'].endswith(':free') or
+                config['default'].startswith('openrouter/') or
+                not isinstance(config['allowed'], list) or not isinstance(config['gate_passed'], list) or
+                config['default'] not in config['allowed'] or config['default'] not in config['gate_passed']):
+            raise ValueError('No default free Tutor model passed the gate')
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError('Release blocked: the default free Tutor model has not passed the Tutor gate.') from exc
+
+
 def notice_command(python: Path, notices: Path, helper: Path, source_version: str,
                    source_archive: Path, source_url: str, source_sha256: str,
                    *, release: bool, allow_gpl_ffmpeg_distribution: bool) -> list:
@@ -457,6 +470,8 @@ def main(argv=None):
         if not team:
             raise RuntimeError('Developer ID signing identity must include its Team ID')
         profile_claims = load_profile(profile_source, config['identifier'], team.group(1), signing_cert_sha1)
+    if release:
+        assert_release_free_tutor_gate(ROOT)
     BUILD.mkdir(exist_ok=True)
     python = BUILD / 'venv/bin/python'
     if not python.exists():

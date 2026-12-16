@@ -16,6 +16,17 @@ from scripts import build_macos
 from scripts import create_dmg
 
 
+def test_release_blocks_ungated_free_tutor_candidate(tmp_path: Path) -> None:
+    config = tmp_path / 'app_core/free_tutor_models.json'
+    config.parent.mkdir()
+    config.write_text(json.dumps({'default': 'vendor/model:free', 'allowed': ['vendor/model:free'], 'gate_passed': []}))
+    with pytest.raises(RuntimeError, match='Tutor gate'):
+        build_macos.assert_release_free_tutor_gate(tmp_path)
+    config.write_text(json.dumps({'default': 'vendor/model:free', 'allowed': ['vendor/model:free'],
+                                  'gate_passed': ['vendor/model:free']}))
+    build_macos.assert_release_free_tutor_gate(tmp_path)
+
+
 def test_release_notices_require_general_licence_clearance(tmp_path: Path) -> None:
     args = (tmp_path / 'python', tmp_path / 'notices', tmp_path / 'helper', '7.1.1',
             tmp_path / 'source.tar.gz', 'https://example.test/source.tar.gz', 'a' * 64)
@@ -251,6 +262,18 @@ def test_frozen_helper_declares_the_same_mac_os_floor() -> None:
     assert ast.literal_eval(minimum) == build_macos.MINIMUM_MACOS
 
 
+def test_frozen_helper_includes_free_tutor_model_config() -> None:
+    source = (build_macos.ROOT / "packaging/vostavo-backend.spec").read_text()
+    spec = ast.parse(source)
+    data_assignment = next(node for node in spec.body if isinstance(node, ast.Assign)
+                           and any(isinstance(target, ast.Name) and target.id == 'datas' for target in node.targets))
+    assert isinstance(data_assignment.value, ast.List)
+    assert any(isinstance(item, ast.Tuple) and len(item.elts) == 2
+               and ast.get_source_segment(source, item.elts[0]) == "str(root / 'app_core/free_tutor_models.json')"
+               and ast.literal_eval(item.elts[1]) == 'app_core'
+               for item in data_assignment.value.elts)
+
+
 def test_developer_id_profile_must_authorize_exact_app_and_keychain_group() -> None:
     app_id = 'L98MZWWR98.com.vostavo.desktop'
     signing_certificate = b'signing certificate fixture'
@@ -373,6 +396,7 @@ def test_local_signed_release_requires_explicit_disabled_drafts_acknowledgment(
         build_macos.main(args)
     assert exc_info.value.code == 2
     assert '--allow-drafts-disabled' in capsys.readouterr().err
+    monkeypatch.setattr(build_macos, 'assert_release_free_tutor_gate', lambda _root: None)
     with patch.object(build_macos, 'run', side_effect=RuntimeError('reached build')):
         with pytest.raises(RuntimeError, match='reached build'):
             build_macos.main(args + ['--allow-drafts-disabled'])

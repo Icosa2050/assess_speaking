@@ -24,7 +24,7 @@ import numpy as np
 
 import pytest
 
-from app_core.cloud_policy import CloudSettings, SpendingLedger, write_settings
+from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, write_settings
 
 from app_core.state import AppPreferences, ProviderConnection
 
@@ -234,6 +234,20 @@ def test_pkce_expiry_stops_listener():
         owner.publish.assert_not_called()
     finally: owner.close()
 
+
+def test_stale_pkce_cancellation_does_not_close_new_attempt():
+    from app_core.openrouter_auth import OpenRouterAuth
+    owner = OpenRouterAuth(Mock())
+    first = owner.start()
+    second = owner.start()
+    try:
+        assert not owner.cancel_attempt(first['attempt_id'])
+        assert owner.status(second['attempt_id'])['status'] == 'waiting'
+        assert owner.cancel_attempt(second['attempt_id'])
+        assert owner.status(second['attempt_id'])['status'] == 'cancelled'
+    finally:
+        owner.close()
+
 @pytest.mark.parametrize('storage',['persistent','unavailable','write-failure','readback-failure'])
 def test_actual_pkce_routes_publish_saved_model_less_connection(tmp_path,monkeypatch,storage):
     persistent = storage == 'persistent'
@@ -377,6 +391,15 @@ def test_pkce_preserves_prior_key_then_blank_model_update_and_inference(tmp_path
         assert resolve_connection_runtime(next(c for c in state.prefs.connections if c.connection_id == previous)).api_key == 'fixture-old'
         response = api.put('/v1/runtime/settings', json={'connection': {'connection_id': new['connection_id'], 'provider_choice': 'openrouter', 'base_url': new['base_url'], 'model': 'vendor/new:free', 'api_key': ''}})
         assert response.status_code == 200 and response.json()['active_connection_id'] == new['connection_id']
+        state = _load_persisted_state(config)
+        pending = next(c for c in state.prefs.connections if c.connection_id == new['connection_id'])
+        assert pending.provider_metadata['auth'] == 'openrouter-pkce'
+        assert not api.post('/v1/assessment-route', json={'provider': 'openrouter', 'llm_model': 'vendor/new:free'}).json()['available']
+        with pytest.raises(CloudPolicyError, match='Finish configuring OpenRouter access'):
+            CloudRuntime(config.app_data.root, state, _saved_connection_api_key).handle({
+                'operation': 'completion', 'provider': 'openrouter', 'model': 'vendor/new:free',
+                'prompt': 'fixture', 'timeout': 2,
+            })
         write_settings(config.app_data.root, CloudSettings(openrouter_modes={new['connection_id']: 'free'}))
         runtime = CloudRuntime(config.app_data.root, _load_persisted_state(config), _saved_connection_api_key)
         assert runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': 'vendor/new:free', 'prompt': 'fixture', 'timeout': 2})['text'] == '{"ok":true}'

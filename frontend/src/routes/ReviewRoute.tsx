@@ -1,20 +1,20 @@
 import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ReviewSummary, reviewEligibilityState, selectReviewSummary } from "@/components/review/ReviewSummary";
 import { ReviewResult } from "@/components/review/ReviewResult";
-import { ChatgptHandoff } from "@/components/review/ChatgptHandoff";
 import { CompactFixList } from "@/components/review/CompactFixList";
 import { WarningsPanel } from "@/components/review/WarningsPanel";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { ApiClientError, apiClient } from "@/lib/api/client";
-import { recordingStayedOnDevice } from "@/lib/chatgptHandoff";
 import { assessmentErrorDetail, assessmentRequestError } from "@/lib/api/assessmentError";
 import { createTranslator } from "@/lib/i18n";
+import { readAgeBand } from "@/lib/setup/ageGate";
+import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { followUpBrief } from "@/lib/retryBrief";
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
 import { useAppStore } from "@/lib/state/appStore";
@@ -153,23 +153,13 @@ export const ReviewRoute = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const locale = useAppStore((state) => state.preferences.uiLocale);
+  const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
   const recording = useAppStore((state) => state.recording);
   const review = useAppStore((state) => state.review);
   const draft = useAppStore((state) => state.draft);
-  const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
-  const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
   const retainedReport = (review.payload.report || {}) as Record<string, unknown>;
   const retainedInput = (retainedReport.input || {}) as Record<string, unknown>;
-  const retainedMeta = (review.payload.meta || {}) as Record<string, unknown>;
-  const retainedPractice = (retainedMeta.practice || {}) as Record<string, unknown>;
-  const retainedBaseline = (review.payload.baseline_comparison || {}) as Record<string, unknown>;
   const handoffReport = retainedInput.provider === "chatgpt_handoff";
-  const tutorConnectionsQuery = useQuery({
-    queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings(),
-    enabled: handoffReport, retry: false,
-  });
-  const activeTutorConnection = tutorConnectionsQuery.data?.connections.find(connection =>
-    connection.connection_id === tutorConnectionsQuery.data?.active_connection_id);
   const warnings = Array.isArray(retainedReport.warnings) ? retainedReport.warnings : [];
   const interruptedAnalysis = warnings.some(warning =>
     ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema"].includes(String(warning)));
@@ -196,13 +186,6 @@ export const ReviewRoute = () => {
   const applySetup = useAppStore((state) => state.applySetup);
 
   const translate = createTranslator(locale);
-  const retainedLanguageCode = String(retainedInput.expected_language || "");
-  const translatedLanguage = translate(`locale.${retainedLanguageCode}`);
-  const handoffLanguage = translatedLanguage.startsWith("[")
-    ? retainedLanguageCode || translate("chatgpt.language_unspecified") : translatedLanguage;
-  const handoffLevel = String(retainedPractice.goal || retainedBaseline.level || translate("chatgpt.level_unspecified"));
-  const handoffTask = String(retainedPractice.prompt_text || retainedInput.theme || "");
-  const handoffDuration = Number(retainedInput.target_duration_sec || retainedPractice.target_duration_sec) || 90;
   const hasReview = hasReviewState(review);
   useEffect(() => {
     if (review.reportId) {
@@ -274,6 +257,13 @@ export const ReviewRoute = () => {
     const route = sharingQuery.data;
     if (!route?.available || resuming) return;
     const cloudFeedback = requiresCloudConsent(route);
+    const ageRestriction = assessmentFeedbackRestriction(readAgeBand(), route, feedbackMode);
+    const ageError = ageRestriction ? translate(ageRestriction) : "";
+    if (ageError) {
+      setResumeConsentPending(false);
+      setResumeError(ageError);
+      return;
+    }
     let rememberedConsent = false;
     try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
     if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
@@ -289,6 +279,8 @@ export const ReviewRoute = () => {
     const submit = async () => {
       const refreshed = await sharingQuery.refetch();
       if (!refreshed.data?.available || refreshed.data.fingerprint !== route.fingerprint) throw new Error(translate("sharing.changed"));
+      const currentRestriction = assessmentFeedbackRestriction(readAgeBand(), refreshed.data, feedbackMode);
+      if (currentRestriction) throw new AssessmentAgeError(currentRestriction);
       try { return await apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback); }
       catch (error) {
         if (!(error instanceof TypeError)) throw error;
@@ -299,8 +291,11 @@ export const ReviewRoute = () => {
       resumeSubmission.current = null;
       setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
     }).catch(error => setResumeError(
-      error instanceof Error && error.message === translate("sharing.changed")
+      error instanceof AssessmentAgeError ? translate(error.messageKey)
+        : error instanceof Error && error.message === translate("sharing.changed")
         ? translate("sharing.changed")
+        : error instanceof Error && ["primary_setup.under_16_body", "primary_setup.teen_no_tutor", "primary_setup.age_required"]
+          .some(key => error.message === translate(key)) ? error.message
         : assessmentRequestError(error, translate, route.analysis.provider),
     )).finally(() => setResuming(false));
   };
@@ -396,26 +391,15 @@ export const ReviewRoute = () => {
             <Button onClick={() => setResumeConsentPending(false)}>{translate("tutor.consent_cancel")}</Button>
           </div>
         </section>}
-        {resumeError && <p role="alert">{resumeError}</p>}
+        {resumeError && <p role="alert">{resumeError}{resumeError === translate("primary_setup.age_required") ? <>
+          {" "}<Link to="/runtime-setup">{translate("primary_setup.age_choose")}</Link>
+        </> : resumeError === translate("primary_setup.practice_only_tutor") ? <>
+          {" "}<Link to="/settings">{translate("settings.title")}</Link>
+        </> : null}</p>}
       </section>}
 
       <ReviewResult summary={summary} translate={translate} />
-      {handoffReport && activeTutorConnection && <section style={cardStyle} data-testid="review-handoff-tutor-option">
-        <p style={{ margin: 0 }}>{translate("chatgpt.tutor_available", { provider: activeTutorConnection.provider_label || activeTutorConnection.label })}</p>
-        {feedbackMode === "chatgpt_handoff"
-          ? <Button onClick={() => setFeedbackMode("openrouter")} data-testid="review-use-tutor-instead">
-              {translate("chatgpt.use_tutor_instead")}
-            </Button>
-          : <p role="status" style={{ margin: 0 }}>{translate("chatgpt.tutor_next", { provider: activeTutorConnection.provider_label || activeTutorConnection.label })}</p>}
-      </section>}
-      {handoffReport && tutorConnectionsQuery.isError && <section style={cardStyle} role="alert">
-        <p style={{ margin: 0 }}>{translate("chatgpt.tutor_check_failed")}</p>
-        <Button onClick={() => navigate("/settings", { state: { from: "review" } })}>{translate("chatgpt.open_settings")}</Button>
-      </section>}
-      <ChatgptHandoff key={summary.reportId} transcript={summary.transcript}
-        task={handoffTask} language={handoffLanguage} level={handoffLevel} durationSec={handoffDuration}
-        recordingStayedLocal={recordingStayedOnDevice(retainedInput.asr_provider, retainedMeta.asr_provider)} onTryAgain={handleTryAgain}
-        translate={translate} initiallyOpen={handoffReport} />
+      {handoffReport && <p role="status">{translate("primary_setup.practice_only_result")}</p>}
       {handoffReport && <div className={styles.actionRow}>
         <Button variant="primary" onClick={handleTryAgain} data-testid="review-action-try-again">{translate("review.try_again")}</Button>
         <Button variant="secondary" onClick={handleChangeTask} data-testid="review-action-new-setup">{translate("review.new_setup")}</Button>

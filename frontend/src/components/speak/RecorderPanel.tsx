@@ -443,11 +443,11 @@ export const RecorderPanel = ({
         setElapsedSeconds(takeSeconds ?? 0);
         return;
       }
-      setRecorderPhase("idle");
       const duration = trimmed.duration;
       setElapsedSeconds(Math.floor(duration));
       await onFileSelected(trimmed.file, duration);
       if (mountedRef.current) {
+        setRecorderPhase("idle");
         const shortNotice = !isReviewableTake(duration) ? translate("speak.recording_too_short") : "";
         setInterruptedTake(interruption);
         setRecorderMessage(autoStopReason === "limit" ? translate("speak.recording_limit_reached")

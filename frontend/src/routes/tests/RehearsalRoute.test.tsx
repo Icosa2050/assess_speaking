@@ -56,11 +56,43 @@ vi.mock("@/lib/api/client", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
   const session = { ...createRehearsal("en", "B1", "Alex", {
     provider: "ollama_local", model: "test", baseUrl: "http://localhost:11434", whisper: "small", feedbackLanguage: "en",
   }), phase: "speaking" as const };
   vi.mocked(listRehearsals).mockResolvedValue([session]);
   vi.mocked(getRehearsal).mockResolvedValue(session);
+});
+
+it.each([
+  ["under_16", "Vostavo is for people aged 16 or older"],
+  ["16_17", "Cloud feedback needs age 18 or older"],
+] as const)("blocks %s from cloud rehearsal feedback before consent", async (age, message) => {
+  window.localStorage.setItem("vostavo.setup.age-band.v1", age);
+  const session = createRehearsal("en", "B1", "Alex", {
+    provider: "openrouter", model: "google/gemini-3.8-flash", baseUrl: "", whisper: "small", feedbackLanguage: "en",
+  });
+  session.phase = "review";
+  session.parts = [{ ...session.parts[0], recorded: true }];
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "b".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "account", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null });
+  vi.mocked(loadPartRecording).mockResolvedValue(undefined);
+  vi.mocked(withJournalLock).mockImplementation(async action => action({} as Parameters<typeof action>[0]));
+  Object.defineProperty(navigator, "locks", { configurable: true, value: {
+    request: vi.fn(async (_key: string, _options: unknown, action: (lock: object) => Promise<unknown>) => action({})),
+  } });
+
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale: "en",
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(screen.queryByTestId("rehearsal-cloud-tutor-consent")).not.toBeInTheDocument();
+  expect(apiClient.uploadAudio).not.toHaveBeenCalled();
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
 });
 
 it("asks before uploading a cloud rehearsal and submits the confirmed consent", async () => {

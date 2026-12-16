@@ -130,6 +130,7 @@ export const buildSetupReadinessRows = ({
       ? check?.detail_args.provider as "ollama" | "lmstudio" : undefined;
     const localFailure = localProvider && check?.reason.startsWith("local_service_");
     const localModelIssue = localProvider && (check?.reason === "model_not_selected" || check?.reason === "model_unavailable");
+    const practiceOnly = key === "ai_tutor" && check?.detail_args.provider === "chatgpt_handoff";
     return {
       key, status,
       address: localProvider ? check?.detail_args.address : undefined,
@@ -137,7 +138,7 @@ export const buildSetupReadinessRows = ({
       localProvider, reason: check?.reason,
       backendReady: downloadingSpeech ? false : backendReady, blocking: check?.blocking ?? true,
       titleKey: meta.title,
-      detailKey: downloadingSpeech ? "runtime_setup.whisper_downloading" : status === "ready" ? cloudSpeech ? "first_run.cloud_speech_ready" : meta.ready : status === "loading"
+      detailKey: downloadingSpeech ? "runtime_setup.whisper_downloading" : practiceOnly ? "runtime_setup.setup_guide_ai_practice_only" : status === "ready" ? cloudSpeech ? "first_run.cloud_speech_ready" : meta.ready : status === "loading"
         ? "runtime_setup.setup_guide_loading" : status === "unavailable"
           ? "first_run.readiness_backend_unavailable" : localFailure
             ? `first_run.readiness_${localProvider}_${check?.reason === "local_service_unreachable" ? "not_running" : check?.reason.replace("local_service_", "")}`
@@ -167,7 +168,9 @@ export const buildSetupReadinessRows = ({
     key: "sample_check", status: sampleLoading ? "loading" : sampleReady ? "ready" : "setup",
     titleKey: "runtime_setup.setup_guide_sample_title",
     detailKey: sampleLoading ? "runtime_setup.setup_guide_loading"
-      : sampleReady ? "runtime_setup.setup_guide_sample_ready" : "runtime_setup.setup_guide_sample_blocked",
+      : sampleReady ? checks.get("ai_tutor")?.detail_args.provider === "chatgpt_handoff"
+        ? "runtime_setup.setup_guide_sample_practice_only" : "runtime_setup.setup_guide_sample_ready"
+        : "runtime_setup.setup_guide_sample_blocked",
     actionKey: "runtime_setup.setup_guide_run_sample", disabled: !sampleReady,
   }];
 };

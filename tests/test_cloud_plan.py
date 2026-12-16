@@ -14,7 +14,7 @@ import pytest
 
 from app_core.cloud_policy import CloudSettings, CloudPolicyError, SpendingLedger, read_settings, write_settings
 from app_core.state import ProviderConnection, AppPreferences
-from app_core.openrouter_cloud import complete, OpenRouterError, paid_key_limit_status, probe_policy
+from app_core.openrouter_cloud import complete, OpenRouterError, paid_key_limit_status, probe_policy, free_tutor_model, free_tutor_model_available
 from assessment_runtime.checkpoints import StageCache
 from assessment_runtime.groq_asr import normalize, GroqASRError
 
@@ -30,6 +30,55 @@ def connection(model='vendor/model:free', identity='source'):
 
 def catalog(model, prompt='0', completion='0'):
     return {'data': [{'id': model, 'pricing': {'prompt': prompt, 'completion': completion, 'request': '0'}, 'supported_parameters': ['response_format']}]}
+
+
+def gated_fixture(monkeypatch, tmp_path, *, passed=True):
+    model = 'vendor/model:free'
+    config = tmp_path / 'free_tutor_models.json'
+    config.write_text(json.dumps({'default': model, 'allowed': [model], 'gate_passed': [model] if passed else []}))
+    monkeypatch.setattr('app_core.openrouter_cloud.FREE_TUTOR_MODELS_PATH', config)
+    return model
+
+
+def test_first_run_free_model_requires_pinned_zero_price_catalog(monkeypatch, tmp_path):
+    gated_fixture(monkeypatch, tmp_path)
+    model = free_tutor_model()
+    assert model.endswith(':free')
+    transport(monkeypatch, lambda _request: httpx.Response(200, json=catalog(model)))
+    assert free_tutor_model_available() == model
+
+
+@pytest.mark.parametrize('reply', [
+    lambda model: catalog(model, prompt='.000001'),
+    lambda model: catalog('different/model:free'),
+    lambda _model: {'data': 'invalid catalog'},
+])
+def test_first_run_free_model_fails_closed(monkeypatch, tmp_path, reply):
+    gated_fixture(monkeypatch, tmp_path)
+    model = free_tutor_model()
+    transport(monkeypatch, lambda _request: httpx.Response(200, json=reply(model)))
+    with pytest.raises(OpenRouterError):
+        free_tutor_model_available()
+
+
+def test_first_run_free_limit_has_retry_hint(monkeypatch, tmp_path):
+    gated_fixture(monkeypatch, tmp_path)
+    transport(monkeypatch, lambda _request: httpx.Response(429, headers={'Retry-After': '60'}))
+    with pytest.raises(OpenRouterError, match='Try again in 60 seconds') as failure:
+        free_tutor_model_available()
+    assert failure.value.status == 429
+
+
+def test_ungated_candidate_blocks_setup_and_managed_inference_before_network(monkeypatch, tmp_path):
+    model = gated_fixture(monkeypatch, tmp_path, passed=False)
+    transport(monkeypatch, lambda _request: pytest.fail('Ungated model must not reach OpenRouter'))
+    with pytest.raises(OpenRouterError, match='quality check'):
+        free_tutor_model_available()
+    managed = connection(model)
+    managed.provider_metadata['auth'] = 'openrouter-pkce'
+    with pytest.raises(OpenRouterError, match='quality check'):
+        complete(root=tmp_path, connection=managed, api_key='fixture', mode='free',
+                 settings=CloudSettings(), prompt='fixture', schema=None, timeout=1)
 
 
 def test_stage_recovery_hash_invalidation_and_tamper(tmp_path):

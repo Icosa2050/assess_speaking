@@ -9,6 +9,25 @@ afterEach(cleanup);
 describe("OpenRouter Tutor model setup", () => {
   const draft = { label: "Tutor", base_url: "https://openrouter.ai/api/v1", provider_choice: "openrouter", model: "google/gemini-3.8-flash" };
 
+  it("keeps an edited local draft when adult account routes become available", () => {
+    const props = { locale: "en" as const, initialDraft: draft, initialSecretState: "absent" as const,
+      onTest: vi.fn(), onSave: vi.fn() };
+    const { rerender } = render(<RuntimeConnectionForm {...props} accountRoutesAllowed={false} />);
+    expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
+    fireEvent.change(screen.getByTestId("runtime_connection.model"), { target: { value: "my-local-model" } });
+    rerender(<RuntimeConnectionForm {...props} accountRoutesAllowed />);
+    expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("my-local-model");
+  });
+
+  it("hides saved cloud key controls after the age gate creates a new local draft", () => {
+    render(<RuntimeConnectionForm locale="en" initialDraft={{ ...draft, connection_id: "saved-cloud" }}
+      initialSecretState="present" accountRoutesAllowed={false} onTest={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
+    expect(screen.getByTestId("runtime_connection.secret_state")).toHaveAttribute("data-secret-state", "absent");
+    expect(screen.queryByTestId("runtime_connection.clear_saved_key")).not.toBeInTheDocument();
+  });
+
   it("keeps custom free model IDs editable alongside the Tutor choices", () => {
     const onSave = vi.fn();
     render(<RuntimeConnectionForm locale="en" initialDraft={draft} initialSecretState="present"

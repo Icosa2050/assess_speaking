@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, read_settings, write_settings
 from app_core.openrouter_auth import OpenRouterAuth
-from app_core.openrouter_cloud import OpenRouterError, paid_key_limit_status
+from app_core.openrouter_cloud import OpenRouterError, paid_key_limit_status, free_tutor_model_available
 from app_core.preference_lock import synchronized_preferences
 from app_core.secret_store import delete_secret
 from app_core.services import save_provider_connection, set_default_provider_connection
@@ -90,6 +90,13 @@ def install_cloud_routes(app, config, load_state):
     def start():
         return manager.start()
 
+    @router.get('/openrouter/free-tutor-route')
+    def free_tutor_route():
+        try:
+            return {'model': free_tutor_model_available(), 'mode': 'free'}
+        except OpenRouterError as exc:
+            raise HTTPException(exc.status or 503, detail=str(exc), headers={'Retry-After': exc.retry_after} if exc.retry_after else None) from None
+
     @router.get('/openrouter/attempts/{attempt_id}')
     def status(attempt_id: str):
         return manager.status(attempt_id)
@@ -119,5 +126,9 @@ def install_cloud_routes(app, config, load_state):
     def cancel():
         manager.close()
         return {'status': 'cancelled'}
+
+    @router.post('/openrouter/attempts/{attempt_id}/cancel')
+    def cancel_attempt(attempt_id: str):
+        return {'status': 'cancelled' if manager.cancel_attempt(attempt_id) else 'not_active'}
 
     app.include_router(router)

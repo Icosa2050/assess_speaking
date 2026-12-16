@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createApiClient } from "./client";
+import { AssessmentAgeError } from "@/lib/setup/assessmentAgePolicy";
+import type { AssessmentCreateRequest, SharingRoute } from "./types";
 
 const jsonResponse = (payload: unknown) =>
   new Response(JSON.stringify(payload), {
@@ -12,11 +14,15 @@ describe("api client", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+    window.localStorage.setItem("vostavo.tutor.feedback-mode.v1", "openrouter");
     fetchMock = vi.fn(async () => jsonResponse({ payload: {} }));
     vi.stubGlobal("fetch", fetchMock);
   });
 
   afterEach(() => {
+    window.localStorage.removeItem("vostavo.setup.age-band.v1");
+    window.localStorage.removeItem("vostavo.tutor.feedback-mode.v1");
     Reflect.deleteProperty(window, "__VOSTAVO_DESKTOP__");
     vi.unstubAllGlobals();
   });
@@ -100,6 +106,70 @@ describe("api client", () => {
       "http://localhost:8771/v1/assessments/asmt%2Fone%20two/cancel",
       expect.any(Object),
     );
+  });
+
+  const cloudRoute: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "model:free", connection_id: "account", host: "openrouter.ai", local: false, mode: "free" },
+    fallback: null };
+  const assessment: AssessmentCreateRequest = {
+    audio_id: "audio", whisper: "small", provider: "openrouter", llm_model: "model:free",
+    expected_language: "en", feedback_language: "en", speaker_id: "learner", task_family: "free_monologue",
+    theme: "Practice", target_duration_sec: 60, cloud_feedback_consent: true,
+  };
+
+  it.each(["under_16", "16_17"] as const)("blocks every cloud assessment mutation for %s", async age => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", age);
+    fetchMock.mockImplementation(async () => jsonResponse(cloudRoute));
+    const client = createApiClient("http://localhost:8771");
+    const attempts = [
+      () => client.createAssessment(assessment),
+      () => client.resumeHistory("session", "request", cloudRoute.fingerprint, true),
+      () => client.resumeAssessment("assessment", "request", cloudRoute.fingerprint, true),
+    ];
+    for (const attempt of attempts) {
+      await expect(attempt()).rejects.toMatchObject({
+        name: AssessmentAgeError.name,
+        messageKey: age === "under_16" ? "primary_setup.under_16_body" : "primary_setup.teen_no_tutor",
+      });
+    }
+    const postedRoutes = fetchMock.mock.calls.filter(([url, init]) =>
+      init?.method === "POST" && (String(url).endsWith("/v1/assessments") || String(url).endsWith("/resume")));
+    expect(postedRoutes).toHaveLength(0);
+  });
+
+  it("keeps an adult's saved practice-only choice at the assessment boundary", async () => {
+    window.localStorage.setItem("vostavo.tutor.feedback-mode.v1", "chatgpt_handoff");
+    fetchMock.mockImplementation(async () => jsonResponse(cloudRoute));
+    const client = createApiClient("http://localhost:8771");
+    await expect(client.createAssessment(assessment)).rejects.toMatchObject({
+      name: AssessmentAgeError.name, messageKey: "primary_setup.practice_only_tutor",
+    });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/v1/assessments"))).toBe(false);
+  });
+
+  it("allows a 16–17 learner to submit through a fully local route", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    const localRoute: SharingRoute = { ...cloudRoute,
+      analysis: { provider: "ollama", model: "local", connection_id: "local", host: "localhost", local: true, mode: "" } };
+    fetchMock.mockImplementation(async (url: string) => jsonResponse(
+      url.endsWith("/v1/assessment-route") ? localRoute : { assessment_id: "local-job", status: "queued" }));
+    const client = createApiClient("http://localhost:8771");
+    await expect(client.createAssessment({ ...assessment, provider: "ollama", llm_model: "local", cloud_feedback_consent: false }))
+      .resolves.toMatchObject({ assessment_id: "local-job" });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/v1/assessments"))).toBe(true);
+  });
+
+  it("rechecks age after the route lookup before posting an assessment", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+    window.localStorage.setItem("vostavo.tutor.feedback-mode.v1", "chatgpt_handoff");
+    fetchMock.mockImplementation(async () => {
+      window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+      return jsonResponse(cloudRoute);
+    });
+    const client = createApiClient("http://localhost:8771");
+    await expect(client.createAssessment(assessment)).rejects.toMatchObject({ messageKey: "primary_setup.teen_no_tutor" });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/v1/assessments"))).toBe(false);
   });
 
   it("encodes dynamic local-support and runtime path segments", async () => {

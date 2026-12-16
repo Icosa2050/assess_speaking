@@ -7,6 +7,15 @@ import { CloudConsentDetails, SharingSummary, cloudConsentKey, requiresCloudCons
 import type { SharingRoute } from "@/lib/api/types";
 
 describe("cloud consent route", () => {
+  it("describes practice-only sharing without an empty model label", () => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "chatgpt_handoff", model: "", connection_id: "", host: "", local: true, mode: "" },
+      fallback: null };
+    render(<SharingSummary route={route} locale="en" />);
+    expect(screen.getByText("Transcript and exercise context stay on this device. No AI Tutor is connected for feedback.")).toBeVisible();
+    expect(screen.queryByText(/device \(\)/)).not.toBeInTheDocument();
+  });
   it("discloses a direct provider and the configured fallback from the confirmed route", () => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "d".repeat(64),
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
@@ -17,7 +26,7 @@ describe("cloud consent route", () => {
     expect(screen.getByText(/ChatGPT \(OpenAI\) at chatgpt.com/i)).toBeVisible();
     expect(screen.getByText(/OpenRouter \(openrouter.ai\) and Vendor/i)).toBeVisible();
     expect(screen.getByText(/recording and audio stay on this Mac/i)).toBeVisible();
-    expect(screen.getByText(/Under 18\? Ask a parent or guardian/i)).toBeVisible();
+    expect(screen.getByText(/Account-based cloud feedback is for adults aged 18 or older/i)).toBeVisible();
     expect(screen.getByText(/paid OpenRouter route.*zero-data-retention routing.*training on your transcript/i)).toBeVisible();
     expect(requiresCloudConsent(route)).toBe(true);
     expect(cloudConsentKey(route)).toMatch(/^vostavo\.tutor\.cloud-consent\.v2:/);
@@ -33,8 +42,21 @@ describe("cloud consent route", () => {
     render(<><CloudConsentDetails route={route} locale="en" /><SharingSummary route={route} locale="en" /></>);
     expect(screen.getAllByText(/may store, train on, and publish (your |the )transcript and Tutor response in public datasets/i)).toHaveLength(2);
     expect(screen.queryByText(/zero-data-retention/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/This may incur a charge/i)).not.toBeInTheDocument();
     expect(cloudConsentKey(route)).toBe(`vostavo.tutor.cloud-consent.v3:${route.fingerprint}`);
     expect(cloudConsentKey(route)).not.toBe(`vostavo.tutor.cloud-consent.v2:${route.fingerprint}`);
+  });
+
+  it("warns about a paid fallback beside a free primary route", () => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "b".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/model:free", connection_id: "free", host: "openrouter.ai", local: false, mode: "free" },
+      fallback: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" },
+    };
+    const { rerender } = render(<CloudConsentDetails route={route} locale="en" />);
+    expect(screen.getByText(/paid fallback can charge your account/i)).toBeVisible();
+    rerender(<CloudConsentDetails route={{ ...route, fallback: null }} locale="en" />);
+    expect(screen.queryByText(/paid fallback can charge your account/i)).not.toBeInTheDocument();
   });
 
   it("renews consent when a fallback uses a free OpenRouter route", () => {

@@ -212,6 +212,7 @@ test("interrupted Ollama coaching keeps the estimate and gives a Resume instruct
 });
 
 test("WebKit asks for current cloud consent before resuming a local assessment", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
   const requests: Requests = { uploads: 0, assessments: 0 };
   await backend(page, requests);
   const payload = {
@@ -251,7 +252,7 @@ test("WebKit asks for current cloud consent before resuming a local assessment",
   const consent = page.getByTestId("review-cloud-tutor-consent");
   await expect(consent).toContainText("Your recording and audio stay on this Mac");
   await expect(consent).toContainText("go to ChatGPT (OpenAI) at chatgpt.com for feedback");
-  await expect(consent).toContainText("Under 18? Ask a parent or guardian");
+  await expect(consent).toContainText("Account-based cloud feedback is for adults aged 18 or older");
   expect(resumes).toHaveLength(0);
   await consent.getByRole("button", { name: "Not now" }).click();
   expect(resumes).toHaveLength(0);

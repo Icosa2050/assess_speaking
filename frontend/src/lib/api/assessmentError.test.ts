@@ -23,4 +23,13 @@ describe("assessment error guidance", () => {
     expect(message).not.toContain("Open Ollama");
     expect(message).not.toContain("unreachable");
   });
+
+  it("gives a concrete free-tier retry time and a way to change route", () => {
+    const message = assessmentErrorDetail(
+      { code: "runtime_error", detail: "Free feedback is busy. Try again in 60 seconds or choose Other ways." },
+      translate, "openrouter",
+    );
+    expect(message).toContain("60 seconds");
+    expect(message).toContain("Other ways");
+  });
 });

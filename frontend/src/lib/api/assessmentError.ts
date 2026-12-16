@@ -9,6 +9,13 @@ export const assessmentErrorDetail = (error: ServiceError | null | undefined, tr
   if (error.code === "recording_too_short") return translate("speak.recording_too_short");
   if (error.code === "media_decode_error") return translate("speak.media_decode_error");
   if (error.code === "sharing_changed") return translate("sharing.changed");
+  if (/(?:Free feedback is busy|Free feedback has reached its limit)/i.test(error.detail || "")) {
+    const seconds = /Try again in (\d+) seconds/i.exec(error.detail || "")?.[1];
+    return seconds ? translate("primary_setup.free_retry_seconds", { seconds }) : translate("primary_setup.free_retry_later");
+  }
+  if (/(?:No free feedback endpoint|free feedback model is unavailable|feedback model is no longer free)/i.test(error.detail || "")) {
+    return translate("primary_setup.free_unavailable");
+  }
   if (error.code === "local_provider_not_running" ||
       (error.code === "runtime_error" || error.code === "unknown_error") &&
       /ollama|lmstudio|lm studio/i.test(provider) &&

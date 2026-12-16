@@ -135,6 +135,7 @@ describe("Review route", () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64),
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null });
@@ -162,7 +163,7 @@ describe("Review route", () => {
     });
   });
 
-  it("builds the handoff request from retained take metadata after the live draft changes", async () => {
+  it("shows practice-only recovery without exposing copy and paste", async () => {
     const payload = {
       ...reviewPayload,
       meta: { ...reviewPayload.meta, practice: { goal: "B1", prompt_text: "Describe your old trip.", target_duration_sec: 90 } },
@@ -174,11 +175,8 @@ describe("Review route", () => {
       draft: { ...validDraftState.draft, cefrLevel: "C1", promptText: "Describe your new job.", durationSec: 120 },
       review: { reportId: "retained-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    const preview = await screen.findByTestId("chatgpt-request-preview");
-    expect((preview as HTMLTextAreaElement).value).toContain("Italian learner transcript at target CEFR B1");
-    expect((preview as HTMLTextAreaElement).value).toContain("Practice task (90 seconds): Describe your old trip.");
-    expect((preview as HTMLTextAreaElement).value).not.toContain("Describe your new job.");
-    expect(screen.getByText(/The recording stays on this Mac/)).toBeVisible();
+    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
   });
 
   it("uses cautious privacy copy for an unknown ASR provider", async () => {
@@ -193,11 +191,11 @@ describe("Review route", () => {
       ...validDraftState,
       review: { reportId: "unknown-asr", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    expect(await screen.findByText(/This action sends no recording to ChatGPT/)).toBeVisible();
-    expect(screen.queryByText(/The recording stays on this Mac/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
   });
 
-  it("shows that handoff skipped a connected Tutor and switches the next take back", async () => {
+  it("does not offer the old copy and paste choice on a retained take", async () => {
     mockedGetRuntimeSettings.mockResolvedValue({
       ui_locale: "en", whisper_model: "small", active_connection_id: "conn-primary", asr_provider: "local",
       connections: [{
@@ -211,16 +209,13 @@ describe("Review route", () => {
       input: { provider: "chatgpt_handoff", asr_provider: "faster_whisper", expected_language: "en" },
       warnings: ["llm_skipped_manual_handoff"],
     } };
-    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
       ...validDraftState,
       preferences: { ...validDraftState.preferences, feedbackMode: "chatgpt_handoff" },
       review: { reportId: "handoff-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    const option = await screen.findByTestId("review-handoff-tutor-option");
-    expect(within(option).getByText("This take was prepared for ChatGPT copy and paste. Vostavo did not use your connected Tutor (Ollama local).")).toBeVisible();
-    fireEvent.click(within(option).getByTestId("review-use-tutor-instead"));
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
-    expect(within(option).getByText("Your next take will use your connected Tutor (Ollama local).")).toBeVisible();
+    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(screen.queryByTestId("review-handoff-tutor-option")).not.toBeInTheDocument();
   });
 
   it.each(["en", "de", "it", "fr", "es"] as const)("shows compact bilingual feedback in %s", async (locale) => {
@@ -340,6 +335,49 @@ describe("Review route", () => {
     fireEvent.click(resume);
     fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent")).getByRole("button", { name: "Agree and get Tutor feedback" }));
     await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledWith("report-1", expect.any(String), cloudRoute.fingerprint, true));
+  });
+
+  it.each([
+    ["16_17", "Cloud feedback needs age 18 or older"],
+    ["under_16", "Vostavo is for people aged 16 or older"],
+  ] as const)("keeps %s's retained cloud analysis on this Mac", async (age, message) => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", age);
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true,
+      fingerprint: "f".repeat(64), audio: { provider: "local", model: "small", connection_id: "",
+        host: "", local: true, mode: "" }, analysis: { provider: "openrouter", model: "model:free",
+        connection_id: "account", host: "openrouter.ai", local: false, mode: "free" }, fallback: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
+  it("links a missing age choice to Setup before cloud analysis resumes", async () => {
+    window.localStorage.removeItem("vostavo.setup.age-band.v1");
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true,
+      fingerprint: "f".repeat(64), audio: { provider: "local", model: "small", connection_id: "",
+        host: "", local: true, mode: "" }, analysis: { provider: "chatgpt", model: "gpt-test",
+        connection_id: "account", host: "chatgpt.com", local: false, mode: "" }, fallback: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Choose your age group to continue.");
+    fireEvent.click(within(alert).getByRole("link", { name: "Choose your age group" }));
+    expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 
   it("keeps polling a graded result until resumed coaching completes", async () => {

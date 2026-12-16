@@ -49,6 +49,7 @@ test("stopped Ollama shows recovery actions and automatically rechecks when it s
   await page.goto("/");
   // Home shows one setup button: the hero button in setup mode, or the status-card button once practice is possible.
   await page.getByTestId("home.setup_guide_button").or(page.getByTestId("home.runtime_setup_button")).click();
+  await page.getByTestId("primary_setup.age").selectOption("18_plus");
   const tutor = page.getByTestId("runtime_setup.setup_guide.ai_tutor");
   await expect(tutor).toHaveAttribute("data-status", "setup");
   await expect(tutor).toContainText("Ollama isn't running at localhost:11434.");
@@ -124,6 +125,7 @@ test("ready Groq speech shows cloud processing copy and no action on the Ready r
   } }));
 
   await page.goto("/runtime-setup");
+  await page.getByTestId("primary_setup.age").selectOption("18_plus");
   const speech = page.getByTestId("runtime_setup.setup_guide.speech_recognition");
   await expect(speech).toHaveAttribute("data-status", "ready");
   await expect(speech).toContainText("Groq cloud transcription is selected and its saved key is present.");
@@ -140,6 +142,7 @@ test("Groq readiness opens cloud rescue when saved settings are unavailable", as
   await page.route("**/v1/runtime/settings", (route) => route.fulfill({ status: 503, json: { detail: "offline" } }));
 
   await page.goto("/runtime-setup");
+  await page.getByTestId("primary_setup.age").selectOption("18_plus");
   const speech = page.getByTestId("runtime_setup.setup_guide.speech_recognition");
   await expect(speech).toHaveAttribute("data-status", "ready");
   await expect(speech).toContainText("Groq cloud transcription is selected");

@@ -818,6 +818,7 @@ test("system default and explicit themes keep the journal card usable at desktop
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(17, 27, 25)");
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/runtime-setup");
+  await page.getByTestId("primary_setup.age").selectOption("18_plus");
   await page.getByText("Other ways", { exact: true }).click();
   const otherRoutes = page.getByText("Choose another route: cloud or expert setup");
   await otherRoutes.focus();
@@ -1013,7 +1014,7 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
   try {
   const focusTargets: Record<string, string> = {
     home: '[data-testid="home.start_new"]',
-    setup: '[data-testid="primary_setup.connect"], [data-testid="primary_setup.choose_practice"]',
+    setup: '[data-testid="primary_setup.continue"]',
     history: '[data-testid="history-speaker-filter"]',
     "history-empty": '[data-testid="history-empty-cta"]',
     library: 'main select',

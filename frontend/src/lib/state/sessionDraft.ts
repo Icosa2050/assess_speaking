@@ -129,12 +129,15 @@ export const buildAppPreferences = (
 });
 
 const FEEDBACK_MODE_KEY = "vostavo.tutor.feedback-mode.v1";
-function readFeedbackMode(): AppPreferencesState["feedbackMode"] {
+let sessionFeedbackMode: AppPreferencesState["feedbackMode"] | null = null;
+export function readFeedbackMode(): AppPreferencesState["feedbackMode"] {
+  if (sessionFeedbackMode) return sessionFeedbackMode;
   try { return window.localStorage.getItem(FEEDBACK_MODE_KEY) === "chatgpt_handoff" ? "chatgpt_handoff" : "openrouter"; }
   catch { return "openrouter"; }
 }
 export function persistFeedbackMode(mode: AppPreferencesState["feedbackMode"]): void {
-  try { window.localStorage.setItem(FEEDBACK_MODE_KEY, mode); } catch { /* The choice still works for this visit. */ }
+  try { window.localStorage.setItem(FEEDBACK_MODE_KEY, mode); sessionFeedbackMode = null; }
+  catch { sessionFeedbackMode = mode; }
 }
 
 export const buildSessionDraft = (

@@ -77,11 +77,14 @@ def test_fingerprint_tracks_routes_but_not_authentication_or_model_catalog_refre
     assert assessment_route(current,settings,{})['fingerprint']!=before['fingerprint']
 
 
-def test_tutor_models_keep_audio_local_even_when_groq_asr_is_configured(tmp_path):
-    primary = connection('openrouter', default_model='google/gemini-3.8-flash', base_url='', secret_ref='analysis-ref')
+@pytest.mark.parametrize(('model', 'mode'), [
+    ('google/gemini-3.8-flash', 'paid'), ('meta/muse-ember-1.1:free', 'free'),
+])
+def test_tutor_models_keep_audio_local_even_when_groq_asr_is_configured(tmp_path, model, mode):
+    primary = connection('openrouter', default_model=model, base_url='', secret_ref='analysis-ref')
     speech = connection('groq', connection_id='speech', base_url='', secret_ref='speech-ref')
     current = state(primary, speech)
-    cloud = CloudSettings(asr_provider='groq', asr_connection_id='speech', openrouter_modes={'primary': 'paid'})
+    cloud = CloudSettings(asr_provider='groq', asr_connection_id='speech', openrouter_modes={'primary': mode})
     route = assessment_route(current, cloud, {})
     assert route['available'] and route['audio']['provider'] == 'local'
     assert cloud.asr_provider == 'groq'  # The saved preference is not overwritten.
@@ -114,6 +117,12 @@ def test_unknown_or_secret_bearing_routes_are_unavailable(changes):
     route=assessment_route(state(connection(**changes)),CloudSettings(),{})
     assert not route['available'] and route['fingerprint']==''
     assert 'password' not in json.dumps(route) and 'private' not in json.dumps(route)
+
+
+def test_non_string_model_in_sharing_selection_is_unavailable():
+    primary = connection('openrouter', default_model='vendor/model:free', base_url='', secret_ref='key')
+    route = assessment_route(state(primary), CloudSettings(), {'provider': 'openrouter', 'llm_model': 123})
+    assert not route['available'] and route['fingerprint'] == ''
 
 
 def test_path_changes_invalidate_acceptance_without_disclosing_paths():

@@ -82,22 +82,218 @@ const optionalTutorReadiness = () => {
 };
 
 describe("Home and Runtime Setup routes", () => {
-  it("keeps OpenRouter primary and chooses the keyless handoff under Other ways", async () => {
+  it("asks for age and keeps copy and paste out of Other ways", async () => {
     mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false });
-    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
-    expect(await screen.findByText(/Vostavo is for ages 16 and up\./)).toBeVisible();
-    expect(screen.getByText("Under 18? Ask a parent or guardian to review and approve this step.", { exact: false })).toBeVisible();
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
+    expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
+    expect(screen.getByTestId("primary_setup.continue")).toBeVisible();
     await openOtherWays();
-    expect(screen.getByText("Use my ChatGPT (copy & paste, no key)")).toBeVisible();
-    expect(screen.getByText("Ages 16–17: ChatGPT requires a parent or guardian’s permission.")).toBeVisible();
-    fireEvent.click(screen.getByTestId("chatgpt-handoff-choose"));
-    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
-    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("chatgpt_handoff");
+    expect(screen.queryByTestId("chatgpt-handoff-choose")).not.toBeInTheDocument();
     expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
-    await screen.findByTestId("setup.layout");
-    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "chatgpt_handoff"));
-    fireEvent.click(screen.getByRole("link", { name: "Practice" }));
-    expect(await screen.findByTestId("home.start_new")).toBeVisible();
+  });
+  it.each(["openrouter", "chatgpt_handoff"] as const)("continues with a ready ChatGPT Tutor from saved %s mode without replacing its connection", async (savedMode) => {
+    if (savedMode === "chatgpt_handoff") window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "chatgpt", model: "gpt-test",
+      base_url: "https://chatgpt.com", requires_api_key: true, has_api_key: true });
+    mockedGetReadiness.mockImplementation(async (_options, mode) => mode === "chatgpt_handoff"
+      ? readinessWith("ai_tutor", "not_configured") : readyReadiness);
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "chatgpt-account", asr_provider: "local", connections: [{
+        connection_id: "chatgpt-account", provider_key: "chatgpt", provider_choice: "chatgpt",
+        provider_label: "ChatGPT", label: "Connected account", model: "gpt-test", base_url: "https://chatgpt.com",
+        is_default: true, is_local: false, requires_api_key: true, has_api_key: true,
+        secret_state: "present", last_test_status: "passed", last_tested_at: "2026-12-16T00:00:00Z",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: { persistent: true },
+      }] });
+    const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true,
+        preferences: { activeConnectionId: "chatgpt-account", feedbackMode: savedMode } } });
+    if (savedMode === "chatgpt_handoff") {
+      fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "18_plus" } });
+    }
+    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "openrouter"));
+    await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("primary_setup.continue"));
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(store.getState().preferences.activeConnectionId).toBe("chatgpt-account");
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
+  });
+  it("waits for cloud settings before an adult can use primary Continue", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "meta/muse-ember-1.1:free",
+      base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: true });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "saved-account", asr_provider: "local", connections: [{
+        connection_id: "saved-account", provider_key: "openrouter", provider_choice: "openrouter",
+        provider_label: "OpenRouter", label: "Connected account", model: "meta/muse-ember-1.1:free",
+        base_url: "https://openrouter.ai/api/v1", is_default: true, is_local: false,
+        requires_api_key: true, has_api_key: true, secret_state: "present", last_test_status: "passed",
+        last_tested_at: "2026-12-16T00:00:00Z", openrouter_http_referer: "", openrouter_app_title: "",
+        provider_metadata: {},
+      }] });
+    let finishSettings!: (value: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finishSettings = resolve; })));
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    const continueButton = screen.getByTestId("primary_setup.continue");
+    expect(continueButton).toBeDisabled();
+    fireEvent.click(continueButton);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
+    await act(async () => finishSettings(new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    await waitFor(() => expect(continueButton).toBeEnabled());
+    fireEvent.click(continueButton);
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
+  });
+  it("keeps saved practice-only mode when an adult chooses a task without a Tutor", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "",
+      requires_api_key: false, has_api_key: false });
+    mockedGetReadiness.mockResolvedValue(optionalTutorReadiness());
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff", setupComplete: true },
+        microphoneStatus: "ready", microphoneSetupPassed: true } });
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+  });
+  it.each([
+    ["cloud Tutor", "openrouter", "openrouter", "meta/muse-ember-1.1:free", "local"],
+    ["cloud transcription", "ollama", "ollama_local", "llama3.2:3b", "groq"],
+  ])("routes a teen with saved %s to practice only", async (_case, providerKey, providerChoice, model, asrProvider) => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: providerKey, model,
+      base_url: providerKey === "ollama" ? "http://localhost:11434/v1" : "https://openrouter.ai/api/v1",
+      requires_api_key: providerKey !== "ollama", has_api_key: providerKey !== "ollama" });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "saved", asr_provider: asrProvider, connections: [{
+        connection_id: "saved", provider_key: providerKey, provider_choice: providerChoice,
+        provider_label: providerKey, label: "Saved Tutor", model,
+        base_url: providerKey === "ollama" ? "http://localhost:11434/v1" : "https://openrouter.ai/api/v1",
+        is_default: true, is_local: providerKey === "ollama", requires_api_key: providerKey !== "ollama",
+        has_api_key: providerKey !== "ollama", secret_state: providerKey === "ollama" ? "absent" : "present",
+        last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
+        openrouter_app_title: "", provider_metadata: {},
+      }] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    }, spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } }),
+    { status: 200, headers: { "Content-Type": "application/json" } })));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
+    fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "16_17" } });
+    await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+  });
+  it("keeps a teen with a local Tutor and paid fallback on practice only", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "local", asr_provider: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: true, fallback_connection_id: "paid", openrouter_modes: { paid: "paid" },
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
+    fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "16_17" } });
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+  });
+  it("waits for the local route check before a teen continues", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "local", asr_provider: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    let finishSettings!: (value: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finishSettings = resolve; })));
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
+    fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "16_17" } });
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    expect(screen.getByTestId("primary_setup.continue")).toBeDisabled();
+    await act(async () => finishSettings(new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("primary_setup.continue"));
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+  });
+  it("promotes saved practice-only mode to a ready, fully local Tutor for a teen", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "local", asr_provider: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    mockedGetReadiness.mockImplementation(async (_options, mode) => mode === "chatgpt_handoff"
+      ? readinessWith("ai_tutor", "not_configured") : readyReadiness);
+    const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true,
+        preferences: { activeConnectionId: "local", feedbackMode: "chatgpt_handoff" } } });
+    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "openrouter"));
+    await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("primary_setup.continue"));
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
+  });
+  it("allows a teen's local Tutor from the Settings return path", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "local", asr_provider: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    const { store, queryClient } = renderWithProviders(<AppFrame />, {
+      initialEntries: [{ pathname: "/runtime-setup", state: { returnTo: "/settings", connectionId: "local" } }],
+      locale: "en", appState: { microphoneStatus: "ready", microphoneSetupPassed: true },
+    });
+    const chooseTask = await screen.findByRole("button", { name: "Choose a practice task" });
+    await waitFor(() => expect(queryClient.getQueryData(["runtime", "cloud"])).toMatchObject({
+      settings: { paid_fallback_enabled: false },
+    }));
+    fireEvent.click(chooseTask);
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
   });
   it("confirms a native quit in the accessible webview dialog", async () => {
     const respondToQuit = vi.fn().mockResolvedValue(undefined);
@@ -136,6 +332,7 @@ describe("Home and Runtime Setup routes", () => {
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
     vi.mocked(apiClient.getHistory).mockResolvedValue({ items: [] });
     mockedGetReadiness.mockResolvedValue(readyReadiness);
     mockedGetRuntimeSettings.mockResolvedValue({
@@ -889,7 +1086,8 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
     expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
-    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("google/gemini-3.8-flash");
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
+    expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue("meta/muse-ember-1.1:free");
   });
 
   it("offers browser login when a saved Tutor model has no available credential", async () => {
@@ -908,8 +1106,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(queryClient.getQueryData(["runtime", "settings"])).toMatchObject({
       active_connection_id: connection.connection_id,
     }));
-    expect(screen.getByTestId("primary_setup.connect")).toBeVisible();
-    expect(screen.queryByTestId("primary_setup.choose_practice")).not.toBeInTheDocument();
+    expect(screen.getByTestId("primary_setup.continue")).toBeVisible();
   });
 
   it("does not call cloud transcription ready without its selected Groq account", async () => {
@@ -1810,7 +2007,8 @@ describe("Home and Runtime Setup routes", () => {
     mockedGetReadiness.mockResolvedValue(readyReadiness);
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
-    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.save_connection")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
     await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
     expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2);
@@ -1875,6 +2073,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(1));
     expect(mockedPutRuntimeSettings.mock.calls[0][0].last_test_status).toBe("");
     await waitFor(() => expect(screen.queryByTestId("runtime_connection.api_key")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.save_connection")).toBeEnabled());
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
     expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).not.toBe("passed");
@@ -2190,6 +2389,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
     expect(first.store.getState().preferences.setupComplete).toBe(false);
 
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.save_connection")).toBeEnabled());
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
     expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).toBe("failed");

@@ -1,4 +1,5 @@
 """Acceptance coverage for the learner readiness contract; probes never use the network."""
+import json
 from unittest.mock import Mock
 from urllib.error import HTTPError, URLError
 import socket
@@ -40,11 +41,12 @@ def readiness_env(tmp_path, monkeypatch):
         yield config, client, secrets, health, cached
 
 
-def save_selection(config, *, provider="ollama", model="tutor-model", asr="local", asr_connection="speech"):
+def save_selection(config, *, provider="ollama", model="tutor-model", asr="local", asr_connection="speech", metadata=None):
     connections = [ProviderConnection(
         connection_id="tutor", provider_kind=provider, default_model=model,
         base_url="http://localhost:11434/v1" if provider in {"ollama", "lmstudio"} else "https://example.test/v1",
         is_default=True, is_local=provider in {"ollama", "lmstudio"}, secret_ref="ai-secret",
+        provider_metadata=metadata or {},
     )] if provider else []
     connections.append(ProviderConnection(
         connection_id="speech", provider_kind="groq", default_model="unused-chat-model", secret_ref="asr-secret",
@@ -59,6 +61,14 @@ def save_selection(config, *, provider="ollama", model="tutor-model", asr="local
         asr_provider=asr, asr_connection_id=asr_connection if asr == "groq" else "",
         asr_model="whisper-large-v3-turbo",
     ))
+
+
+def pending_free_tutor_model(monkeypatch, tmp_path):
+    model = 'meta/muse-ember-1.1:free'
+    path = tmp_path / 'pending_free_tutor_models.json'
+    path.write_text(json.dumps({'default': model, 'allowed': [model], 'gate_passed': []}))
+    monkeypatch.setattr('app_core.openrouter_cloud.FREE_TUTOR_MODELS_PATH', path)
+    return model
 
 
 @pytest.mark.parametrize("scenario,overrides", [
@@ -161,6 +171,70 @@ def test_readiness_is_typed_and_advertised(readiness_env):
     assert "/v1/readiness" in client.get("/v1/contract").json()["product_routes"]
 
 
+def test_handoff_readiness_allows_practice_without_claiming_a_tutor(readiness_env):
+    _, client, _, _, _ = readiness_env
+    response = client.get('/v1/readiness?feedback_mode=chatgpt_handoff').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert tutor == {'key': 'ai_tutor', 'state': 'needs_setup', 'blocking': False,
+                     'reason': 'not_configured', 'detail_args': {'provider': 'chatgpt_handoff'}}
+    assert response['ready'] is True
+
+
+def test_ungated_saved_primary_free_model_is_not_ready(readiness_env, monkeypatch, tmp_path):
+    config, client, _, _, _ = readiness_env
+    model = pending_free_tutor_model(monkeypatch, tmp_path)
+    save_selection(config, provider='openrouter', model=model,
+                   metadata={'auth': 'openrouter-pkce'})
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={'tutor': 'free'}))
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('needs_setup', 'model_unavailable')
+    assert response['ready'] is False
+    route = client.post('/v1/assessment-route', json={
+        'provider': 'openrouter', 'llm_model': model,
+    }).json()
+    assert route['available'] is False
+
+
+def test_ungated_candidate_with_paid_access_mode_is_ready(readiness_env, monkeypatch, tmp_path):
+    config, client, _, _, _ = readiness_env
+    model = pending_free_tutor_model(monkeypatch, tmp_path)
+    save_selection(config, provider='openrouter', model=model,
+                   metadata={'auth': 'openrouter-pkce'})
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={'tutor': 'paid'}))
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('available', 'available')
+    assert response['ready'] is True
+    route = client.post('/v1/assessment-route', json={
+        'provider': 'openrouter', 'llm_model': model,
+    }).json()
+    assert route['available'] is True
+
+
+def test_pkce_connection_without_saved_access_mode_is_not_ready(readiness_env):
+    config, client, _, _, _ = readiness_env
+    save_selection(config, provider='openrouter', model='google/gemini-3.8-flash',
+                   metadata={'auth': 'openrouter-pkce'})
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('needs_setup', 'not_configured')
+    assert response['ready'] is False
+
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={'tutor': 'paid'}))
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('available', 'available')
+
+
+def test_manual_openrouter_connection_does_not_require_pkce_access_mode(readiness_env):
+    config, client, _, _, _ = readiness_env
+    save_selection(config, provider='openrouter', model='google/gemini-3.8-flash')
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('available', 'available')
+
+
 def test_diagnostics_contract_is_unchanged(readiness_env):
     config, client, _, health, _ = readiness_env
     save_selection(config)
@@ -208,7 +282,7 @@ def test_active_local_download_does_not_block_cloud_asr(readiness_env, monkeypat
     assert (speech["state"], speech["detail_args"]["provider"]) == ("available", "groq")
 
 
-@pytest.mark.parametrize("model", ["google/gemini-3.8-flash", "anthropic/claude-sonnet-5.5"])
+@pytest.mark.parametrize("model", ["google/gemini-3.8-flash", "anthropic/claude-sonnet-5.5", "meta/muse-ember-1.1:free"])
 def test_cloud_tutor_readiness_requires_local_asr_even_with_saved_groq(readiness_env, model):
     config, client, secrets, _, cached = readiness_env
     save_selection(config, provider="openrouter", model=model, asr="groq")
