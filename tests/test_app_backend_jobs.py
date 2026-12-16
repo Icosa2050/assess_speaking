@@ -984,7 +984,7 @@ class BackendJobsTests(unittest.TestCase):
 
         self.assertEqual(status.status, JobStatus.FAILED)
         self.assertIn("Speech recognition took too long", status.error.detail)
-        self.assertIn("recording is saved", status.error.detail)
+        self.assertIn("audio file is saved", status.error.detail)
 
     def test_cancel_marks_queued_job_cancelled_without_worker_process(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
