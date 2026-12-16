@@ -438,7 +438,7 @@ export const RecorderPanel = ({
         return;
       }
       if (!mountedRef.current || requestIdRef.current !== finalizationId) return;
-      if (!trimmed.hasSignal) {
+      if (!trimmed.hasSpeech) {
         setRecorderPhase("error");
         setNothingHeard(true);
         setRecorderMessage(translate("speak.recording_nothing_heard"));

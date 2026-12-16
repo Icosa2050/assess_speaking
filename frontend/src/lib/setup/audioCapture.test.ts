@@ -98,6 +98,23 @@ it("reports a take that has no nonzero samples after the cue", async () => {
   expect(trimmed.hasSignal).toBe(false);
   expect(trimmed.duration).toBe(1);
 });
+it.each([
+  ["noise floor", 0.0002, 16_000, false],
+  ["brief signal", 0.001, 1_599, false],
+  ["enough speech", 0.001, 1_600, true],
+])("matches the backend speech threshold for %s", async (_name, amplitude, audibleFrames, expectedSpeech) => {
+  const samples = new Float32Array(16_000);
+  samples.fill(amplitude as number, 0, audibleFrames as number);
+  vi.stubGlobal("OfflineAudioContext", class {
+    destination = {};
+    decodeAudioData = vi.fn().mockResolvedValue({ duration: 1 });
+    createBufferSource = () => ({ connect: vi.fn(), start: vi.fn() });
+    startRendering = async () => ({ duration: 1, getChannelData: () => samples });
+  });
+  const trimmed = await trimRecordedTake(new File(["encoded"], "take.webm"), 1);
+  expect(trimmed.hasSignal).toBe(true);
+  expect(trimmed.hasSpeech).toBe(expectedSpeech);
+});
 
 it("counts live PCM frames and uses them only when the full test interval was captured", async () => {
   const processor = { onaudioprocess: null as ((event: AudioProcessingEvent) => void) | null,

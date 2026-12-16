@@ -12,7 +12,7 @@ beforeEach(() => {
   // Recorder tests use synthetic, non-decodable MediaRecorder bytes. The real
   // decoder and trim are covered separately in audioCapture and WebKit tests.
   vi.spyOn(capture, "trimRecordedTake").mockImplementation(async (file, postCueSeconds) => ({
-    file, duration: (await capture.capturedAudioSeconds(file)) ?? postCueSeconds, hasSignal: true,
+    file, duration: (await capture.capturedAudioSeconds(file)) ?? postCueSeconds, hasSignal: true, hasSpeech: true,
   }));
 });
 afterEach(() => {
@@ -161,10 +161,10 @@ async function advanceSafety(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
 
-it("warns and discards a silent take after the cue, with actions to retry and test the mic", async () => {
+it("warns and discards a quiet take with a nonzero noise floor, with actions to retry and test the mic", async () => {
   safetyCapture(() => 0);
   vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, postCueSeconds) => ({
-    file, duration: postCueSeconds, hasSignal: false,
+    file, duration: postCueSeconds, hasSignal: true, hasSpeech: false,
   }));
   const selected = vi.fn();
   const setup = vi.fn();
@@ -271,7 +271,7 @@ it("enforces the wall-clock cap on encoded data when intervals are throttled", a
   const instances = safetyCapture(() => 0.02);
   const selected = vi.fn();
   vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, postCueSeconds, _cueGuardSeconds, _fadeInSeconds, maxDurationSeconds) => ({
-    file, duration: Math.min(postCueSeconds, maxDurationSeconds ?? Infinity), hasSignal: true,
+    file, duration: Math.min(postCueSeconds, maxDurationSeconds ?? Infinity), hasSignal: true, hasSpeech: true,
   }));
   render(<RecorderPanel {...props} onFileSelected={selected} maxSeconds={5} />);
   await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
@@ -1255,7 +1255,7 @@ it("cues a learner who stays quiet through voice-processing warm-up and rejects 
   const status = vi.fn();
   const setup = vi.fn();
   const trimmed = vi.mocked(capture.trimRecordedTake);
-  trimmed.mockImplementation(async (file, postCueSeconds) => ({ file, duration: postCueSeconds, hasSignal: false }));
+  trimmed.mockImplementation(async (file, postCueSeconds) => ({ file, duration: postCueSeconds, hasSignal: false, hasSpeech: false }));
   const { rerender } = render(<RecorderPanel {...props} microphoneVoiceProcessing onFileSelected={selected} goalSeconds={90}
     onMicrophoneStatusChange={status} onSetupMicrophone={setup} />);
   await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });

@@ -28,6 +28,7 @@ vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
       file: new File([file], file.name.replace(/\.[^.]+$/, "") + ".wav", { type: "audio/wav", lastModified: file.lastModified }),
       duration: (await capturedAudioSeconds(file)) ?? Math.max(0.01, postCueSeconds - 1),
       hasSignal: true,
+      hasSpeech: true,
     })) };
 });
 
@@ -2382,6 +2383,7 @@ describe("Speak route", () => {
       file: new File(["answer"], "answer.wav", { type: "audio/wav" }),
       duration: duration - 1,
       hasSignal: true,
+      hasSpeech: true,
     });
     const {store} = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
