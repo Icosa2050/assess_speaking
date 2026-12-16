@@ -234,6 +234,34 @@ it("keeps a take captured after the meter suspends mid-recording", async () => {
   expect(selected).toHaveBeenCalledOnce();
 });
 
+it.each([false, true])("preserves setup after a paused meter leads to a silence stop (speech: %s)", async (hasSpeech) => {
+  let meterState: "running" | "suspended" = "running";
+  safetyCapture(() => 0, () => meterState);
+  vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, postCueSeconds) => ({
+    file, duration: postCueSeconds, hasSignal: hasSpeech, hasSpeech,
+  }));
+  const selected = vi.fn();
+  const status = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={selected} onMicrophoneStatusChange={status} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await advanceSafety(2_000);
+  meterState = "suspended";
+  await advanceSafety(1_000);
+  meterState = "running";
+  await advanceSafety(36_000);
+  expect(capture.trimRecordedTake).toHaveBeenCalledOnce();
+  expect(status).not.toHaveBeenCalled();
+  if (hasSpeech) {
+    expect(selected).toHaveBeenCalledOnce();
+  } else {
+    expect(selected).not.toHaveBeenCalled();
+    expect(screen.getByTestId("speak.try_again")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("speak.try_again"));
+    await advanceSafety(0);
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+  }
+});
+
 it("lets the learner keep recording through a silence warning", async () => {
   safetyCapture(() => 0);
   render(<RecorderPanel {...props} onFileSelected={vi.fn()} />);
@@ -285,6 +313,35 @@ it("enforces the wall-clock cap on encoded data when intervals are throttled", a
   expect(selected).toHaveBeenCalledOnce();
   expect(selected.mock.calls[0][1]).toBeLessThanOrEqual(maxDurationSeconds!);
   expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_part_limit_reached");
+});
+
+it("rejects a final recorder chunk that crosses the byte cap before decoding", async () => {
+  safetyCapture(() => 0.02);
+  vi.stubGlobal("MediaRecorder", class {
+    static isTypeSupported() { return true; }
+    state = "inactive"; mimeType = "audio/webm";
+    ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
+    start() { this.state = "recording"; this.ondataavailable?.({ data: new Blob(["first audio"]) }); }
+    requestData() { /* Final data arrives in the stop event. */ }
+    stop() {
+      this.state = "inactive";
+      window.setTimeout(() => {
+        const tail = new Blob(["tail"]);
+        Object.defineProperty(tail, "size", { value: 32 * 1024 * 1024 });
+        this.ondataavailable?.({ data: tail });
+        this.onstop?.();
+      }, 0);
+    }
+  });
+  const selected = vi.fn();
+  render(<RecorderPanel {...props} onFileSelected={selected} />);
+  await act(async () => { fireEvent.click(screen.getByTestId("speak.record_start")); await Promise.resolve(); });
+  await advanceSafety(2_000);
+  fireEvent.click(screen.getByTestId("speak.record_stop"));
+  await advanceSafety(0);
+  expect(capture.trimRecordedTake).not.toHaveBeenCalled();
+  expect(selected).not.toHaveBeenCalled();
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_too_large");
 });
 it("unlocks the retained preview and permits another capture after a hung graph close", async () => {
   vi.useFakeTimers();

@@ -416,11 +416,10 @@ export const RecorderPanel = ({
         type: selectedMimeType,
         lastModified: captureEndedAt,
       });
-      // Saving a file cannot grant setup calibration. Preserve the take even if
-      // the input needs attention, and require a new setup sample next time.
-      // The silence auto-stop has already offered Try again. Keep the prior
-      // microphone setup valid so that action can start a fresh take.
-      if (autoStopReason !== "empty") {
+      // A meter-based silence stop does not prove setup failed. Preserve setup
+      // so a quiet take can be retried while decoded speech can still be saved.
+      // Explicit input interruptions and manual stops retain their status checks.
+      if (autoStopReason !== "empty" && autoStopReason !== "silence") {
         if (interruption) onMicrophoneStatusChange?.(interruption === "lost" ? "missing" : "silent");
         else if (signal.current) onMicrophoneStatusChange?.(signal.current.result);
       }
@@ -823,7 +822,9 @@ export const RecorderPanel = ({
       recorderFailedRef.current = false;
       inputInterruptionRef.current = null;
       const failCapture = (message: string, status?: MicrophoneStatus) => {
-        if (requestIdRef.current !== requestId || recorderFailedRef.current) return;
+        // Stop advances the request ID before the final data event. Recorder
+        // ownership still rejects callbacks from an older capture.
+        if (recorderRef.current !== recorder || recorderFailedRef.current) return;
         recorderFailedRef.current = true;
         discardStopRef.current = true;
         chunksRef.current = [];
