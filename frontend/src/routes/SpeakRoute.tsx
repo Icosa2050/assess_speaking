@@ -251,7 +251,11 @@ export const SpeakRoute = () => {
   );
   const localRouteForTeen = Boolean(activeRuntimeConnection?.is_local && runtimeSettingsQuery.data?.asr_provider !== "groq" &&
     cloudSettingsQuery.data?.settings.paid_fallback_enabled === false);
-  const chatgptHandoff = practiceOnlyPreference || (ageBand === "16_17" && !localRouteForTeen);
+  const [captureFeedbackMode, setCaptureFeedbackMode] = useState<"chatgpt_handoff" | "openrouter" | null>(null);
+  const currentFeedbackMode = practiceOnlyPreference || (ageBand === "16_17" && !localRouteForTeen)
+    ? "chatgpt_handoff" : "openrouter";
+  // Keep the readiness route fixed until the captured file has been attached.
+  const chatgptHandoff = (captureFeedbackMode ?? currentFeedbackMode) === "chatgpt_handoff";
   const readinessQuery = useReadiness(chatgptHandoff ? "chatgpt_handoff" : "openrouter");
   const speakingChecks = buildSetupReadinessRows({
     readiness: readinessQuery.data,
@@ -1390,7 +1394,10 @@ export const SpeakRoute = () => {
         <div style={{ display: "grid", gap: "1rem", minWidth: 0 }} data-testid="speak.recorder_column">
           <fieldset disabled={isSubmitting || localSaveState === "saving" || assessmentLocksTake} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <RecorderPanel onMicrophoneStatusChange={setMicrophoneStatus}
-            onRecordingActiveChange={setRecordingActive}
+            onRecordingActiveChange={(active) => {
+              setRecordingActive(active);
+              setCaptureFeedbackMode(active ? (captureFeedbackMode ?? currentFeedbackMode) : null);
+            }}
             takeChangesDisabled={handoffWaitingForPlayback}
             microphoneSetupPassed={microphoneSetupPassed}
             microphoneDeviceId={microphoneDeviceId}

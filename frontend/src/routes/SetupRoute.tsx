@@ -464,7 +464,7 @@ export const SetupRoute = () => {
       setConnectRequest((value) => value + 1);
       return;
     }
-    setFeedbackMode("openrouter");
+    if (connectIfNeeded) setFeedbackMode("openrouter");
     navigate(target);
   };
 

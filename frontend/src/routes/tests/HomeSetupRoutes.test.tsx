@@ -115,6 +115,17 @@ describe("Home and Runtime Setup routes", () => {
     expect(store.getState().preferences.activeConnectionId).toBe("chatgpt-account");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
   });
+  it("keeps saved practice-only mode when an adult chooses a task without a Tutor", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "",
+      requires_api_key: false, has_api_key: false });
+    mockedGetReadiness.mockResolvedValue(optionalTutorReadiness());
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { feedbackMode: "chatgpt_handoff", setupComplete: true },
+        microphoneStatus: "ready", microphoneSetupPassed: true } });
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+  });
   it.each([
     ["cloud Tutor", "openrouter", "openrouter", "meta/muse-ember-1.1:free", "local"],
     ["cloud transcription", "ollama", "ollama_local", "llama3.2:3b", "groq"],

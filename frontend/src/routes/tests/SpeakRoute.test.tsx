@@ -1717,6 +1717,7 @@ describe("Speak route", () => {
     expect(vi.mocked(trimRecordedTake)).toHaveBeenCalledWith(
       expect.objectContaining({ type: "audio/mp4" }), expect.any(Number), 0.05, 0.15, expect.any(Number),
     );
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ input_method: "record" });
@@ -1742,6 +1743,7 @@ describe("Speak route", () => {
       expect.objectContaining({ type: canonical }), expect.any(Number), 0.05, 0.15, expect.any(Number),
     );
     expect(vi.mocked(adapter.saveTake).mock.calls[0][1].type).toBe("audio/wav");
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
   });
@@ -2190,6 +2192,40 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
     expect(screen.getByRole("button", { name: "Stop recording" })).toBeVisible();
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
+  });
+
+  it("keeps a teen's active take when cloud settings recover and reveal a local Tutor", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    mockedGetRuntimeSettings.mockResolvedValue({
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "local", asr_provider: "local",
+      connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama",
+        label: "Local Tutor", model: "llama3.2:3b", base_url: "http://localhost:11434/v1",
+        is_default: true, is_local: true, requires_api_key: false, has_api_key: false,
+        secret_state: "absent", last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
+        openrouter_app_title: "", provider_metadata: {},
+      }],
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
+    let finishLocalReadiness!: (value: typeof readyReadiness) => void;
+    mockedGetReadiness.mockImplementation((_options, mode) => mode === "openrouter"
+      ? new Promise(resolve => { finishLocalReadiness = resolve; })
+      : Promise.resolve(readyReadiness));
+    const { queryClient, store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
+      appState: validDraftState });
+    await waitFor(() => expect(queryClient.getQueryState(["runtime", "cloud"])?.status).toBe("error"), { timeout: 4_000 });
+    fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
+    const panel = screen.getByTestId("speak.recording_panel");
+    await screen.findByRole("button", { name: "Stop recording" });
+    act(() => queryClient.setQueryData(["runtime", "cloud"], { settings: { paid_fallback_enabled: false } }));
+    expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
+    expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
+    expect(mockedGetReadiness.mock.lastCall).toEqual([undefined, "chatgpt_handoff"]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    await waitFor(() => expect(mockedGetReadiness.mock.lastCall).toEqual([undefined, "openrouter"]));
+    await act(async () => finishLocalReadiness(readyReadiness));
+    expect(await screen.findByTestId("speak.recording_panel")).toBeVisible();
+    expect(store.getState().recording.audioPath).toMatch(/^blob:/);
   });
 
   it("keeps the active recorder mounted when cached readiness refreshes fail", async () => {
