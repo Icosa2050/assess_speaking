@@ -216,7 +216,7 @@ export const SetupRoute = () => {
   const cloudSettingsQuery = useQuery({
     queryKey: ["runtime", "cloud"],
     queryFn: () => cloudRequest<{ settings: { openrouter_modes: Record<string, string>; paid_fallback_enabled: boolean } }>(),
-    enabled: !returningToSettings && (mayUseAccountRoutes(ageBand) || ageBand === "16_17"),
+    enabled: ageBand === "16_17" || (!returningToSettings && mayUseAccountRoutes(ageBand)),
   });
 
   const runtime = runtimeQuery.data;

@@ -108,6 +108,9 @@ describe("Home and Runtime Setup routes", () => {
         last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
         openrouter_app_title: "", provider_metadata: {},
       }] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
       appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
     fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "16_17" } });
@@ -161,6 +164,33 @@ describe("Home and Runtime Setup routes", () => {
     } }), { status: 200, headers: { "Content-Type": "application/json" } })));
     await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
     fireEvent.click(screen.getByTestId("primary_setup.continue"));
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+  });
+  it("allows a teen's local Tutor from the Settings return path", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "local", asr_provider: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    const { store, queryClient } = renderWithProviders(<AppFrame />, {
+      initialEntries: [{ pathname: "/runtime-setup", state: { returnTo: "/settings", connectionId: "local" } }],
+      locale: "en", appState: { microphoneStatus: "ready", microphoneSetupPassed: true },
+    });
+    const chooseTask = await screen.findByRole("button", { name: "Choose a practice task" });
+    await waitFor(() => expect(queryClient.getQueryData(["runtime", "cloud"])).toMatchObject({
+      settings: { paid_fallback_enabled: false },
+    }));
+    fireEvent.click(chooseTask);
     expect(store.getState().preferences.feedbackMode).toBe("openrouter");
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
   });
