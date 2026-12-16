@@ -240,6 +240,34 @@ describe("Home and Runtime Setup routes", () => {
     expect(store.getState().preferences.feedbackMode).toBe("openrouter");
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
   });
+  it("promotes saved practice-only mode to a ready, fully local Tutor for a teen", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
+      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "local", asr_provider: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
+        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] });
+    mockedGetReadiness.mockImplementation(async (_options, mode) => mode === "chatgpt_handoff"
+      ? readinessWith("ai_tutor", "not_configured") : readyReadiness);
+    const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true,
+        preferences: { activeConnectionId: "local", feedbackMode: "chatgpt_handoff" } } });
+    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "openrouter"));
+    await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("primary_setup.continue"));
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
+  });
   it("allows a teen's local Tutor from the Settings return path", async () => {
     window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
     mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
