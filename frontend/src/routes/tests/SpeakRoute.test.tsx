@@ -1838,6 +1838,30 @@ describe("Speak route", () => {
     expect(mockedUploadAudio).not.toHaveBeenCalled();
   });
 
+  it("replays a teen's frozen local practice request with its original ID", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false,
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    const saved = savedDraftFixture();
+    saved.status = "assessment_uncertain";
+    saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "local-request",
+      assessmentId: "", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "upload",
+      frozenRequestBody: JSON.stringify({ request_id: "local-request", sharing_fingerprint: "a".repeat(64),
+        audio_id: "audio-1", provider: "chatgpt_handoff", llm_model: "", speaker_id: "bern",
+        notes: "Saved local notes", cloud_feedback_consent: false }),
+    };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
+      appState: { ...validDraftState, preferences: { ...validDraftState.preferences, feedbackMode: "chatgpt_handoff" } },
+      draftAdapter: draftAdapterFixture([saved]) });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
+      request_id: "local-request", provider: "chatgpt_handoff", notes: "Saved local notes",
+    })));
+  });
+
   it("adds fresh consent when replaying a legacy frozen cloud request", async () => {
     const saved = savedDraftFixture();
     saved.status = "assessment_uncertain";
@@ -2621,6 +2645,9 @@ describe("Speak route", () => {
 
   it("keeps a direct teen Speak visit on local practice with a saved cloud account", async () => {
     window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false,
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
     mockedGetReadiness.mockImplementation(async (_options, mode) => mode === "chatgpt_handoff"
       ? readyReadiness : readinessWith("ai_tutor", "credential_missing"));
     mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter",
@@ -2662,10 +2689,11 @@ describe("Speak route", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
       paid_fallback_enabled: true, fallback_connection_id: "paid",
     } }), { status: 200, headers: { "Content-Type": "application/json" } })));
-    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
-    await waitFor(() => expect(vi.mocked(apiClient.getSharingRoute)).toHaveBeenCalledWith(
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    await waitFor(() => expect(queryClient.getQueryState(["runtime", "cloud"])?.status).toBe("success"));
+    await waitFor(() => expect(vi.mocked(apiClient.getSharingRoute).mock.lastCall?.[0]).toEqual(
       expect.objectContaining({ provider: "chatgpt_handoff", llm_model: "" })));
-    expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "chatgpt_handoff");
+    expect(mockedGetReadiness.mock.lastCall).toEqual([undefined, "chatgpt_handoff"]);
   });
 
   it("asks for an age before submitting a direct cloud Speak visit", async () => {

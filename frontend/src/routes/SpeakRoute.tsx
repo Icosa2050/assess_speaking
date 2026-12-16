@@ -662,7 +662,7 @@ export const SpeakRoute = () => {
     </Card>;
   }
 
-  if (runtimeQuery.isPending || runtimeSettingsQuery.isPending || speakingChecksPending) {
+  if (runtimeQuery.isPending || runtimeSettingsQuery.isPending || (ageBand === "16_17" && cloudSettingsQuery.isPending) || speakingChecksPending) {
     return draft.retryOfSessionId ? <Card as="section" role="status" data-testid="speak-retry-runtime-check">
       <h2>{translate("retry.brief_title")}</h2>
       {draft.retryGoalEligible && <p>{draft.coachingGoal.trim()
@@ -1099,7 +1099,17 @@ export const SpeakRoute = () => {
           : {}),
       };
       const terminalRetry = receipt?.lastConfirmedPhase === "failed" || receipt?.lastConfirmedPhase === "cancelled";
-      const replayingFrozen = Boolean(receipt?.assessmentRequestId && !terminalRetry && currentAge === "18_plus");
+      let frozenLocal = false;
+      if (receipt?.assessmentRequestId && !terminalRetry && currentAge !== "18_plus") {
+        try {
+          const frozen = JSON.parse(receipt.frozenRequestBody) as Record<string, unknown>;
+          frozenLocal = !requiresCloudConsent(sharingQuery.data) &&
+            frozen.sharing_fingerprint === sharingQuery.data.fingerprint &&
+            frozen.provider === request.provider && frozen.llm_model === request.llm_model &&
+            frozen.cloud_feedback_consent !== true;
+        } catch { /* An invalid receipt cannot be replayed. */ }
+      }
+      const replayingFrozen = Boolean(receipt?.assessmentRequestId && !terminalRetry && (currentAge === "18_plus" || frozenLocal));
       let bodyFields: Record<string, unknown> = request;
       if (replayingFrozen && receipt) {
         const frozen = JSON.parse(receipt.frozenRequestBody) as Record<string, unknown>;

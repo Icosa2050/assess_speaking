@@ -105,4 +105,4 @@ def test_free_tutor_keeps_audio_local_when_groq_asr_was_saved(tmp_path):
         assert status['status'] == 'completed', status.get('error')
         report = status['payload']['report']
         assert report['input']['asr_provider'] == 'faster_whisper'
-        assert not any(c['phase'] == 'asr' and c['route'] == 'groq' for c in app.dispatches())
+        assert {c['route'] for c in app.dispatches() if c['phase'] == 'asr'} == {'local'}

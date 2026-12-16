@@ -20,6 +20,7 @@ class OpenRouterAuth:
         self.pending = {}
         self.server = None
         self.timer = None
+        self.active_attempt_id = None
 
     def start(self):
         with self.lock:
@@ -74,6 +75,7 @@ class OpenRouterAuth:
             server = ThreadingHTTPServer(('127.0.0.1', 0), Callback)
             server.daemon_threads = True
             self.server = server
+            self.active_attempt_id = attempt_id
             callback = f'http://127.0.0.1:{server.server_port}/callback'
             challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
             url = 'https://openrouter.ai/auth?' + urlencode({'callback_url': callback, 'code_challenge': challenge,
@@ -114,6 +116,7 @@ class OpenRouterAuth:
             if self.server is not server:
                 return
             self.server = None
+            self.active_attempt_id = None
             if self.timer:
                 self.timer.cancel()
                 self.timer = None
@@ -130,3 +133,14 @@ class OpenRouterAuth:
                     item['status'] = 'cancelled'
             if self.server:
                 self._stop_server(self.server)
+
+    def cancel_attempt(self, attempt_id):
+        with self.lock:
+            item = self.pending.get(attempt_id)
+            if not item or item['status'] not in {'waiting', 'processing'}:
+                return False
+            item['status'] = 'cancelled'
+            server = self.server if self.active_attempt_id == attempt_id else None
+        if server:
+            self._stop_server(server)
+        return True

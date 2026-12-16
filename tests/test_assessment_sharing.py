@@ -119,6 +119,12 @@ def test_unknown_or_secret_bearing_routes_are_unavailable(changes):
     assert 'password' not in json.dumps(route) and 'private' not in json.dumps(route)
 
 
+def test_non_string_model_in_sharing_selection_is_unavailable():
+    primary = connection('openrouter', default_model='vendor/model:free', base_url='', secret_ref='key')
+    route = assessment_route(state(primary), CloudSettings(), {'provider': 'openrouter', 'llm_model': 123})
+    assert not route['available'] and route['fingerprint'] == ''
+
+
 def test_path_changes_invalidate_acceptance_without_disclosing_paths():
     conn=connection('openai_compatible',base_url='https://example.test/private-model/v1')
     current=state(conn)

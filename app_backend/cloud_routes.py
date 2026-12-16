@@ -127,4 +127,8 @@ def install_cloud_routes(app, config, load_state):
         manager.close()
         return {'status': 'cancelled'}
 
+    @router.post('/openrouter/attempts/{attempt_id}/cancel')
+    def cancel_attempt(attempt_id: str):
+        return {'status': 'cancelled' if manager.cancel_attempt(attempt_id) else 'not_active'}
+
     app.include_router(router)

@@ -4,6 +4,7 @@ const KEY = "vostavo.setup.age-band.v1";
 let sessionAgeBand: AgeBand | null = null;
 
 export const readAgeBand = (): AgeBand | null => {
+  if (sessionAgeBand) return sessionAgeBand;
   try {
     const value = window.localStorage.getItem(KEY);
     return value === "under_16" || value === "16_17" || value === "18_plus" ? value : sessionAgeBand;

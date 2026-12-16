@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 it("keeps the selected age for the session when browser storage rejects a write", () => {
-  window.localStorage.removeItem("vostavo.setup.age-band.v1");
+  window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("storage unavailable"); });
   saveAgeBand("16_17");
   expect(readAgeBand()).toBe("16_17");
