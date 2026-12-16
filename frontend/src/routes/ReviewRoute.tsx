@@ -1,6 +1,6 @@
 import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ReviewSummary, reviewEligibilityState, selectReviewSummary } from "@/components/review/ReviewSummary";
@@ -393,7 +393,9 @@ export const ReviewRoute = () => {
             <Button onClick={() => setResumeConsentPending(false)}>{translate("tutor.consent_cancel")}</Button>
           </div>
         </section>}
-        {resumeError && <p role="alert">{resumeError}</p>}
+        {resumeError && <p role="alert">{resumeError}{resumeError === translate("primary_setup.age_required") ? <>
+          {" "}<Link to="/runtime-setup">{translate("primary_setup.age_choose")}</Link>
+        </> : null}</p>}
       </section>}
 
       <ReviewResult summary={summary} translate={translate} />

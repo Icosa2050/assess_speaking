@@ -253,6 +253,8 @@ export const SetupRoute = () => {
   const diagnosticsItems = diagnosticsQuery.data?.items ?? [];
   const whisperItem = findDiagnostic(diagnosticsItems, "whisper");
   const readinessQuery = useReadiness();
+  const checkAdultTutor = mayUseAccountRoutes(ageBand) && feedbackMode === "chatgpt_handoff";
+  const tutorReadinessQuery = useReadiness("openrouter", checkAdultTutor);
   const [connectionDraft, setConnectionDraft] = useState<RuntimeConnectionDraft | null>(null);
   const editingConnection = requestedConnectionId && requestedConnectionId !== "__new__"
     ? runtimeSettings?.connections.find((connection) => connection.connection_id === requestedConnectionId) ?? null
@@ -334,8 +336,12 @@ export const SetupRoute = () => {
   const setupReady = canRecord(requiredRows);
   const setupCanContinue = canEnterSpeak(requiredRows);
   const aiTutorReady = readinessRows.some((row) => row.key === "ai_tutor" && row.status === "ready");
-  const existingTutorReady = aiTutorReady && feedbackMode !== "chatgpt_handoff";
-  const localTutorReady = Boolean(activeConnection?.is_local && aiTutorReady && feedbackMode !== "chatgpt_handoff");
+  const adultTutorReady = (checkAdultTutor ? tutorReadinessQuery.data : readinessQuery.data)?.checks.some(
+    (check) => check.key === "ai_tutor" && check.state === "available",
+  ) ?? false;
+  const existingTutorReady = mayUseAccountRoutes(ageBand) && adultTutorReady;
+  const localTutorReady = Boolean(activeConnection?.is_local && (mayUseAccountRoutes(ageBand)
+    ? adultTutorReady : aiTutorReady && feedbackMode !== "chatgpt_handoff"));
   const fullyLocalTutorReady = localTutorReady && runtimeSettings?.asr_provider !== "groq" &&
     cloudSettingsQuery.data?.settings.paid_fallback_enabled === false;
   const returnCheck = requiredRows.find((row) => row.key !== "microphone" && isBlockingSetupReadinessRow(row) && !canContinueWithCheck(row.status));
@@ -638,7 +644,9 @@ export const SetupRoute = () => {
         </label>
         {ageBand === "16_17" && !activeConnection?.is_local ? <p role="status" className={styles.ageNote}>{translate("primary_setup.teen_no_tutor")}</p> : null}
         {ageMessage ? <p role="alert" className={styles.ageNote}>{ageMessage}</p> : null}
-        <Button size="large" variant="primary" disabled={primaryConnecting || (ageBand === "16_17" && Boolean(activeConnection?.is_local) && cloudSettingsQuery.isPending)}
+        <Button size="large" variant="primary" disabled={primaryConnecting ||
+          (mayUseAccountRoutes(ageBand) && (cloudSettingsQuery.isPending || checkAdultTutor && tutorReadinessQuery.isPending)) ||
+          (ageBand === "16_17" && Boolean(activeConnection?.is_local) && cloudSettingsQuery.isPending)}
           onClick={() => continueToPractice("/session-setup", true)}
           data-testid="primary_setup.continue">{translate("primary_setup.continue")}</Button>
         {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <PrimaryTutorConnection locale={locale} startSignal={connectRequest}

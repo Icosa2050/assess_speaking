@@ -91,9 +91,12 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByTestId("chatgpt-handoff-choose")).not.toBeInTheDocument();
     expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
   });
-  it("continues with a ready ChatGPT Tutor without replacing its connection", async () => {
+  it.each(["openrouter", "chatgpt_handoff"] as const)("continues with a ready ChatGPT Tutor from saved %s mode without replacing its connection", async (savedMode) => {
+    if (savedMode === "chatgpt_handoff") window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
     mockedGetRuntime.mockResolvedValue({ configured: true, provider: "chatgpt", model: "gpt-test",
       base_url: "https://chatgpt.com", requires_api_key: true, has_api_key: true });
+    mockedGetReadiness.mockImplementation(async (_options, mode) => mode === "chatgpt_handoff"
+      ? readinessWith("ai_tutor", "not_configured") : readyReadiness);
     mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
       active_connection_id: "chatgpt-account", asr_provider: "local", connections: [{
         connection_id: "chatgpt-account", provider_key: "chatgpt", provider_choice: "chatgpt",
@@ -108,12 +111,46 @@ describe("Home and Runtime Setup routes", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
       appState: { microphoneStatus: "ready", microphoneSetupPassed: true,
-        preferences: { activeConnectionId: "chatgpt-account", feedbackMode: "openrouter" } } });
-    await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
+        preferences: { activeConnectionId: "chatgpt-account", feedbackMode: savedMode } } });
+    if (savedMode === "chatgpt_handoff") {
+      fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "18_plus" } });
+    }
+    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "openrouter"));
+    await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
     fireEvent.click(screen.getByTestId("primary_setup.continue"));
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
     expect(store.getState().preferences.activeConnectionId).toBe("chatgpt-account");
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
+  });
+  it("waits for cloud settings before an adult can use primary Continue", async () => {
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "meta/muse-ember-1.1:free",
+      base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: true });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
+      active_connection_id: "saved-account", asr_provider: "local", connections: [{
+        connection_id: "saved-account", provider_key: "openrouter", provider_choice: "openrouter",
+        provider_label: "OpenRouter", label: "Connected account", model: "meta/muse-ember-1.1:free",
+        base_url: "https://openrouter.ai/api/v1", is_default: true, is_local: false,
+        requires_api_key: true, has_api_key: true, secret_state: "present", last_test_status: "passed",
+        last_tested_at: "2026-12-16T00:00:00Z", openrouter_http_referer: "", openrouter_app_title: "",
+        provider_metadata: {},
+      }] });
+    let finishSettings!: (value: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { finishSettings = resolve; })));
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    const continueButton = screen.getByTestId("primary_setup.continue");
+    expect(continueButton).toBeDisabled();
+    fireEvent.click(continueButton);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
+    await act(async () => finishSettings(new Response(JSON.stringify({ settings: {
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    await waitFor(() => expect(continueButton).toBeEnabled());
+    fireEvent.click(continueButton);
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
   });
   it("keeps saved practice-only mode when an adult chooses a task without a Tutor", async () => {
     mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "",
@@ -145,7 +182,8 @@ describe("Home and Runtime Setup routes", () => {
       }] });
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
       paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
-    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    }, spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } }),
+    { status: 200, headers: { "Content-Type": "application/json" } })));
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
       appState: { microphoneStatus: "ready", microphoneSetupPassed: true } });
     fireEvent.change(await screen.findByTestId("primary_setup.age"), { target: { value: "16_17" } });

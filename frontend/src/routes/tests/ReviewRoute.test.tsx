@@ -356,6 +356,27 @@ describe("Review route", () => {
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 
+  it("links a missing age choice to Setup before cloud analysis resumes", async () => {
+    window.localStorage.removeItem("vostavo.setup.age-band.v1");
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true,
+      fingerprint: "f".repeat(64), audio: { provider: "local", model: "small", connection_id: "",
+        host: "", local: true, mode: "" }, analysis: { provider: "chatgpt", model: "gpt-test",
+        connection_id: "account", host: "chatgpt.com", local: false, mode: "" }, fallback: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Choose your age group to continue.");
+    fireEvent.click(within(alert).getByRole("link", { name: "Choose your age group" }));
+    expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
   it("keeps polling a graded result until resumed coaching completes", async () => {
     const completedPayload = { ...reviewPayload, report: { ...reviewPayload.report,
       warnings: [], coaching: { ...reviewPayload.report.coaching, coach_summary: "Use a clear closing example." },
