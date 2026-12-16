@@ -175,7 +175,9 @@ jobs:
         timeout-minutes: 1
         run: |
           test -n "$ImageOS" && test -n "$ImageVersion"
-          echo "key=${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
+          echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+          echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+          echo "playwright=$(node -p "require('./frontend/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
           echo "Runner image: ${ImageOS}-${ImageVersion}"
       - name: Restore apt archives
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -183,7 +185,9 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/apt-debs
-          key: apt-v1-${{ steps.runner-image.outputs.key }}-${{ matrix.cache }}-${{ hashFiles('scripts/install_ci_apt_deps.sh', 'frontend/package-lock.json') }}
+          key: apt-v2-${{ steps.runner-image.outputs.os }}-${{ runner.arch }}-${{ matrix.cache }}-pw${{ steps.runner-image.outputs.playwright }}-image-${{ steps.runner-image.outputs.version }}
+          restore-keys: |
+            apt-v2-${{ steps.runner-image.outputs.os }}-${{ runner.arch }}-${{ matrix.cache }}-pw${{ steps.runner-image.outputs.playwright }}-image-
       - name: Install fixture browser and media dependencies
         id: apt-deps
         timeout-minutes: 9
@@ -220,6 +224,8 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      SYSTEM_APT_PACKAGES: libgl1 libglib2.0-0 ffmpeg
 
     steps:
       - name: Checkout
@@ -237,7 +243,9 @@ jobs:
         timeout-minutes: 1
         run: |
           test -n "$ImageOS" && test -n "$ImageVersion"
-          echo "key=${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
+          echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+          echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+          echo "packages=$(printf '%s\n' "$SYSTEM_APT_PACKAGES" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "Runner image: ${ImageOS}-${ImageVersion}"
       - name: Restore apt archives
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -245,11 +253,13 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/apt-debs
-          key: apt-v1-${{ steps.runner-image.outputs.key }}-system-${{ hashFiles('scripts/install_ci_apt_deps.sh') }}-libgl1-libglib2.0-0-ffmpeg
+          key: apt-v2-${{ steps.runner-image.outputs.os }}-${{ runner.arch }}-system-${{ steps.runner-image.outputs.packages }}-image-${{ steps.runner-image.outputs.version }}
+          restore-keys: |
+            apt-v2-${{ steps.runner-image.outputs.os }}-${{ runner.arch }}-system-${{ steps.runner-image.outputs.packages }}-image-
 
       - name: Install system dependencies
         timeout-minutes: 8
-        run: bash scripts/install_ci_apt_deps.sh system libgl1 libglib2.0-0 ffmpeg
+        run: bash scripts/install_ci_apt_deps.sh system $SYSTEM_APT_PACKAGES
 
       - name: Install hashed project dependencies
         timeout-minutes: 8

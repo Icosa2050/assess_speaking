@@ -43,6 +43,39 @@ deb http://${security}/ubuntu ${codename}-security main restricted universe mult
 APT
 }
 
+clear_apt_locks() {
+  # A timed-out apt may leave a child holding a kernel lock briefly. Never
+  # remove the lock files: that would allow two package managers to run.
+  local locks=(
+    /var/lib/dpkg/lock /var/lib/dpkg/lock-frontend
+    /var/lib/apt/lists/lock /var/cache/apt/archives/lock
+  )
+  if ! command -v fuser >/dev/null; then
+    echo "::warning::fuser unavailable; dpkg will check package-manager locks" >&2
+    return 0
+  fi
+  local i
+  for (( i = 0; i < 10; i++ )); do
+    if ! sudo fuser -s "${locks[@]}"; then return 0; fi
+    sleep 1
+  done
+  echo "Stopping package-manager processes still holding apt/dpkg locks" >&2
+  sudo fuser -k -TERM "${locks[@]}" >/dev/null 2>&1 || true
+  for (( i = 0; i < 5; i++ )); do
+    if ! sudo fuser -s "${locks[@]}"; then return 0; fi
+    sleep 1
+  done
+  sudo fuser -k -KILL "${locks[@]}" >/dev/null 2>&1 || true
+  for (( i = 0; i < 3; i++ )); do
+    if ! sudo fuser -s "${locks[@]}"; then return 0; fi
+    sleep 1
+  done
+  if sudo fuser -s "${locks[@]}"; then
+    echo "::error::dependency install failed (package-manager lock): apt/dpkg lock remains held" >&2
+    return 1
+  fi
+}
+
 # apt validates restored archives against the signed package indexes. Only .deb
 # files are restored; indexes are refreshed on every attempt.
 if compgen -G "$cache_dir/*.deb" >/dev/null; then
@@ -60,6 +93,7 @@ for attempt in 1 2; do
     # Clear that state before apt tries the alternate mirror. Missing packages
     # may still make configure fail; let the second apt attempt repair them.
     echo "Checking dpkg state before alternate Ubuntu mirror"
+    clear_apt_locks
     if ! python "$root/scripts/run_bounded_check.py" 60 sudo dpkg --configure -a; then
       dpkg_recovery_failed=1
       echo "::warning::dpkg recovery did not complete; retrying apt with the alternate mirror" >&2
