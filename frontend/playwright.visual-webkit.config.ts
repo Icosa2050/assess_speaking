@@ -1,12 +1,15 @@
 import { defineConfig } from "@playwright/test";
 import { fixtureConfig } from "./tests/fixtureConfig";
+import { skipWebKitInCodexSandbox, webkitSandboxMessage } from "./tests/webkitSandbox";
 
 const config = fixtureConfig("default", 8800, 4173);
+const skipWebKit = skipWebKitInCodexSandbox();
+if (skipWebKit) console.log(webkitSandboxMessage);
 
 export default defineConfig({
   ...config,
   testDir: "./tests/e2e",
-  testMatch: "visualRefreshSmoke.spec.ts",
-  use: { ...config.use, browserName: "webkit", launchOptions: {} },
-  projects: [{ name: "webkit", use: { browserName: "webkit", launchOptions: {} } }],
+  testMatch: skipWebKit ? [] : "visualRefreshSmoke.spec.ts",
+  use: { ...config.use, browserName: skipWebKit ? "chromium" : "webkit", launchOptions: {} },
+  projects: skipWebKit ? [] : [{ name: "webkit", use: { browserName: "webkit", launchOptions: {} } }],
 });
