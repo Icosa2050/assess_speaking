@@ -8,8 +8,9 @@ if (skipWebKit) console.log(webkitSandboxMessage);
 
 export default defineConfig({
   ...config,
-  testDir: "./tests/e2e",
-  testMatch: skipWebKit ? [] : "visualRefreshSmoke.spec.ts",
+  testDir: skipWebKit ? "./tests" : "./tests/e2e",
+  testMatch: skipWebKit ? "webkitSandboxSkip.spec.ts" : "visualRefreshSmoke.spec.ts",
   use: { ...config.use, browserName: skipWebKit ? "chromium" : "webkit", launchOptions: {} },
-  projects: skipWebKit ? [] : [{ name: "webkit", use: { browserName: "webkit", launchOptions: {} } }],
+  projects: skipWebKit ? [{ name: "sandbox-skip", use: { browserName: "chromium" } }] : [{ name: "webkit", use: { browserName: "webkit", launchOptions: {} } }],
+  webServer: skipWebKit ? [] : config.webServer,
 });
