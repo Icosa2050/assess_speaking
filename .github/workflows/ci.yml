@@ -167,6 +167,13 @@ jobs:
       - name: Bound apt mirror requests
         timeout-minutes: 1
         run: |
+          for source in /etc/apt/sources.list.d/*; do
+            [[ -f "$source" ]] || continue
+            if grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$source.disabled"
+              echo "Disabled optional apt source: $source"
+            fi
+          done
           sudo tee /etc/apt/apt.conf.d/99vostavo-ci >/dev/null <<'APT'
           Acquire::Retries "3";
           Acquire::http::Timeout "20";
@@ -227,6 +234,13 @@ jobs:
       - name: Bound apt mirror requests
         timeout-minutes: 1
         run: |
+          for source in /etc/apt/sources.list.d/*; do
+            [[ -f "$source" ]] || continue
+            if grep -q 'packages.microsoft.com' "$source"; then
+              sudo mv "$source" "$source.disabled"
+              echo "Disabled optional apt source: $source"
+            fi
+          done
           sudo tee /etc/apt/apt.conf.d/99vostavo-ci >/dev/null <<'APT'
           Acquire::Retries "3";
           Acquire::http::Timeout "20";
