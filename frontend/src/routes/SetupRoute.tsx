@@ -26,7 +26,7 @@ import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { defaultModelForProvider, describeConnectionError } from "@/lib/setup/localTutor";
 import { mayUseAccountRoutes, readAgeBand, saveAgeBand, type AgeBand } from "@/lib/setup/ageGate";
-import { PRIMARY_TUTOR_ROUTE } from "@/lib/setup/primaryTutorRoute";
+import { HAS_GATED_FREE_TUTOR, PRIMARY_TUTOR_ROUTE } from "@/lib/setup/primaryTutorRoute";
 import { modelProviderName } from "@/lib/setup/sharing";
 import {
   buildSetupReadinessRows,
@@ -233,7 +233,7 @@ export const SetupRoute = () => {
       null
     );
   }, [runtimeSettings]);
-  const primaryConnected = activeConnection?.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice &&
+  const primaryConnected = HAS_GATED_FREE_TUTOR && activeConnection?.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice &&
     activeConnection.has_api_key && activeConnection.secret_state === "present" &&
     activeConnection.model === PRIMARY_TUTOR_ROUTE.model &&
     cloudSettingsQuery.data?.settings.openrouter_modes[activeConnection.connection_id] === "free";
@@ -453,6 +453,11 @@ export const SetupRoute = () => {
       navigate(target);
       return;
     }
+    if (connectIfNeeded && !HAS_GATED_FREE_TUTOR && !fullyLocalTutorReady) {
+      setAgeMessage(translate("primary_setup.no_gated_model"));
+      setOtherWaysOpen(true);
+      return;
+    }
     if (connectIfNeeded && !primaryConnected && !fullyLocalTutorReady) {
       setConnectRequest((value) => value + 1);
       return;
@@ -613,8 +618,8 @@ export const SetupRoute = () => {
       {!returningToSettings ? <Card as="section" className={styles.primaryPath} id="primary-setup-path" data-testid="primary_setup.path">
         <p className={styles.eyebrow}>{translate("primary_setup.language_note")}</p>
         <h2>{translate("primary_setup.title")}</h2>
-        <p>{translate(ageBand === "16_17" ? "primary_setup.teen_body" : ageBand === "under_16" ? "primary_setup.under_16_body" : "primary_setup.body")}</p>
-        {mayUseAccountRoutes(ageBand) ? <p>{translate("primary_setup.sharing", { recipient: modelProviderName(PRIMARY_TUTOR_ROUTE.model) })}</p> : null}
+        <p>{translate(ageBand === "16_17" ? "primary_setup.teen_body" : ageBand === "under_16" ? "primary_setup.under_16_body" : HAS_GATED_FREE_TUTOR ? "primary_setup.body" : "primary_setup.no_gated_model")}</p>
+        {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <p>{translate("primary_setup.sharing", { recipient: modelProviderName(PRIMARY_TUTOR_ROUTE.model) })}</p> : null}
         <label className={styles.ageChoice}>
           <span>{translate("primary_setup.age_question")}</span>
           <select value={ageBand ?? ""} onChange={(event) => {
@@ -634,7 +639,7 @@ export const SetupRoute = () => {
         <Button size="large" variant="primary" disabled={primaryConnecting}
           onClick={() => continueToPractice("/session-setup", true)}
           data-testid="primary_setup.continue">{translate("primary_setup.continue")}</Button>
-        {mayUseAccountRoutes(ageBand) ? <PrimaryTutorConnection locale={locale} startSignal={connectRequest}
+        {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <PrimaryTutorConnection locale={locale} startSignal={connectRequest}
           onWorkingChange={setPrimaryConnecting}
           onConnected={(id) => { setActiveConnectionId(id); setFeedbackMode("openrouter"); setSetupComplete(false); }} /> : null}
         {whisperDownload.isBusy || whisperDownloadView.phase === "failed" || whisperStatusQuery.isError ? <div className={styles.primaryDownload}>

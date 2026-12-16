@@ -69,6 +69,18 @@ describe("backend readiness mapping", () => {
     expect(rows.map((row) => row.status)).not.toContain("configured");
   });
 
+  it("keeps saved practice-only mode usable without describing an AI Tutor as ready", () => {
+    const response = structuredClone(ready);
+    response.checks[1] = { key: "ai_tutor", state: "needs_setup", blocking: false,
+      reason: "not_configured", detail_args: { provider: "chatgpt_handoff" } };
+    const rows = buildSetupReadinessRows({ readiness: response, microphoneStatus: "ready", microphoneSetupPassed: true });
+    expect(rows[1]).toMatchObject({ status: "setup", detailKey: "runtime_setup.setup_guide_ai_practice_only" });
+    expect(rows.find(row => row.key === "sample_check")).toMatchObject({
+      detailKey: "runtime_setup.setup_guide_sample_practice_only", status: "ready",
+    });
+    expect(canRecord(rows)).toBe(true);
+  });
+
   it("does not report local speech ready while its download is active", () => {
     const rows = buildSetupReadinessRows({ readiness: ready, speechDownloadActive: true });
     expect(rows[0]).toMatchObject({ status: "setup", backendReady: false, disabled: true, detailKey: "runtime_setup.whisper_downloading" });

@@ -23,19 +23,41 @@ class OpenRouterError(CloudPolicyError):
         self.retry_after = retry_after
 
 
-def free_tutor_model() -> str:
-    """Return the configured first-run model, failing closed on bad packaging/config."""
+def _free_tutor_config() -> tuple[str, set[str]]:
+    """Only Tutor-gate results may enable the managed free route.
+
+    Muse Ember is a test candidate in the allowlist, not a released Tutor.
+    """
     try:
         configured = json.loads(FREE_TUTOR_MODELS_PATH.read_text(encoding='utf-8'))
         model = configured['default']
         allowed = configured['allowed']
+        gate_passed = configured['gate_passed']
         if (not isinstance(model, str) or not model.endswith(':free') or model.startswith('openrouter/')
                 or not isinstance(allowed, list) or model not in allowed
-                or not all(isinstance(item, str) and item.endswith(':free') and not item.startswith('openrouter/') for item in allowed)):
+                or not all(isinstance(item, str) and item.endswith(':free') and not item.startswith('openrouter/') for item in allowed)
+                or not isinstance(gate_passed, list) or not all(isinstance(item, str) and item in allowed for item in gate_passed)):
             raise ValueError('Invalid free Tutor model list')
-        return model
+        return model, set(gate_passed)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise OpenRouterError('Free feedback is unavailable. Try again later or choose Other ways.') from exc
+
+
+def gate_passed_free_tutor_models() -> set[str]:
+    return _free_tutor_config()[1]
+
+
+def ungated_primary_tutor_model(model: str) -> bool:
+    candidate, gate_passed = _free_tutor_config()
+    return model == candidate and model not in gate_passed
+
+
+def free_tutor_model() -> str:
+    """Return a validated first-run model; never promote an allowlist candidate."""
+    model, gate_passed = _free_tutor_config()
+    if model not in gate_passed:
+        raise OpenRouterError('No free Tutor model has passed the quality check yet. Choose Other ways.')
+    return model
 
 
 def free_tutor_model_available() -> str:
@@ -129,6 +151,8 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
              json_object: bool = False) -> dict:
     model = connection.default_model
     free_model = bool(model and model.endswith(':free'))
+    if connection.provider_metadata.get('auth') == 'openrouter-pkce' and mode == 'free' and ungated_primary_tutor_model(model):
+        raise OpenRouterError('This free Tutor model has not passed the quality check. Choose Other ways.')
     if not model or not api_key or mode not in {'free', 'paid'}:
         raise OpenRouterError('Select an explicit OpenRouter access mode, model and saved key.')
     if mode == 'free' and (not free_model or model.startswith('openrouter/')):

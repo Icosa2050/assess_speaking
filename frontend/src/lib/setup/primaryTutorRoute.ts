@@ -9,6 +9,7 @@ export const TUTOR_CLOUD_MODELS = [
 /** The shared JSON allowlist is also read by the backend. Muse Ember is only a
  * partial candidate: it has NOT passed the Tutor quality and availability gate. */
 export const FREE_TUTOR_MODELS = freeTutorModels;
+export const HAS_GATED_FREE_TUTOR = (FREE_TUTOR_MODELS.gate_passed as string[]).includes(FREE_TUTOR_MODELS.default);
 
 export const PRIMARY_TUTOR_ROUTE = {
   providerChoice: "openrouter",

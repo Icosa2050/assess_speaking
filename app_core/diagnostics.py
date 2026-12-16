@@ -279,6 +279,16 @@ def _ai_tutor_readiness(state) -> ReadinessCheck:
     # Allowlist display values: never forward health errors, endpoints, or secrets.
     check.detail_args = {key: str(runtime.detail_args[key]) for key in ("provider", "model") if key in runtime.detail_args}
     connection = active_connection(state.prefs)
+    if (connection is not None and connection.provider_kind == 'openrouter' and
+            connection.default_model.endswith(':free') and connection.provider_metadata.get('auth') == 'openrouter-pkce'):
+        from app_core.openrouter_cloud import ungated_primary_tutor_model, OpenRouterError
+        try:
+            if ungated_primary_tutor_model(connection.default_model):
+                check.state, check.reason = 'needs_setup', 'model_unavailable'
+                return check
+        except OpenRouterError:
+            check.state, check.reason = 'needs_setup', 'model_unavailable'
+            return check
     if connection is not None and connection.provider_kind in {"ollama", "lmstudio"}:
         check.detail_args["connection_scope"] = "local" if connection.is_local else "cloud"
     if connection is not None and connection.is_local and connection.provider_kind in {"ollama", "lmstudio"}:
@@ -344,7 +354,7 @@ def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = Fal
     media = _media_diagnostic()
     storage = _app_data_writable_diagnostic(paths)
     checks = [
-        (ReadinessCheck(key="ai_tutor", state="available", blocking=True, reason="available",
+        (ReadinessCheck(key="ai_tutor", state="needs_setup", blocking=False, reason="not_configured",
                         detail_args={"provider": "chatgpt_handoff"}) if chatgpt_handoff else _ai_tutor_readiness(state)),
         _speech_recognition_readiness(state, paths, force_local=chatgpt_handoff),
         ReadinessCheck(

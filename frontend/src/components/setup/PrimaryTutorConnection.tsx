@@ -141,6 +141,8 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
     setBusy(true);
     setMessage("");
     try {
+      // Check the Tutor gate and current free pricing before opening account sign-in.
+      await cloudRequest('/openrouter/free-tutor-route');
       const result = await cloudRequest<Attempt>("/openrouter/sign-in", "POST");
       if (!mounted.current || operation.current !== generation) {
         void cloudRequest(`/openrouter/attempts/${result.attempt_id}/cancel`, "POST").catch(() => undefined);

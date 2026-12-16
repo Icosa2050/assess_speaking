@@ -2,5 +2,6 @@
   "default": "meta/muse-ember-1.1:free",
   "allowed": [
     "meta/muse-ember-1.1:free"
-  ]
+  ],
+  "gate_passed": []
 }

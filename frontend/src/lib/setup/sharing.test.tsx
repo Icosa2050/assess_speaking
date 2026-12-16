@@ -7,6 +7,15 @@ import { CloudConsentDetails, SharingSummary, cloudConsentKey, requiresCloudCons
 import type { SharingRoute } from "@/lib/api/types";
 
 describe("cloud consent route", () => {
+  it("describes practice-only sharing without an empty model label", () => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "chatgpt_handoff", model: "", connection_id: "", host: "", local: true, mode: "" },
+      fallback: null };
+    render(<SharingSummary route={route} locale="en" />);
+    expect(screen.getByText("Transcript and exercise context stay on this device. No AI Tutor is connected for feedback.")).toBeVisible();
+    expect(screen.queryByText(/device \(\)/)).not.toBeInTheDocument();
+  });
   it("discloses a direct provider and the configured fallback from the confirmed route", () => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "d".repeat(64),
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },

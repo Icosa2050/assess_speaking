@@ -40,11 +40,12 @@ def readiness_env(tmp_path, monkeypatch):
         yield config, client, secrets, health, cached
 
 
-def save_selection(config, *, provider="ollama", model="tutor-model", asr="local", asr_connection="speech"):
+def save_selection(config, *, provider="ollama", model="tutor-model", asr="local", asr_connection="speech", metadata=None):
     connections = [ProviderConnection(
         connection_id="tutor", provider_kind=provider, default_model=model,
         base_url="http://localhost:11434/v1" if provider in {"ollama", "lmstudio"} else "https://example.test/v1",
         is_default=True, is_local=provider in {"ollama", "lmstudio"}, secret_ref="ai-secret",
+        provider_metadata=metadata or {},
     )] if provider else []
     connections.append(ProviderConnection(
         connection_id="speech", provider_kind="groq", default_model="unused-chat-model", secret_ref="asr-secret",
@@ -159,6 +160,30 @@ def test_readiness_is_typed_and_advertised(readiness_env):
     assert set(check["key"]["enum"]) == {"ai_tutor", "speech_recognition", "media_decoder", "storage"}
     assert set(check["reason"]["enum"]) == {"available", "not_configured", "credential_missing", "local_service_unreachable", "local_service_not_running", "local_service_timeout", "local_service_http_error", "local_service_unexpected_answer", "model_not_selected", "model_not_cached", "model_unavailable", "media_decoder_missing", "storage_not_writable"}
     assert "/v1/readiness" in client.get("/v1/contract").json()["product_routes"]
+
+
+def test_handoff_readiness_allows_practice_without_claiming_a_tutor(readiness_env):
+    _, client, _, _, _ = readiness_env
+    response = client.get('/v1/readiness?feedback_mode=chatgpt_handoff').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert tutor == {'key': 'ai_tutor', 'state': 'needs_setup', 'blocking': False,
+                     'reason': 'not_configured', 'detail_args': {'provider': 'chatgpt_handoff'}}
+    assert response['ready'] is True
+
+
+def test_ungated_saved_primary_free_model_is_not_ready(readiness_env):
+    config, client, _, _, _ = readiness_env
+    save_selection(config, provider='openrouter', model='meta/muse-ember-1.1:free',
+                   metadata={'auth': 'openrouter-pkce'})
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={'tutor': 'free'}))
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('needs_setup', 'model_unavailable')
+    assert response['ready'] is False
+    route = client.post('/v1/assessment-route', json={
+        'provider': 'openrouter', 'llm_model': 'meta/muse-ember-1.1:free',
+    }).json()
+    assert route['available'] is False
 
 
 def test_diagnostics_contract_is_unchanged(readiness_env):
