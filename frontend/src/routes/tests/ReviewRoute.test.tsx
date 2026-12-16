@@ -337,8 +337,11 @@ describe("Review route", () => {
     await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledWith("report-1", expect.any(String), cloudRoute.fingerprint, true));
   });
 
-  it("keeps a teen's retained cloud analysis on this Mac", async () => {
-    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+  it.each([
+    ["16_17", "Cloud feedback needs age 18 or older"],
+    ["under_16", "Vostavo is for people aged 16 or older"],
+  ] as const)("keeps %s's retained cloud analysis on this Mac", async (age, message) => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", age);
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true,
       fingerprint: "f".repeat(64), audio: { provider: "local", model: "small", connection_id: "",
         host: "", local: true, mode: "" }, analysis: { provider: "openrouter", model: "model:free",
@@ -351,7 +354,7 @@ describe("Review route", () => {
     const resume = await screen.findByRole("button", { name: "Resume unfinished analysis" });
     await waitFor(() => expect(resume).toBeEnabled());
     fireEvent.click(resume);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Cloud feedback needs age 18 or older");
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });

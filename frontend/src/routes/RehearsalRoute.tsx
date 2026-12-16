@@ -10,6 +10,8 @@ import { reviewEligibilityState } from "@/components/review/ReviewSummary";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentStatusResponse, JsonRecord } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
+import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
+import { readAgeBand } from "@/lib/setup/ageGate";
 import { isReviewableTake } from "@/lib/recordingPolicy";
 import { useAppStore } from "@/lib/state/appStore";
 import type { CefrLevel } from "@/lib/state/sessionDraft";
@@ -41,6 +43,7 @@ export const RehearsalRoute = () => {
   const microphoneDeviceId = useAppStore(state => state.microphoneDeviceId);
   const microphoneVoiceProcessing = useAppStore(state => state.microphoneVoiceProcessing);
   const locale = useAppStore(state => state.preferences.uiLocale);
+  const feedbackMode = useAppStore(state => state.preferences.feedbackMode);
   const draft = useAppStore(state => state.draft);
   const translate = createTranslator(locale);
   const t = (key: string, vars?: Record<string, string | number>) => translate(`rehearsal.${key}`, vars);
@@ -101,7 +104,7 @@ export const RehearsalRoute = () => {
   const operate = async (operation: () => Promise<void>) => {
     setBusy(true); setError("");
     try { await operation(); }
-    catch (cause) { if (mounted.current && !(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof DOMException && cause.name === "QuotaExceededError" ? t("storage_error") : cause instanceof Error ? cause.message : t("storage_error")); }
+    catch (cause) { if (mounted.current && !(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof DOMException && cause.name === "QuotaExceededError" ? t("storage_error") : cause instanceof AssessmentAgeError ? translate(cause.messageKey) : cause instanceof Error ? cause.message : t("storage_error")); }
     finally { if (mounted.current) { setBusy(false); setStatus(""); } }
   };
   const open = async (savedSession: Rehearsal) => {
@@ -162,6 +165,8 @@ export const RehearsalRoute = () => {
     const newJobs = current.parts.some(part => !part.reportId && !part.jobId);
     const route = sharingQuery.data;
     if (newJobs && !route?.available) return;
+    const ageRestriction = assessmentFeedbackRestriction(readAgeBand(), route, feedbackMode);
+    if (ageRestriction) throw new AssessmentAgeError(ageRestriction);
     const cloudFeedback = newJobs && requiresCloudConsent(route);
     let rememberedConsent = false;
     if (route?.available) {
@@ -178,6 +183,8 @@ export const RehearsalRoute = () => {
       setStatus(t("analysing", { part: i + 1, total: current.parts.length }));
       if (!part.jobId) {
         const refreshed = await sharingQuery.refetch();
+        const refreshedAgeRestriction = assessmentFeedbackRestriction(readAgeBand(), refreshed.data, feedbackMode);
+        if (refreshedAgeRestriction) throw new AssessmentAgeError(refreshedAgeRestriction);
         if (!refreshed.data?.available || !sharingQuery.data?.available || refreshed.data.fingerprint !== sharingQuery.data.fingerprint) throw new Error(translate("sharing.changed"));
         current.runtime = { ...current.runtime, provider: refreshed.data.analysis.provider, model: refreshed.data.analysis.model, baseUrl: "", whisper: refreshed.data.audio.local ? refreshed.data.audio.model : current.runtime.whisper };
         if (!part.audioId) {
@@ -245,7 +252,7 @@ export const RehearsalRoute = () => {
 
   if (!session) return <section className={styles.page} data-testid="rehearsal-screen">
     <header><p className={styles.eyebrow}>{t("eyebrow")}</p><h1>{t("title")}</h1><p>{t("body")}</p></header>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
     <div className={styles.card}>
       <label>{t("learner")}<input data-testid="rehearsal-speaker" value={speaker} onChange={event => updateDraft({ speakerId: event.target.value })} /></label>
       <label>{t("language")}<select data-testid="rehearsal-language" value={language} onChange={event => { setLanguage(event.target.value as RehearsalLanguage); updateDraft({ learningLanguage: event.target.value, learningLanguageLabel: event.target.value === "it" ? "Italiano" : "English" }); }}><option value="en">English</option><option value="it">Italiano</option></select></label>
@@ -269,7 +276,7 @@ export const RehearsalRoute = () => {
       <p>{t("feedback_model", { provider: session.runtime.provider, model: session.runtime.model })}</p>
       <p>{t("saved_notice")}</p><progress value={recorded} max={session.parts.length} aria-label={t("parts_saved")} /> <span>{recorded}/{session.parts.length} {t("parts_saved")}</span>
     </header>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
     {busy && !openingReports && <p role="status">{status || t("saving")}</p>}
     {busy && status && <button data-testid="rehearsal-pause-analysis" onClick={() => controller.current?.abort()}>{t("pause_analysis")}</button>}
     {(session.phase === "ready" || session.phase === "preparation") && <div className={styles.card}>

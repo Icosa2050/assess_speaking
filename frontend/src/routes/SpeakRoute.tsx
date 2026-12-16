@@ -24,6 +24,7 @@ import { createTranslator } from "@/lib/i18n";
 import { MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
 import { capturedAudioSeconds } from "@/lib/setup/audioCapture";
 import { readAgeBand } from "@/lib/setup/ageGate";
+import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { DraftStoreError, draftStoreErrorKey, normalizeTakeMime, sameDraftAttempt } from "@/lib/state/draftStore";
@@ -763,16 +764,11 @@ export const SpeakRoute = () => {
 
   const handleSubmit = async (resumeAssessmentId?: string, consentConfirmed = false) => {
     const blockForAge = (currentAge: ReturnType<typeof readAgeBand>, route: typeof sharingQuery.data) => {
-      if (currentAge === "under_16" || (!currentAge && requiresCloudConsent(route))) {
-        setRecordingError(translate(currentAge === "under_16" ? "primary_setup.under_16_body" : "primary_setup.age_required"));
-        navigate("/runtime-setup", { state: { returnTo: "/speak" } });
-        return true;
-      }
-      if (currentAge === "16_17" && requiresCloudConsent(route)) {
-        setRecordingError(translate("primary_setup.teen_no_tutor"));
-        return true;
-      }
-      return false;
+      const restriction = assessmentFeedbackRestriction(currentAge, route, practiceOnlyPreference ? "chatgpt_handoff" : "openrouter");
+      if (!restriction) return false;
+      setRecordingError(translate(restriction));
+      if (restriction === "primary_setup.under_16_body" || restriction === "primary_setup.age_required") navigate("/runtime-setup", { state: { returnTo: "/speak" } });
+      return true;
     };
     if (blockForAge(readAgeBand(), sharingQuery.data)) return;
     if (handoffWaitingForPlayback || draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || localSaveUncertain || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
@@ -1189,6 +1185,10 @@ export const SpeakRoute = () => {
         reportPath: "",
       });
     } catch (error) {
+      if (error instanceof AssessmentAgeError) {
+        setRecordingError(translate(error.messageKey));
+        return;
+      }
       if (uploadAttempted && (error instanceof TypeError ||
           (error instanceof DOMException && (error.name === "NetworkError" || error.name === "TimeoutError")))) {
         setUploadUnconfirmed(true);

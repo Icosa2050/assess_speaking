@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 import type { SharingDestination, SharingRoute, SharingSelection } from "@/lib/api/types";
+import { routeUsesCloud } from "@/lib/setup/assessmentAgePolicy";
 import { createTranslator } from "@/lib/i18n";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
@@ -13,7 +14,7 @@ export function cloudConsentKey(route: SharingRoute): string {
   return `vostavo.tutor.cloud-consent.${freeOpenrouterRoute ? "v3" : "v2"}:${route.fingerprint}`;
 }
 export function requiresCloudConsent(route?: SharingRoute): boolean {
-  return Boolean(route?.available && [route.audio, route.analysis, route.fallback].some(destination => destination && !destination.local));
+  return routeUsesCloud(route);
 }
 export function modelProviderName(model: string): string {
   const provider = model.split("/")[0]?.toLowerCase();

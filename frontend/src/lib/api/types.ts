@@ -49,6 +49,7 @@ export type FrozenApiRoute =
   | `/v1/assessments/${string}`
   | `/v1/assessments/${string}/cancel`
   | `/v1/assessments/${string}/resume`
+  | `/v1/assessments/${string}/resume-route`
   | "/v1/history"
   | `/v1/history/${string}`
   | `/v1/history/${string}/resume`

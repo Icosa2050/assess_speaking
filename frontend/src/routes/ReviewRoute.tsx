@@ -14,6 +14,7 @@ import { ApiClientError, apiClient } from "@/lib/api/client";
 import { assessmentErrorDetail, assessmentRequestError } from "@/lib/api/assessmentError";
 import { createTranslator } from "@/lib/i18n";
 import { readAgeBand } from "@/lib/setup/ageGate";
+import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { followUpBrief } from "@/lib/retryBrief";
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
 import { useAppStore } from "@/lib/state/appStore";
@@ -152,6 +153,7 @@ export const ReviewRoute = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const locale = useAppStore((state) => state.preferences.uiLocale);
+  const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
   const recording = useAppStore((state) => state.recording);
   const review = useAppStore((state) => state.review);
   const draft = useAppStore((state) => state.draft);
@@ -255,10 +257,8 @@ export const ReviewRoute = () => {
     const route = sharingQuery.data;
     if (!route?.available || resuming) return;
     const cloudFeedback = requiresCloudConsent(route);
-    const age = readAgeBand();
-    const ageError = age === "under_16" ? translate("primary_setup.under_16_body")
-      : age !== "18_plus" && cloudFeedback
-        ? translate(age === "16_17" ? "primary_setup.teen_no_tutor" : "primary_setup.age_required") : "";
+    const ageRestriction = assessmentFeedbackRestriction(readAgeBand(), route, feedbackMode);
+    const ageError = ageRestriction ? translate(ageRestriction) : "";
     if (ageError) {
       setResumeConsentPending(false);
       setResumeError(ageError);
@@ -279,11 +279,8 @@ export const ReviewRoute = () => {
     const submit = async () => {
       const refreshed = await sharingQuery.refetch();
       if (!refreshed.data?.available || refreshed.data.fingerprint !== route.fingerprint) throw new Error(translate("sharing.changed"));
-      const currentAge = readAgeBand();
-      if (currentAge === "under_16" || currentAge !== "18_plus" && requiresCloudConsent(refreshed.data)) {
-        throw new Error(translate(currentAge === "under_16" ? "primary_setup.under_16_body"
-          : currentAge === "16_17" ? "primary_setup.teen_no_tutor" : "primary_setup.age_required"));
-      }
+      const currentRestriction = assessmentFeedbackRestriction(readAgeBand(), refreshed.data, feedbackMode);
+      if (currentRestriction) throw new AssessmentAgeError(currentRestriction);
       try { return await apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback); }
       catch (error) {
         if (!(error instanceof TypeError)) throw error;
@@ -294,7 +291,8 @@ export const ReviewRoute = () => {
       resumeSubmission.current = null;
       setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
     }).catch(error => setResumeError(
-      error instanceof Error && error.message === translate("sharing.changed")
+      error instanceof AssessmentAgeError ? translate(error.messageKey)
+        : error instanceof Error && error.message === translate("sharing.changed")
         ? translate("sharing.changed")
         : error instanceof Error && ["primary_setup.under_16_body", "primary_setup.teen_no_tutor", "primary_setup.age_required"]
           .some(key => error.message === translate(key)) ? error.message
@@ -395,6 +393,8 @@ export const ReviewRoute = () => {
         </section>}
         {resumeError && <p role="alert">{resumeError}{resumeError === translate("primary_setup.age_required") ? <>
           {" "}<Link to="/runtime-setup">{translate("primary_setup.age_choose")}</Link>
+        </> : resumeError === translate("primary_setup.practice_only_tutor") ? <>
+          {" "}<Link to="/settings">{translate("settings.title")}</Link>
         </> : null}</p>}
       </section>}
 
