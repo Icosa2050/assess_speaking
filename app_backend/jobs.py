@@ -626,6 +626,9 @@ class JobManager:
                 if saved.get("request_id") != request.request_id:
                     continue
                 comparable = {key: saved.get(key) for key in identity}
+                if "input_method" not in saved:
+                    # Jobs accepted before input_method existed used the upload policy.
+                    comparable["input_method"] = "upload"
                 if comparable != identity:
                     raise AssessmentIdentityConflictError("This submission ID already belongs to a different request or sharing route.")
                 return AssessmentCreateResponse(assessment_id=prior["assessment_id"], status=JobStatus(prior["status"]))

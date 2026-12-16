@@ -12,7 +12,11 @@ from unittest import mock
 
 from app_backend.config import build_backend_runtime_config
 from app_backend.contracts import AssessmentCreateRequest, AssessmentCreateResponse, ErrorCode, JobStatus
-from app_backend.jobs import AssessmentBusyError, JobManager, LOCAL_ASR_TIMEOUT_SEC, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json, _update_job_file, _write_json, prunable_job_metadata_files
+from app_backend.jobs import (
+    AssessmentBusyError, AssessmentIdentityConflictError, JobManager,
+    LOCAL_ASR_TIMEOUT_SEC, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json,
+    _update_job_file, _write_json, prunable_job_metadata_files,
+)
 from app_core.cloud_policy import locked_file
 from assessment_runtime.runner import AssessmentRunResult
 from test_schemas import _report_data
@@ -243,6 +247,28 @@ class BackendJobsTests(unittest.TestCase):
             self.assertFalse(worker.is_alive())
             self.assertEqual(outcomes, ["admitted"])
             submit.assert_called_once()
+
+    def test_legacy_request_replay_defaults_missing_input_method(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            legacy_request = AssessmentCreateRequest(audio_id="same-audio", request_id="legacy-submit", whisper="tiny",
+                provider="ollama", llm_model="test", expected_language="en", feedback_language="en",
+                speaker_id="test", task_family="generic", theme="test", target_duration_sec=90).model_dump(
+                    exclude={"input_method"})
+            _write_json(config.jobs_dir / "asmt_legacy.json", {
+                "assessment_id": "asmt_legacy", "status": "queued", "request": legacy_request,
+            })
+            replay = AssessmentCreateRequest.model_validate(legacy_request)
+            self.assertEqual(replay.input_method, "upload")
+            with mock.patch.object(manager, "_submit") as submit:
+                response = manager.submit(replay)
+                self.assertEqual(response.assessment_id, "asmt_legacy")
+                self.assertEqual(response.status, JobStatus.QUEUED)
+                submit.assert_not_called()
+                with self.assertRaises(AssessmentIdentityConflictError):
+                    manager.submit(replay.model_copy(update={"input_method": "record"}))
+                submit.assert_not_called()
 
     def test_cloud_wait_rechecks_request_id_before_starting_another_worker(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
