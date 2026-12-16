@@ -1,4 +1,5 @@
 """Acceptance coverage for the learner readiness contract; probes never use the network."""
+import json
 from unittest.mock import Mock
 from urllib.error import HTTPError, URLError
 import socket
@@ -60,6 +61,14 @@ def save_selection(config, *, provider="ollama", model="tutor-model", asr="local
         asr_provider=asr, asr_connection_id=asr_connection if asr == "groq" else "",
         asr_model="whisper-large-v3-turbo",
     ))
+
+
+def pending_free_tutor_model(monkeypatch, tmp_path):
+    model = 'meta/muse-ember-1.1:free'
+    path = tmp_path / 'pending_free_tutor_models.json'
+    path.write_text(json.dumps({'default': model, 'allowed': [model], 'gate_passed': []}))
+    monkeypatch.setattr('app_core.openrouter_cloud.FREE_TUTOR_MODELS_PATH', path)
+    return model
 
 
 @pytest.mark.parametrize("scenario,overrides", [
@@ -171,9 +180,10 @@ def test_handoff_readiness_allows_practice_without_claiming_a_tutor(readiness_en
     assert response['ready'] is True
 
 
-def test_ungated_saved_primary_free_model_is_not_ready(readiness_env):
+def test_ungated_saved_primary_free_model_is_not_ready(readiness_env, monkeypatch, tmp_path):
     config, client, _, _, _ = readiness_env
-    save_selection(config, provider='openrouter', model='meta/muse-ember-1.1:free',
+    model = pending_free_tutor_model(monkeypatch, tmp_path)
+    save_selection(config, provider='openrouter', model=model,
                    metadata={'auth': 'openrouter-pkce'})
     write_settings(config.app_data.root, CloudSettings(openrouter_modes={'tutor': 'free'}))
     response = client.get('/v1/readiness').json()
@@ -181,14 +191,15 @@ def test_ungated_saved_primary_free_model_is_not_ready(readiness_env):
     assert (tutor['state'], tutor['reason']) == ('needs_setup', 'model_unavailable')
     assert response['ready'] is False
     route = client.post('/v1/assessment-route', json={
-        'provider': 'openrouter', 'llm_model': 'meta/muse-ember-1.1:free',
+        'provider': 'openrouter', 'llm_model': model,
     }).json()
     assert route['available'] is False
 
 
-def test_ungated_candidate_with_paid_access_mode_is_ready(readiness_env):
+def test_ungated_candidate_with_paid_access_mode_is_ready(readiness_env, monkeypatch, tmp_path):
     config, client, _, _, _ = readiness_env
-    save_selection(config, provider='openrouter', model='meta/muse-ember-1.1:free',
+    model = pending_free_tutor_model(monkeypatch, tmp_path)
+    save_selection(config, provider='openrouter', model=model,
                    metadata={'auth': 'openrouter-pkce'})
     write_settings(config.app_data.root, CloudSettings(openrouter_modes={'tutor': 'paid'}))
     response = client.get('/v1/readiness').json()
@@ -196,7 +207,7 @@ def test_ungated_candidate_with_paid_access_mode_is_ready(readiness_env):
     assert (tutor['state'], tutor['reason']) == ('available', 'available')
     assert response['ready'] is True
     route = client.post('/v1/assessment-route', json={
-        'provider': 'openrouter', 'llm_model': 'meta/muse-ember-1.1:free',
+        'provider': 'openrouter', 'llm_model': model,
     }).json()
     assert route['available'] is True
 

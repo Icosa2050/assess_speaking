@@ -762,17 +762,20 @@ export const SpeakRoute = () => {
         : "";
 
   const handleSubmit = async (resumeAssessmentId?: string, consentConfirmed = false) => {
-    const currentAge = readAgeBand();
-    if (currentAge === "under_16" || (!currentAge && requiresCloudConsent(sharingQuery.data))) {
-      setRecordingError(translate(currentAge === "under_16" ? "primary_setup.under_16_body" : "primary_setup.age_required"));
-      navigate("/runtime-setup", { state: { returnTo: "/speak" } });
-      return;
-    }
+    const blockForAge = (currentAge: ReturnType<typeof readAgeBand>, route: typeof sharingQuery.data) => {
+      if (currentAge === "under_16" || (!currentAge && requiresCloudConsent(route))) {
+        setRecordingError(translate(currentAge === "under_16" ? "primary_setup.under_16_body" : "primary_setup.age_required"));
+        navigate("/runtime-setup", { state: { returnTo: "/speak" } });
+        return true;
+      }
+      if (currentAge === "16_17" && requiresCloudConsent(route)) {
+        setRecordingError(translate("primary_setup.teen_no_tutor"));
+        return true;
+      }
+      return false;
+    };
+    if (blockForAge(readAgeBand(), sharingQuery.data)) return;
     if (handoffWaitingForPlayback || draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || localSaveUncertain || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
-      return;
-    }
-    if (currentAge === "16_17" && requiresCloudConsent(sharingQuery.data)) {
-      setRecordingError(translate("primary_setup.teen_no_tutor"));
       return;
     }
     const cloudFeedback = requiresCloudConsent(sharingQuery.data);
@@ -868,6 +871,8 @@ export const SpeakRoute = () => {
         receipt = receiptDraft?.submission ?? null;
       }
       const refreshed = await sharingQuery.refetch();
+      const submissionAge = readAgeBand();
+      if (blockForAge(submissionAge, refreshed.data)) return;
       if (!refreshed.data?.available || refreshed.data.fingerprint !== sharingQuery.data?.fingerprint) {
         setRecordingError(translate("sharing.changed"));
         await Promise.all([runtimeQuery.refetch(), runtimeSettingsQuery.refetch()]); return;
@@ -1109,7 +1114,7 @@ export const SpeakRoute = () => {
       const terminalRetry = receipt?.lastConfirmedPhase === "failed" || receipt?.lastConfirmedPhase === "cancelled";
       // The old request is confirmed absent. Release its identity before a teen
       // submits the retained audio through a different, still-local route.
-      if (currentAge !== "18_plus" && receiptLookupAbsent && receiptDraft?.status === "assessment_uncertain" &&
+      if (submissionAge !== "18_plus" && receiptLookupAbsent && receiptDraft?.status === "assessment_uncertain" &&
           receipt?.assessmentRequestId && !receipt.assessmentId && receipt.lastConfirmedPhase === "upload" &&
           !requiresCloudConsent(sharingQuery.data) && receipt.requestFingerprint !== sharingQuery.data.fingerprint) {
         const released = { ...receipt, assessmentRequestId: "", assessmentId: "", requestFingerprint: "",
@@ -1119,7 +1124,7 @@ export const SpeakRoute = () => {
         submission.current = null;
       }
       let frozenLocal = false;
-      if (receipt?.assessmentRequestId && !terminalRetry && currentAge !== "18_plus") {
+      if (receipt?.assessmentRequestId && !terminalRetry && submissionAge !== "18_plus") {
         try {
           const frozen = JSON.parse(receipt.frozenRequestBody) as Record<string, unknown>;
           frozenLocal = !requiresCloudConsent(sharingQuery.data) &&
@@ -1128,7 +1133,7 @@ export const SpeakRoute = () => {
             frozen.cloud_feedback_consent !== true;
         } catch { /* An invalid receipt cannot be replayed. */ }
       }
-      const replayingFrozen = Boolean(receipt?.assessmentRequestId && !terminalRetry && (currentAge === "18_plus" || frozenLocal));
+      const replayingFrozen = Boolean(receipt?.assessmentRequestId && !terminalRetry && (submissionAge === "18_plus" || frozenLocal));
       let bodyFields: Record<string, unknown> = request;
       if (replayingFrozen && receipt) {
         const frozen = JSON.parse(receipt.frozenRequestBody) as Record<string, unknown>;
@@ -1167,6 +1172,8 @@ export const SpeakRoute = () => {
           assessmentRequestId: submission.current.requestId, signatureDigest: digestText(signature) };
         persistPending();
       }
+      // Saving the take and receipt may have yielded while the learner changed age.
+      if (blockForAge(readAgeBand(), refreshed.data)) return;
       assessmentRequestAttempted = true;
       const created = await apiClient.createAssessment(body);
       if (draftRecovery.supported && receipt) {

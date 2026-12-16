@@ -2217,7 +2217,10 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
     const panel = screen.getByTestId("speak.recording_panel");
     await screen.findByRole("button", { name: "Stop recording" });
-    act(() => queryClient.setQueryData(["runtime", "cloud"], { settings: { paid_fallback_enabled: false } }));
+    await act(async () => {
+      queryClient.setQueryData(["runtime", "cloud"], { settings: { paid_fallback_enabled: false } });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
     expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
     expect(mockedGetReadiness.mock.lastCall).toEqual([undefined, "chatgpt_handoff"]);
@@ -2778,6 +2781,39 @@ describe("Speak route", () => {
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
     expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+  });
+
+  it.each(["16_17", "under_16"] as const)("blocks a cloud submission if age changes to %s during the route refresh", async (nextAge) => {
+    const cloudRoute: Awaited<ReturnType<typeof apiClient.getSharingRoute>> = {
+      version: 1, available: true, fingerprint: "b".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "cloud",
+        host: "openrouter.ai", local: false, mode: "paid" }, fallback: null,
+    };
+    vi.mocked(apiClient.getSharingRoute).mockReset().mockResolvedValue(cloudRoute);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+
+    let finishRefresh!: (route: typeof cloudRoute) => void;
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    const agree = await screen.findByRole("button", { name: "Agree and get Tutor feedback" });
+    vi.mocked(apiClient.getSharingRoute).mockImplementationOnce(() =>
+      new Promise(resolve => { finishRefresh = resolve; }));
+    fireEvent.click(agree);
+    await waitFor(() => expect(finishRefresh).toBeTypeOf("function"));
+    window.localStorage.setItem("vostavo.setup.age-band.v1", nextAge);
+    await act(async () => {
+      finishRefresh(cloudRoute);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    if (nextAge === "under_16") expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
+    else await waitFor(() => expect(vi.mocked(apiClient.getSharingRoute).mock.lastCall?.[0]).toEqual(
+      expect.objectContaining({ provider: "chatgpt_handoff" })));
     expect(mockedUploadAudio).not.toHaveBeenCalled();
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
   });
