@@ -1,7 +1,6 @@
 """Versioned, secret-free acceptance identity for actual assessment destinations."""
 from __future__ import annotations
 import hashlib
-import ipaddress
 import json
 from urllib.parse import urlsplit
 from app_core.runtime_resolver import active_connection
@@ -9,7 +8,7 @@ from app_core.runtime_providers import normalize_provider, runtime_base_url, SUP
 from app_core.state import DEFAULT_WHISPER_MODEL
 from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
 from app_core.openrouter_cloud import ungated_primary_tutor_model, OpenRouterError
-from app_core.tutor_capabilities import is_local_tutor_connection, local_tutor_enabled
+from app_core.tutor_capabilities import is_local_tutor_connection, is_local_tutor_endpoint, local_tutor_enabled
 
 
 def destination(provider, model, connection_id='', base_url='', mode=''):
@@ -22,11 +21,7 @@ def destination(provider, model, connection_id='', base_url='', mode=''):
     if parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError('Choose a provider endpoint without credentials, query or fragment.')
     host = parsed.hostname.lower()
-    local = host == 'localhost'
-    try:
-        local = local or ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        pass
+    local = is_local_tutor_endpoint(endpoint)
     if provider not in {'ollama', 'lmstudio', 'openai_compatible', 'openrouter', 'groq', 'xai', 'chatgpt'} or not model or str(model).lower() in {'auto', 'openrouter/auto'}:
         raise ValueError('Choose a known provider and explicit model before sharing.')
     return {'provider': provider, 'connection_id': connection_id, 'model': model, 'host': host,

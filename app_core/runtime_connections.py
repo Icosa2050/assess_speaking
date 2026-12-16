@@ -46,7 +46,8 @@ def deserialize_connections(raw_connections: object) -> list[ProviderConnection]
             auth_mode="bearer" if str(raw.get("auth_mode") or "").strip().lower() == "bearer" else "none",
             secret_ref=str(raw.get("secret_ref") or connection_secret_ref(connection_id)).strip() or connection_secret_ref(connection_id),
             is_default=bool(raw.get("is_default")),
-            is_local=bool(raw.get("is_local")) or is_local_tutor_endpoint(str(raw.get("base_url") or "")),
+            is_local=(is_local_tutor_endpoint(str(raw.get("base_url") or "")) if provider_kind == "openai_compatible"
+                      else bool(raw.get("is_local")) or is_local_tutor_endpoint(str(raw.get("base_url") or ""))),
             last_test_status=str(raw.get("last_test_status") or "").strip(),
             last_tested_at=str(raw.get("last_tested_at") or "").strip(),
             provider_metadata=dict(provider_metadata),

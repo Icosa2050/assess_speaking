@@ -33,7 +33,7 @@ def state(*connections):
     return SimpleNamespace(prefs=AppPreferences(connections=list(connections), active_connection_id=connections[0].connection_id if connections else ''))
 
 
-@pytest.mark.parametrize('endpoint,local', [('http://localhost:11434',True),('http://127.0.0.1:11434',True),('http://[::1]:11434',True),('http://192.168.1.10:11434',False),('https://models.example.test/v1',False)])
+@pytest.mark.parametrize('endpoint,local', [('http://localhost:11434',True),('http://localhost.:11434',True),('http://127.0.0.1:11434',True),('http://[::1]:11434',True),('http://192.168.1.10:11434',False),('https://models.example.test/v1',False)])
 def test_endpoint_locality_comes_from_actual_host(endpoint, local):
     route=assessment_route(state(connection(base_url=endpoint)),CloudSettings(),{})
     assert route['available'] and route['audio']['local'] is True
@@ -89,8 +89,8 @@ def test_release_allows_ollama_cloud_through_route_and_assessment(tmp_path, monk
 
 def test_release_blocks_custom_loopback_tutor_route(monkeypatch):
     monkeypatch.delenv('VOSTAVO_DEV_LOCAL_TUTOR', raising=False)
-    for host in ('localhost', '127.0.0.1', '[::1]'):
-        custom = connection('openai_compatible', base_url=f'http://{host}:8000/v1', is_local=True)
+    for host in ('localhost', 'localhost.', '127.0.0.1', '[::1]'):
+        custom = connection('openai_compatible', base_url=f'http://{host}:8000/v1', is_local=False)
         route = assessment_route(state(custom), CloudSettings(), {})
         assert not route['available'] and route['analysis']['local']
 

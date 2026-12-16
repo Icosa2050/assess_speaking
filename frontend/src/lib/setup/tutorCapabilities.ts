@@ -14,7 +14,7 @@ export const isLocalTutorConnection = (connection: {
 
 const isLocalTutorUrl = (baseUrl?: string): boolean => {
   try {
-    const host = new URL(baseUrl || "").hostname.toLowerCase();
+    const host = new URL(baseUrl || "").hostname.toLowerCase().replace(/\.$/, "");
     return host === "localhost" || /^127\.(?:\d{1,3}\.){2}\d{1,3}$/.test(host) || host === "[::1]";
   } catch { return false; }
 };

@@ -21,7 +21,7 @@ def is_local_tutor_endpoint(base_url: str) -> bool:
     host = None
     try:
         host = urlsplit(str(base_url or "").strip()).hostname
-        if not host or host.lower() == "localhost":
+        if not host or host.lower().rstrip(".") == "localhost":
             return bool(host)
         return ipaddress.ip_address(host).is_loopback
     except ValueError:

@@ -10,6 +10,14 @@ class RuntimeConnectionTests(unittest.TestCase):
         connection = deserialize_connections([{"provider_kind": "ollama", "base_url": "http://["}])[0]
         self.assertFalse(connection.is_local)
 
+    def test_custom_connection_recomputes_stale_locality_from_endpoint(self):
+        remote, local = deserialize_connections([
+            {"provider_kind": "openai_compatible", "base_url": "https://models.example.test/localhost/v1", "is_local": True},
+            {"provider_kind": "openai_compatible", "base_url": "http://localhost.:8000/v1", "is_local": False},
+        ])
+        self.assertFalse(remote.is_local)
+        self.assertTrue(local.is_local)
+
     def test_deserialize_connections_returns_empty_for_non_lists(self):
         self.assertEqual(deserialize_connections(None), [])
 

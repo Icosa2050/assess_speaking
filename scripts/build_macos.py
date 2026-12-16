@@ -65,7 +65,7 @@ def assert_release_local_tutor_disabled(root: Path = ROOT) -> None:
             if not path.exists():
                 continue
             for line in path.read_text(encoding='utf-8').splitlines():
-                match = re.match(r'^\s*VITE_DEV_LOCAL_TUTOR\s*=\s*["\']?([^"\'\s#]+)', line)
+                match = re.match(r'^\s*VITE_DEV_LOCAL_TUTOR\s*=\s*["\']?([^"\'\s#]*)', line)
                 if match:
                     frontend_override = match.group(1)
         frontend_override = os.environ.get('VITE_DEV_LOCAL_TUTOR', frontend_override)

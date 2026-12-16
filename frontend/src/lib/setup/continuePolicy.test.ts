@@ -103,6 +103,8 @@ describe("Setup Continue decision matrix", () => {
     const ollamaCloud = isLocalTutorConnection({ provider_choice: "ollama_cloud", base_url: "https://ollama.com/api" });
     expect(customLocal).toBe(true);
     expect(ollamaCloud).toBe(false);
+    expect(isLocalTutorConnection({ provider_choice: "openai_compatible", base_url: "http://localhost.:8000/v1" })).toBe(true);
+    expect(isLocalTutorConnection({ provider_choice: "openai_compatible", base_url: "https://models.example.test/localhost/v1" })).toBe(false);
     expect(decideSetupContinue({ ...base, activeConnectionIsLocal: customLocal }).feedbackMode).toBe("chatgpt_handoff");
     expect(decideSetupContinue({ ...base, activeConnectionIsLocal: ollamaCloud }).feedbackMode).toBe("openrouter");
   });

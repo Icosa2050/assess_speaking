@@ -50,6 +50,8 @@ def test_release_blocks_local_tutor_capability_and_dev_override(tmp_path: Path, 
         build_macos.assert_release_local_tutor_disabled(tmp_path)
     (tmp_path / 'frontend/.env.production').write_text('VITE_DEV_LOCAL_TUTOR=0\n')
     build_macos.assert_release_local_tutor_disabled(tmp_path)
+    (tmp_path / 'frontend/.env.production').write_text('VITE_DEV_LOCAL_TUTOR=\n')
+    build_macos.assert_release_local_tutor_disabled(tmp_path)
 
 
 def test_release_notices_require_general_licence_clearance(tmp_path: Path) -> None:
