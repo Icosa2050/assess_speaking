@@ -238,6 +238,28 @@ it("shows neutral loading text before a saved compact report arrives", async () 
   expect(result).not.toHaveTextContent("Report unavailable");
 });
 
+it.each(["en", "it"] as const)("shows the saved practice transcript without Tutor feedback (%s)", async locale => {
+  const session = createRehearsal("it", "B1", "Alex", {
+    provider: "chatgpt_handoff", model: "", baseUrl: "", whisper: "small", feedbackLanguage: locale,
+  });
+  session.phase = "review";
+  session.parts[0] = { ...session.parts[0], recorded: true, reportId: "practice-part" };
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({ payload: {
+    transcript_full: "Ho parlato del mio viaggio a Roma.", report: {
+      session_id: "practice-part", metrics: { duration_sec: 90, wpm: 75 },
+      eligibility: { state: "assessable" }, scores: { final: null }, coaching: {},
+    },
+  } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { preferences: { feedbackMode: "chatgpt_handoff" }, draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /IT.*Alex/ }));
+  expect(await screen.findByTestId("rehearsal-transcript-0")).toHaveTextContent("Ho parlato del mio viaggio a Roma.");
+  expect(screen.getByTestId("rehearsal-result-0")).not.toHaveTextContent(locale === "it" ? "Punteggio di pratica" : "Practice score");
+  expect(screen.queryByTestId("rehearsal-coaching-summary-0")).not.toBeInTheDocument();
+});
+
 it("withholds retained compact corrections when a rehearsal part is ineligible", async () => {
   const session = createRehearsal("en", "B1", "Alex", {
     provider: "ollama_local", model: "test", baseUrl: "http://localhost:11434", whisper: "small", feedbackLanguage: "en",

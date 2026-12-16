@@ -30,7 +30,7 @@ test("WebKit skip link keeps Settings return origin", async ({ page }) => {
 });
 
 for (const language of ["en", "it"]) {
-  test(`WebKit ${language}: upload, saved feedback, replay and retry`, async ({ page, request }) => {
+  test(`WebKit ${language}: upload, saved transcript, replay and retry`, async ({ page, request }) => {
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
@@ -53,7 +53,11 @@ for (const language of ["en", "it"]) {
     await page.getByTestId("review-action-view-history").click();
     await expect(page.getByTestId("history-detail-caption")).toBeVisible();
     await page.reload();
-    await expect(page.getByTestId("practice-progress").locator("svg circle")).toHaveCount(1);
+    await expect(page.getByTestId("history-chatgpt-handoff")).toBeVisible();
+    await page.getByTestId("history-detail-full-report-summary").click();
+    await expect(page.getByTestId("review-transcript")).toHaveValue(language === "en"
+      ? "I visited a library yesterday. I enjoyed reading there and would like to return with a friend."
+      : "Ieri ho visitato una biblioteca. Mi è piaciuto leggere e vorrei tornarci con un amico.");
     const audio = page.locator("audio").first();
     await audio.evaluate(async (el: HTMLAudioElement) => { await el.play(); });
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0);

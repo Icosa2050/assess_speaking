@@ -12,6 +12,15 @@ afterEach(cleanup);
 describe("OpenRouter Tutor model setup", () => {
   const draft = { label: "Tutor", base_url: "https://openrouter.ai/api/v1", provider_choice: "openrouter", model: "google/gemini-3.8-flash" };
 
+  it("keeps an existing local provider selected in development mode", () => {
+    render(<RuntimeConnectionForm locale="en" initialDraft={{ connection_id: "saved-local", label: "Local Tutor",
+      base_url: "http://localhost:11434/v1", provider_choice: "ollama_local", model: "fixture-model" }}
+      initialSecretState="absent" onTest={vi.fn()} onSave={vi.fn()} />);
+    const provider = screen.getByTestId("runtime_connection.provider");
+    expect(provider).toHaveValue("ollama_local");
+    expect(within(provider).getByRole("option", { name: /Ollama local/i })).toBeInTheDocument();
+  });
+
   it("restores the adult cloud draft after the temporary local age-gate draft", () => {
     const props = { locale: "en" as const, initialDraft: draft, initialSecretState: "absent" as const,
       onTest: vi.fn(), onSave: vi.fn() };

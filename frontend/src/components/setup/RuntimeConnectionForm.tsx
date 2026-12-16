@@ -330,7 +330,7 @@ export const RuntimeConnectionForm = ({
   const providerChoices = !accountRoutesAllowed
     ? availableChoices.filter((option) => LOCAL_PROVIDER_CHOICES.has(option))
     : variant === "runtime-setup" && !advancedProvidersVisible
-      ? availableChoices.filter((option) => option === "openrouter")
+      ? availableChoices.filter((option) => option === (LOCAL_TUTOR_ENABLED ? "ollama_local" : "openrouter"))
       : availableChoices;
   const providerCanUseApiKey = !LOCAL_PROVIDER_CHOICES.has(providerChoice);
   const visibleSecretState = normalizedDraft.connection_id &&

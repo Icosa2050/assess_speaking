@@ -19,6 +19,11 @@ from app_core.runtime_connections import serialize_connections
 from assessment_runtime.theme_library import save_workspace_prefs
 
 
+@pytest.fixture(autouse=True)
+def local_tutor_development_mode(monkeypatch):
+    monkeypatch.setenv('VOSTAVO_DEV_LOCAL_TUTOR', '1')
+
+
 def connection(provider='ollama', **changes):
     return ProviderConnection(**{'connection_id': 'primary', 'provider_kind': provider,
                                  'default_model': 'fixture-model', 'base_url': 'http://localhost:11434/v1', **changes})

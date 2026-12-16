@@ -75,6 +75,7 @@ def test_isolated_keyring_does_not_use_user_storage():
 @pytest.mark.parametrize("executed", [0, 1])
 @pytest.mark.parametrize("has_assessment", [False, True])
 def test_guarded_fallback_is_explicit_and_recorded(monkeypatch, tmp_path, guarded, exit_code, executed, has_assessment):
+    monkeypatch.setenv("VOSTAVO_DEV_LOCAL_TUTOR", "1")
     output = tmp_path / "evidence"
     cached_repo = tmp_path / "source-whisper/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo"
     snapshot = cached_repo / "snapshots/test-revision"

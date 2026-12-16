@@ -118,31 +118,43 @@ jobs:
             browser: chromium webkit
             cache: chromium-webkit
             filter: ''
+            local_tutor: '1'
+          - lane: release
+            config: playwright.release.config.ts
+            browser: webkit
+            cache: webkit
+            filter: ''
+            local_tutor: '0'
           - lane: connections
             config: playwright.connections.config.ts
             browser: chromium
             cache: chromium
             filter: ''
+            local_tutor: '1'
           - lane: journeys-chromium
             config: playwright.journeys.config.ts
             browser: chromium
             cache: chromium
             filter: '--grep-invert WebKit'
+            local_tutor: '1'
           - lane: journeys-webkit
             config: playwright.journeys.config.ts
             browser: webkit
             cache: webkit
             filter: '--grep WebKit'
+            local_tutor: '0'
           - lane: visual-webkit
             config: playwright.visual-webkit.config.ts
             browser: webkit
             cache: webkit
             filter: ''
+            local_tutor: '1'
           - lane: contracts
             config: playwright.contract.config.ts
             browser: chromium
             cache: chromium
             filter: ''
+            local_tutor: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -203,6 +215,7 @@ jobs:
         env:
           VOSTAVO_TEST_PYTHON: python
           PYTHON_KEYRING_BACKEND: scripts.journey_keyring.MemoryKeyring
+          VOSTAVO_DEV_LOCAL_TUTOR: ${{ matrix.local_tutor }}
         run: python scripts/run_bounded_check.py 1830 npm --prefix frontend run test:e2e -- --config=${{ matrix.config }} ${{ matrix.filter }}
       - name: Reject missing, skipped, retried or failed cases
         if: always() && steps.apt-deps.outcome == 'success' && steps.browser-binaries.outcome == 'success'

@@ -99,16 +99,6 @@
       "short upload stays incomplete before Submit in WebKit"
     ],
     [
-      "e2e/onboardingViewportWebkit.spec.ts",
-      "",
-      "adult first-run explains why free Tutor sign-in is unavailable before the quality gate"
-    ],
-    [
-      "e2e/onboardingViewportWebkit.spec.ts",
-      "",
-      "ages 16–17 enter practice without any account flow"
-    ],
-    [
       "e2e/p3RcWebkit.spec.ts",
       "",
       "mic permission pending offers upload with honest guidance"
@@ -377,6 +367,15 @@
     ["e2e/tutorConsentWebkit.spec.ts", "", "WebKit asks before sending a saved Rehearsal take to cloud Tutor"],
     ["e2e/p3RcWebkit.spec.ts", "", "WebKit asks for current cloud consent before resuming a local assessment"]
   ],
+  "release": [
+    ["e2e/onboardingViewportWebkit.spec.ts", "", "adult first-run can choose practice without an untested Tutor"],
+    ["e2e/onboardingViewportWebkit.spec.ts", "", "ages 16–17 enter practice without any account flow"],
+    ["e2e/onboardingViewportWebkit.spec.ts", "", "a saved local Tutor becomes practice only with a one-time notice"],
+    ["e2e/practiceRehearsalWebkit.spec.ts", "", "practice-only rehearsal en", "starts a rehearsal without a local Tutor or cloud account"],
+    ["e2e/practiceRehearsalWebkit.spec.ts", "", "practice-only rehearsal en", "shows a saved transcript when a practice rehearsal is reopened"],
+    ["e2e/practiceRehearsalWebkit.spec.ts", "", "practice-only rehearsal it", "starts a rehearsal without a local Tutor or cloud account"],
+    ["e2e/practiceRehearsalWebkit.spec.ts", "", "practice-only rehearsal it", "shows a saved transcript when a practice rehearsal is reopened"]
+  ],
   "connections": [
     [
       "e2e/cloudAccountPersistence.spec.ts",
@@ -610,7 +609,7 @@
     [
       "journeys/webkitPractice.spec.ts",
       "",
-      "WebKit en: upload, saved feedback, replay and retry"
+      "WebKit en: upload, saved transcript, replay and retry"
     ],
     [
       "journeys/webkitPractice.spec.ts",
@@ -620,7 +619,7 @@
     [
       "journeys/webkitPractice.spec.ts",
       "",
-      "WebKit it: upload, saved feedback, replay and retry"
+      "WebKit it: upload, saved transcript, replay and retry"
     ],
     [
       "journeys/webkitPractice.spec.ts",
@@ -716,7 +715,7 @@
     [
       "journeys/webkitPractice.spec.ts",
       "",
-      "WebKit en: upload, saved feedback, replay and retry"
+      "WebKit en: upload, saved transcript, replay and retry"
     ],
     [
       "journeys/webkitPractice.spec.ts",
@@ -726,7 +725,7 @@
     [
       "journeys/webkitPractice.spec.ts",
       "",
-      "WebKit it: upload, saved feedback, replay and retry"
+      "WebKit it: upload, saved transcript, replay and retry"
     ],
     [
       "journeys/webkitPractice.spec.ts",
