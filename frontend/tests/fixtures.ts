@@ -3,9 +3,7 @@ import { type BrowserContext, test as base, expect } from "@playwright/test";
 export const test = base.extend<{ adultAgeGate: boolean }>({
   adultAgeGate: [true, { option: true }],
   context: async ({ context, adultAgeGate }, use) => {
-    if (adultAgeGate) await context.addInitScript(() => {
-      localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
-    });
+    if (adultAgeGate) await confirmAdultForBrowserContext(context);
     const verify = await guardBrowserContext(context);
     await use(context);
     verify();
@@ -13,6 +11,10 @@ export const test = base.extend<{ adultAgeGate: boolean }>({
 });
 export { expect };
 export type { Page, APIRequestContext, TestInfo, Route } from "@playwright/test";
+
+export async function confirmAdultForBrowserContext(context: BrowserContext) {
+  await context.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
+}
 
 export async function guardBrowserContext(context: BrowserContext) {
     const blocked: string[] = [];

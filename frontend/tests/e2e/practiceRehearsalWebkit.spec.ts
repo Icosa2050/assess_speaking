@@ -13,8 +13,8 @@ for (const language of ["en", "it"] as const) {
       await backend(page, { uploads: 0, assessments: 0 });
       await page.addInitScript(() => {
         localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
-        // A direct visit with an older cloud preference still stays in practice.
-        localStorage.setItem("vostavo.tutor.feedback-mode.v1", "openrouter");
+        // The adult selected practice without Tutor feedback.
+        localStorage.setItem("vostavo.tutor.feedback-mode.v1", "chatgpt_handoff");
         // A previously confirmed microphone test is retained across launches.
         localStorage.setItem("vostavo.microphone-check.v1", JSON.stringify({
           version: 1, deviceId: "", voiceProcessing: true, passedAt: Date.now(),
