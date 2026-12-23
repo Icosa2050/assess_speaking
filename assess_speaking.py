@@ -47,9 +47,9 @@ from assessment_runtime.llm_client import (
     LLMClientError,
     LLMSchemaError,
     LLMTranscriptUncertaintyError,
-    OLLAMA_INFERENCE_PROFILE,
     OPENROUTER_INFERENCE_PROFILE,
     LMSTUDIO_INFERENCE_PROFILE,
+    ollama_inference_profile,
     extract_json_object as _extract_json_object,
     generate_coaching_summary,
     generate_rubric,
@@ -1158,6 +1158,12 @@ def run_assessment(
                 detected_language=detected_language,
             )
 
+        inference_profile = None
+        if rubric_obj is not None:
+            inference_profile = (ollama_inference_profile(chosen_llm_base_url) if chosen_provider == "ollama"
+                                 else {"lmstudio": LMSTUDIO_INFERENCE_PROFILE,
+                                       "openrouter": OPENROUTER_INFERENCE_PROFILE}.get(chosen_provider))
+
         report = {
             "schema_version": REPORT_SCHEMA_VERSION,
             "session_id": str(uuid4()),
@@ -1195,7 +1201,7 @@ def run_assessment(
                 "asr_compute_fallback_used": bool(asr_result.get("compute_fallback_used", False)),
                 "pause_threshold_offset_db": chosen_pause_threshold,
                 "scoring_model_version": SCORING_MODEL_VERSION,
-                "llm_inference_profile": {"ollama": OLLAMA_INFERENCE_PROFILE, "lmstudio": LMSTUDIO_INFERENCE_PROFILE, "openrouter": OPENROUTER_INFERENCE_PROFILE}.get(chosen_provider) if rubric_obj is not None else None,
+                "llm_inference_profile": inference_profile,
                 "language_profile": profile.code if profile is not None else None,
                 "language_profile_key": chosen_profile_key,
                 "language_profile_version": profile.scorer_version if profile is not None else None,
