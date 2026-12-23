@@ -28,7 +28,7 @@ export function ReviewResult({ summary, translate }: { summary: ReviewDisplaySum
       <h2>{translate("review.result.estimate")}</h2>
       {hasEstimate && <span className={styles.provisional}>{translate("review.result.provisional")}</span>}
     </div>
-    {(summary.llmScore !== null || summary.tutorReport || summary.compactReport?.summary) &&
+    {summary.hasAiFeedback && (summary.llmScore !== null || summary.tutorReport || summary.compactReport?.summary) &&
       <p style={{ margin: 0, fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
     {hasEstimate ? <div className={styles.estimate}>
       <p className={styles.number} data-testid="review-estimate-text">

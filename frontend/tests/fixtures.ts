@@ -1,7 +1,11 @@
 import { type BrowserContext, test as base, expect } from "@playwright/test";
 /** Browser traffic is fixture-only as well as backend inference traffic. */
-export const test = base.extend({
-  context: async ({ context }, use) => {
+export const test = base.extend<{ adultAgeGate: boolean }>({
+  adultAgeGate: [true, { option: true }],
+  context: async ({ context, adultAgeGate }, use) => {
+    if (adultAgeGate) await context.addInitScript(() => {
+      localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+    });
     const verify = await guardBrowserContext(context);
     await use(context);
     verify();

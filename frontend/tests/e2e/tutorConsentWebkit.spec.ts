@@ -43,7 +43,6 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   } }));
 
   await page.goto("/runtime-setup");
-  await page.getByTestId("primary_setup.age").selectOption("18_plus");
   await page.getByText("Other ways", { exact: true }).click();
   await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
   const model = page.getByTestId("runtime_connection.model");

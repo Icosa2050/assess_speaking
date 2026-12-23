@@ -38,9 +38,35 @@ it.each(["under_18", "18_plus"] as const)("persists %s across reads with only th
 });
 
 it("keeps the answer for this session when browser storage rejects a write", () => {
+  window.localStorage.setItem(key, "corrupt stored answer");
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("storage unavailable"); });
   saveAgeBand("under_18");
   expect(readAgeBand()).toBe("under_18");
+  saveAgeBand("18_plus");
+  expect(readAgeBand()).toBe("18_plus");
+});
+
+it("does not broadcast recursively when a legacy value cannot be migrated", () => {
+  window.localStorage.setItem(key, "16_17");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("storage unavailable"); });
+  const listener = vi.fn(() => readAgeBand());
+  window.addEventListener("vostavo:age-change", listener);
+  try {
+    expect(readAgeBand()).toBe("under_18");
+    expect(listener).not.toHaveBeenCalled();
+    expect(readAgeBand()).toBe("under_18");
+  } finally {
+    window.removeEventListener("vostavo:age-change", listener);
+  }
+});
+
+it("keeps the correction path open if browser storage cannot remove a blocked answer", () => {
+  window.localStorage.setItem(key, "under_16");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("storage unavailable"); });
+  vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("storage unavailable"); });
+  expect(readAgeBand()).toBe("under_18");
+  clearAgeBand();
+  expect(readAgeBand()).toBeNull();
   saveAgeBand("18_plus");
   expect(readAgeBand()).toBe("18_plus");
 });

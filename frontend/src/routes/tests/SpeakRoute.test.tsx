@@ -1632,6 +1632,24 @@ describe("Speak route", () => {
     window.localStorage.removeItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`);
   });
 
+  it("asks again before a paid OpenRouter submission with old saved consent", async () => {
+    const fingerprint = "8".repeat(64);
+    const route = { version: 1, available: true, fingerprint,
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/model", connection_id: "cloud",
+        host: "openrouter.ai", local: false, mode: "paid" }, fallback: null } as const;
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`, "yes");
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toHaveTextContent(/paid routes, a provider may keep your transcript/i);
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    window.localStorage.removeItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`);
+  });
+
   it.each(["upload limits", "upload receipt"])("reports cancellation during %s as upload cancellation", async (phase) => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
     if (phase === "upload limits") vi.mocked(apiClient.getUploadLimits).mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));

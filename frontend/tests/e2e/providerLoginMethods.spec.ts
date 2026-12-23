@@ -51,7 +51,6 @@ for (const locale of ["en", "it"]) {
       });
       await page.goto("/settings");
       await page.getByTestId("settings.open_setup").click();
-      await page.getByTestId("primary_setup.settings_age").selectOption("18_plus");
       await page.getByTestId("runtime_connection.provider").selectOption(method.choice);
       if (method.choice === "groq" || method.choice === "openrouter") await page.getByTestId("runtime_connection.model").selectOption(method.model);
       else await page.getByTestId("runtime_connection.model").fill(method.model);
@@ -90,7 +89,6 @@ for (const locale of ["en", "it"]) {
     await page.route("**/v1/runtime/chatgpt/attempts/*/cancel", r => r.fulfill({json:{status:"cancelled"}}));
     await page.goto("/settings");
     await page.getByTestId("settings.open_setup").click();
-    await page.getByTestId("primary_setup.settings_age").selectOption("18_plus");
     await page.getByTestId("runtime_connection.provider").selectOption("chatgpt");
     const panel = page.getByRole("region", {name:"ChatGPT",exact:true});
     const signIn = panel.getByRole("button", {name:locale === "en" ? "Continue with ChatGPT" : "Continua con ChatGPT",exact:true});

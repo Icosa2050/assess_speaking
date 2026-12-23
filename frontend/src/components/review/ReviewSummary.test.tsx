@@ -300,6 +300,7 @@ describe("Review quality safeguards", () => {
     render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-general-practice-tips")).toBeVisible();
     expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Try a longer answer with more detail.");
+    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
   });
 
   it("leaves translated compact fallback in the current UI language", () => {
@@ -327,6 +328,7 @@ describe("Optional style in saved feedback", () => {
     const summary = summarize(JSON.parse(JSON.stringify(report)));
     render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
     expect(screen.getByTestId("review-style-suggestions")).toHaveTextContent("The trip was good → The trip was enjoyable");
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
     expect(screen.getByTestId("review-style-suggestions")).toHaveTextContent(locale === "en" ? "Optional wording suggestions" : "Suggerimenti facoltativi");
     expect(screen.getByTestId("review-recurring-grammar")).not.toHaveTextContent("The trip was good");
     expect(screen.getByTestId("review-priorities")).not.toHaveTextContent("The trip was good");

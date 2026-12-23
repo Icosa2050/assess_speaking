@@ -265,7 +265,8 @@ export default function App() {
     <AppStoreProvider
       store={undefined}
     >
-      <AppAgeGate><SavedLocale /><DraftRecoveryProvider><AppFrame /></DraftRecoveryProvider></AppAgeGate>
+      <SavedLocale />
+      <AppAgeGate><DraftRecoveryProvider><AppFrame /></DraftRecoveryProvider></AppAgeGate>
     </AppStoreProvider>
   );
 }

@@ -14,6 +14,7 @@ type ProgressItem = {
 };
 
 export type ReviewDisplaySummary = {
+  hasAiFeedback: boolean;
   tutorReport: { summary: string; errors: { quote: string; correction: string; rule: string; category: string; certainty: string; asrArtifact: boolean; listenToCheck: boolean }[];
     priorities: { pattern: string; explanation: string; practice: string[] }[]; retryTask: string; levelComment: string; offline: boolean } | null;
   tutorAnnotations: { original: string; suggestion: string; explanation: string; listenToCheck?: boolean }[];
@@ -305,8 +306,14 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const cefrLevel = String(cefrEstimate.level || "").toUpperCase();
   const dimensionKeys = ["fluency", "pronunciation_intelligibility", "grammar", "lexicon", "coherence", "task_fulfillment"];
   const hasAssessableScore = !notAssessable && scoreOverall !== null;
+  const warnings = asTextList(report.warnings);
+  const fallbackOnly = warnings.some(warning => ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema",
+    "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning));
+  const hasAiFeedback = Boolean(tutorReport || Object.keys(rubric).length || generatedCompact ||
+    (!fallbackOnly && (coaching.summary || coaching.coach_summary || review.summary || asNumberOrNull(scores.llm) !== null)));
 
   return {
+    hasAiFeedback,
     tutorReport,
     tutorAnnotations: tutorReport ? tutorErrors.map(item => ({ original: item.quote, suggestion: item.correction,
       explanation: tutorOffline ? "" : item.rule, listenToCheck: item.listenToCheck })) : [],
@@ -601,7 +608,7 @@ export const ReviewSummary = ({
     data-testid="review-summary"
     data-semantic-id="review-summary"
   >
-    {(summary.tutorReport || summary.compactReport?.summary || summary.coachSummary || summary.legacyFullText) &&
+    {summary.hasAiFeedback &&
       <p data-testid="ai-feedback-label" style={{ margin: 0, fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
     <section style={cardStyle}>
       <p

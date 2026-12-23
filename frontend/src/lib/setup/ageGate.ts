@@ -2,23 +2,26 @@ export type AgeBand = "under_18" | "18_plus";
 
 const KEY = "vostavo.setup.age-band.v1";
 export const AGE_WORDING_VERSION = 2;
-let sessionAgeBand: AgeBand | null = null;
+let sessionAgeBand: AgeBand | null | undefined;
 
 type AgeConfirmation = { band: AgeBand; confirmedAt: number; wordingVersion: number };
 
 const isBand = (value: unknown): value is AgeBand => value === "under_18" || value === "18_plus";
 
 export const readAgeBand = (): AgeBand | null => {
+  if (sessionAgeBand !== undefined) return sessionAgeBand;
   let raw: string | null;
   try {
     raw = window.localStorage.getItem(KEY);
   } catch {
-    return sessionAgeBand;
+    return sessionAgeBand ?? null;
   }
-  if (!raw) return sessionAgeBand;
+  if (!raw) return null;
   if (raw === "18_plus" || raw === "under_18" || raw === "under_16" || raw === "16_17") {
     const band = raw === "18_plus" ? "18_plus" : "under_18";
-    saveAgeBand(band);
+    try {
+      window.localStorage.setItem(KEY, JSON.stringify({ band, confirmedAt: Date.now(), wordingVersion: AGE_WORDING_VERSION }));
+    } catch { sessionAgeBand = band; }
     return band;
   }
   let value: unknown;
@@ -35,7 +38,7 @@ export const saveAgeBand = (band: AgeBand): void => {
   const record: AgeConfirmation = { band, confirmedAt: Date.now(), wordingVersion: AGE_WORDING_VERSION };
   try {
     window.localStorage.setItem(KEY, JSON.stringify(record));
-    sessionAgeBand = null;
+    sessionAgeBand = undefined;
   } catch {
     sessionAgeBand = band;
   }
@@ -43,8 +46,10 @@ export const saveAgeBand = (band: AgeBand): void => {
 };
 
 export const clearAgeBand = (): void => {
-  sessionAgeBand = null;
-  try { window.localStorage.removeItem(KEY); } catch { /* The question remains available. */ }
+  try {
+    window.localStorage.removeItem(KEY);
+    sessionAgeBand = undefined;
+  } catch { sessionAgeBand = null; }
   window.dispatchEvent(new Event("vostavo:age-change"));
 };
 

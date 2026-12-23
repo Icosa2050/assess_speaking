@@ -3,7 +3,7 @@ import { expect, test } from "../fixtures";
 
 test.use({ browserName: "webkit", launchOptions: {}, viewport: { width: 1440, height: 810 } });
 
-test("WebKit keeps a 16–17 learner in local practice without account or copy and paste", async ({ page }) => {
+test("WebKit lets an adult choose local practice without account or copy and paste", async ({ page }) => {
   test.setTimeout(120_000);
   const fixtureBase = process.env.VOSTAVO_FIXTURE_BACKEND_URL!;
   expect(new URL(fixtureBase).hostname).toBe("127.0.0.1");
@@ -24,7 +24,6 @@ test("WebKit keeps a 16–17 learner in local practice without account or copy a
     return route.abort();
   });
   await page.goto("/runtime-setup");
-  await page.getByTestId("primary_setup.age").selectOption("16_17");
   const primary = page.getByTestId("primary_setup.continue");
   await expect(primary).toBeVisible();
   const bounds = await primary.boundingBox();

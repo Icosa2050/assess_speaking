@@ -9,9 +9,8 @@ export function useSharingRoute(selection?: SharingSelection, enabled = true) {
   return useQuery({ queryKey: ["runtime", "sharing", selection ?? null], queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
 }
 export function cloudConsentKey(route: SharingRoute): string {
-  const freeOpenrouterRoute = [route.analysis, route.fallback].some(destination =>
-    destination?.provider === "openrouter" && openrouterDisclosureMode(destination) === "free");
-  return `vostavo.tutor.cloud-consent.${freeOpenrouterRoute ? "v3" : "v2"}:${route.fingerprint}`;
+  const openrouterRoute = [route.analysis, route.fallback].some(destination => destination?.provider === "openrouter");
+  return `vostavo.tutor.cloud-consent.${openrouterRoute ? "v3" : "v2"}:${route.fingerprint}`;
 }
 export function requiresCloudConsent(route?: SharingRoute): boolean {
   return routeUsesCloud(route);

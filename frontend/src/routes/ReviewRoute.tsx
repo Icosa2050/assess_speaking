@@ -408,7 +408,7 @@ export const ReviewRoute = () => {
         data-testid="review-next-step-card"
         data-semantic-id="review-next-step-card"
       >
-        {(summary.tutorReport || summary.compactReport?.summary || summary.coachSummary) &&
+        {summary.hasAiFeedback && (summary.tutorReport || summary.compactReport?.summary || summary.coachSummary) &&
           <p style={{ margin: 0, fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
         <div className={styles.coachCardGrid}>
           <div className={styles.coachMain}>
