@@ -75,7 +75,7 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
 
   await page.getByTestId("speak.cancel_assessment").click();
   await expect(page.getByTestId("speak.retry_assessment")).toBeEnabled();
-  await page.evaluate(() => localStorage.removeItem(`vostavo.tutor.cloud-consent.v3:${"a".repeat(64)}`));
+  await page.evaluate(() => localStorage.removeItem(`vostavo.tutor.cloud-consent.v4:${"a".repeat(64)}`));
   await page.getByTestId("speak.retry_assessment").click();
   await expect(consent).toBeVisible();
   expect(requests.assessments).toBe(1);

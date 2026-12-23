@@ -28,7 +28,7 @@ describe("cloud consent route", () => {
     expect(screen.getByText(/recording and audio stay on this Mac/i)).toBeVisible();
     expect(screen.getByText(/paid routes, a provider may keep your transcript/i)).toBeVisible();
     expect(requiresCloudConsent(route)).toBe(true);
-    expect(cloudConsentKey(route)).toMatch(/^vostavo\.tutor\.cloud-consent\.v3:/);
+    expect(cloudConsentKey(route)).toMatch(/^vostavo\.tutor\.cloud-consent\.v4:/);
     expect(cloudConsentKey({ ...route, fingerprint: "e".repeat(64) })).not.toBe(cloudConsentKey(route));
   });
 
@@ -54,7 +54,7 @@ describe("cloud consent route", () => {
     };
     const { rerender } = render(<CloudConsentDetails route={route} locale="en" />);
     expect(screen.getByText(/paid fallback can charge your account/i)).toBeVisible();
-    expect(cloudConsentKey(route)).toBe(`vostavo.tutor.cloud-consent.v3:${route.fingerprint}`);
+    expect(cloudConsentKey(route)).toBe(`vostavo.tutor.cloud-consent.v4:${route.fingerprint}`);
     rerender(<CloudConsentDetails route={{ ...route, fallback: null }} locale="en" />);
     expect(screen.queryByText(/paid fallback can charge your account/i)).not.toBeInTheDocument();
   });

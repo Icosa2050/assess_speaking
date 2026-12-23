@@ -10,6 +10,7 @@ import { reviewEligibilityState } from "@/components/review/ReviewSummary";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentStatusResponse, JsonRecord } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
+import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { readAgeBand } from "@/lib/setup/ageGate";
 import { isReviewableTake } from "@/lib/recordingPolicy";
@@ -364,7 +365,8 @@ export const RehearsalRoute = () => {
             {loadedReport && !practiceResults && !assessable && <p role="status" data-testid={`rehearsal-ineligible-${i}`}>{translate(eligibilityMessage)}</p>}
             {!practiceResults && assessable && (!report.rubric || warnings.includes("coaching_unavailable")) && <p>{translate("review.general_practice_tips")}</p>}
             {warnings.includes("transcript_uncertain") && <p>{translate("review.transcript_uncertain")}</p>}
-            {!practiceResults && assessable && coachingSummary.preview && <p style={{ fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
+            {!practiceResults && assessable && coachingSummary.preview && hasModelGeneratedFeedback(report, "coaching") &&
+              <p style={{ fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
             {!practiceResults && assessable && <p lang={compactFeedback && coachingSummary.preview ? feedbackLanguage : undefined} data-testid={`rehearsal-coaching-summary-${i}`}>{coachingSummary.preview || t("report_missing")}</p>}
             {!practiceResults && compactFeedback && <CompactFixList fixes={compactFixes} practiceLanguage={practiceLanguage}
               feedbackLanguage={feedbackLanguage} translate={translate} testId={`rehearsal-compact-fixes-${i}`} headingLevel={4} />}

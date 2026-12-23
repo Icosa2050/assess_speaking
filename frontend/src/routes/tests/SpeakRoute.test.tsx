@@ -1650,6 +1650,26 @@ describe("Speak route", () => {
     window.localStorage.removeItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`);
   });
 
+  it("asks again when a free route has a paid fallback and old v3 consent", async () => {
+    const fingerprint = "7".repeat(64);
+    const route = { version: 1, available: true, fingerprint,
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/model:free", connection_id: "free",
+        host: "openrouter.ai", local: false, mode: "free" },
+      fallback: { provider: "openrouter", model: "vendor/model", connection_id: "paid",
+        host: "openrouter.ai", local: false, mode: "paid" } } as const;
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v3:${fingerprint}`, "yes");
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toHaveTextContent(/paid fallback can charge your account/i);
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    window.localStorage.removeItem(`vostavo.tutor.cloud-consent.v3:${fingerprint}`);
+  });
+
   it.each(["upload limits", "upload receipt"])("reports cancellation during %s as upload cancellation", async (phase) => {
     const adapter = draftAdapterFixture([savedDraftFixture()]);
     if (phase === "upload limits") vi.mocked(apiClient.getUploadLimits).mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));

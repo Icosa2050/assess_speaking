@@ -205,7 +205,7 @@ it("shows neutral loading text before a saved compact report arrives", async () 
   const detail = deferred<Awaited<ReturnType<typeof apiClient.getHistoryDetail>>>();
   vi.mocked(apiClient.getHistoryDetail).mockReturnValue(detail.promise);
   const payload = { payload: { report: {
-    session_id: "compact-part", metrics: { duration_sec: 180, wpm: 110 }, scores: { final: 4 },
+    session_id: "compact-part", metrics: { duration_sec: 180, wpm: 110 }, scores: { final: 4, llm: 4 },
     checks: assessableChecks, eligibility: { state: "assessable" },
     rubric: {}, warnings: [], coaching: {
       summary: "Your story has a clear sequence.",
@@ -251,7 +251,8 @@ it.each(["en", "it"] as const)("shows the saved practice transcript without Tuto
   vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({ payload: {
     transcript_full: "Ho parlato del mio viaggio a Roma.", report: {
       session_id: "practice-part", metrics: { duration_sec: 90, wpm: 75 },
-      eligibility: { state: "assessable" }, scores: { final: null }, coaching: {},
+      eligibility: { state: "assessable" }, scores: { final: null },
+      warnings: ["llm_skipped_manual_handoff"], coaching: { coach_summary: "Rule-based practice tip." },
     },
   } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
   renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
@@ -260,6 +261,26 @@ it.each(["en", "it"] as const)("shows the saved practice transcript without Tuto
   expect(await screen.findByTestId("rehearsal-transcript-0")).toHaveTextContent("Ho parlato del mio viaggio a Roma.");
   expect(screen.getByTestId("rehearsal-result-0")).not.toHaveTextContent(locale === "it" ? "Punteggio di pratica" : "Practice score");
   expect(screen.queryByTestId("rehearsal-coaching-summary-0")).not.toBeInTheDocument();
+  expect(screen.getByTestId("rehearsal-result-0")).not.toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+});
+
+it.each(["en", "it"] as const)("does not label rule-based rehearsal coaching as AI feedback (%s)", async locale => {
+  const session = createRehearsal("it", "B1", "Alex", {
+    provider: "ollama_local", model: "test", baseUrl: "http://localhost:11434", whisper: "small", feedbackLanguage: locale,
+  });
+  session.phase = "review";
+  session.parts[0] = { ...session.parts[0], recorded: true, reportId: "fallback-part" };
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({ payload: { report: {
+    session_id: "fallback-part", metrics: { duration_sec: 90 }, checks: assessableChecks,
+    eligibility: { state: "assessable" }, scores: { final: null, llm: null }, rubric: null,
+    warnings: ["llm_invalid_schema"], coaching: { coach_summary: "Rule-based practice tip." },
+  } } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /IT.*Alex/ }));
+  expect(await screen.findByTestId("rehearsal-coaching-summary-0")).toHaveTextContent("Rule-based practice tip.");
   expect(screen.getByTestId("rehearsal-result-0")).not.toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
 });
 

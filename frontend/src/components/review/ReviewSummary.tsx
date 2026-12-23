@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { ReviewState } from "@/lib/state/sessionDraft";
+import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
 import { CompactFixList } from "./CompactFixList";
 import { TranscriptFeedback } from "./TranscriptFeedback";
 
@@ -307,10 +308,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const dimensionKeys = ["fluency", "pronunciation_intelligibility", "grammar", "lexicon", "coherence", "task_fulfillment"];
   const hasAssessableScore = !notAssessable && scoreOverall !== null;
   const warnings = asTextList(report.warnings);
-  const fallbackOnly = warnings.some(warning => ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema",
-    "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning));
-  const hasAiFeedback = Boolean(tutorReport || Object.keys(rubric).length || generatedCompact ||
-    (!fallbackOnly && (coaching.summary || coaching.coach_summary || review.summary || asNumberOrNull(scores.llm) !== null)));
+  const hasAiFeedback = hasModelGeneratedFeedback(report, "report", review.summary);
 
   return {
     hasAiFeedback,

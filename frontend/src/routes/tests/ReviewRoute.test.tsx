@@ -177,6 +177,7 @@ describe("Review route", () => {
     } });
     expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
     expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
   });
 
   it("uses cautious privacy copy for an unknown ASR provider", async () => {
