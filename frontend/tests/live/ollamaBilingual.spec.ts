@@ -60,6 +60,7 @@ const test = base.extend<{ speechFile: string; speechSample: string; speechPage:
       ...(speechSample ? [`--use-file-for-fake-audio-capture=${speechSample}%noloop`] : []),
     ] });
     const context = await browser.newContext({ baseURL, locale, permissions: ["microphone"], acceptDownloads: true });
+    await context.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
     try { await use(await context.newPage()); }
     finally {
       // The config starts tracing; retain this custom context before closing it.

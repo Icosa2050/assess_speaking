@@ -27,6 +27,7 @@ test("tests an oMLX chat model through the OpenAI-compatible setup flow", async 
   const models = await modelsResponse.json();
   expect(models.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: model })]));
 
+  await page.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
   await page.goto("/runtime-setup");
   await expect(page.getByTestId("runtime_connection.provider")).toBeVisible();
   const advancedToggle = page.getByTestId("runtime_setup.advanced_providers_toggle");

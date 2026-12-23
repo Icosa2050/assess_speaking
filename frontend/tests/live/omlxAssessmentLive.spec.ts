@@ -75,6 +75,7 @@ test("transcribes Italian audio, gets oMLX feedback, and reloads the saved histo
       expect.objectContaining({ connection_id: connectionId, model, base_url: baseUrl }),
     ]));
 
+    await page.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
     await page.goto("/session-setup");
     await page.getByTestId("setup.speaker_id").fill("omlx-real-audio-test");
     await page.getByTestId("setup.customize_details").click();

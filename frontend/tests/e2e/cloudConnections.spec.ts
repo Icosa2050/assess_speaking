@@ -236,21 +236,24 @@ test("Edit returns from Settings through Setup on save and cancel", async ({page
 
 test("first run still creates a provider in Setup", async ({page}) => {
   let saved = false;
+  let savedModel = "";
   const settings = () => ({ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: saved ? "first" : "",
-    connections: saved ? [savedConnection("first", "First provider", true)] : []});
+    connections: saved ? [{...savedConnection("first", "First provider", true), provider_key: "openrouter",
+      provider_choice: "openrouter", provider_label: "OpenRouter", base_url: "https://openrouter.ai/api/v1",
+      model: savedModel, is_local: false, requires_api_key: true, has_api_key: true, secret_state: "present"}] : []});
   await page.route("**/v1/runtime/settings", async r => {
     if (r.request().method() === "PUT") {
-      expect(r.request().postDataJSON().connection).toMatchObject({provider_choice: "ollama_local"});
+      expect(r.request().postDataJSON().connection).toMatchObject({provider_choice: "openrouter", api_key: "fixture-api-key"});
+      savedModel = r.request().postDataJSON().connection.model;
       saved = true;
     }
     await r.fulfill({json: settings()});
   });
   await page.goto("/runtime-setup");
   await page.getByText("Other ways", { exact: true }).click();
-  await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
-  await page.getByTestId("runtime_connection.provider").selectOption("ollama_local");
+  await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
   await page.getByTestId("runtime_connection.connection_label").fill("First provider");
-  await page.getByTestId("runtime_connection.model").fill("fixture-model");
+  await page.getByTestId("runtime_connection.api_key").fill("fixture-api-key");
   await page.getByTestId("runtime_connection.save_connection").click();
   await expect.poll(() => saved).toBe(true);
   await expect(page).toHaveURL(/\/runtime-setup$/);
