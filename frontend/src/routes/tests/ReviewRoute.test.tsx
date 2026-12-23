@@ -177,7 +177,21 @@ describe("Review route", () => {
     } });
     expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
     expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
+    expect(screen.queryByText(createTranslator("en")("age_gate.ai_label"))).not.toBeInTheDocument();
+  });
+
+  it("does not label rule-based next-step coaching when an AI rubric was accepted", async () => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      warnings: ["coaching_unavailable"],
+    } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "rubric-with-fallback-coaching", transcript: "I went to Rome.", scoreOverall: 3.5,
+        band: "4", summary: "", payload },
+    } });
+    const card = await screen.findByTestId("review-next-step-card");
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(createTranslator("en")("age_gate.ai_label"));
+    expect(within(card).queryByText(createTranslator("en")("age_gate.ai_label"))).not.toBeInTheDocument();
   });
 
   it("uses cautious privacy copy for an unknown ASR provider", async () => {

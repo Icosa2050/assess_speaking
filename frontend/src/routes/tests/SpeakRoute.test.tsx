@@ -1619,9 +1619,10 @@ describe("Speak route", () => {
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model: "vendor/model:free", connection_id: "cloud",
         host: "openrouter.ai", local: false, mode: "paid" }, fallback: null } as const;
-    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`, "yes");
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`, "yes");
+    expect(window.localStorage.getItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`)).toBe("yes");
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
@@ -1638,9 +1639,10 @@ describe("Speak route", () => {
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model: "vendor/model", connection_id: "cloud",
         host: "openrouter.ai", local: false, mode: "paid" }, fallback: null } as const;
-    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`, "yes");
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`, "yes");
+    expect(window.localStorage.getItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`)).toBe("yes");
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
@@ -1658,9 +1660,10 @@ describe("Speak route", () => {
         host: "openrouter.ai", local: false, mode: "free" },
       fallback: { provider: "openrouter", model: "vendor/model", connection_id: "paid",
         host: "openrouter.ai", local: false, mode: "paid" } } as const;
-    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v3:${fingerprint}`, "yes");
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v3:${fingerprint}`, "yes");
+    expect(window.localStorage.getItem(`vostavo.tutor.cloud-consent.v3:${fingerprint}`)).toBe("yes");
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());

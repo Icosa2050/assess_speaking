@@ -16,6 +16,7 @@ type ProgressItem = {
 
 export type ReviewDisplaySummary = {
   hasAiFeedback: boolean;
+  hasAiCoaching: boolean;
   tutorReport: { summary: string; errors: { quote: string; correction: string; rule: string; category: string; certainty: string; asrArtifact: boolean; listenToCheck: boolean }[];
     priorities: { pattern: string; explanation: string; practice: string[] }[]; retryTask: string; levelComment: string; offline: boolean } | null;
   tutorAnnotations: { original: string; suggestion: string; explanation: string; listenToCheck?: boolean }[];
@@ -309,9 +310,11 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const hasAssessableScore = !notAssessable && scoreOverall !== null;
   const warnings = asTextList(report.warnings);
   const hasAiFeedback = hasModelGeneratedFeedback(report, "report", review.summary);
+  const hasAiCoaching = hasModelGeneratedFeedback(report, "coaching", review.summary);
 
   return {
     hasAiFeedback,
+    hasAiCoaching,
     tutorReport,
     tutorAnnotations: tutorReport ? tutorErrors.map(item => ({ original: item.quote, suggestion: item.correction,
       explanation: tutorOffline ? "" : item.rule, listenToCheck: item.listenToCheck })) : [],

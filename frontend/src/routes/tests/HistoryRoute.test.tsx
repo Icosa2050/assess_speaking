@@ -272,6 +272,19 @@ describe("History route", () => {
     },
   );
 
+  it.each(["en", "it"] as const)("labels an accepted AI score without coaching text in History (%s)", async locale => {
+    const payload = detailPayload("s4");
+    mockedGetHistory.mockResolvedValue({ items: [historyRows[3]] });
+    mockedGetHistoryDetail.mockResolvedValue({ payload: { ...payload, report: { ...payload.report,
+      coaching: {}, rubric: null,
+    } } });
+    vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue({ ui_locale: locale, whisper_model: "large-v3-turbo",
+      active_connection_id: "conn-primary", connections: [] });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/history"], locale, appState: validDraftState });
+    expect(await screen.findByTestId("history-detail-digest-score")).toHaveTextContent("4");
+    expect(screen.getByTestId("history-ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+  });
+
   it("shows the localized empty state when there are no saved rows", async () => {
     mockedGetHistory.mockResolvedValueOnce({ items: [] });
 
