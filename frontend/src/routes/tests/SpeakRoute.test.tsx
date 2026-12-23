@@ -1840,59 +1840,7 @@ describe("Speak route", () => {
     expect(mockedUploadAudio).not.toHaveBeenCalled();
   });
 
-  it("replays a teen's frozen local practice request with its original ID", async () => {
-    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
-      paid_fallback_enabled: false,
-    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
-    const saved = savedDraftFixture();
-    saved.status = "assessment_uncertain";
-    saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "local-request",
-      assessmentId: "", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "upload",
-      frozenRequestBody: JSON.stringify({ request_id: "local-request", sharing_fingerprint: "a".repeat(64),
-        audio_id: "audio-1", provider: "chatgpt_handoff", llm_model: "", speaker_id: "bern",
-        notes: "Saved local notes", cloud_feedback_consent: false }),
-    };
-    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
-      appState: { ...validDraftState, preferences: { ...validDraftState.preferences, feedbackMode: "chatgpt_handoff" } },
-      draftAdapter: draftAdapterFixture([saved]) });
-    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
-    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
-    fireEvent.click(screen.getByTestId("speak.submit"));
-    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
-      request_id: "local-request", provider: "chatgpt_handoff", notes: "Saved local notes",
-    })));
-  });
 
-  it("releases a teen's absent request before using a changed local route", async () => {
-    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
-      paid_fallback_enabled: false,
-    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
-    const saved = savedDraftFixture();
-    saved.status = "assessment_uncertain";
-    saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "old-local-request",
-      assessmentId: "", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "upload",
-      frozenRequestBody: JSON.stringify({ request_id: "old-local-request", sharing_fingerprint: "a".repeat(64),
-        audio_id: "audio-1", provider: "ollama", llm_model: "old-local-model", speaker_id: "bern",
-        cloud_feedback_consent: false }),
-    };
-    const adapter = draftAdapterFixture([saved]);
-    vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "b".repeat(64),
-      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
-      analysis: { provider: "ollama", model: "new-local-model", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null });
-    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState,
-      draftAdapter: adapter });
-    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
-    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
-    fireEvent.click(screen.getByTestId("speak.submit"));
-    await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledWith(expect.anything(), "uploaded",
-      expect.objectContaining({ assessmentRequestId: "", audioId: "audio-1" })));
-    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
-    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ audio_id: "audio-1", sharing_fingerprint: "b".repeat(64) });
-    expect(mockedCreateAssessment.mock.calls[0][0].request_id).not.toBe("old-local-request");
-    expect(mockedUploadAudio).not.toHaveBeenCalled();
-  });
 
   it("adds fresh consent when replaying a legacy frozen cloud request", async () => {
     const saved = savedDraftFixture();
@@ -2194,42 +2142,6 @@ describe("Speak route", () => {
     expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
   });
 
-  it("keeps a teen's active take when cloud settings recover and reveal a local Tutor", async () => {
-    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
-    mockedGetRuntimeSettings.mockResolvedValue({
-      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "local", asr_provider: "local",
-      connections: [{
-        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama",
-        label: "Local Tutor", model: "llama3.2:3b", base_url: "http://localhost:11434/v1",
-        is_default: true, is_local: true, requires_api_key: false, has_api_key: false,
-        secret_state: "absent", last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
-        openrouter_app_title: "", provider_metadata: {},
-      }],
-    });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
-    let finishLocalReadiness!: (value: typeof readyReadiness) => void;
-    mockedGetReadiness.mockImplementation((_options, mode) => mode === "openrouter"
-      ? new Promise(resolve => { finishLocalReadiness = resolve; })
-      : Promise.resolve(readyReadiness));
-    const { queryClient, store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
-      appState: validDraftState });
-    await waitFor(() => expect(queryClient.getQueryState(["runtime", "cloud"])?.status).toBe("error"), { timeout: 4_000 });
-    fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
-    const panel = screen.getByTestId("speak.recording_panel");
-    await screen.findByRole("button", { name: "Stop recording" });
-    await act(async () => {
-      queryClient.setQueryData(["runtime", "cloud"], { settings: { paid_fallback_enabled: false } });
-      await new Promise(resolve => setTimeout(resolve, 0));
-    });
-    expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
-    expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
-    expect(mockedGetReadiness.mock.lastCall).toEqual([undefined, "chatgpt_handoff"]);
-    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-    await waitFor(() => expect(mockedGetReadiness.mock.lastCall).toEqual([undefined, "openrouter"]));
-    await act(async () => finishLocalReadiness(readyReadiness));
-    expect(await screen.findByTestId("speak.recording_panel")).toBeVisible();
-    expect(store.getState().recording.audioPath).toMatch(/^blob:/);
-  });
 
   it("keeps the active recorder mounted when cached readiness refreshes fail", async () => {
     const { queryClient } = renderWithProviders(<AppFrame />, {
@@ -2712,58 +2624,7 @@ describe("Speak route", () => {
     expect(screen.getByDisplayValue("Mention two concrete examples.")).toBeInTheDocument();
   });
 
-  it("keeps a direct teen Speak visit on local practice with a saved cloud account", async () => {
-    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
-      paid_fallback_enabled: false,
-    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
-    mockedGetReadiness.mockImplementation(async (_options, mode) => mode === "chatgpt_handoff"
-      ? readyReadiness : readinessWith("ai_tutor", "credential_missing"));
-    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter",
-      model: "meta/muse-ember-1.1:free", base_url: "https://openrouter.ai/api/v1",
-      requires_api_key: true, has_api_key: true });
-    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
-      active_connection_id: "cloud", asr_provider: "groq", connections: [{
-        connection_id: "cloud", provider_key: "openrouter", provider_choice: "openrouter",
-        provider_label: "OpenRouter", label: "Saved cloud Tutor", model: "meta/muse-ember-1.1:free",
-        base_url: "https://openrouter.ai/api/v1", is_default: true, is_local: false,
-        requires_api_key: true, has_api_key: true, secret_state: "present", last_test_status: "",
-        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
-      }] });
-    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
-    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "chatgpt_handoff"));
-    await waitFor(() => expect(vi.mocked(apiClient.getSharingRoute)).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "chatgpt_handoff", llm_model: "" })));
-    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
-    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
-    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
-    fireEvent.click(screen.getByTestId("speak.submit"));
-    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
-      provider: "chatgpt_handoff", llm_model: "", cloud_feedback_consent: false,
-    })));
-  });
 
-  it("keeps a teen with a local Tutor and saved paid fallback on practice only", async () => {
-    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
-    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "ollama", model: "llama3.2:3b",
-      base_url: "http://localhost:11434/v1", requires_api_key: false, has_api_key: false });
-    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
-      active_connection_id: "local", asr_provider: "local", connections: [{
-        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
-        provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b",
-        base_url: "http://localhost:11434/v1", is_default: true, is_local: true,
-        requires_api_key: false, has_api_key: false, secret_state: "absent", last_test_status: "",
-        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
-      }] });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
-      paid_fallback_enabled: true, fallback_connection_id: "paid",
-    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
-    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
-    await waitFor(() => expect(queryClient.getQueryState(["runtime", "cloud"])?.status).toBe("success"));
-    await waitFor(() => expect(vi.mocked(apiClient.getSharingRoute).mock.lastCall?.[0]).toEqual(
-      expect.objectContaining({ provider: "chatgpt_handoff", llm_model: "" })));
-    expect(mockedGetReadiness.mock.lastCall).toEqual([undefined, "chatgpt_handoff"]);
-  });
 
   it("asks for an age before submitting a direct cloud Speak visit", async () => {
     window.localStorage.removeItem("vostavo.setup.age-band.v1");
@@ -2780,7 +2641,7 @@ describe("Speak route", () => {
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
-    expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
+    expect(await screen.findByTestId("primary_setup.path")).toBeVisible();
     expect(mockedUploadAudio).not.toHaveBeenCalled();
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
   });
@@ -2811,9 +2672,7 @@ describe("Speak route", () => {
       await new Promise(resolve => setTimeout(resolve, 0));
     });
 
-    if (nextAge === "under_16") expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
-    else await waitFor(() => expect(vi.mocked(apiClient.getSharingRoute).mock.lastCall?.[0]).toEqual(
-      expect.objectContaining({ provider: "chatgpt_handoff" })));
+    expect(await screen.findByTestId("primary_setup.path")).toBeVisible();
     expect(mockedUploadAudio).not.toHaveBeenCalled();
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
   });

@@ -446,6 +446,7 @@ describe("History route", () => {
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Attempt summary");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("4.2");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Coach summary for s4");
+    expect(screen.getByTestId("history-ai-feedback-label")).toHaveTextContent("AI-generated feedback. It can be wrong.");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Strong opening");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Add one more concrete detail");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Sharpen the structure.");

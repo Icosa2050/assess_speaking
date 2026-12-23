@@ -1,27 +1,51 @@
-export type AgeBand = "under_16" | "16_17" | "18_plus";
+export type AgeBand = "under_18" | "18_plus";
 
 const KEY = "vostavo.setup.age-band.v1";
+export const AGE_WORDING_VERSION = 2;
 let sessionAgeBand: AgeBand | null = null;
 
+type AgeConfirmation = { band: AgeBand; confirmedAt: number; wordingVersion: number };
+
+const isBand = (value: unknown): value is AgeBand => value === "under_18" || value === "18_plus";
+
 export const readAgeBand = (): AgeBand | null => {
-  if (sessionAgeBand) return sessionAgeBand;
+  let raw: string | null;
   try {
-    const value = window.localStorage.getItem(KEY);
-    return value === "under_16" || value === "16_17" || value === "18_plus" ? value : sessionAgeBand;
+    raw = window.localStorage.getItem(KEY);
   } catch {
     return sessionAgeBand;
   }
+  if (!raw) return sessionAgeBand;
+  if (raw === "18_plus" || raw === "under_18" || raw === "under_16" || raw === "16_17") {
+    const band = raw === "18_plus" ? "18_plus" : "under_18";
+    saveAgeBand(band);
+    return band;
+  }
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { return null; }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const record = value as Partial<AgeConfirmation>;
+    if (isBand(record.band) && typeof record.confirmedAt === "number" && Number.isFinite(record.confirmedAt) &&
+      record.confirmedAt > 0 && record.wordingVersion === AGE_WORDING_VERSION) return record.band;
+  }
+  return null;
 };
 
-export const saveAgeBand = (value: AgeBand): void => {
+export const saveAgeBand = (band: AgeBand): void => {
+  const record: AgeConfirmation = { band, confirmedAt: Date.now(), wordingVersion: AGE_WORDING_VERSION };
   try {
-    window.localStorage.setItem(KEY, value);
+    window.localStorage.setItem(KEY, JSON.stringify(record));
     sessionAgeBand = null;
   } catch {
-    sessionAgeBand = value;
+    sessionAgeBand = band;
   }
+  window.dispatchEvent(new Event("vostavo:age-change"));
 };
 
-/** This is a UI gate, not identity verification. Future on-device routes can
- * use the same age band without granting a cloud-account route. */
+export const clearAgeBand = (): void => {
+  sessionAgeBand = null;
+  try { window.localStorage.removeItem(KEY); } catch { /* The question remains available. */ }
+  window.dispatchEvent(new Event("vostavo:age-change"));
+};
+
 export const mayUseAccountRoutes = (value: AgeBand | null): boolean => value === "18_plus";

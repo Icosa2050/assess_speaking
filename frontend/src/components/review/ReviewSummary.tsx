@@ -601,6 +601,8 @@ export const ReviewSummary = ({
     data-testid="review-summary"
     data-semantic-id="review-summary"
   >
+    {(summary.tutorReport || summary.compactReport?.summary || summary.coachSummary || summary.legacyFullText) &&
+      <p data-testid="ai-feedback-label" style={{ margin: 0, fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
     <section style={cardStyle}>
       <p
         style={{

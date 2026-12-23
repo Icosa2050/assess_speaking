@@ -1,4 +1,16 @@
 {
+  "age_gate": {
+    "title": "Vostavo",
+    "statement": "Vostavo ist für Erwachsene. Du musst mindestens 18 Jahre alt sein, um diese App zu nutzen.",
+    "question": "Wie alt bist du?",
+    "under_18": "Unter 18",
+    "18_plus": "18 oder älter",
+    "continue": "Weiter",
+    "blocked": "Vostavo ist für Erwachsene. Du musst mindestens 18 Jahre alt sein, um diese App zu nutzen.",
+    "required": "Bestätige, dass du mindestens 18 Jahre alt bist.",
+    "correct_answer": "Ich habe die falsche Antwort gewählt",
+    "ai_label": "KI-generiertes Feedback. Es kann falsch sein."
+  },
   "nav": {
     "main_navigation": "Hauptnavigation",
     "skip_to_content": "Zum Inhalt springen",
@@ -48,16 +60,6 @@
     "other_ways": "Andere Wege",
     "language_note": "App-Sprache: Deutsch. Die Übungssprache wählst du im nächsten Schritt.",
     "choose_practice": "Übung wählen",
-    "age_16": "Vostavo ist für Personen ab 16 Jahren.",
-    "teen_body": "Du kannst ab 16 Jahren lokal üben. Cloud-Feedback mit einem Konto ist ab 18 verfügbar.",
-    "under_16_body": "Vostavo ist für Personen ab 16 Jahren.",
-    "teen_no_tutor": "Cloud-Feedback benötigt ein Konto ab 18 Jahren. Du kannst trotzdem üben.",
-    "age_question": "Wie alt bist du?",
-    "age_choose": "Alter wählen",
-    "age_under_16": "Unter 16",
-    "age_16_17": "16 oder 17",
-    "age_18_plus": "18 oder älter",
-    "age_required": "Wähle zuerst dein Alter.",
     "continue": "Weiter",
     "chatgpt_paid_note": "ChatGPT-Anmeldung benötigt Go, Plus, Pro oder Business und ist ab 18 verfügbar.",
     "free_unavailable": "Gerade ist kein kostenloses Tutor-Modell verfügbar. Versuche es später erneut oder öffne Andere Wege.",
@@ -78,8 +80,7 @@
     "consent_fallback": "Falls der Tutor ausfällt, kann derselbe Text an {provider} ({host}) und {recipient} gehen. Dieser Weg ist in der Zustimmung enthalten.",
     "consent_fallback_charge": "Ein kostenpflichtiger Ersatzweg kann dein Konto belasten, wenn der Tutor-Hauptweg ausfällt.",
     "consent_openrouter_free": "Bei einer kostenlosen OpenRouter-Route kann der Modellanbieter dein Transkript und die Tutor-Antwort speichern, zum Trainieren von Modellen verwenden und in öffentlichen Datensätzen veröffentlichen.",
-    "consent_openrouter_paid": "Bei einer kostenpflichtigen OpenRouter-Route verlangt Vostavo eine Weiterleitung ohne Datenspeicherung und untersagt dem Anbieter die Datensammlung und das Training mit deinem Transkript. Wenn deine OpenRouter-Einstellungen Sicherheitsaufbewahrung erlauben, kann der Anbieter den Text dennoch zur Missbrauchsprävention speichern.",
-    "consent_under_18": "Cloud-Feedback mit einem Konto ist in dieser Version erst ab 18 Jahren verfügbar.",
+    "consent_openrouter_paid": "Bei kostenpflichtigen Routen kann ein Anbieter dein Transkript für Sicherheit oder den Betrieb aufbewahren. Prüfe deine Konto- und Anbietereinstellungen.",
     "consent_confirm": "Zustimmen und Tutor-Feedback erhalten",
     "consent_cancel": "Jetzt nicht",
     "mode_cloud": "Cloud-Tutor",
@@ -325,7 +326,7 @@
     "fallback": "Aktivierte Alternative: Text kann an {provider} unter {host} gesendet werden ({model}, {mode}).",
     "openrouter": "OpenRouter leitet Text an den Anbieter des ausgewählten Modells weiter.",
     "openrouter_free": "Bei kostenlosen Routen kann der Modellanbieter das Transkript und die Tutor-Antwort speichern, zum Trainieren von Modellen verwenden und in öffentlichen Datensätzen veröffentlichen.",
-    "openrouter_paid": "Bei kostenpflichtigen Routen verlangt Vostavo eine Weiterleitung ohne Datenspeicherung und untersagt Datensammlung und Training mit dem Transkript. OpenRouter-Einstellungen können weiterhin Sicherheitsaufbewahrung erlauben."
+    "openrouter_paid": "Bei kostenpflichtigen Routen kann ein Anbieter das Transkript für Sicherheit oder den Betrieb aufbewahren. Prüfe deine Konto- und Anbietereinstellungen."
   },
   "runtime_setup": {
     "microphone_test_title": "Mikrofontest",
@@ -1554,7 +1555,6 @@
     "request_asr": "Dies ist eine automatische Transkription, kein Audio. Sie kann Wörter falsch erkennen oder verbessern. Kennzeichne unsichere Korrekturen und bitte mich, nochmals zuzuhören. Beurteile Aussprache, Tempo oder Intonation nicht anhand des Textes.",
     "request_output": "Halte das Feedback kurz und praktisch. Behaupte nicht, dass wenige Korrekturen ein GER-Niveau belegen.",
     "request_transcript": "Transkript:",
-    "guardian_note": "Mit 16 oder 17 Jahren ist für ChatGPT die Erlaubnis eines Elternteils oder Erziehungsberechtigten nötig.",
     "tutor_available": "Dieser Versuch wurde für das Kopieren und Einfügen in ChatGPT vorbereitet. Vostavo hat den verbundenen Tutor ({provider}) nicht verwendet.",
     "use_tutor_instead": "Stattdessen meinen Tutor verwenden",
     "tutor_next": "Beim nächsten Versuch wird der verbundene Tutor ({provider}) verwendet.",

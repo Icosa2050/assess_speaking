@@ -48,7 +48,6 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
       <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor.consent_fallback_charge")}</p>}
     {openrouterModes.has("free") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_free")}</p>}
     {openrouterModes.has("paid") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_paid")}</p>}
-    <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor.consent_under_18")}</p>
   </>;
 }
 export function SharingSummary({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {

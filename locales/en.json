@@ -1,4 +1,16 @@
 {
+  "age_gate": {
+    "title": "Vostavo",
+    "statement": "Vostavo is for adults. You must be 18 or older to use this app.",
+    "question": "How old are you?",
+    "under_18": "Under 18",
+    "18_plus": "18 or older",
+    "continue": "Continue",
+    "blocked": "Vostavo is for adults. You must be 18 or older to use this app.",
+    "required": "Confirm that you are 18 or older to continue.",
+    "correct_answer": "I chose the wrong answer",
+    "ai_label": "AI-generated feedback. It can be wrong."
+  },
   "nav": {
     "main_navigation": "Main navigation",
     "skip_to_content": "Skip to content",
@@ -23,20 +35,11 @@
     "title": "Get ready for your first practice",
     "body": "Continue to connect free feedback, then choose English or Italian and speak or upload a recording.",
     "sharing": "Your recording stays on this Mac. After you agree, your spoken words and practice task go to OpenRouter and {recipient}. This setup route uses a free model only and stops if a free route is unavailable.",
-    "teen_body": "You can practise and keep your recording on this Mac. Account-based cloud feedback is available only to adults in this release.",
     "practice_body": "Practise with a recording and local speech recognition. You can read the transcript and try again. Tutor feedback is available only after an adult connects a cloud option.",
     "local_tutor_migrated": "Local Tutor feedback is not available in this version. Your practice and recordings remain available.",
     "cloud_tutor_option": "See cloud Tutor options",
     "dismiss_notice": "Dismiss",
-    "under_16_body": "Vostavo is for people aged 16 or older. You cannot continue setup yet.",
-    "teen_no_tutor": "Cloud feedback needs age 18 or older. You can still practise and review your recording here; feedback from a Tutor is not available on this Mac yet.",
     "practice_only_tutor": "Tutor feedback is unavailable for this practice. Continue with the transcript or open Setup to connect a cloud Tutor if you are 18 or older.",
-    "age_question": "How old are you?",
-    "age_choose": "Choose your age group",
-    "age_under_16": "Under 16",
-    "age_16_17": "16 or 17",
-    "age_18_plus": "18 or older",
-    "age_required": "Choose your age group to continue.",
     "continue": "Continue",
     "chatgpt_paid_note": "ChatGPT is another option for adults with a Go, Plus, Pro or Business plan. A Free ChatGPT account cannot power feedback here.",
     "free_unavailable": "Free feedback is unavailable right now. Try again later or open Other ways.",
@@ -63,8 +66,7 @@
     "retry_configuration_failed": "Could not finish setting up this connection. Try again.",
     "other_ways": "Other ways",
     "language_note": "App language: English. Practice language is chosen next.",
-    "choose_practice": "Choose your practice",
-    "age_16": "Vostavo is for ages 16 and up."
+    "choose_practice": "Choose your practice"
   },
   "tutor": {
     "setup_intro": "Adults can connect a cloud Tutor for feedback after reviewing where the transcript goes. You can also practise with a transcript without feedback.",
@@ -78,8 +80,7 @@
     "consent_fallback": "If the main Tutor route fails, the same text may go to {provider} ({host}) and {recipient}. This route is included in this consent.",
     "consent_fallback_charge": "A paid fallback can charge your account if the main Tutor route fails.",
     "consent_openrouter_free": "On a free OpenRouter route, the model provider may store, train on, and publish your transcript and Tutor response in public datasets.",
-    "consent_openrouter_paid": "On a paid OpenRouter route, Vostavo requires zero-data-retention routing and denies provider data collection, including training on your transcript. If your OpenRouter settings allow Safety Retention, a provider may still keep text for abuse prevention.",
-    "consent_under_18": "Account-based cloud feedback is for adults aged 18 or older in this release.",
+    "consent_openrouter_paid": "On paid routes, a provider may keep your transcript for safety or service operation. Check your account and provider settings.",
     "consent_confirm": "Agree and get Tutor feedback",
     "consent_cancel": "Not now",
     "mode_cloud": "Cloud Tutor",
@@ -161,7 +162,7 @@
     "local_path_body": "Follow these steps once. Your speech and feedback stay on this Mac when you use the local option.",
     "current_path_eyebrow": "Your current setup",
     "current_path_title": "Check this Mac before practice",
-    "current_path_body": "Check speech recognition and your microphone before recording. You can practise with a transcript without Tutor feedback, or connect a cloud Tutor if you are 18 or older.",
+    "current_path_body": "Check speech recognition and your microphone before recording. You can practise with a transcript without Tutor feedback, or connect a cloud Tutor.",
     "prerequisite_mac": "Have an internet connection and free space for the one-time speech download.",
     "prerequisite_download": "Install Ollama, the free app that runs your AI tutor on this Mac, and download the recommended model. Then download the speech model.",
     "prerequisite_microphone": "Connect a microphone, record a five-second test, and confirm the playback sounds clear.",
@@ -325,7 +326,7 @@
     "fallback": "Enabled fallback: text may be sent to {provider} at {host} ({model}, {mode}).",
     "openrouter": "OpenRouter forwards text to the provider serving the selected model.",
     "openrouter_free": "On free routes, the model provider may store, train on, and publish the transcript and Tutor response in public datasets.",
-    "openrouter_paid": "On paid routes, Vostavo requires zero-data-retention routing and denies provider data collection, including training on the transcript. Safety Retention may still apply if allowed in OpenRouter settings."
+    "openrouter_paid": "On paid routes, a provider may keep the transcript for safety or service operation. Check your account and provider settings."
   },
   "runtime_setup": {
     "microphone_test_title": "Microphone test",
@@ -1554,7 +1555,6 @@
     "request_asr": "This is automatic transcription, not audio. It can mishear or repair words. Mark uncertain corrections and ask me to listen and check. Do not judge pronunciation, pace or intonation from text.",
     "request_output": "Keep feedback concise and practical. Do not claim that a few fixes establish a CEFR level.",
     "request_transcript": "Transcript:",
-    "guardian_note": "Ages 16–17: ChatGPT requires a parent or guardian’s permission.",
     "tutor_available": "This take was prepared for ChatGPT copy and paste. Vostavo did not use your connected Tutor ({provider}).",
     "use_tutor_instead": "Use my Tutor instead",
     "tutor_next": "Your next take will use your connected Tutor ({provider}).",

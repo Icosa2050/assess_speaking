@@ -6,6 +6,7 @@ import { renderWithProviders } from "@/test/renderWithProviders";
 import { createRehearsal } from "@/lib/rehearsal/session";
 import { getRehearsal, listRehearsals, loadPartRecording, saveRehearsal, withJournalLock } from "@/lib/rehearsal/storage";
 import { apiClient } from "@/lib/api/client";
+import { createTranslator } from "@/lib/i18n";
 
 const assessableChecks = { language_pass: true, topic_pass: true, content_validity_pass: true,
   duration_pass: true, min_words_pass: true };
@@ -65,8 +66,8 @@ beforeEach(() => {
 });
 
 it.each([
-  ["under_16", "Vostavo is for people aged 16 or older"],
-  ["16_17", "Cloud feedback needs age 18 or older"],
+  ["under_16", "Vostavo is for adults. You must be 18 or older to use this app."],
+  ["16_17", "Vostavo is for adults. You must be 18 or older to use this app."],
 ] as const)("blocks %s from cloud rehearsal feedback before consent", async (age, message) => {
   window.localStorage.setItem("vostavo.setup.age-band.v1", age);
   const session = createRehearsal("en", "B1", "Alex", {
@@ -226,6 +227,7 @@ it("shows neutral loading text before a saved compact report arrives", async () 
   await act(async () => { detail.resolve(payload); });
   await waitFor(() => expect(screen.queryByTestId("rehearsal-report-loading-0")).not.toBeInTheDocument());
   expect(result).toHaveTextContent("Your story has a clear sequence.");
+  expect(result).toHaveTextContent("Feedback generato dall’IA. Può essere sbagliato.");
   expect(result).toHaveTextContent("Record a 180 seconds retry with one clear ending.");
   expect(screen.getByTestId("rehearsal-coaching-summary-0")).toHaveAttribute("lang", "en");
   expect(screen.getByTestId("rehearsal-next-step-0")).toHaveAttribute("lang", "en");
@@ -258,6 +260,7 @@ it.each(["en", "it"] as const)("shows the saved practice transcript without Tuto
   expect(await screen.findByTestId("rehearsal-transcript-0")).toHaveTextContent("Ho parlato del mio viaggio a Roma.");
   expect(screen.getByTestId("rehearsal-result-0")).not.toHaveTextContent(locale === "it" ? "Punteggio di pratica" : "Practice score");
   expect(screen.queryByTestId("rehearsal-coaching-summary-0")).not.toBeInTheDocument();
+  expect(screen.getByTestId("rehearsal-result-0")).not.toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
 });
 
 it("shows the current cloud route for an old local rehearsal awaiting analysis", async () => {

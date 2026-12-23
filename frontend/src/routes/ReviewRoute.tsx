@@ -294,7 +294,7 @@ export const ReviewRoute = () => {
       error instanceof AssessmentAgeError ? translate(error.messageKey)
         : error instanceof Error && error.message === translate("sharing.changed")
         ? translate("sharing.changed")
-        : error instanceof Error && ["primary_setup.under_16_body", "primary_setup.teen_no_tutor", "primary_setup.age_required"]
+        : error instanceof Error && ["age_gate.blocked", "age_gate.required"]
           .some(key => error.message === translate(key)) ? error.message
         : assessmentRequestError(error, translate, route.analysis.provider),
     )).finally(() => setResuming(false));
@@ -391,9 +391,7 @@ export const ReviewRoute = () => {
             <Button onClick={() => setResumeConsentPending(false)}>{translate("tutor.consent_cancel")}</Button>
           </div>
         </section>}
-        {resumeError && <p role="alert">{resumeError}{resumeError === translate("primary_setup.age_required") ? <>
-          {" "}<Link to="/runtime-setup">{translate("primary_setup.age_choose")}</Link>
-        </> : resumeError === translate("primary_setup.practice_only_tutor") ? <>
+        {resumeError && <p role="alert">{resumeError}{resumeError === translate("primary_setup.practice_only_tutor") ? <>
           {" "}<Link to="/settings">{translate("settings.title")}</Link>
         </> : null}</p>}
       </section>}
@@ -410,6 +408,8 @@ export const ReviewRoute = () => {
         data-testid="review-next-step-card"
         data-semantic-id="review-next-step-card"
       >
+        {(summary.tutorReport || summary.compactReport?.summary || summary.coachSummary) &&
+          <p style={{ margin: 0, fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
         <div className={styles.coachCardGrid}>
           <div className={styles.coachMain}>
             <p
