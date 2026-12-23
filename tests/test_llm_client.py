@@ -50,6 +50,50 @@ class LlmClientTests(unittest.TestCase):
         self.assertEqual(payload["format"], llm_client.generation_json_schema("rubric"))
         self.assertNotIn("provider", payload)
         self.assertEqual(payload["options"], {"temperature": 0.2, "num_ctx": 8192, "num_predict": 2048})
+        self.assertIs(payload["truncate"], False)
+        self.assertIs(payload["shift"], False)
+
+    def test_native_ollama_context_grows_for_long_english_and_italian_prompts(self):
+        tutor = llm_client._generation_payload("ollama", "tutor")
+        for prompt in ("A learner describes a long journey. " * 200,
+                       "La città era bellissima e l'attività interessante. " * 160):
+            payload = llm_client._ollama_native_payload("model", prompt, tutor, True)
+            options = payload["options"]
+            self.assertEqual(payload["messages"][0]["content"], prompt)
+            self.assertGreater(options["num_ctx"], 8192)
+            self.assertLessEqual(len(prompt.encode("utf-8")) + 1024 + options["num_predict"],
+                                 options["num_ctx"])
+            self.assertEqual(options["num_predict"], 6144)
+
+    def test_native_ollama_context_boundary_and_over_cap(self):
+        tutor = llm_client._generation_payload("ollama", "tutor")
+        prompt = "a" * (16384 - 6144 - 1024)
+        payload = llm_client._ollama_native_payload("model", prompt, tutor, True)
+        self.assertEqual(payload["options"]["num_ctx"], 16384)
+        with self.assertRaisesRegex(LLMClientError, "shorter recording"):
+            llm_client._ollama_native_payload("model", prompt + "a", tutor, True)
+
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_native_ollama_oversize_never_sends_for_non_tutor_schema(self, mock_post):
+        coaching = llm_client._generation_payload("ollama", "coaching")
+        with self.assertRaisesRegex(LLMClientError, "shorter recording"):
+            llm_client._chat_completion("ollama", "model", "a" * (16384 - 2048 - 1024 + 1),
+                                        12, None, extra_payload=coaching)
+        mock_post.assert_not_called()
+
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_native_ollama_tutor_repair_prompt_gets_its_own_context(self, mock_post):
+        mock_post.return_value = {"message": {"content": "{}"}, "done": True, "done_reason": "stop"}
+        with self.assertRaises(llm_client.LLMSchemaError):
+            llm_client.generate_tutor("ollama", "model", "a" * 5000,
+                                      transcript="Learner recording", max_validation_retries=1)
+        self.assertEqual(mock_post.call_count, 2)
+        first = mock_post.call_args_list[0].args[1]
+        repair = mock_post.call_args_list[1].args[1]
+        self.assertIn("previous JSON failed", repair["messages"][0]["content"])
+        self.assertGreaterEqual(repair["options"]["num_ctx"], first["options"]["num_ctx"])
+        self.assertLessEqual(len(repair["messages"][0]["content"].encode("utf-8")) + 1024 + 6144,
+                             repair["options"]["num_ctx"])
 
     def test_extract_json_object_ignores_think_block_before_json(self):
         payload = llm_client.extract_json_object('<think>{"wrong": true}</think>\n{"overall": 4}')
@@ -70,6 +114,13 @@ class LlmClientTests(unittest.TestCase):
                        {"message": {"content": "{}"}, "done": False}):
             with self.assertRaisesRegex(LLMClientError, "truncated"):
                 llm_client._extract_ollama_native_text(result)
+
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_native_ollama_rejects_server_reduced_output_room(self, mock_post):
+        mock_post.return_value = {"message": {"content": "{}"}, "done": True,
+                                  "done_reason": "stop", "prompt_eval_count": 6200}
+        with self.assertRaisesRegex(LLMClientError, "shorter recording"):
+            llm_client._chat_completion("ollama", "model", "short prompt", 12, None)
 
     def test_extract_json_object_accepts_dict_input(self):
         payload = {"overall": 4}

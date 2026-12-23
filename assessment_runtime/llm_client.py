@@ -30,6 +30,13 @@ DEFAULT_OPENROUTER_APP_TITLE = "Vostavo"
 OLLAMA_INFERENCE_PROFILE = "ollama_native_schema_no_thinking_v3"
 LMSTUDIO_INFERENCE_PROFILE = "lmstudio_bounded_v1"
 OPENROUTER_INFERENCE_PROFILE = "openrouter_json_schema_v1"
+OLLAMA_MIN_CONTEXT = 8192
+OLLAMA_MAX_CONTEXT = 16384
+OLLAMA_CONTEXT_STEP = 1024
+OLLAMA_TEMPLATE_RESERVE = 1024
+OLLAMA_TOO_LONG_MESSAGE = (
+    "This recording is too long for the local model. Try a shorter recording and assess it again."
+)
 
 
 class LLMClientError(RuntimeError):
@@ -222,15 +229,29 @@ def _local_ollama_url(base_url: str | None) -> str | None:
     return f"{url}/api/chat"
 
 
+def _ollama_context_size(prompt: str, num_predict: int) -> int:
+    # Byte count is a conservative stand-in for text tokens, including accented
+    # languages; reserve another 1K for the model's chat template and framing.
+    required = len(prompt.encode("utf-8")) + OLLAMA_TEMPLATE_RESERVE + num_predict
+    if required > OLLAMA_MAX_CONTEXT:
+        raise LLMClientError(OLLAMA_TOO_LONG_MESSAGE)
+    return max(OLLAMA_MIN_CONTEXT,
+               ((required + OLLAMA_CONTEXT_STEP - 1) // OLLAMA_CONTEXT_STEP) * OLLAMA_CONTEXT_STEP)
+
+
 def _ollama_native_payload(model: str, prompt: str, extra_payload: dict[str, Any] | None,
                            require_json_object: bool) -> dict[str, Any]:
+    num_predict = (6144 if (extra_payload or {}).get("response_format", {}).get("json_schema", {}).get("name")
+                   == "assess_speaking_tutor" else 2048)
     payload: dict[str, Any] = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
         "think": False,
-        "options": {"temperature": 0.2, "num_ctx": 8192,
-                    "num_predict": 6144 if (extra_payload or {}).get("response_format", {}).get("json_schema", {}).get("name") == "assess_speaking_tutor" else 2048},
+        "truncate": False,
+        "shift": False,
+        "options": {"temperature": 0.2, "num_ctx": _ollama_context_size(prompt, num_predict),
+                    "num_predict": num_predict},
     }
     response_format = (extra_payload or {}).get("response_format") or {}
     if response_format.get("type") == "json_schema":
@@ -308,7 +329,12 @@ def _chat_completion(
 
     if normalized_provider == "ollama" and (native_url := _local_ollama_url(base_url)):
         native_payload = _ollama_native_payload(model, prompt, extra_payload, require_json_object)
-        return _extract_ollama_native_text(_post_json(native_url, native_payload, headers, timeout_sec))
+        result = _post_json(native_url, native_payload, headers, timeout_sec)
+        prompt_tokens = result.get("prompt_eval_count")
+        options = native_payload["options"]
+        if isinstance(prompt_tokens, int) and prompt_tokens > options["num_ctx"] - options["num_predict"]:
+            raise LLMClientError(OLLAMA_TOO_LONG_MESSAGE)
+        return _extract_ollama_native_text(result)
 
     url = f"{resolved_url}/chat/completions"
     payload = {
