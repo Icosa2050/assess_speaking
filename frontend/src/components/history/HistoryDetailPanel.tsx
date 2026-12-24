@@ -2,6 +2,7 @@ import { ReviewSummary, selectReviewSummary, type ReviewDisplaySummary } from "@
 import { WarningsPanel } from "@/components/review/WarningsPanel";
 
 import type { JsonRecord } from "@/lib/api/types";
+import { hasVisibleModelFeedback } from "@/lib/feedbackProvenance";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -97,8 +98,7 @@ const HistoryDetailDigest = ({
         {translate("history.details_digest_body")}
       </p>
     </div>
-    {summary.hasAiFeedback && (summary.llmScore !== null || summary.coachSummary || summary.compactReport?.summary || summary.tutorReport || summary.strengths.length ||
-      summary.priorities.length || summary.nextFocus || summary.nextExercise) ?
+    {hasVisibleModelFeedback(summary) ?
       <p style={{ margin: 0, fontWeight: 600 }} data-testid="history-ai-feedback-label">{translate("age_gate.ai_label")}</p> : null}
     <div style={digestGridStyle}>
       {[

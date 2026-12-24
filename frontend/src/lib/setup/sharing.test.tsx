@@ -27,6 +27,7 @@ describe("cloud consent route", () => {
     expect(screen.getByText(/OpenRouter \(openrouter.ai\) and Vendor/i)).toBeVisible();
     expect(screen.getByText(/recording and audio stay on this Mac/i)).toBeVisible();
     expect(screen.getByText(/paid routes, a provider may keep your transcript/i)).toBeVisible();
+    expect(screen.getByText(/asks providers on paid OpenRouter routes not to keep or collect your data/i)).toBeVisible();
     expect(requiresCloudConsent(route)).toBe(true);
     expect(cloudConsentKey(route)).toMatch(/^vostavo\.tutor\.cloud-consent\.v4:/);
     expect(cloudConsentKey({ ...route, fingerprint: "e".repeat(64) })).not.toBe(cloudConsentKey(route));
@@ -41,6 +42,7 @@ describe("cloud consent route", () => {
     render(<><CloudConsentDetails route={route} locale="en" /><SharingSummary route={route} locale="en" /></>);
     expect(screen.getAllByText(/may store, train on, and publish (your |the )transcript and Tutor response in public datasets/i)).toHaveLength(2);
     expect(screen.queryByText(/zero-data-retention/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/asks providers on paid OpenRouter routes/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/This may incur a charge/i)).not.toBeInTheDocument();
     expect(cloudConsentKey(route)).toBe(`vostavo.tutor.cloud-consent.v3:${route.fingerprint}`);
     expect(cloudConsentKey(route)).not.toBe(`vostavo.tutor.cloud-consent.v2:${route.fingerprint}`);
@@ -54,9 +56,21 @@ describe("cloud consent route", () => {
     };
     const { rerender } = render(<CloudConsentDetails route={route} locale="en" />);
     expect(screen.getByText(/paid fallback can charge your account/i)).toBeVisible();
+    expect(screen.getByText(/asks providers on paid OpenRouter routes/i)).toBeVisible();
     expect(cloudConsentKey(route)).toBe(`vostavo.tutor.cloud-consent.v4:${route.fingerprint}`);
     rerender(<CloudConsentDetails route={{ ...route, fallback: null }} locale="en" />);
     expect(screen.queryByText(/paid fallback can charge your account/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/asks providers on paid OpenRouter routes/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the paid request wording in the sharing summary and Italian consent", () => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "c".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" },
+      fallback: null };
+    render(<><SharingSummary route={route} locale="en" /><CloudConsentDetails route={route} locale="it" /></>);
+    expect(screen.getByText(/asks providers on paid OpenRouter routes not to keep or collect your data/i)).toBeVisible();
+    expect(screen.getByText(/chiede ai fornitori dei percorsi OpenRouter a pagamento di non conservare né raccogliere/i)).toBeVisible();
   });
 
   it("renews consent when a fallback uses a free OpenRouter route", () => {

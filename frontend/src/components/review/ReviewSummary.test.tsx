@@ -91,6 +91,27 @@ describe("Review quality safeguards", () => {
     }
   });
 
+  it.each(["en", "it"] as const)("labels visible AI feedback, not withheld or practice-only feedback in %s", locale => {
+    const translate = createTranslator(locale);
+    const withheld = summarize({ eligibility: { version: 1, state: "invalid_content" },
+      scores: { llm: 3.8, final: 3.8 }, rubric: { style_suggestions: [{
+        original: "old", suggestion: "new", explanation: "Model advice",
+      }] }, coaching: { coach_summary: "Model coaching" } });
+    const view = render(<ReviewSummary summary={withheld} translate={translate} />);
+    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
+    expect(screen.queryByText("Model coaching")).not.toBeInTheDocument();
+
+    view.rerender(<ReviewSummary summary={summarize({ scores: { llm: 3.8 },
+      coaching: { coach_summary: "Visible model coaching" } })} translate={translate} />);
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(translate("age_gate.ai_label"));
+    expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Visible model coaching");
+
+    view.rerender(<ReviewSummary summary={summarize({ warnings: ["llm_skipped_manual_handoff"],
+      coaching: { coach_summary: "Practice guidance" } })} translate={translate} />);
+    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
+    view.unmount();
+  });
+
   const legacyBaseline = {
     level: "B1", valid: true, passed: true,
     targets: {

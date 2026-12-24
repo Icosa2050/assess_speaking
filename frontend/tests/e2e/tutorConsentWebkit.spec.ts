@@ -62,6 +62,7 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   await expect(consent).toBeFocused();
   await expect(consent).toContainText("OpenRouter (openrouter.ai), which sends them to Google");
   await expect(consent).toContainText("On paid routes, a provider may keep your transcript for safety or service operation");
+  await expect(consent).toContainText("Vostavo asks providers on paid OpenRouter routes not to keep or collect your data");
   await expect(consent).toContainText("audio stay on this Mac");
   expect(requests.uploads).toBe(0);
   expect(requests.assessments).toBe(0);
@@ -132,6 +133,7 @@ test("WebKit asks before sending a saved Rehearsal take to cloud Tutor", async (
   await page.getByTestId("rehearsal-analyse").click();
   const consent = page.getByTestId("rehearsal-cloud-tutor-consent");
   await expect(consent).toContainText("OpenRouter (openrouter.ai), which sends them to Google");
+  await expect(consent).toContainText("Vostavo asks providers on paid OpenRouter routes not to keep or collect your data");
   await expect(consent).toContainText("audio stay on this Mac");
   expect(requests.uploads).toBe(0);
   expect(requests.assessments).toBe(0);

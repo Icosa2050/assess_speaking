@@ -80,7 +80,7 @@
     "consent_fallback": "Si falla la ruta principal del Tutor, el mismo texto puede enviarse a {provider} ({host}) y {recipient}. Esta ruta está incluida en el consentimiento.",
     "consent_fallback_charge": "Una ruta alternativa de pago puede generar cargos en tu cuenta si falla la ruta principal del Tutor.",
     "consent_openrouter_free": "En una ruta gratuita de OpenRouter, el proveedor del modelo puede guardar la transcripción y la respuesta del Tutor, usarlas para entrenar modelos y publicarlas en conjuntos de datos públicos.",
-    "consent_openrouter_paid": "En las rutas de pago, un proveedor puede conservar tu transcripción por seguridad o para operar el servicio. Revisa la configuración de tu cuenta y del proveedor.",
+    "consent_openrouter_paid": "En las rutas de pago, un proveedor puede conservar tu transcripción por seguridad o para operar el servicio. Revisa la configuración de tu cuenta y del proveedor. Vostavo pide a los proveedores de las rutas de pago de OpenRouter que no guarden ni recopilen tus datos, pero no puede garantizar lo que haga cada proveedor.",
     "consent_confirm": "Acepto y quiero comentarios",
     "consent_cancel": "Ahora no",
     "mode_cloud": "Tutor en la nube",
@@ -326,7 +326,7 @@
     "fallback": "Alternativa activada: el texto puede enviarse a {provider} en {host} ({model}, {mode}).",
     "openrouter": "OpenRouter reenvía el texto al proveedor del modelo seleccionado.",
     "openrouter_free": "En rutas gratuitas, el proveedor del modelo puede guardar la transcripción y la respuesta del Tutor, usarlas para entrenar modelos y publicarlas en conjuntos de datos públicos.",
-    "openrouter_paid": "En las rutas de pago, un proveedor puede conservar la transcripción por seguridad o para operar el servicio. Revisa la configuración de tu cuenta y del proveedor."
+    "openrouter_paid": "En las rutas de pago, un proveedor puede conservar la transcripción por seguridad o para operar el servicio. Revisa la configuración de tu cuenta y del proveedor. Vostavo pide a los proveedores de las rutas de pago de OpenRouter que no guarden ni recopilen tus datos, pero no puede garantizar lo que haga cada proveedor."
   },
   "runtime_setup": {
     "microphone_test_title": "Prueba del micrófono",

@@ -80,7 +80,7 @@
     "consent_fallback": "Si le Tuteur principal échoue, le même texte peut aller à {provider} ({host}) et à {recipient}. Ce chemin est inclus dans cet accord.",
     "consent_fallback_charge": "Un parcours de secours payant peut entraîner des frais sur votre compte si le Tuteur principal échoue.",
     "consent_openrouter_free": "Avec un parcours OpenRouter gratuit, le fournisseur du modèle peut conserver la transcription et la réponse du Tutor, les utiliser pour entraîner des modèles et les publier dans des jeux de données publics.",
-    "consent_openrouter_paid": "Sur les parcours payants, un fournisseur peut conserver votre transcription pour la sécurité ou le fonctionnement du service. Vérifiez les paramètres de votre compte et du fournisseur.",
+    "consent_openrouter_paid": "Sur les parcours payants, un fournisseur peut conserver votre transcription pour la sécurité ou le fonctionnement du service. Vérifiez les paramètres de votre compte et du fournisseur. Vostavo demande aux fournisseurs des parcours OpenRouter payants de ne pas conserver ni collecter vos données, mais ne peut pas garantir ce que fait chaque fournisseur.",
     "consent_confirm": "Accepter et obtenir le retour",
     "consent_cancel": "Pas maintenant",
     "mode_cloud": "Tuteur cloud",
@@ -326,7 +326,7 @@
     "fallback": "Alternative activée : le texte peut être envoyé à {provider} sur {host} ({model}, {mode}).",
     "openrouter": "OpenRouter transmet le texte au fournisseur du modèle sélectionné.",
     "openrouter_free": "Avec les parcours gratuits, le fournisseur du modèle peut conserver la transcription et la réponse du Tutor, les utiliser pour entraîner des modèles et les publier dans des jeux de données publics.",
-    "openrouter_paid": "Sur les parcours payants, un fournisseur peut conserver la transcription pour la sécurité ou le fonctionnement du service. Vérifiez les paramètres de votre compte et du fournisseur."
+    "openrouter_paid": "Sur les parcours payants, un fournisseur peut conserver la transcription pour la sécurité ou le fonctionnement du service. Vérifiez les paramètres de votre compte et du fournisseur. Vostavo demande aux fournisseurs des parcours OpenRouter payants de ne pas conserver ni collecter vos données, mais ne peut pas garantir ce que fait chaque fournisseur."
   },
   "runtime_setup": {
     "microphone_test_title": "Test du microphone",

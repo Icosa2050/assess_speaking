@@ -80,7 +80,7 @@
     "consent_fallback": "If the main Tutor route fails, the same text may go to {provider} ({host}) and {recipient}. This route is included in this consent.",
     "consent_fallback_charge": "A paid fallback can charge your account if the main Tutor route fails.",
     "consent_openrouter_free": "On a free OpenRouter route, the model provider may store, train on, and publish your transcript and Tutor response in public datasets.",
-    "consent_openrouter_paid": "On paid routes, a provider may keep your transcript for safety or service operation. Check your account and provider settings.",
+    "consent_openrouter_paid": "On paid routes, a provider may keep your transcript for safety or service operation. Check your account and provider settings. Vostavo asks providers on paid OpenRouter routes not to keep or collect your data, but we can't guarantee what each provider does.",
     "consent_confirm": "Agree and get Tutor feedback",
     "consent_cancel": "Not now",
     "mode_cloud": "Cloud Tutor",
@@ -326,7 +326,7 @@
     "fallback": "Enabled fallback: text may be sent to {provider} at {host} ({model}, {mode}).",
     "openrouter": "OpenRouter forwards text to the provider serving the selected model.",
     "openrouter_free": "On free routes, the model provider may store, train on, and publish the transcript and Tutor response in public datasets.",
-    "openrouter_paid": "On paid routes, a provider may keep the transcript for safety or service operation. Check your account and provider settings."
+    "openrouter_paid": "On paid routes, a provider may keep the transcript for safety or service operation. Check your account and provider settings. Vostavo asks providers on paid OpenRouter routes not to keep or collect your data, but we can't guarantee what each provider does."
   },
   "runtime_setup": {
     "microphone_test_title": "Microphone test",
