@@ -65,17 +65,23 @@ def _assessment_payload() -> dict:
 
 class AssessmentRunnerTests(unittest.TestCase):
     def test_coaching_resume_context_overflow_keeps_saved_work_and_warning(self):
+        for language, transcript in (("en", "I visited my family."), ("it", "Ho visitato la mia famiglia.")):
+            with self.subTest(language=language):
+                self._assert_context_overflow_then_successful_coaching_resume(language, transcript)
+
+    def _assert_context_overflow_then_successful_coaching_resume(self, language: str, transcript: str):
         report = _report_data()
         report["metrics"]["duration_sec"] = 90.0
         report["checks"]["content_validity_pass"] = True
         report["scores"]["final"] = 3.1
-        report["input"].update(expected_language="en", feedback_language="en", theme="travel",
+        report["input"].update(expected_language=language, feedback_language=language, theme="travel",
                                target_duration_sec=90, speaker_id="bern", task_family="free_monologue")
         report["warnings"] = ["coaching_unavailable"]
-        saved = {"report": report, "metrics": report["metrics"], "transcript_full": "I visited my family.",
-                 "transcript_preview": "I visited my family.", "llm_rubric": "{}"}
+        report["errors"] = ["audio_quality_warning"]
+        saved = {"report": report, "metrics": report["metrics"], "transcript_full": transcript,
+                 "transcript_preview": transcript, "llm_rubric": "{}"}
         request = AssessmentRunRequest(audio=Path("sample.wav"), no_log=True, provider="ollama",
-            llm_model="fixture", expected_language="en", feedback_language="en", theme="travel",
+            llm_model="fixture", expected_language=language, feedback_language=language, theme="travel",
             target_duration_sec=90, coaching_resume_payload=saved)
         with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
                         side_effect=LLMClientError(OLLAMA_TOO_LONG_MESSAGE)):
@@ -83,7 +89,35 @@ class AssessmentRunnerTests(unittest.TestCase):
         self.assertIn("llm_context_too_long", result.report["warnings"])
         self.assertIn("coaching_unavailable", result.report["warnings"])
         self.assertEqual(result.report["scores"]["final"], 3.1)
-        self.assertEqual(result.output["transcript_preview"], "I visited my family.")
+        self.assertEqual(result.output["transcript_preview"], transcript)
+
+        repeated_request = AssessmentRunRequest(audio=Path("sample.wav"), no_log=True, provider="ollama",
+            llm_model="fixture", expected_language=language, feedback_language=language, theme="travel",
+            target_duration_sec=90, coaching_resume_payload={**saved, "report": result.report})
+        with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
+                        side_effect=LLMClientError(OLLAMA_TOO_LONG_MESSAGE)):
+            repeated = execute_assessment_run(repeated_request)
+        self.assertEqual(repeated.report["warnings"].count("llm_context_too_long"), 1)
+        self.assertEqual(repeated.report["errors"].count(OLLAMA_TOO_LONG_MESSAGE), 1)
+
+        coaching = CompactFeedback.from_dict({
+            "summary": "Clear answer.", "fixes": [],
+            "next_step": "Use one specific example next time.",
+            "feedback_language": language, "practice_language": language,
+        })
+        retry = AssessmentRunRequest(audio=Path("sample.wav"), no_log=True, provider="ollama",
+            llm_model="larger-fixture", expected_language=language, feedback_language=language, theme="travel",
+            target_duration_sec=90, coaching_resume_payload={**saved, "report": repeated.report})
+        with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
+                        return_value=(coaching, "{}")) as generate:
+            recovered = execute_assessment_run(retry)
+        self.assertEqual(generate.call_args.kwargs["model"], "larger-fixture")
+        self.assertNotIn("llm_context_too_long", recovered.report["warnings"])
+        self.assertNotIn("coaching_unavailable", recovered.report["warnings"])
+        self.assertEqual(recovered.report["errors"], ["audio_quality_warning"])
+        self.assertEqual(recovered.report["scores"], repeated.report["scores"])
+        self.assertEqual(recovered.report["rubric"], repeated.report["rubric"])
+        self.assertEqual(recovered.report["coaching"]["summary"], "Clear answer.")
 
     @mock.patch("assess_speaking.build_progress_delta", return_value=None)
     @mock.patch("assess_speaking.run_assessment")

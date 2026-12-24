@@ -189,10 +189,13 @@ def _resume_coaching(request: AssessmentRunRequest, status_callback) -> dict[str
         if str(exc) != OLLAMA_TOO_LONG_MESSAGE:
             raise
         report["warnings"] = list(dict.fromkeys([*report["warnings"], "llm_context_too_long"]))
-        report["errors"] = [*report.get("errors", []), str(exc)]
+        if str(exc) not in report.get("errors", []):
+            report["errors"] = [*report.get("errors", []), str(exc)]
     else:
         report["coaching"] = coaching.to_dict()
-        report["warnings"] = [warning for warning in report["warnings"] if warning != "coaching_unavailable"]
+        report["warnings"] = [warning for warning in report["warnings"]
+                              if warning not in {"coaching_unavailable", "llm_context_too_long"}]
+        report["errors"] = [error for error in report.get("errors", []) if error != OLLAMA_TOO_LONG_MESSAGE]
     report = AssessmentReport.from_dict(report).to_dict()
     if status_callback is not None:
         status_callback("finalizing_report")

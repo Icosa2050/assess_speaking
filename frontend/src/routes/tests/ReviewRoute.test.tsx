@@ -265,6 +265,21 @@ describe("Review route", () => {
     expect(screen.queryByTestId("review-next-step-exercise")).not.toBeInTheDocument();
   });
 
+  it.each(["en", "it"] as const)("shows recovered %s coaching without stale record-again advice", async locale => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report, warnings: [],
+      coaching: {summary: "Clear answer.", fixes: [], next_step: "Use one specific example next time.",
+        feedback_language: locale, practice_language: locale},
+    } };
+    renderWithProviders(<AppFrame />, {initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: {reportId: "recovered", transcript: "Saved transcript", scoreOverall: 3.5,
+        band: "4", summary: "", payload},
+    }});
+    expect(await screen.findByTestId("review-coach-takeaway")).toHaveTextContent("Clear answer.");
+    expect(screen.getAllByText(createTranslator(locale)("age_gate.ai_label")).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("review-record-again")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-general-practice-tips")).not.toBeInTheDocument();
+  });
+
   it.each(["en", "de", "it", "fr", "es"] as const)("uses a concise localized fallback in %s", async (locale) => {
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,
       input: { ...reviewPayload.report.input, feedback_language: "en", target_duration_sec: 120 },

@@ -165,7 +165,7 @@ class LlmClientTests(unittest.TestCase):
                 llm_client._extract_ollama_native_text(result)
 
     @mock.patch("assessment_runtime.llm_client._post_json")
-    def test_native_ollama_rejects_server_reduced_output_room(self, mock_post):
+    def test_native_ollama_accepts_complete_reply_past_reserved_output_room(self, mock_post):
         mock_post.return_value = {"message": {"content": "{}"}, "done": True,
                                   "done_reason": "stop", "prompt_eval_count": 6200}
         self.assertEqual(llm_client._chat_completion("ollama", "model", "short prompt", 12, None), "{}")
