@@ -343,6 +343,14 @@ describe("Review quality safeguards", () => {
     expect(screen.getByText(createTranslator("fr")("review.compact_unavailable_step", { duration: 90 }))).not.toHaveAttribute("lang");
   });
 
+  it.each(["en", "it"] as const)("uses a shorter %s fallback after context overflow", locale => {
+    const summary = summarize({ input: { feedback_language: locale, expected_language: locale },
+      warnings: ["coaching_unavailable", "llm_context_too_long"], coaching: {} });
+    render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+    expect(screen.getByText(createTranslator(locale)("review.compact_context_too_long_step"))).toBeVisible();
+    expect(screen.queryByText(createTranslator(locale)("review.compact_unavailable_step", {duration: 90}))).not.toBeInTheDocument();
+  });
+
   it("preserves historical coaching without new optional instruction fields", () => {
     render(<ReviewSummary summary={summarize({ coaching: { coach_summary: "Saved feedback" } })}
       translate={createTranslator("en")} />);

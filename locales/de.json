@@ -908,6 +908,7 @@
     "compact_supporting_details": "Fortschritt und Ausgangswert",
     "compact_unavailable_summary": "Für diesen Versuch ist kein persönliches Feedback verfügbar.",
     "compact_unavailable_step": "Nimm die Aufgabe {duration} Sekunden lang erneut auf und ergänze ein klares Beispiel.",
+    "compact_context_too_long_step": "Nimm eine kürzere Antwort auf und lass sie erneut bewerten.",
     "summary_placeholder": "Für diesen Versuch wurde keine Zusammenfassung erstellt.",
     "coaching_tab": "Feedback",
     "transcript_tab": "Transkript",

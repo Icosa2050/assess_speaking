@@ -438,7 +438,9 @@ export const ReviewRoute = () => {
               feedbackLanguage={summary.compactReport.feedbackLanguage} translate={translate} />}
             {summary.compactReport && <div className={styles.compactNext} data-testid="review-compact-next-step">
               <h3>{translate("review.compact_next_step")}</h3><p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined}>
-                {summary.compactReport.nextStep || translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 })}
+                {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")
+                  ? translate("review.compact_context_too_long_step")
+                  : translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 }))}
               </p>
             </div>}
             {followUp && <p className={styles.retryGoalLine} data-testid="review-retry-follow-up">

@@ -94,6 +94,12 @@ class CloudRuntime:
                     'prompt': message['prompt'], 'schema': message.get('schema'),
                     'max_output_tokens': max(self.settings.max_output_tokens, int(message.get('max_output_tokens') or 0)),
                     'json_object': bool(message.get('json_object')), 'version': 1}
+        if connection.provider_kind == 'ollama':
+            from assessment_runtime.llm_client import OLLAMA_INFERENCE_PROFILE, ollama_inference_profile
+            if ollama_inference_profile(connection.base_url) == OLLAMA_INFERENCE_PROFILE:
+                identity['llm_inference_profile'] = OLLAMA_INFERENCE_PROFILE
+                if message.get('native_context_size') is not None:
+                    identity['native_context_size'] = message['native_context_size']
         name = 'reply-' + hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         produced = False
         def dispatch():
@@ -122,7 +128,8 @@ class CloudRuntime:
             if message.get('max_output_tokens'):
                 extra['max_tokens'] = message['max_output_tokens']
             return {'text': _chat_completion(connection.provider_kind, connection.default_model, message['prompt'], message['timeout'], None,
-                                             api_key=key, base_url=connection.base_url, extra_payload=extra, require_json_object=True),
+                                             api_key=key, base_url=connection.base_url, extra_payload=extra, require_json_object=True,
+                                             native_context_size=message.get('native_context_size')),
                     'provider': connection.provider_kind, 'model': connection.default_model, 'cost_usd': None}
         key = self._key(connection)
         if connection.provider_kind == 'openrouter':

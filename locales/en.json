@@ -908,6 +908,7 @@
     "compact_supporting_details": "Progress and baseline",
     "compact_unavailable_summary": "Personalized feedback is unavailable for this attempt.",
     "compact_unavailable_step": "Record a full {duration}-second retry and add one clear example.",
+    "compact_context_too_long_step": "Record a shorter answer and assess it again.",
     "summary_placeholder": "No coaching summary was generated for this take.",
     "coaching_tab": "Coaching",
     "transcript_tab": "Transcript",

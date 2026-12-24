@@ -313,10 +313,13 @@ def _chat_completion(
     from assessment_runtime.cloud_transport import completion
     transport = completion.get()
     if transport is not None:
-        return transport({"operation": "completion", "provider": normalized_provider, "model": model, "prompt": prompt,
-                          "timeout": timeout_sec, "schema": (extra_payload or {}).get("response_format", {}).get("json_schema"),
-                          "max_output_tokens": (extra_payload or {}).get("max_tokens"),
-                          "json_object": require_json_object})["text"]
+        message = {"operation": "completion", "provider": normalized_provider, "model": model, "prompt": prompt,
+                   "timeout": timeout_sec, "schema": (extra_payload or {}).get("response_format", {}).get("json_schema"),
+                   "max_output_tokens": (extra_payload or {}).get("max_tokens"),
+                   "json_object": require_json_object}
+        if native_context_size is not None:
+            message["native_context_size"] = native_context_size
+        return transport(message)["text"]
     if normalized_provider in {"chatgpt", "xai", "groq"}:
         from assessment_runtime.responses_client import complete, ResponsesError
         schema = (extra_payload or {}).get("response_format", {}).get("json_schema")

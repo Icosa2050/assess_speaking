@@ -683,6 +683,20 @@ describe("Review route", () => {
     expect(screen.getByDisplayValue("Full transcript text")).toBeVisible();
   });
 
+  it.each(["en", "it"] as const)("offers a shorter %s next step after context overflow", async locale => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { ...reviewPayload.report.input, feedback_language: locale, target_duration_sec: 120 },
+      coaching: {}, warnings: ["coaching_unavailable", "llm_context_too_long"],
+    } };
+    renderWithProviders(<AppFrame />, {initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: {reportId: "context", transcript: "Saved transcript", scoreOverall: 3.5,
+        band: "4", summary: "", payload},
+    }});
+    const nextStep = await screen.findByTestId("review-compact-next-step");
+    expect(nextStep).toHaveTextContent(createTranslator(locale)("review.compact_context_too_long_step"));
+    expect(nextStep).not.toHaveTextContent(createTranslator(locale)("review.compact_unavailable_step", {duration: 120}));
+  });
+
   it("renders an existing review summary with warnings and evidence", async () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/review"],

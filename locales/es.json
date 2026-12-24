@@ -908,6 +908,7 @@
     "compact_supporting_details": "Progreso y nivel inicial",
     "compact_unavailable_summary": "No hay comentarios personalizados para este intento.",
     "compact_unavailable_step": "Graba una nueva respuesta de {duration} segundos e incluye un ejemplo claro.",
+    "compact_context_too_long_step": "Graba una respuesta más corta y vuelve a evaluarla.",
     "summary_placeholder": "No se generó un resumen de recomendaciones para este intento.",
     "coaching_tab": "Recomendaciones",
     "transcript_tab": "Transcripción",

@@ -736,7 +736,9 @@ export const ReviewSummary = ({
         {!hideNextStep && <div style={{ display: "grid", gap: "var(--space-2)" }}>
           <h3 style={{ margin: 0, color: "var(--color-text)" }}>{translate("review.compact_next_step")}</h3>
           <p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)" }}>
-            {summary.compactReport.nextStep || translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 })}
+            {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")
+              ? translate("review.compact_context_too_long_step")
+              : translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 }))}
           </p>
         </div>}
       </>}

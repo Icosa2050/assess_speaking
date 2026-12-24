@@ -1245,6 +1245,25 @@ class MainCliTests(unittest.TestCase):
             assess_speaking.main()
         self.assertEqual(mock_run_assessment.call_args.kwargs["feedback_language"], "en")
 
+    def test_cli_ollama_uses_direct_assessment_path_in_english_and_italian(self):
+        from assessment_runtime.runner import AssessmentRunResult
+        result = AssessmentRunResult(meta={}, output={}, stdout_json="{}", report={},
+                                     report_path=None, saved_payload={})
+        for language in ("en", "it"):
+            with (
+                self.subTest(language=language),
+                mock.patch("sys.argv", ["assess_speaking.py", "sample.wav", "--no-log", "--provider", "ollama",
+                                       "--llm-model", "fixture", "--expected-language", language,
+                                       "--feedback-language", language]),
+                mock.patch("assessment_runtime.runner.execute_assessment_run", return_value=result) as execute,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                assess_speaking.main()
+            request = execute.call_args.args[0]
+            self.assertEqual(request.provider, "ollama")
+            self.assertEqual(request.expected_language, language)
+            self.assertFalse(request.cloud_broker)
+
     @mock.patch("assess_speaking.run_assessment")
     def test_main_passes_language_profile_key_to_run_assessment(self, mock_run_assessment):
         mock_run_assessment.return_value = {

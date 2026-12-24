@@ -247,13 +247,33 @@ class BackendJobsTests(unittest.TestCase):
                 "rpc_id": credentials.send.call_args.args[0]["rpc_id"]}
             observed = []
             def execute(request, **_kwargs):
+                import assess_speaking
                 self.assertEqual(request.asr_provider, "groq")
                 self.assertTrue(request.cloud_broker)
                 with self.assertRaises(OllamaContextTooLongError) as caught:
                     completion.get()(message)
                 observed.append(str(caught.exception))
-                return AssessmentRunResult(meta={}, output={}, stdout_json="{}", report={},
-                                           report_path=None, saved_payload={})
+                results = []
+                for language, words in (("en", "I visited my family last summer"),
+                                        ("it", "Ho visitato la mia famiglia questa estate")):
+                    asr = {"text": words, "detected_language": language, "language_probability": 0.99,
+                           "compute_type_used": "default", "compute_fallback_used": False,
+                           "words": [{"t0": i * 5.0, "t1": (i + 1) * 5.0, "text": word}
+                                     for i, word in enumerate(words.split())]}
+                    with mock.patch.object(assess_speaking, "load_audio_features",
+                                           return_value={"duration_sec": 60.0, "pauses": []}):
+                        result = assess_speaking.run_assessment(
+                            Path(app_dir) / "take.wav", provider="ollama", llm_model="fixture",
+                            asr_provider="groq", cloud_asr=lambda: asr, cloud_broker=True,
+                            llm_base_url="http://localhost:11434/v1", expected_language=language,
+                            feedback_language=language, min_word_count=1, target_duration_sec=60.0)
+                    self.assertIn("llm_context_too_long", result["report"]["warnings"])
+                    self.assertIn(OLLAMA_TOO_LONG_MESSAGE, result["report"]["errors"])
+                    self.assertEqual(result["transcript_full"], words)
+                    results.append(result)
+                return AssessmentRunResult(meta={}, output=results[-1], stdout_json="{}",
+                                           report=results[-1]["report"], report_path=None,
+                                           saved_payload=results[-1])
             with mock.patch("app_backend.jobs.validate_audio_duration"), \
                  mock.patch("app_backend.jobs.execute_assessment_run", side_effect=execute):
                 _job_worker(str(job_file), {"cloud_broker": True, "asr_provider": "groq", "whisper": "tiny",
@@ -262,6 +282,7 @@ class BackendJobsTests(unittest.TestCase):
                     "input_method": "record"}, str(Path(app_dir) / "take.wav"), credentials)
             self.assertEqual(observed, [OLLAMA_TOO_LONG_MESSAGE])
             self.assertEqual(_read_json(job_file)["status"], "completed")
+            self.assertIn("llm_context_too_long", _read_json(job_file)["payload"]["report"]["warnings"])
 
             # Other LLMClientError values still cannot expose provider bodies.
             state_flag["alive"] = True

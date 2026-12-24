@@ -908,6 +908,7 @@
     "compact_supporting_details": "Progressi e livello iniziale",
     "compact_unavailable_summary": "Il feedback personalizzato non è disponibile per questo tentativo.",
     "compact_unavailable_step": "Registra di nuovo la risposta per {duration} secondi e aggiungi un esempio chiaro.",
+    "compact_context_too_long_step": "Registra una risposta più breve e ripeti la valutazione.",
     "summary_placeholder": "Non è stata generata una sintesi dei consigli per questa risposta.",
     "coaching_tab": "Consigli",
     "transcript_tab": "Trascrizione",

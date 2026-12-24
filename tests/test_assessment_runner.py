@@ -66,10 +66,11 @@ def _assessment_payload() -> dict:
 class AssessmentRunnerTests(unittest.TestCase):
     def test_coaching_resume_context_overflow_keeps_saved_work_and_warning(self):
         for language, transcript in (("en", "I visited my family."), ("it", "Ho visitato la mia famiglia.")):
-            with self.subTest(language=language):
-                self._assert_context_overflow_then_successful_coaching_resume(language, transcript)
+            for cloud_broker in (False, True):
+                with self.subTest(language=language, cloud_broker=cloud_broker):
+                    self._assert_context_overflow_then_successful_coaching_resume(language, transcript, cloud_broker)
 
-    def _assert_context_overflow_then_successful_coaching_resume(self, language: str, transcript: str):
+    def _assert_context_overflow_then_successful_coaching_resume(self, language: str, transcript: str, cloud_broker: bool):
         report = _report_data()
         report["metrics"]["duration_sec"] = 90.0
         report["checks"]["content_validity_pass"] = True
@@ -82,7 +83,7 @@ class AssessmentRunnerTests(unittest.TestCase):
                  "transcript_preview": transcript, "llm_rubric": "{}"}
         request = AssessmentRunRequest(audio=Path("sample.wav"), no_log=True, provider="ollama",
             llm_model="fixture", expected_language=language, feedback_language=language, theme="travel",
-            target_duration_sec=90, coaching_resume_payload=saved)
+            target_duration_sec=90, coaching_resume_payload=saved, cloud_broker=cloud_broker)
         with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
                         side_effect=OllamaContextTooLongError()):
             result = execute_assessment_run(request)
@@ -93,7 +94,8 @@ class AssessmentRunnerTests(unittest.TestCase):
 
         repeated_request = AssessmentRunRequest(audio=Path("sample.wav"), no_log=True, provider="ollama",
             llm_model="fixture", expected_language=language, feedback_language=language, theme="travel",
-            target_duration_sec=90, coaching_resume_payload={**saved, "report": result.report})
+            target_duration_sec=90, coaching_resume_payload={**saved, "report": result.report},
+            cloud_broker=cloud_broker)
         with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
                         side_effect=OllamaContextTooLongError()):
             repeated = execute_assessment_run(repeated_request)
@@ -107,7 +109,8 @@ class AssessmentRunnerTests(unittest.TestCase):
         })
         retry = AssessmentRunRequest(audio=Path("sample.wav"), no_log=True, provider="ollama",
             llm_model="larger-fixture", expected_language=language, feedback_language=language, theme="travel",
-            target_duration_sec=90, coaching_resume_payload={**saved, "report": repeated.report})
+            target_duration_sec=90, coaching_resume_payload={**saved, "report": repeated.report},
+            cloud_broker=cloud_broker)
         with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
                         return_value=(coaching, "{}")) as generate:
             recovered = execute_assessment_run(retry)
