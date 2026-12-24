@@ -46,7 +46,6 @@ for (const locale of ["en", "it"]) {
     await page.goto("/settings");
     await expect(page.getByTestId("settings.ui_locale")).toHaveValue(locale);
     await page.getByTestId("settings.open_setup").click();
-    await page.getByTestId("primary_setup.settings_age").selectOption("18_plus");
     await page.getByTestId("runtime_connection.provider").selectOption("chatgpt");
     await page.getByRole("button", {name: locale === "en" ? "Continue with ChatGPT" : "Continua con ChatGPT",exact:true}).click();
     await expect(page.getByRole("link", {name: locale === "en" ? "Continue in your browser" : "Continua nel browser"})).toHaveAttribute("href", /auth.openai.com/);
@@ -72,7 +71,6 @@ test("xAI uses API keys at its fixed endpoint; switching providers clears an ent
   await page.route("**/v1/runtime/settings", r => r.fulfill({json:{ui_locale:"en",whisper_model:"large-v3-turbo",connections:[],active_connection_id:""}}));
   await page.goto("/settings");
   await page.getByTestId("settings.open_setup").click();
-  await page.getByTestId("primary_setup.settings_age").selectOption("18_plus");
   const select = page.getByTestId("runtime_connection.provider");
   await select.selectOption("openrouter");
   await page.getByTestId("runtime_connection.api_key").fill("do-not-share-across-providers");
@@ -106,7 +104,6 @@ for (const locale of ["en", "it"]) {
     });
     await page.goto("/settings");
     await page.getByTestId("settings.open_setup").click();
-    await page.getByTestId("primary_setup.settings_age").selectOption("18_plus");
     const select = page.getByTestId("runtime_connection.provider");
     await select.selectOption("openrouter");
     await page.getByTestId("runtime_connection.api_key").fill("unrelated-key");
@@ -162,7 +159,6 @@ for (const locale of ["en", "it"] as const) {
       return r.fulfill({json:{settings,spending:{spent_usd:spent,reserved_usd:reserved,unresolved_requests:reserved?["reservation-fixture"]:[]}}});
     });
     await page.goto("/runtime-setup#runtime-setup-cloud");
-    await page.getByTestId("primary_setup.age").selectOption("18_plus");
     const panel=page.getByRole("region",{name:locale==="en"?"Cloud services":"Servizi cloud",exact:true});
     await panel.getByRole("combobox",{name:locale==="en"?"Transcription":"Trascrizione",exact:true}).selectOption("groq");
     await panel.getByRole("combobox",{name:locale==="en"?"Groq account":"Account Groq",exact:true}).selectOption("groq");
@@ -240,21 +236,24 @@ test("Edit returns from Settings through Setup on save and cancel", async ({page
 
 test("first run still creates a provider in Setup", async ({page}) => {
   let saved = false;
+  let savedModel = "";
   const settings = () => ({ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: saved ? "first" : "",
-    connections: saved ? [savedConnection("first", "First provider", true)] : []});
+    connections: saved ? [{...savedConnection("first", "First provider", true), provider_key: "openrouter",
+      provider_choice: "openrouter", provider_label: "OpenRouter", base_url: "https://openrouter.ai/api/v1",
+      model: savedModel, is_local: false, requires_api_key: true, has_api_key: true, secret_state: "present"}] : []});
   await page.route("**/v1/runtime/settings", async r => {
     if (r.request().method() === "PUT") {
-      expect(r.request().postDataJSON().connection).toMatchObject({provider_choice: "ollama_local"});
+      expect(r.request().postDataJSON().connection).toMatchObject({provider_choice: "openrouter", api_key: "fixture-api-key"});
+      savedModel = r.request().postDataJSON().connection.model;
       saved = true;
     }
     await r.fulfill({json: settings()});
   });
   await page.goto("/runtime-setup");
   await page.getByText("Other ways", { exact: true }).click();
-  await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
-  await page.getByTestId("runtime_connection.provider").selectOption("ollama_local");
+  await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
   await page.getByTestId("runtime_connection.connection_label").fill("First provider");
-  await page.getByTestId("runtime_connection.model").fill("fixture-model");
+  await page.getByTestId("runtime_connection.api_key").fill("fixture-api-key");
   await page.getByTestId("runtime_connection.save_connection").click();
   await expect.poll(() => saved).toBe(true);
   await expect(page).toHaveURL(/\/runtime-setup$/);
@@ -276,7 +275,6 @@ test("Session-only provider save returns to Settings with a credential warning",
   });
   await page.goto("/settings");
   await page.getByTestId("settings.open_setup").click();
-  await page.getByTestId("primary_setup.settings_age").selectOption("18_plus");
   await page.getByTestId("runtime_connection.provider").selectOption("openrouter");
   await page.getByTestId("runtime_connection.model").selectOption("google/gemini-3.8-flash");
   await page.getByTestId("runtime_connection.api_key").fill("fixture-key");

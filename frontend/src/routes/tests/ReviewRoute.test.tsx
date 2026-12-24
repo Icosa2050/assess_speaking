@@ -177,6 +177,21 @@ describe("Review route", () => {
     } });
     expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
     expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
+    expect(screen.queryByText(createTranslator("en")("age_gate.ai_label"))).not.toBeInTheDocument();
+  });
+
+  it("does not label rule-based next-step coaching when an AI rubric was accepted", async () => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      warnings: ["coaching_unavailable"],
+    } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: "rubric-with-fallback-coaching", transcript: "I went to Rome.", scoreOverall: 3.5,
+        band: "4", summary: "", payload },
+    } });
+    const card = await screen.findByTestId("review-next-step-card");
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(createTranslator("en")("age_gate.ai_label"));
+    expect(within(card).queryByText(createTranslator("en")("age_gate.ai_label"))).not.toBeInTheDocument();
   });
 
   it("uses cautious privacy copy for an unknown ASR provider", async () => {
@@ -231,9 +246,11 @@ describe("Review route", () => {
     } });
     expect(await screen.findByTestId("review-compact-fixes")).toBeVisible();
     expect(screen.getByTestId("review-coach-takeaway")).toHaveTextContent("Your answer has a clear topic.");
+    expect(screen.getAllByText(createTranslator(locale)("age_gate.ai_label")).length).toBeGreaterThan(0);
     expect(screen.getByTestId("review-coach-takeaway")).toHaveAttribute("lang", locale);
     const fixes = screen.getByTestId("review-compact-fixes");
     const translate = createTranslator(locale);
+    expect(screen.getByTestId("review-result-estimate")).toHaveTextContent(translate("age_gate.ai_label"));
     expect(within(fixes).getByText(translate("review.compact_fixes_title"))).toBeVisible();
     expect(within(fixes).getByText(translate("review.compact_you_said"))).toBeVisible();
     expect(within(fixes).getByText(translate("review.compact_better"))).toBeVisible();
@@ -338,8 +355,8 @@ describe("Review route", () => {
   });
 
   it.each([
-    ["16_17", "Cloud feedback needs age 18 or older"],
-    ["under_16", "Vostavo is for people aged 16 or older"],
+    ["16_17", "Vostavo is for adults. You must be 18 or older to use this app."],
+    ["under_16", "Vostavo is for adults. You must be 18 or older to use this app."],
   ] as const)("keeps %s's retained cloud analysis on this Mac", async (age, message) => {
     window.localStorage.setItem("vostavo.setup.age-band.v1", age);
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true,
@@ -359,7 +376,7 @@ describe("Review route", () => {
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 
-  it("links a missing age choice to Setup before cloud analysis resumes", async () => {
+  it("refuses a cloud resume when the age answer is missing", async () => {
     window.localStorage.removeItem("vostavo.setup.age-band.v1");
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ version: 1, available: true,
       fingerprint: "f".repeat(64), audio: { provider: "local", model: "small", connection_id: "",
@@ -374,9 +391,7 @@ describe("Review route", () => {
     await waitFor(() => expect(resume).toBeEnabled());
     fireEvent.click(resume);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Choose your age group to continue.");
-    fireEvent.click(within(alert).getByRole("link", { name: "Choose your age group" }));
-    expect(await screen.findByTestId("primary_setup.age")).toBeVisible();
+    expect(alert).toHaveTextContent("Confirm that you are 18 or older to continue.");
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 

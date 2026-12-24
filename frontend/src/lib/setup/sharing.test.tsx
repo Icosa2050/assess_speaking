@@ -26,10 +26,9 @@ describe("cloud consent route", () => {
     expect(screen.getByText(/ChatGPT \(OpenAI\) at chatgpt.com/i)).toBeVisible();
     expect(screen.getByText(/OpenRouter \(openrouter.ai\) and Vendor/i)).toBeVisible();
     expect(screen.getByText(/recording and audio stay on this Mac/i)).toBeVisible();
-    expect(screen.getByText(/Account-based cloud feedback is for adults aged 18 or older/i)).toBeVisible();
-    expect(screen.getByText(/paid OpenRouter route.*zero-data-retention routing.*training on your transcript/i)).toBeVisible();
+    expect(screen.getByText(/paid routes, a provider may keep your transcript/i)).toBeVisible();
     expect(requiresCloudConsent(route)).toBe(true);
-    expect(cloudConsentKey(route)).toMatch(/^vostavo\.tutor\.cloud-consent\.v2:/);
+    expect(cloudConsentKey(route)).toMatch(/^vostavo\.tutor\.cloud-consent\.v4:/);
     expect(cloudConsentKey({ ...route, fingerprint: "e".repeat(64) })).not.toBe(cloudConsentKey(route));
   });
 
@@ -55,6 +54,7 @@ describe("cloud consent route", () => {
     };
     const { rerender } = render(<CloudConsentDetails route={route} locale="en" />);
     expect(screen.getByText(/paid fallback can charge your account/i)).toBeVisible();
+    expect(cloudConsentKey(route)).toBe(`vostavo.tutor.cloud-consent.v4:${route.fingerprint}`);
     rerender(<CloudConsentDetails route={{ ...route, fallback: null }} locale="en" />);
     expect(screen.queryByText(/paid fallback can charge your account/i)).not.toBeInTheDocument();
   });

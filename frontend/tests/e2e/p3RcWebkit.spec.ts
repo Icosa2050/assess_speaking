@@ -252,7 +252,7 @@ test("WebKit asks for current cloud consent before resuming a local assessment",
   const consent = page.getByTestId("review-cloud-tutor-consent");
   await expect(consent).toContainText("Your recording and audio stay on this Mac");
   await expect(consent).toContainText("go to ChatGPT (OpenAI) at chatgpt.com for feedback");
-  await expect(consent).toContainText("Account-based cloud feedback is for adults aged 18 or older");
+  await expect(consent).toContainText("Agree and get Tutor feedback");
   expect(resumes).toHaveLength(0);
   await consent.getByRole("button", { name: "Not now" }).click();
   expect(resumes).toHaveLength(0);

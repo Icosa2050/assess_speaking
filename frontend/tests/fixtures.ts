@@ -1,7 +1,9 @@
 import { type BrowserContext, test as base, expect } from "@playwright/test";
 /** Browser traffic is fixture-only as well as backend inference traffic. */
-export const test = base.extend({
-  context: async ({ context }, use) => {
+export const test = base.extend<{ adultAgeGate: boolean }>({
+  adultAgeGate: [true, { option: true }],
+  context: async ({ context, adultAgeGate }, use) => {
+    if (adultAgeGate) await confirmAdultForBrowserContext(context);
     const verify = await guardBrowserContext(context);
     await use(context);
     verify();
@@ -9,6 +11,10 @@ export const test = base.extend({
 });
 export { expect };
 export type { Page, APIRequestContext, TestInfo, Route } from "@playwright/test";
+
+export async function confirmAdultForBrowserContext(context: BrowserContext) {
+  await context.addInitScript(() => localStorage.setItem("vostavo.setup.age-band.v1", "18_plus"));
+}
 
 export async function guardBrowserContext(context: BrowserContext) {
     const blocked: string[] = [];

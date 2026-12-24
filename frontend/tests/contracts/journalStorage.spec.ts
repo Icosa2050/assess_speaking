@@ -1,4 +1,4 @@
-import { guardBrowserContext, expect, test } from "../fixtures";
+import { confirmAdultForBrowserContext, guardBrowserContext, expect, test } from "../fixtures";
 import { createRehearsal } from "../../src/lib/rehearsal/session";
 import { readFile } from "node:fs/promises";
 
@@ -70,7 +70,7 @@ test("full learner ZIP transfers rehearsal audio to a fresh browser profile and 
   const file = await download; const path = info.outputPath("learner-backup.zip"); await file.saveAs(path);
   await expect(page.getByTestId("journal-panel").getByRole("status")).toContainText("Backup download started");
   const bytes = await readFile(path);
-  const target = await browser.newContext(); const verifyGuard = await guardBrowserContext(target); const second = await target.newPage(); await second.goto("/settings");
+  const target = await browser.newContext(); await confirmAdultForBrowserContext(target); const verifyGuard = await guardBrowserContext(target); const second = await target.newPage(); await second.goto("/settings");
   await second.getByLabel("Open backup ZIP").setInputFiles({ name: "backup.zip", mimeType: "application/zip", buffer: bytes });
   await expect(second.getByText("Restore 0 attempts and 1 rehearsals?")).toBeVisible();
   await expect(second.getByRole("button", { name: "Finish recovery", exact: true })).toHaveCount(0);
@@ -107,7 +107,7 @@ test("browser quota rollback compensates backend publication; a lost completion 
     await store.savePartRecording(item, 0, new Blob(["Synthetic recovery audio"], { type: "audio/wav" })); }, saved);
   const downloading = page.waitForEvent("download"); await page.getByRole("button", { name: "Create and save backup", exact: true }).click();
   const zip = await downloading; const path = info.outputPath("recovery-backup.zip"); await zip.saveAs(path); const bytes = await readFile(path);
-  const target = await browser.newContext(); const verifyGuard = await guardBrowserContext(target); const second = await target.newPage(); await second.goto("/settings");
+  const target = await browser.newContext(); await confirmAdultForBrowserContext(target); const verifyGuard = await guardBrowserContext(target); const second = await target.newPage(); await second.goto("/settings");
   const upload = () => second.getByLabel("Open backup ZIP").setInputFiles({ name: "backup.zip", mimeType: "application/zip", buffer: bytes });
   await upload(); await expect(second.getByRole("button", { name: "Restore these new items", exact: true })).toBeVisible();
   await second.evaluate(() => {

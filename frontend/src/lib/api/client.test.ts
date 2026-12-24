@@ -118,7 +118,7 @@ describe("api client", () => {
     theme: "Practice", target_duration_sec: 60, cloud_feedback_consent: true,
   };
 
-  it.each(["under_16", "16_17"] as const)("blocks every cloud assessment mutation for %s", async age => {
+  it.each(["under_16", "16_17", "under_18", "corrupt"] as const)("blocks every assessment mutation for %s", async age => {
     window.localStorage.setItem("vostavo.setup.age-band.v1", age);
     fetchMock.mockImplementation(async () => jsonResponse(cloudRoute));
     const client = createApiClient("http://localhost:8771");
@@ -130,7 +130,7 @@ describe("api client", () => {
     for (const attempt of attempts) {
       await expect(attempt()).rejects.toMatchObject({
         name: AssessmentAgeError.name,
-        messageKey: age === "under_16" ? "primary_setup.under_16_body" : "primary_setup.teen_no_tutor",
+        messageKey: age === "corrupt" ? "age_gate.required" : "age_gate.blocked",
       });
     }
     const postedRoutes = fetchMock.mock.calls.filter(([url, init]) =>
@@ -148,16 +148,16 @@ describe("api client", () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/v1/assessments"))).toBe(false);
   });
 
-  it("allows a 16–17 learner to submit through a fully local route", async () => {
-    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
+  it("blocks a minor on a fully local route", async () => {
+    window.localStorage.setItem("vostavo.setup.age-band.v1", "under_18");
     const localRoute: SharingRoute = { ...cloudRoute,
       analysis: { provider: "ollama", model: "local", connection_id: "local", host: "localhost", local: true, mode: "" } };
     fetchMock.mockImplementation(async (url: string) => jsonResponse(
       url.endsWith("/v1/assessment-route") ? localRoute : { assessment_id: "local-job", status: "queued" }));
     const client = createApiClient("http://localhost:8771");
     await expect(client.createAssessment({ ...assessment, provider: "ollama", llm_model: "local", cloud_feedback_consent: false }))
-      .resolves.toMatchObject({ assessment_id: "local-job" });
-    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/v1/assessments"))).toBe(true);
+      .rejects.toMatchObject({ messageKey: "age_gate.blocked" });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/v1/assessments"))).toBe(false);
   });
 
   it("rechecks age after the route lookup before posting an assessment", async () => {
@@ -168,7 +168,7 @@ describe("api client", () => {
       return jsonResponse(cloudRoute);
     });
     const client = createApiClient("http://localhost:8771");
-    await expect(client.createAssessment(assessment)).rejects.toMatchObject({ messageKey: "primary_setup.teen_no_tutor" });
+    await expect(client.createAssessment(assessment)).rejects.toMatchObject({ messageKey: "age_gate.blocked" });
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/v1/assessments"))).toBe(false);
   });
 

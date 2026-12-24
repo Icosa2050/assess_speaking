@@ -7,13 +7,13 @@ const placeholders = (text: string) =>
   [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
 
 describe("translation catalog integrity", () => {
-  it("states the app-wide minimum age and ChatGPT guardian rule in all five locales", () => {
-    expect(t("primary_setup.age_16", { locale: "en" })).toBe("Vostavo is for ages 16 and up.");
-    expect(t("primary_setup.age_16", { locale: "es" })).toContain("16 años o más");
+  it("provides the adult gate and AI feedback label in all five locales", () => {
+    expect(t("age_gate.statement", { locale: "en" })).toBe("Vostavo is for adults. You must be 18 or older to use this app.");
     for (const locale of SUPPORTED_UI_LOCALES) {
-      expect(t("primary_setup.age_16", { locale })).not.toMatch(/^\[/);
-      expect(t("chatgpt.guardian_note", { locale })).not.toMatch(/^\[/);
-      expect(t("tutor.consent_under_18", { locale })).not.toMatch(/^\[/);
+      for (const key of ["age_gate.statement", "age_gate.question", "age_gate.under_18", "age_gate.18_plus",
+        "age_gate.blocked", "age_gate.correct_answer", "age_gate.ai_label"]) {
+        expect(t(key, { locale })).not.toMatch(/^\[/);
+      }
     }
   });
   afterEach(() => { Reflect.deleteProperty(window, "__VOSTAVO_DESKTOP__"); });
