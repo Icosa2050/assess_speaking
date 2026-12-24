@@ -74,6 +74,13 @@ describe("Review quality safeguards", () => {
     expect(hasModelGeneratedFeedback(report, "coaching")).toBe(false);
   });
 
+  it("keeps a completed rubric after coaching resume hits the context limit", () => {
+    const report = {warnings: ["coaching_unavailable", "llm_context_too_long"],
+      rubric: {overall: 4}, coaching: {coach_summary: "Rule-based practice tip."}};
+    expect(hasModelGeneratedFeedback(report)).toBe(true);
+    expect(hasModelGeneratedFeedback(report, "coaching")).toBe(false);
+  });
+
   it.each(["en", "it"] as const)("labels only model-produced coaching in %s", locale => {
     const cases = [
       { warnings: [], llm: 3.8, expected: true },

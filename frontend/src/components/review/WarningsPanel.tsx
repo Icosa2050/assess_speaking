@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 const cardStyle = {
@@ -32,6 +34,7 @@ const warningMessage = (value: string, translate: Translate): string => {
     llm_skipped_transcript_uncertain: "review.transcript_uncertain",
     coaching_unavailable: "review.warning_codes.coaching_unavailable",
     llm_unavailable: "review.warning_codes.llm_unavailable",
+    llm_context_too_long: "review.warning_codes.llm_context_too_long",
     llm_skipped_low_word_count: "review.warning_codes.llm_skipped_low_word_count",
     llm_invalid_schema: "review.warning_codes.llm_invalid_schema",
     asr_pause_mismatch: "review.warning_codes.asr_pause_mismatch",
@@ -41,7 +44,6 @@ const warningMessage = (value: string, translate: Translate): string => {
   const localeKey = mapping[normalized];
   return localeKey ? translate(localeKey) : normalized.replaceAll("_", " ");
 };
-
 const gateLabel = (gateKey: string, translate: Translate): string => {
   const mapping: Record<string, string> = {
     language_pass: "review.gate_language",
@@ -111,6 +113,9 @@ export const WarningsPanel = ({
               </li>
             ))}
           </ul>
+          {warnings.includes("llm_context_too_long") && (
+            <Link to="/session-setup" data-testid="review-record-again">{translate("review.record_again")}</Link>
+          )}
         </div>
       ) : null}
 

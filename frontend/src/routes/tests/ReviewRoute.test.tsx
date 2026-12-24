@@ -649,6 +649,25 @@ describe("Review route", () => {
     expect(screen.queryByRole("button", { name: "Resume unfinished analysis" })).not.toBeInTheDocument();
   });
 
+  it.each(["en", "it"] as const)("shows %s context advice and keeps the transcript available", async locale => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      rubric: undefined, eligibility: {state: "content_unverified"},
+      warnings: ["llm_context_too_long"],
+    } };
+    renderWithProviders(<AppFrame />, {initialEntries: ["/review"], locale, appState: {
+      ...validDraftState,
+      review: {reportId: "report-1", transcript: "Full transcript text", scoreOverall: null,
+        band: "", summary: "", payload},
+    }});
+    const translate = createTranslator(locale);
+    expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.llm_context_too_long"));
+    expect(screen.getByTestId("review-record-again")).toHaveAttribute("href", "/session-setup");
+    expect(screen.getByTestId("review-record-again")).toHaveTextContent(translate("review.record_again"));
+    fireEvent.click(screen.getByTestId("review-evidence-toggle"));
+    expect(screen.getByDisplayValue("Full transcript text")).toBeVisible();
+  });
+
   it("renders an existing review summary with warnings and evidence", async () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/review"],

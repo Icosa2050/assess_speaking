@@ -285,6 +285,10 @@ def _extract_ollama_native_text(result: dict[str, Any]) -> str:
     return content
 
 
+def _bounded_validation_error(exc: Exception) -> str:
+    return str(exc).encode("utf-8")[:600].decode("utf-8", errors="ignore")
+
+
 def _chat_completion(
     provider: str,
     model: str,
@@ -350,10 +354,11 @@ def _chat_completion(
                     "the prompt is longer than the context length currently available to the model" in str(exc).lower()):
                 raise LLMClientError(OLLAMA_TOO_LONG_MESSAGE) from exc
             raise
-        prompt_tokens = result.get("prompt_eval_count")
-        options = native_payload["options"]
-        if isinstance(prompt_tokens, int) and prompt_tokens > options["num_ctx"] - options["num_predict"]:
-            raise LLMClientError(OLLAMA_TOO_LONG_MESSAGE)
+        if result.get("done_reason") == "length":
+            prompt_tokens, output_tokens = result.get("prompt_eval_count"), result.get("eval_count")
+            if (isinstance(prompt_tokens, int) and isinstance(output_tokens, int) and
+                    prompt_tokens + output_tokens >= native_payload["options"]["num_ctx"]):
+                raise LLMClientError(OLLAMA_TOO_LONG_MESSAGE)
         return _extract_ollama_native_text(result)
 
     url = f"{resolved_url}/chat/completions"
@@ -600,7 +605,7 @@ def generate_rubric(
                 attempt_prompt = (
                     prompt
                     + "\n\nThe previous answer failed output validation."
-                    + f"\nError: {exc}\nReturn only valid JSON in the requested schema and feedback language."
+                    + f"\nError: {_bounded_validation_error(exc)}\nReturn only valid JSON in the requested schema and feedback language."
                 )
     if uncertainty_error is not None:
         raise LLMTranscriptUncertaintyError(
@@ -644,7 +649,7 @@ def generate_tutor(
             _reject_cloud_reply()
             last_error = exc
             if attempt < max_validation_retries:
-                attempt_prompt = prompt + f"\nYour previous JSON failed structural validation: {exc}. Return the complete Tutor JSON; copy quotes exactly from the transcript."
+                attempt_prompt = prompt + f"\nYour previous JSON failed structural validation: {_bounded_validation_error(exc)}. Return the complete Tutor JSON; copy quotes exactly from the transcript."
     raise LLMSchemaError(f"Failed to produce valid Tutor output: {last_error}")
 
 
@@ -711,7 +716,7 @@ def generate_coaching_summary(
                 attempt_prompt = (
                     prompt
                     + "\n\nThe previous answer failed output validation."
-                    + f"\nError: {exc}\nReturn only valid JSON in the requested schema and feedback language."
+                    + f"\nError: {_bounded_validation_error(exc)}\nReturn only valid JSON in the requested schema and feedback language."
                 )
     raise LLMSchemaError(f"Failed to produce valid coaching output: {last_error}")
 

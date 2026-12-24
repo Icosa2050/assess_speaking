@@ -365,6 +365,7 @@ export const RehearsalRoute = () => {
             {loadedReport && !practiceResults && !assessable && <p role="status" data-testid={`rehearsal-ineligible-${i}`}>{translate(eligibilityMessage)}</p>}
             {!practiceResults && assessable && (!report.rubric || warnings.includes("coaching_unavailable")) && <p>{translate("review.general_practice_tips")}</p>}
             {warnings.includes("transcript_uncertain") && <p>{translate("review.transcript_uncertain")}</p>}
+            {warnings.includes("llm_context_too_long") && <p role="status" data-testid={`rehearsal-context-too-long-${i}`}>{translate("review.warning_codes.llm_context_too_long")}</p>}
             {!practiceResults && assessable && coachingSummary.preview && hasModelGeneratedFeedback(report, "coaching") &&
               <p style={{ fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
             {!practiceResults && assessable && <p lang={compactFeedback && coachingSummary.preview ? feedbackLanguage : undefined} data-testid={`rehearsal-coaching-summary-${i}`}>{coachingSummary.preview || t("report_missing")}</p>}
@@ -376,7 +377,7 @@ export const RehearsalRoute = () => {
               {coachingSummary.full && <p><strong>{translate("review.legacy_full_summary")}</strong> {coachingSummary.full}</p>}
               {nextStep.full && <p><strong>{translate("review.legacy_full_focus")}</strong> {nextStep.full}</p>}
             </details>}
-            <button data-testid={`rehearsal-retry-${i}`} disabled={busy} onClick={() => operate(async () => { const next = retryPart(session, i); await persist(next); setReports({}); setReportLoadStates({}); setFile(null); })}>{t("retry")}</button>
+            <button data-testid={`rehearsal-retry-${i}`} disabled={busy} onClick={() => operate(async () => { const next = retryPart(session, i); await persist(next); setReports({}); setReportLoadStates({}); setFile(null); })}>{warnings.includes("llm_context_too_long") ? translate("review.record_again") : t("retry")}</button>
           </> : <p>{part.jobId ? t(practiceResults ? "practice_in_progress" : "in_progress") : t(practiceResults ? "practice_awaiting_transcript" : "awaiting_analysis")}</p>}
         </article>;
       })}

@@ -322,6 +322,18 @@ describe("History route", () => {
     expect(screen.queryByText("The next-step recommendation will appear after assessment.")).not.toBeInTheDocument();
   });
 
+  it.each(["en", "it"] as const)("shows %s context advice in retained history", async locale => {
+    const saved = detailPayload("s4");
+    saved.report.warnings = ["llm_context_too_long"];
+    mockedGetHistory.mockResolvedValue({items: [historyRows[3]]});
+    mockedGetHistoryDetail.mockResolvedValue({payload: saved});
+    renderWithProviders(<AppFrame />, {initialEntries: ["/history"], locale, appState: validDraftState});
+    expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
+      createTranslator(locale)("review.warning_codes.llm_context_too_long"));
+    expect(screen.getByTestId("review-record-again")).toHaveTextContent(createTranslator(locale)("review.record_again"));
+    expect(screen.getByTestId("history-detail-panel")).toBeVisible();
+  });
+
   it("shows a first-take milestone without a scored history row", async () => {
     mockedGetHistory.mockResolvedValueOnce({ items: [] });
     const { rerender } = renderWithProviders(<></>, { initialEntries: ["/history"], locale: "en" });

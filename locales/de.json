@@ -921,10 +921,12 @@
     "warning_label": "Hinweise",
     "failed_gates_label": "Nicht bestandene Prüfungen",
     "warnings": "Hinweise: {value}",
+    "record_again": "Erneut aufnehmen",
     "warning_codes": {
       "cloud_asr_preview": "Die Cloud-Transkription ist eine Vorschau. Prüfe den Text anhand der Aufnahme, bevor du dich auf die Bewertung verlässt.",
       "coaching_unavailable": "Das KI-Feedback war nicht verfügbar oder die Anfrage hat zu lange gedauert. Du erhältst stattdessen allgemeine Übungstipps.",
       "llm_unavailable": "Die KI-Bewertung war nicht verfügbar. Das Ergebnis kann daher auf der regelbasierten Bewertung beruhen.",
+      "llm_context_too_long": "Diese Aufnahme ist für diesen Tutor zu lang. Nimm eine kürzere Aufnahme auf und versuche es erneut.",
       "llm_skipped_low_word_count": "Die Antwort war für eine KI-Bewertung zu kurz.",
       "llm_invalid_schema": "Die KI-Bewertung für diese Aufnahme konnte nicht bestätigt werden. Unten findest du allgemeine Übungshinweise; starte die Analyse erneut oder nimm noch einmal auf.",
       "asr_pause_mismatch": "Die Pausenmessung wirkt in der Transkriptanalyse uneinheitlich, daher können Zeitmetriken weniger verlässlich sein.",

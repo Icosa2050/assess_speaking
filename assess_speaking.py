@@ -49,6 +49,8 @@ from assessment_runtime.llm_client import (
     LLMTranscriptUncertaintyError,
     OPENROUTER_INFERENCE_PROFILE,
     LMSTUDIO_INFERENCE_PROFILE,
+    OLLAMA_INFERENCE_PROFILE,
+    OLLAMA_TOO_LONG_MESSAGE,
     ollama_inference_profile,
     extract_json_object as _extract_json_object,
     generate_coaching_summary,
@@ -953,6 +955,8 @@ def run_assessment(
         identity = {"prompt": prompt, "provider": chosen_provider, "model": chosen_model,
                     "base_url": chosen_llm_base_url, "connection_id": llm_connection_id,
                     "checkpoint_version": 2}
+        if chosen_provider == "ollama" and ollama_inference_profile(chosen_llm_base_url) == OLLAMA_INFERENCE_PROFILE:
+            identity["llm_inference_profile"] = OLLAMA_INFERENCE_PROFILE
         if name == "tutor":
             identity["asr_evidence_sha256"] = hashlib.sha256(json.dumps(
                 asr_words, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False,
@@ -1087,9 +1091,10 @@ def run_assessment(
                     errors.append(str(exc))
                     llm_raw = json.dumps({"error": "llm_invalid_schema", "detail": str(exc)})
                 except LLMClientError as exc:
-                    warnings.append("llm_unavailable")
+                    warning = "llm_context_too_long" if str(exc) == OLLAMA_TOO_LONG_MESSAGE else "llm_unavailable"
+                    warnings.append(warning)
                     errors.append(str(exc))
-                    llm_raw = json.dumps({"error": "llm_unavailable", "detail": str(exc)})
+                    llm_raw = json.dumps({"error": warning, "detail": str(exc)})
                 timings_ms["llm"] = _elapsed_ms(stage_start)
 
         if not llm_raw and not rubric_obj:

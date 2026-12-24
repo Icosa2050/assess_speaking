@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import subprocess
@@ -11,7 +12,7 @@ import assess_speaking
 from assessment_runtime import assessment_prompts
 from assessment_runtime import asr
 from assess_core.schemas import RubricResult
-from assessment_runtime.llm_client import LLMClientError
+from assessment_runtime.llm_client import LLMClientError, OLLAMA_TOO_LONG_MESSAGE
 from assessment_runtime.tutor import TutorFeedback, TUTOR_PROMPT_VERSION
 
 
@@ -554,6 +555,56 @@ class RunAssessmentTests(unittest.TestCase):
         patcher = mock.patch.object(assess_speaking, "generate_tutor", return_value=(_sample_tutor(), "{}"))
         self.mock_tutor = patcher.start()
         self.addCleanup(patcher.stop)
+
+    @mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 60.0, "pauses": []})
+    @mock.patch.object(assess_speaking, "transcribe")
+    def test_local_context_overflow_warns_in_english_and_italian(self, transcribe, _audio):
+        self.mock_tutor.side_effect = LLMClientError(OLLAMA_TOO_LONG_MESSAGE)
+        for language, words in (("en", "I visited my family last summer"),
+                                ("it", "Ho visitato la mia famiglia questa estate")):
+            transcribe.return_value = {"text": words, "detected_language": language,
+                "language_probability": 0.99, "compute_type_used": "default", "compute_fallback_used": False,
+                "words": [{"t0": i * 5.0, "t1": (i + 1) * 5.0, "text": word}
+                          for i, word in enumerate(words.split())]}
+            result = assess_speaking.run_assessment(Path("sample.wav"), provider="ollama", llm_model="fixture",
+                expected_language=language, feedback_language=language, target_duration_sec=60.0)
+            self.assertIn("llm_context_too_long", result["report"]["warnings"])
+            self.assertNotIn("llm_unavailable", result["report"]["warnings"])
+            self.assertEqual(result["transcript_full"], words)
+            self.assertIn(OLLAMA_TOO_LONG_MESSAGE, result["report"]["errors"])
+
+    @mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 60.0, "pauses": []})
+    @mock.patch.object(assess_speaking, "transcribe")
+    def test_local_ollama_does_not_reuse_v3_tutor_cache_as_v4(self, transcribe, _audio):
+        from assessment_runtime.checkpoints import StageCache
+        words = "I visited my family last summer"
+        transcribe.return_value = {"text": words, "detected_language": "en", "language_probability": 0.99,
+            "compute_type_used": "default", "compute_fallback_used": False,
+            "words": [{"t0": i * 5.0, "t1": (i + 1) * 5.0, "text": word}
+                      for i, word in enumerate(words.split())]}
+        original_run = StageCache.run
+        tutor_identity = {}
+        def capture(cache, name, identity, produce):
+            if name == "tutor":
+                tutor_identity.update(identity)
+            return original_run(cache, name, identity, produce)
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(StageCache, "run", capture):
+            root = Path(temp)
+            audio = root / "take.wav"
+            audio.write_bytes(b"recording")
+            cache = root / "stages"
+            kwargs = {"provider": "ollama", "llm_model": "fixture", "expected_language": "en",
+                      "feedback_language": "en", "target_duration_sec": 60.0, "stage_cache_dir": cache}
+            assess_speaking.run_assessment(audio, **kwargs)
+            self.assertEqual(tutor_identity["llm_inference_profile"], "ollama_native_schema_no_thinking_v4")
+            manifest_path = cache / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            old_identity = {key: value for key, value in tutor_identity.items() if key != "llm_inference_profile"}
+            manifest["stages"]["tutor"]["key"] = hashlib.sha256(
+                json.dumps(old_identity, sort_keys=True, allow_nan=False).encode()).hexdigest()
+            manifest_path.write_text(json.dumps(manifest))
+            assess_speaking.run_assessment(audio, **kwargs)
+        self.assertEqual(self.mock_tutor.call_count, 2)
     @mock.patch.object(
         assess_speaking,
         "generate_coaching_summary",

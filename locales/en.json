@@ -921,10 +921,12 @@
     "warning_label": "Warnings",
     "failed_gates_label": "Failed quality checks",
     "warnings": "Warnings: {value}",
+    "record_again": "Record again",
     "warning_codes": {
       "cloud_asr_preview": "Cloud transcription is in preview. Check the transcript against the recording before relying on this assessment.",
       "coaching_unavailable": "AI feedback was unavailable or took too long. General practice tips are shown instead.",
       "llm_unavailable": "AI rubric scoring was unavailable for this run, so fallback scoring guidance may be used.",
+      "llm_context_too_long": "This recording is too long for this Tutor. Use a shorter recording and try again.",
       "llm_skipped_low_word_count": "AI scoring was skipped because the response was too short.",
       "llm_invalid_schema": "AI scoring could not be verified for this take. General practice guidance is shown below; retry the analysis or record again.",
       "asr_pause_mismatch": "Pause timing looked inconsistent in the transcript analysis, so timing metrics may be less reliable.",

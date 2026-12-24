@@ -168,8 +168,43 @@ class LlmClientTests(unittest.TestCase):
     def test_native_ollama_rejects_server_reduced_output_room(self, mock_post):
         mock_post.return_value = {"message": {"content": "{}"}, "done": True,
                                   "done_reason": "stop", "prompt_eval_count": 6200}
+        self.assertEqual(llm_client._chat_completion("ollama", "model", "short prompt", 12, None), "{}")
+
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_native_ollama_accepts_complete_tutor_reply_past_reserved_room(self, mock_post):
+        mock_post.return_value = {"message": {"content": "{}"}, "done": True,
+                                  "done_reason": "stop", "prompt_eval_count": 11000, "eval_count": 1500}
+        self.assertEqual(llm_client._chat_completion("ollama", "model", "a" * 6000, 12, None,
+                         extra_payload=llm_client._generation_payload("ollama", "tutor")), "{}")
+
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_native_ollama_length_stop_needs_window_evidence_for_shorter_recording_advice(self, mock_post):
+        mock_post.return_value = {"message": {"content": "{}"}, "done": True,
+                                  "done_reason": "length", "prompt_eval_count": 7000, "eval_count": 1192}
         with self.assertRaisesRegex(LLMClientError, "shorter recording"):
-            llm_client._chat_completion("ollama", "model", "short prompt", 12, None)
+            llm_client._chat_completion("ollama", "model", "prompt", 12, None)
+        mock_post.return_value = {"message": {"content": "{}"}, "done": True,
+                                  "done_reason": "length", "prompt_eval_count": 6000, "eval_count": 1000}
+        with self.assertRaisesRegex(LLMClientError, "truncated"):
+            llm_client._chat_completion("ollama", "model", "prompt", 12, None)
+
+    @mock.patch("assessment_runtime.llm_client._chat_completion")
+    def test_repair_validation_error_is_bounded_without_trimming_original_prompt(self, completion):
+        completion.side_effect = ["{}", VALID_JSON, "{}", "{}"]
+        huge_error = SchemaValidationError("é" * 2000)
+        with mock.patch.object(llm_client.RubricResult, "from_dict", side_effect=[huge_error, llm_client.RubricResult.from_dict(json.loads(VALID_JSON))]):
+            llm_client.generate_rubric("ollama", "model", "learner transcript", max_validation_retries=1)
+        repair = completion.call_args_list[1].args[2]
+        self.assertTrue(repair.startswith("learner transcript"))
+        self.assertLessEqual(len(repair.split("Error: ", 1)[1].split("\nReturn", 1)[0].encode("utf-8")), 600)
+        completion.reset_mock(side_effect=True)
+        completion.side_effect = ["{}", "{}"]
+        with mock.patch.object(llm_client.CompactFeedback, "from_dict", side_effect=huge_error):
+            with self.assertRaises(llm_client.LLMSchemaError):
+                llm_client.generate_coaching_summary("ollama", "model", "learner transcript", rubric={})
+        repair = completion.call_args_list[1].args[2]
+        self.assertTrue(repair.startswith("learner transcript"))
+        self.assertLessEqual(len(repair.split("Error: ", 1)[1].split("\nReturn", 1)[0].encode("utf-8")), 600)
 
     @mock.patch("assessment_runtime.llm_client._post_json")
     def test_native_ollama_maps_server_context_error_to_clear_advice(self, mock_post):

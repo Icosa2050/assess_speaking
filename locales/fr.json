@@ -921,10 +921,12 @@
     "warning_label": "Avertissements",
     "failed_gates_label": "Critères non validés",
     "warnings": "Avertissements : {value}",
+    "record_again": "Enregistrer à nouveau",
     "warning_codes": {
       "cloud_asr_preview": "La transcription cloud est en aperçu. Vérifiez le texte avec l’enregistrement avant de vous fier à cette évaluation.",
       "coaching_unavailable": "L’IA n’a pas fourni de conseils dans le délai prévu ou était indisponible, ce qui est fréquent avec les modèles locaux. Des conseils généraux sont affichés à la place.",
       "llm_unavailable": "La notation par l’IA selon la grille était indisponible pour cet essai. Des indications de notation de remplacement peuvent donc être utilisées.",
+      "llm_context_too_long": "Cet enregistrement est trop long pour ce tuteur. Faites un enregistrement plus court et réessayez.",
       "llm_skipped_low_word_count": "La réponse était trop courte pour être notée par l’IA.",
       "llm_invalid_schema": "La note générée par l’IA n’a pas pu être vérifiée pour cet essai. Des conseils généraux figurent ci-dessous ; relance l’analyse ou enregistre un nouvel essai.",
       "asr_pause_mismatch": "La durée des pauses semblait incohérente dans l’analyse de la transcription. Les mesures temporelles peuvent donc être moins fiables.",

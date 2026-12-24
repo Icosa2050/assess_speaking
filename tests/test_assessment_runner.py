@@ -7,7 +7,7 @@ from unittest import mock
 
 from assessment_runtime.runner import AssessmentRunRequest, _build_meta, execute_assessment_run
 from assess_core.schemas import CompactFeedback
-from assessment_runtime.llm_client import LLMClientError
+from assessment_runtime.llm_client import LLMClientError, OLLAMA_TOO_LONG_MESSAGE
 from test_schemas import _report_data
 
 
@@ -64,6 +64,27 @@ def _assessment_payload() -> dict:
 
 
 class AssessmentRunnerTests(unittest.TestCase):
+    def test_coaching_resume_context_overflow_keeps_saved_work_and_warning(self):
+        report = _report_data()
+        report["metrics"]["duration_sec"] = 90.0
+        report["checks"]["content_validity_pass"] = True
+        report["scores"]["final"] = 3.1
+        report["input"].update(expected_language="en", feedback_language="en", theme="travel",
+                               target_duration_sec=90, speaker_id="bern", task_family="free_monologue")
+        report["warnings"] = ["coaching_unavailable"]
+        saved = {"report": report, "metrics": report["metrics"], "transcript_full": "I visited my family.",
+                 "transcript_preview": "I visited my family.", "llm_rubric": "{}"}
+        request = AssessmentRunRequest(audio=Path("sample.wav"), no_log=True, provider="ollama",
+            llm_model="fixture", expected_language="en", feedback_language="en", theme="travel",
+            target_duration_sec=90, coaching_resume_payload=saved)
+        with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
+                        side_effect=LLMClientError(OLLAMA_TOO_LONG_MESSAGE)):
+            result = execute_assessment_run(request)
+        self.assertIn("llm_context_too_long", result.report["warnings"])
+        self.assertIn("coaching_unavailable", result.report["warnings"])
+        self.assertEqual(result.report["scores"]["final"], 3.1)
+        self.assertEqual(result.output["transcript_preview"], "I visited my family.")
+
     @mock.patch("assess_speaking.build_progress_delta", return_value=None)
     @mock.patch("assess_speaking.run_assessment")
     def test_coaching_resume_keeps_grade_when_retry_fails_and_only_replaces_feedback_on_success(
