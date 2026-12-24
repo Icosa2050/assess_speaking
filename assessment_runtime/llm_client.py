@@ -44,6 +44,11 @@ class LLMClientError(RuntimeError):
     pass
 
 
+class OllamaContextTooLongError(LLMClientError):
+    def __init__(self) -> None:
+        super().__init__(OLLAMA_TOO_LONG_MESSAGE)
+
+
 class LLMSchemaError(LLMClientError):
     """The provider answered, but its output failed the required schema."""
 
@@ -352,13 +357,13 @@ def _chat_completion(
         except LLMClientError as exc:
             if (str(exc).startswith("HTTP 400:") and
                     "the prompt is longer than the context length currently available to the model" in str(exc).lower()):
-                raise LLMClientError(OLLAMA_TOO_LONG_MESSAGE) from exc
+                raise OllamaContextTooLongError() from exc
             raise
         if result.get("done_reason") == "length":
             prompt_tokens, output_tokens = result.get("prompt_eval_count"), result.get("eval_count")
             if (isinstance(prompt_tokens, int) and isinstance(output_tokens, int) and
                     prompt_tokens + output_tokens >= native_payload["options"]["num_ctx"]):
-                raise LLMClientError(OLLAMA_TOO_LONG_MESSAGE)
+                raise OllamaContextTooLongError()
         return _extract_ollama_native_text(result)
 
     url = f"{resolved_url}/chat/completions"

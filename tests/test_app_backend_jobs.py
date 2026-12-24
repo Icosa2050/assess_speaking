@@ -203,6 +203,75 @@ class BackendJobsTests(unittest.TestCase):
             self.assertFalse(active.is_set())
             self.assertEqual(manager._active_cloud_requests, {"asmt_other": other})
 
+    def test_groq_asr_local_ollama_context_error_survives_cloud_broker(self):
+        from app_backend.cloud_runtime import CloudRuntime
+        from app_core.cloud_policy import CloudSettings
+        from app_core.state import AppPreferences, ProviderConnection
+        from assessment_runtime.cloud_transport import completion
+        from assessment_runtime.llm_client import (LLMClientError, OllamaContextTooLongError,
+                                                   OLLAMA_TOO_LONG_MESSAGE)
+
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            local = ProviderConnection(connection_id="local", provider_kind="ollama", default_model="fixture",
+                                       base_url="http://localhost:11434/v1", is_local=True)
+            groq = ProviderConnection(connection_id="groq", provider_kind="groq", default_model="whisper-large-v3")
+            state = SimpleNamespace(prefs=AppPreferences(connections=[local, groq], active_connection_id="local"))
+            runtime = CloudRuntime(app_dir, state, lambda _connection: "", settings=CloudSettings(
+                asr_provider="groq", asr_connection_id="groq"))
+            self.assertEqual(runtime.settings.asr_provider, "groq")
+            message = {"rpc_id": "context", "operation": "completion", "provider": "ollama", "model": "fixture",
+                       "prompt": "long learner transcript", "timeout": 12}
+            state_flag = {"alive": True}
+            process = mock.Mock()
+            process.is_alive.side_effect = lambda: state_flag["alive"]
+            channel = mock.Mock()
+            channel.poll.return_value = True
+            channel.recv.return_value = message
+            channel.send.side_effect = lambda _reply: state_flag.update(alive=False)
+            with mock.patch("assessment_runtime.llm_client._post_json", side_effect=LLMClientError(
+                'HTTP 400: {"error":"the prompt is longer than the context length currently available to the model"}')):
+                manager._serve_cloud(process, channel, runtime, threading.Event())
+            broker_reply = channel.send.call_args.args[0]
+            self.assertEqual(broker_reply, {"error": OLLAMA_TOO_LONG_MESSAGE,
+                                            "error_type": "ollama_context_too_long", "rpc_id": "context"})
+
+            # The worker must reconstruct the safe type; otherwise run_assessment
+            # would see a generic LLMClientError and lose its warning code.
+            job_file = Path(app_dir) / "broker-job.json"
+            _write_json(job_file, {"assessment_id": "broker-job", "status": "queued"})
+            credentials = mock.Mock()
+            credentials.poll.return_value = True
+            credentials.recv.side_effect = lambda: {**broker_reply,
+                "rpc_id": credentials.send.call_args.args[0]["rpc_id"]}
+            observed = []
+            def execute(request, **_kwargs):
+                self.assertEqual(request.asr_provider, "groq")
+                self.assertTrue(request.cloud_broker)
+                with self.assertRaises(OllamaContextTooLongError) as caught:
+                    completion.get()(message)
+                observed.append(str(caught.exception))
+                return AssessmentRunResult(meta={}, output={}, stdout_json="{}", report={},
+                                           report_path=None, saved_payload={})
+            with mock.patch("app_backend.jobs.validate_audio_duration"), \
+                 mock.patch("app_backend.jobs.execute_assessment_run", side_effect=execute):
+                _job_worker(str(job_file), {"cloud_broker": True, "asr_provider": "groq", "whisper": "tiny",
+                    "provider": "ollama", "llm_model": "fixture", "theme": "travel", "task_family": "generic",
+                    "speaker_id": "test", "target_duration_sec": 90, "log_dir": app_dir,
+                    "input_method": "record"}, str(Path(app_dir) / "take.wav"), credentials)
+            self.assertEqual(observed, [OLLAMA_TOO_LONG_MESSAGE])
+            self.assertEqual(_read_json(job_file)["status"], "completed")
+
+            # Other LLMClientError values still cannot expose provider bodies.
+            state_flag["alive"] = True
+            channel.send.reset_mock()
+            with mock.patch.object(runtime, "handle", side_effect=LLMClientError("HTTP 401 private provider body")):
+                manager._serve_cloud(process, channel, runtime, threading.Event())
+            self.assertEqual(channel.send.call_args.args[0], {
+                "error": "Cloud request failed. Your recording and completed stages are retained.",
+                "rpc_id": "context"})
+
     def test_cloud_wait_releases_submit_and_retention_locks_then_rechecks(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
             config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)

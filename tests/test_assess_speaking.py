@@ -12,7 +12,7 @@ import assess_speaking
 from assessment_runtime import assessment_prompts
 from assessment_runtime import asr
 from assess_core.schemas import RubricResult
-from assessment_runtime.llm_client import LLMClientError, OLLAMA_TOO_LONG_MESSAGE
+from assessment_runtime.llm_client import LLMClientError, OllamaContextTooLongError, OLLAMA_TOO_LONG_MESSAGE
 from assessment_runtime.tutor import TutorFeedback, TUTOR_PROMPT_VERSION
 
 
@@ -559,7 +559,7 @@ class RunAssessmentTests(unittest.TestCase):
     @mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 60.0, "pauses": []})
     @mock.patch.object(assess_speaking, "transcribe")
     def test_local_context_overflow_warns_in_english_and_italian(self, transcribe, _audio):
-        self.mock_tutor.side_effect = LLMClientError(OLLAMA_TOO_LONG_MESSAGE)
+        self.mock_tutor.side_effect = OllamaContextTooLongError()
         for language, words in (("en", "I visited my family last summer"),
                                 ("it", "Ho visitato la mia famiglia questa estate")):
             transcribe.return_value = {"text": words, "detected_language": language,

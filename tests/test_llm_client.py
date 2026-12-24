@@ -181,7 +181,7 @@ class LlmClientTests(unittest.TestCase):
     def test_native_ollama_length_stop_needs_window_evidence_for_shorter_recording_advice(self, mock_post):
         mock_post.return_value = {"message": {"content": "{}"}, "done": True,
                                   "done_reason": "length", "prompt_eval_count": 7000, "eval_count": 1192}
-        with self.assertRaisesRegex(LLMClientError, "shorter recording"):
+        with self.assertRaisesRegex(llm_client.OllamaContextTooLongError, "shorter recording"):
             llm_client._chat_completion("ollama", "model", "prompt", 12, None)
         mock_post.return_value = {"message": {"content": "{}"}, "done": True,
                                   "done_reason": "length", "prompt_eval_count": 6000, "eval_count": 1000}
@@ -212,7 +212,7 @@ class LlmClientTests(unittest.TestCase):
             'HTTP 400: {"error":"the prompt is longer than the context length currently available to the model; '
             'shorten the prompt, adjust the context length in settings, or use a model with a longer context length"}'
         )
-        with self.assertRaisesRegex(LLMClientError, "shorter recording") as caught:
+        with self.assertRaisesRegex(llm_client.OllamaContextTooLongError, "shorter recording") as caught:
             llm_client._chat_completion("ollama", "model", "a long prompt", 12, None)
         self.assertEqual(str(caught.exception), llm_client.OLLAMA_TOO_LONG_MESSAGE)
 

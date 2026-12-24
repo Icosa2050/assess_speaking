@@ -137,7 +137,8 @@ def _resume_coaching(request: AssessmentRunRequest, status_callback) -> dict[str
     from assess_core.schemas import AssessmentReport
     from assessment_runtime.assessment_prompts import coaching_prompt
     from assessment_runtime.eligibility import eligibility
-    from assessment_runtime.llm_client import LLMClientError, OLLAMA_TOO_LONG_MESSAGE, generate_coaching_summary
+    from assessment_runtime.llm_client import (LLMClientError, OllamaContextTooLongError,
+                                               OLLAMA_TOO_LONG_MESSAGE, generate_coaching_summary)
     from assess_core.settings import Settings
     import assess_speaking as assess_cli
 
@@ -186,7 +187,7 @@ def _resume_coaching(request: AssessmentRunRequest, status_callback) -> dict[str
             feedback_language=feedback_language, practice_language=language,
         )
     except LLMClientError as exc:
-        if str(exc) != OLLAMA_TOO_LONG_MESSAGE:
+        if not isinstance(exc, OllamaContextTooLongError):
             raise
         report["warnings"] = list(dict.fromkeys([*report["warnings"], "llm_context_too_long"]))
         if str(exc) not in report.get("errors", []):

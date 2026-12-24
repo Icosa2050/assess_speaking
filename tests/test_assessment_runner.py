@@ -7,7 +7,7 @@ from unittest import mock
 
 from assessment_runtime.runner import AssessmentRunRequest, _build_meta, execute_assessment_run
 from assess_core.schemas import CompactFeedback
-from assessment_runtime.llm_client import LLMClientError, OLLAMA_TOO_LONG_MESSAGE
+from assessment_runtime.llm_client import LLMClientError, OllamaContextTooLongError, OLLAMA_TOO_LONG_MESSAGE
 from test_schemas import _report_data
 
 
@@ -84,7 +84,7 @@ class AssessmentRunnerTests(unittest.TestCase):
             llm_model="fixture", expected_language=language, feedback_language=language, theme="travel",
             target_duration_sec=90, coaching_resume_payload=saved)
         with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
-                        side_effect=LLMClientError(OLLAMA_TOO_LONG_MESSAGE)):
+                        side_effect=OllamaContextTooLongError()):
             result = execute_assessment_run(request)
         self.assertIn("llm_context_too_long", result.report["warnings"])
         self.assertIn("coaching_unavailable", result.report["warnings"])
@@ -95,7 +95,7 @@ class AssessmentRunnerTests(unittest.TestCase):
             llm_model="fixture", expected_language=language, feedback_language=language, theme="travel",
             target_duration_sec=90, coaching_resume_payload={**saved, "report": result.report})
         with mock.patch("assessment_runtime.llm_client.generate_coaching_summary",
-                        side_effect=LLMClientError(OLLAMA_TOO_LONG_MESSAGE)):
+                        side_effect=OllamaContextTooLongError()):
             repeated = execute_assessment_run(repeated_request)
         self.assertEqual(repeated.report["warnings"].count("llm_context_too_long"), 1)
         self.assertEqual(repeated.report["errors"].count(OLLAMA_TOO_LONG_MESSAGE), 1)

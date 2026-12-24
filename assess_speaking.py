@@ -47,10 +47,10 @@ from assessment_runtime.llm_client import (
     LLMClientError,
     LLMSchemaError,
     LLMTranscriptUncertaintyError,
+    OllamaContextTooLongError,
     OPENROUTER_INFERENCE_PROFILE,
     LMSTUDIO_INFERENCE_PROFILE,
     OLLAMA_INFERENCE_PROFILE,
-    OLLAMA_TOO_LONG_MESSAGE,
     ollama_inference_profile,
     extract_json_object as _extract_json_object,
     generate_coaching_summary,
@@ -1091,7 +1091,7 @@ def run_assessment(
                     errors.append(str(exc))
                     llm_raw = json.dumps({"error": "llm_invalid_schema", "detail": str(exc)})
                 except LLMClientError as exc:
-                    warning = "llm_context_too_long" if str(exc) == OLLAMA_TOO_LONG_MESSAGE else "llm_unavailable"
+                    warning = "llm_context_too_long" if isinstance(exc, OllamaContextTooLongError) else "llm_unavailable"
                     warnings.append(warning)
                     errors.append(str(exc))
                     llm_raw = json.dumps({"error": warning, "detail": str(exc)})
