@@ -9,9 +9,10 @@ export function useSharingRoute(selection?: SharingSelection, enabled = true) {
   return useQuery({ queryKey: ["runtime", "sharing", selection ?? null], queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
 }
 export function cloudConsentKey(route: SharingRoute): string {
-  const freeOpenrouterRoute = [route.analysis, route.fallback].some(destination =>
-    destination?.provider === "openrouter" && openrouterDisclosureMode(destination) === "free");
-  return `vostavo.tutor.cloud-consent.${freeOpenrouterRoute ? "v3" : "v2"}:${route.fingerprint}`;
+  const openrouterRoute = [route.analysis, route.fallback].some(destination => destination?.provider === "openrouter");
+  const paidOpenrouterRoute = [route.analysis, route.fallback].some(destination =>
+    destination?.provider === "openrouter" && openrouterDisclosureMode(destination) === "paid");
+  return `vostavo.tutor.cloud-consent.${paidOpenrouterRoute ? "v4" : openrouterRoute ? "v3" : "v2"}:${route.fingerprint}`;
 }
 export function requiresCloudConsent(route?: SharingRoute): boolean {
   return routeUsesCloud(route);
@@ -48,7 +49,6 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
       <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor.consent_fallback_charge")}</p>}
     {openrouterModes.has("free") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_free")}</p>}
     {openrouterModes.has("paid") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_paid")}</p>}
-    <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor.consent_under_18")}</p>
   </>;
 }
 export function SharingSummary({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {

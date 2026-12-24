@@ -3,6 +3,7 @@ import { backend, injectDraftBridge } from "../draftRecoveryFixture";
 import { readyReadiness } from "../readinessStub";
 
 test.use({ browserName: "webkit", launchOptions: {}, viewport: { width: 1440, height: 810 } });
+test.use({ adultAgeGate: false });
 
 const onScreen = async (page: import("@playwright/test").Page, testId: string) => {
   const target = page.getByTestId(testId);
@@ -27,7 +28,8 @@ test("adult first-run can choose practice without an untested Tutor", async ({ p
     return route.fulfill({ status: 500, json: { detail: "Should not sign in" } });
   });
   await page.goto("/runtime-setup");
-  await page.getByTestId("primary_setup.age").selectOption("18_plus");
+  await page.getByRole("radio", { name: "18 or older" }).check();
+  await page.getByRole("button", { name: "Continue" }).click();
   await onScreen(page, "primary_setup.continue");
   await expect(page.getByTestId("runtime_connection.model")).not.toBeVisible();
   await page.screenshot({ path: "/tmp/asp88-adult.png", fullPage: false });
@@ -36,34 +38,31 @@ test("adult first-run can choose practice without an untested Tutor", async ({ p
   expect(signIns).toBe(0);
 });
 
-test("ages 16–17 enter practice without any account flow", async ({ page }) => {
+test("under-18 answer blocks every route and allows correction", async ({ page }) => {
   await injectDraftBridge(page);
   await backend(page, { uploads: 0, assessments: 0 });
+  await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+    ui_locale: "it", whisper_model: "large-v3-turbo", asr_provider: "local", active_connection_id: "", connections: [],
+  } }));
   let signIns = 0;
   await page.route("**/v1/runtime/cloud/openrouter/sign-in", route => {
     signIns++;
     return route.fulfill({ status: 500, json: { detail: "Should not sign in" } });
   });
   await page.goto("/runtime-setup");
-  await page.getByTestId("primary_setup.age").selectOption("under_16");
-  await page.getByTestId("primary_setup.continue").click();
+  await expect(page.getByRole("group", { name: "Quanti anni hai?" })).toBeVisible();
+  await page.getByRole("radio", { name: "Meno di 18 anni" }).check();
+  await page.getByRole("button", { name: "Continua" }).click();
   await expect(page).toHaveURL(/\/runtime-setup$/);
-  await expect(page.getByRole("alert").filter({ hasText: /Vostavo is for people aged 16 or older/ })).toBeVisible();
-  await page.getByTestId("primary_setup.age").selectOption("16_17");
-  await onScreen(page, "primary_setup.continue");
-  await expect(page.getByText(/Cloud feedback needs age 18 or older/)).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Vostavo è per adulti");
   await expect(page.getByTestId("runtime_connection.provider")).not.toBeVisible();
-  await page.screenshot({ path: "/tmp/asp88-teen.png", fullPage: false });
-  await page.getByTestId("primary_setup.continue").click();
-  await expect(page).toHaveURL(/\/session-setup$/);
-  expect(signIns).toBe(0);
-
-  await page.route("**/v1/runtime", route => route.fulfill({ json: { configured: false } }));
   await page.goto("/settings");
-  await page.getByRole("button", { name: "Set up a Tutor" }).click();
-  await expect(page.getByRole("status").filter({ hasText: /Cloud feedback needs age 18 or older/ })).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("status")).toContainText("Vostavo è per adulti");
+  await expect(page.getByTestId("settings-use-tutor")).toHaveCount(0);
+  await page.getByRole("button", { name: "Ho scelto la risposta sbagliata" }).click();
+  await expect(page.getByRole("group", { name: "Quanti anni hai?" })).toBeVisible();
   await expect(page).toHaveURL(/\/settings$/);
+  expect(signIns).toBe(0);
 });
 
 test("a saved local Tutor becomes practice only with a one-time notice", async ({ page }) => {

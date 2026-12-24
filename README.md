@@ -74,8 +74,8 @@ On a fresh checkout, first run `./scripts/setup_env.sh`,
 prerequisites; it does not install packages automatically. `scripts/run_app.py`
 is the backend/bootstrap tool and does not open the practice UI.
 
-1. Open **Get ready to practise** and choose your age group. Adults can connect
-   a cloud Tutor under **Other ways**; everyone aged 16 or older can practise
+1. Confirm that you are 18 or older when Vostavo first opens. Vostavo is for
+   adults. You can connect a cloud Tutor under **Other ways**, or practise
    without feedback.
 2. Use **Download speech model (1.6 GB)** in Setup once. Vostavo uses local
    `large-v3-turbo` for transcription and works offline after the download.

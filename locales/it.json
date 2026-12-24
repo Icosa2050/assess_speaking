@@ -1,4 +1,16 @@
 {
+  "age_gate": {
+    "title": "Vostavo",
+    "statement": "Vostavo è per adulti. Devi avere almeno 18 anni per usare questa app.",
+    "question": "Quanti anni hai?",
+    "under_18": "Meno di 18 anni",
+    "18_plus": "18 anni o più",
+    "continue": "Continua",
+    "blocked": "Vostavo è per adulti. Devi avere almeno 18 anni per usare questa app.",
+    "required": "Conferma di avere almeno 18 anni per continuare.",
+    "correct_answer": "Ho scelto la risposta sbagliata",
+    "ai_label": "Feedback generato dall’IA. Può essere sbagliato."
+  },
   "nav": {
     "main_navigation": "Navigazione principale",
     "skip_to_content": "Vai al contenuto",
@@ -23,20 +35,11 @@
     "title": "Preparati al primo esercizio",
     "body": "Continua per collegare il feedback gratuito, poi scegli inglese o italiano e parla oppure carica una registrazione.",
     "sharing": "La registrazione resta su questo Mac. Dopo il tuo consenso, le parole trascritte e l’esercizio vengono inviati a OpenRouter e {recipient}. Questa configurazione usa solo un modello gratuito e si ferma se non è disponibile.",
-    "teen_body": "Puoi esercitarti e conservare la registrazione su questo Mac. In questa versione, il feedback cloud con un account è disponibile solo agli adulti.",
     "practice_body": "Esercitati con una registrazione e la trascrizione locale. Puoi leggere il testo e riprovare. Il feedback del Tutor è disponibile solo dopo che un adulto collega un'opzione cloud.",
     "local_tutor_migrated": "Il feedback del Tutor locale non è disponibile in questa versione. I tuoi esercizi e le registrazioni restano disponibili.",
     "cloud_tutor_option": "Vedi le opzioni Tutor cloud",
     "dismiss_notice": "Chiudi",
-    "under_16_body": "Vostavo è per persone dai 16 anni in su. Non puoi ancora continuare la configurazione.",
-    "teen_no_tutor": "Il feedback cloud richiede almeno 18 anni. Puoi comunque esercitarti e riascoltare la registrazione qui; il Tutor non è ancora disponibile su questo Mac.",
     "practice_only_tutor": "Il feedback del Tutor non è disponibile per questo esercizio. Continua con la trascrizione o apri Preparazione per collegare un Tutor cloud se hai almeno 18 anni.",
-    "age_question": "Quanti anni hai?",
-    "age_choose": "Scegli la tua fascia d’età",
-    "age_under_16": "Meno di 16 anni",
-    "age_16_17": "16 o 17 anni",
-    "age_18_plus": "18 anni o più",
-    "age_required": "Scegli la tua fascia d’età per continuare.",
     "continue": "Continua",
     "chatgpt_paid_note": "ChatGPT è un’altra opzione per adulti con un piano Go, Plus, Pro o Business. Un account ChatGPT gratuito non può fornire feedback qui.",
     "free_unavailable": "Il feedback gratuito non è disponibile ora. Riprova più tardi o apri Altri modi.",
@@ -63,8 +66,7 @@
     "retry_configuration_failed": "Impossibile completare la configurazione della connessione. Riprova.",
     "other_ways": "Altri modi",
     "language_note": "Lingua dell’app: Italiano. Scegli la lingua dell’esercizio nel prossimo passo.",
-    "choose_practice": "Scegli l’esercizio",
-    "age_16": "Vostavo è per persone dai 16 anni in su."
+    "choose_practice": "Scegli l’esercizio"
   },
   "tutor": {
     "setup_intro": "Gli adulti possono collegare un Tutor cloud per ricevere feedback dopo aver controllato dove viene inviata la trascrizione. Puoi anche esercitarti con il testo senza feedback.",
@@ -78,8 +80,7 @@
     "consent_fallback": "Se il Tutor principale non funziona, lo stesso testo può essere inviato a {provider} ({host}) e {recipient}. Anche questo percorso è incluso nel consenso.",
     "consent_fallback_charge": "Un percorso alternativo a pagamento può addebitare costi al tuo account se il Tutor principale non funziona.",
     "consent_openrouter_free": "Con un percorso OpenRouter gratuito, il fornitore del modello può conservare la trascrizione e la risposta del Tutor, usarle per addestrare modelli e pubblicarle in dataset pubblici.",
-    "consent_openrouter_paid": "Con un percorso OpenRouter a pagamento, Vostavo richiede l'instradamento senza conservazione dei dati e vieta al fornitore la raccolta dei dati e l'addestramento sulla trascrizione. Se le impostazioni OpenRouter consentono la conservazione per motivi di sicurezza, il fornitore può comunque conservare il testo per prevenire gli abusi.",
-    "consent_under_18": "In questa versione il feedback cloud con un account è disponibile solo dai 18 anni.",
+    "consent_openrouter_paid": "Nei percorsi a pagamento, un fornitore può conservare la trascrizione per la sicurezza o il funzionamento del servizio. Controlla le impostazioni del tuo account e del fornitore.",
     "consent_confirm": "Acconsento e ricevo il feedback",
     "consent_cancel": "Non ora",
     "mode_cloud": "Tutor cloud",
@@ -325,7 +326,7 @@
     "fallback": "Alternativa abilitata: il testo può essere inviato a {provider} su {host} ({model}, {mode}).",
     "openrouter": "OpenRouter inoltra il testo al fornitore del modello selezionato.",
     "openrouter_free": "Con i percorsi gratuiti, il fornitore del modello può conservare la trascrizione e la risposta del Tutor, usarle per addestrare modelli e pubblicarle in dataset pubblici.",
-    "openrouter_paid": "Con i percorsi a pagamento, Vostavo richiede l'instradamento senza conservazione dei dati e vieta la raccolta dei dati e l'addestramento sulla trascrizione. Le impostazioni OpenRouter possono comunque consentire la conservazione per motivi di sicurezza."
+    "openrouter_paid": "Nei percorsi a pagamento, un fornitore può conservare la trascrizione per la sicurezza o il funzionamento del servizio. Controlla le impostazioni del tuo account e del fornitore."
   },
   "runtime_setup": {
     "microphone_test_title": "Test del microfono",
@@ -1554,7 +1555,6 @@
     "request_asr": "Questa è una trascrizione automatica, non audio. Può fraintendere o correggere parole. Segnala le correzioni incerte e chiedimi di riascoltare. Non giudicare pronuncia, ritmo o intonazione dal testo.",
     "request_output": "Mantieni il feedback breve e pratico. Non affermare che poche correzioni dimostrino un livello QCER.",
     "request_transcript": "Trascrizione:",
-    "guardian_note": "Dai 16 ai 17 anni: ChatGPT richiede il permesso di un genitore o tutore.",
     "tutor_available": "Questa prova è stata preparata per il copia e incolla in ChatGPT. Vostavo non ha usato il tutor connesso ({provider}).",
     "use_tutor_instead": "Usa il mio tutor invece",
     "tutor_next": "La prossima prova userà il tutor connesso ({provider}).",

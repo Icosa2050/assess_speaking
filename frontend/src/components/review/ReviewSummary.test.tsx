@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { createTranslator } from "@/lib/i18n";
+import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
 import reviewEligibilityMatrix from "@/test/reviewEligibilityMatrix.json";
 import { ReviewSummary, reviewEligibilityState, selectReviewSummary } from "./ReviewSummary";
 import { ReviewResult } from "./ReviewResult";
@@ -66,6 +67,30 @@ it.each(reviewEligibilityMatrix.cases)("matches backend eligibility for $name", 
 });
 
 describe("Review quality safeguards", () => {
+  it("keeps an accepted AI rubric distinct from rule-based fallback coaching", () => {
+    const report = { warnings: ["coaching_unavailable"], rubric: { style_suggestions: [{ suggestion: "Try a clearer phrase." }] },
+      coaching: { coach_summary: "Rule-based practice tip." } };
+    expect(hasModelGeneratedFeedback(report)).toBe(true);
+    expect(hasModelGeneratedFeedback(report, "coaching")).toBe(false);
+  });
+
+  it.each(["en", "it"] as const)("labels only model-produced coaching in %s", locale => {
+    const cases = [
+      { warnings: [], llm: 3.8, expected: true },
+      { warnings: [], llm: null, expected: false },
+      { warnings: ["llm_skipped_manual_handoff"], llm: null, expected: false },
+      { warnings: ["llm_invalid_schema"], llm: 3.8, expected: false },
+    ];
+    for (const { warnings, llm, expected } of cases) {
+      const summary = summarize({ input: { provider: warnings[0] === "llm_skipped_manual_handoff" ? "chatgpt_handoff" : "openrouter" },
+        warnings, rubric: null, scores: { llm }, coaching: { coach_summary: "Try one specific example." } });
+      const view = render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+      expect(Boolean(screen.queryByTestId("ai-feedback-label"))).toBe(expected);
+      if (expected) expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+      view.unmount();
+    }
+  });
+
   const legacyBaseline = {
     level: "B1", valid: true, passed: true,
     targets: {
@@ -300,6 +325,7 @@ describe("Review quality safeguards", () => {
     render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-general-practice-tips")).toBeVisible();
     expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Try a longer answer with more detail.");
+    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
   });
 
   it("leaves translated compact fallback in the current UI language", () => {
@@ -327,6 +353,7 @@ describe("Optional style in saved feedback", () => {
     const summary = summarize(JSON.parse(JSON.stringify(report)));
     render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
     expect(screen.getByTestId("review-style-suggestions")).toHaveTextContent("The trip was good → The trip was enjoyable");
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
     expect(screen.getByTestId("review-style-suggestions")).toHaveTextContent(locale === "en" ? "Optional wording suggestions" : "Suggerimenti facoltativi");
     expect(screen.getByTestId("review-recurring-grammar")).not.toHaveTextContent("The trip was good");
     expect(screen.getByTestId("review-priorities")).not.toHaveTextContent("The trip was good");

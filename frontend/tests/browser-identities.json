@@ -369,7 +369,7 @@
   ],
   "release": [
     ["e2e/onboardingViewportWebkit.spec.ts", "", "adult first-run can choose practice without an untested Tutor"],
-    ["e2e/onboardingViewportWebkit.spec.ts", "", "ages 16–17 enter practice without any account flow"],
+    ["e2e/onboardingViewportWebkit.spec.ts", "", "under-18 answer blocks every route and allows correction"],
     ["e2e/onboardingViewportWebkit.spec.ts", "", "a saved local Tutor becomes practice only with a one-time notice"],
     ["e2e/practiceRehearsalWebkit.spec.ts", "", "practice-only rehearsal en", "starts a rehearsal without a local Tutor or cloud account"],
     ["e2e/practiceRehearsalWebkit.spec.ts", "", "practice-only rehearsal en", "shows a saved transcript when a practice rehearsal is reopened"],
@@ -705,7 +705,7 @@
     [
       "journeys/chatgptHandoffWebkit.spec.ts",
       "",
-      "WebKit keeps a 16–17 learner in local practice without account or copy and paste"
+      "WebKit lets an adult choose local practice without account or copy and paste"
     ],
     [
       "journeys/webkitPractice.spec.ts",

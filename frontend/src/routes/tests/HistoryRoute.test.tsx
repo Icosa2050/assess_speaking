@@ -245,6 +245,46 @@ describe("History route", () => {
     }));
   });
 
+  it.each((["en", "it"] as const).flatMap(locale =>
+    (["ai", "practice", "rules"] as const).map(kind => ({ locale, kind }))))(
+    "shows the AI label only for model feedback in saved $kind results ($locale)", async ({ locale, kind }) => {
+      const payload = detailPayload("s4");
+      const report = { ...payload.report,
+        input: { ...payload.report.input, provider: kind === "practice" ? "chatgpt_handoff" : "openrouter" },
+        warnings: kind === "practice" ? ["llm_skipped_manual_handoff"] : kind === "rules" ? ["llm_invalid_schema"] : [],
+        rubric: kind === "ai" ? payload.report.rubric : null,
+        scores: { ...payload.report.scores, llm: kind === "ai" ? 4.1 : null },
+      };
+      mockedGetHistory.mockResolvedValue({ items: [historyRows[3]] });
+      mockedGetHistoryDetail.mockResolvedValue({ payload: { ...payload, report } });
+      vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue({ ui_locale: locale, whisper_model: "large-v3-turbo",
+        active_connection_id: "conn-primary", connections: [] });
+      renderWithProviders(<AppFrame />, { initialEntries: ["/history"], locale, appState: validDraftState });
+      await screen.findByTestId("history-detail-panel");
+      if (kind === "ai") {
+        expect(await screen.findByTestId("history-ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+      } else {
+        await waitFor(() => expect(screen.getByTestId("history-detail-digest-coach-summary")).toHaveTextContent("Coach summary for s4"));
+        expect(screen.queryByTestId("history-ai-feedback-label")).not.toBeInTheDocument();
+      }
+      fireEvent.click(screen.getByTestId("history-detail-full-report-summary"));
+      expect(Boolean(within(screen.getByTestId("history-detail-full-report")).queryByTestId("ai-feedback-label"))).toBe(kind === "ai");
+    },
+  );
+
+  it.each(["en", "it"] as const)("labels an accepted AI score without coaching text in History (%s)", async locale => {
+    const payload = detailPayload("s4");
+    mockedGetHistory.mockResolvedValue({ items: [historyRows[3]] });
+    mockedGetHistoryDetail.mockResolvedValue({ payload: { ...payload, report: { ...payload.report,
+      coaching: {}, rubric: null,
+    } } });
+    vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue({ ui_locale: locale, whisper_model: "large-v3-turbo",
+      active_connection_id: "conn-primary", connections: [] });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/history"], locale, appState: validDraftState });
+    expect(await screen.findByTestId("history-detail-digest-score")).toHaveTextContent("4");
+    expect(screen.getByTestId("history-ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+  });
+
   it("shows the localized empty state when there are no saved rows", async () => {
     mockedGetHistory.mockResolvedValueOnce({ items: [] });
 
@@ -446,6 +486,7 @@ describe("History route", () => {
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Attempt summary");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("4.2");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Coach summary for s4");
+    expect(screen.getByTestId("history-ai-feedback-label")).toHaveTextContent("AI-generated feedback. It can be wrong.");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Strong opening");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Add one more concrete detail");
     expect(screen.getByTestId("history-detail-digest")).toHaveTextContent("Sharpen the structure.");

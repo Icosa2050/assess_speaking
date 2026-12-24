@@ -97,6 +97,9 @@ const HistoryDetailDigest = ({
         {translate("history.details_digest_body")}
       </p>
     </div>
+    {summary.hasAiFeedback && (summary.llmScore !== null || summary.coachSummary || summary.compactReport?.summary || summary.tutorReport || summary.strengths.length ||
+      summary.priorities.length || summary.nextFocus || summary.nextExercise) ?
+      <p style={{ margin: 0, fontWeight: 600 }} data-testid="history-ai-feedback-label">{translate("age_gate.ai_label")}</p> : null}
     <div style={digestGridStyle}>
       {[
         [

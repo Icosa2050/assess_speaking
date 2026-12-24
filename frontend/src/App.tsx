@@ -1,4 +1,4 @@
-import { lazy, useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState, type ReactNode } from "react";
 import { applyAppearance, systemPrefersDark } from "@/lib/state/appearance";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -17,7 +17,7 @@ import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
 import { useWhisperDownloadCompletion } from "@/lib/setup/useWhisperModelDownload";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
-import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
+import { clearAgeBand, mayUseAccountRoutes, readAgeBand, saveAgeBand, type AgeBand } from "@/lib/setup/ageGate";
 import { HomeRoute } from "@/routes/HomeRoute";
 
 const RehearsalRoute = lazy(() => import("@/routes/RehearsalRoute").then(module => ({ default: module.RehearsalRoute })));
@@ -216,13 +216,57 @@ export const AppFrame = () => {
   );
 };
 
+export const AppAgeGate = ({ children }: { children: ReactNode }) => {
+  const locale = useAppStore((state) => state.preferences.uiLocale);
+  const translate = useMemo(() => createTranslator(locale), [locale]);
+  const [age, setAge] = useState<AgeBand | null>(() => readAgeBand());
+  const [answer, setAnswer] = useState<AgeBand | null>(null);
+  useEffect(() => {
+    const refresh = () => setAge(readAgeBand());
+    window.addEventListener("storage", refresh);
+    window.addEventListener("vostavo:age-change", refresh);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("vostavo:age-change", refresh);
+    };
+  }, []);
+  useEffect(() => {
+    if (age === "18_plus") return;
+    document.documentElement.lang = resolveUiLocale(locale);
+    document.title = translate("age_gate.title");
+  }, [age, locale, translate]);
+
+  if (age === "18_plus") return <>{children}</>;
+  return <main id="main-content" style={{ minHeight: "100dvh", boxSizing: "border-box", display: "grid", placeItems: "center", padding: "clamp(1rem, 4vw, 2rem)", overflowY: "auto" }}>
+    <section aria-labelledby="age-gate-title" style={{ width: "min(100%, 30rem)", padding: "1rem", border: "1px solid var(--color-border-decorative)", borderRadius: "8px", background: "var(--color-surface)" }}>
+      <h1 id="age-gate-title" style={{ marginTop: 0 }}>{translate("age_gate.title")}</h1>
+      {age === "under_18" ? <>
+        <p role="status">{translate("age_gate.blocked")}</p>
+        <button type="button" onClick={() => { clearAgeBand(); setAnswer(null); }} style={{ font: "inherit", border: 0, background: "none", color: "var(--color-brand)", textDecoration: "underline", cursor: "pointer" }}>
+          {translate("age_gate.correct_answer")}
+        </button>
+      </> : <>
+        <p>{translate("age_gate.statement")}</p>
+        <fieldset style={{ border: 0, padding: 0, margin: "1rem 0" }}>
+          <legend style={{ fontWeight: 700, marginBottom: "0.5rem" }}>{translate("age_gate.question")}</legend>
+          {(["under_18", "18_plus"] as const).map((band) => <label key={band} style={{ display: "flex", alignItems: "center", gap: "0.6rem", minHeight: "44px" }}>
+            <input type="radio" name="age-band" value={band} checked={answer === band} onChange={() => setAnswer(band)} />
+            {translate(band === "under_18" ? "age_gate.under_18" : "age_gate.18_plus")}
+          </label>)}
+        </fieldset>
+        <button type="button" disabled={!answer} onClick={() => { if (answer) saveAgeBand(answer); }} style={{ minHeight: "44px", padding: "0.6rem 1rem", font: "inherit" }}>{translate("age_gate.continue")}</button>
+      </>}
+    </section>
+  </main>;
+};
+
 export default function App() {
   return (
     <AppStoreProvider
       store={undefined}
     >
       <SavedLocale />
-      <DraftRecoveryProvider><AppFrame /></DraftRecoveryProvider>
+      <AppAgeGate><DraftRecoveryProvider><AppFrame /></DraftRecoveryProvider></AppAgeGate>
     </AppStoreProvider>
   );
 }

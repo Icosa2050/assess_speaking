@@ -818,7 +818,6 @@ test("system default and explicit themes keep the journal card usable at desktop
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(17, 27, 25)");
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/runtime-setup");
-  await page.getByTestId("primary_setup.age").selectOption("18_plus");
   await page.getByText("Other ways", { exact: true }).click();
   const otherRoutes = page.getByText("Choose another route: cloud or expert setup");
   await otherRoutes.focus();

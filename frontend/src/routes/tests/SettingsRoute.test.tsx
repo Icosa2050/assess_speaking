@@ -355,18 +355,6 @@ describe("Settings route", () => {
     expect(within(mode).queryByTestId("settings-use-handoff")).not.toBeInTheDocument();
   });
 
-  it("lets a teen return to a fully local Tutor in development", async () => {
-    window.localStorage.setItem("vostavo.setup.age-band.v1", "16_17");
-    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ active_connection_id: "conn-alpha", connections: [
-      { ...alphaConnection, is_default: true }, { ...bravoConnection, is_default: false },
-    ] }));
-    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en",
-      appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
-    const button = await screen.findByTestId("settings-use-tutor");
-    await waitFor(() => expect(button).toBeEnabled());
-    fireEvent.click(button);
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
-  });
 
   it("shows how to set up a Tutor when only handoff is available", async () => {
     mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false });
