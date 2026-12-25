@@ -162,7 +162,7 @@ export const ReviewRoute = () => {
   const handoffReport = retainedInput.provider === "chatgpt_handoff";
   const warnings = Array.isArray(retainedReport.warnings) ? retainedReport.warnings : [];
   const interruptedAnalysis = warnings.some(warning =>
-    ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema"].includes(String(warning)));
+    ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema"].includes(String(warning)));
   const eligibilityState = reviewEligibilityState(review.payload);
   // An unavailable rubric can itself make content unverified. Keep recovery for
   // that interruption, while excluding deliberate skips and invalid speech.
@@ -438,7 +438,9 @@ export const ReviewRoute = () => {
               feedbackLanguage={summary.compactReport.feedbackLanguage} translate={translate} />}
             {summary.compactReport && <div className={styles.compactNext} data-testid="review-compact-next-step">
               <h3>{translate("review.compact_next_step")}</h3><p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined}>
-                {summary.compactReport.nextStep || translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 })}
+                {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")
+                  ? translate("review.compact_context_too_long_step")
+                  : translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 }))}
               </p>
             </div>}
             {followUp && <p className={styles.retryGoalLine} data-testid="review-retry-follow-up">

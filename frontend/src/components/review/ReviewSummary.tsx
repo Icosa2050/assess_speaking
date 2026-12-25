@@ -295,7 +295,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const fallbackLanguage = String(reportInput.feedback_language || "");
   const compactReport = generatedCompact || (!notAssessable &&
     ["en", "de", "it", "fr", "es"].includes(fallbackLanguage) &&
-    asTextList(report.warnings).some(warning => ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema"].includes(warning))
+    asTextList(report.warnings).some(warning => ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema"].includes(warning))
     ? { summary: "", fixes: [], nextStep: "", practiceLanguage: String(reportInput.expected_language || "it"),
         feedbackLanguage: fallbackLanguage }
     : null);
@@ -335,7 +335,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     deterministicScore: notAssessable ? null : asNumberOrNull(scores.deterministic),
     failedGates,
     generalPracticeTips: showGuidance && asTextList(report.warnings).some((warning) =>
-      ["coaching_unavailable", "llm_unavailable", "llm_invalid_schema", "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning)),
+      ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning)),
     transcriptUncertain: asTextList(report.warnings).includes("transcript_uncertain"),
     targetDurationSec: asNumberOrNull(reportInput.target_duration_sec),
     spokenDurationSec: asNumberOrNull(metrics.duration_sec),
@@ -736,7 +736,9 @@ export const ReviewSummary = ({
         {!hideNextStep && <div style={{ display: "grid", gap: "var(--space-2)" }}>
           <h3 style={{ margin: 0, color: "var(--color-text)" }}>{translate("review.compact_next_step")}</h3>
           <p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)" }}>
-            {summary.compactReport.nextStep || translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 })}
+            {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")
+              ? translate("review.compact_context_too_long_step")
+              : translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 }))}
           </p>
         </div>}
       </>}

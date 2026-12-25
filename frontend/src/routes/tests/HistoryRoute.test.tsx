@@ -322,6 +322,22 @@ describe("History route", () => {
     expect(screen.queryByText("The next-step recommendation will appear after assessment.")).not.toBeInTheDocument();
   });
 
+  it.each(["en", "it"] as const)("shows %s context advice in retained history", async locale => {
+    const saved = detailPayload("s4");
+    saved.report.warnings = ["coaching_unavailable", "llm_context_too_long"];
+    saved.report.input = {...saved.report.input, feedback_language: locale} as typeof saved.report.input;
+    saved.report.coaching = {coach_summary: "", strengths: [], top_3_priorities: [], next_focus: "", next_exercise: ""};
+    mockedGetHistory.mockResolvedValue({items: [historyRows[3]]});
+    mockedGetHistoryDetail.mockResolvedValue({payload: saved});
+    renderWithProviders(<AppFrame />, {initialEntries: ["/history"], locale, appState: validDraftState});
+    expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
+      createTranslator(locale)("review.warning_codes.llm_context_too_long"));
+    expect(screen.getByTestId("review-record-again")).toHaveTextContent(createTranslator(locale)("review.record_again"));
+    expect(screen.getByTestId("history-detail-panel")).toBeVisible();
+    fireEvent.click(screen.getByTestId("history-detail-full-report-summary"));
+    expect(screen.getByText(createTranslator(locale)("review.compact_context_too_long_step"))).toBeVisible();
+  });
+
   it("shows a first-take milestone without a scored history row", async () => {
     mockedGetHistory.mockResolvedValueOnce({ items: [] });
     const { rerender } = renderWithProviders(<></>, { initialEntries: ["/history"], locale: "en" });

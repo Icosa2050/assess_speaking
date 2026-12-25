@@ -27,13 +27,26 @@ from assessment_runtime.tutor import TutorFeedback, tutor_json_schema
 
 DEFAULT_OPENROUTER_HTTP_REFERER = "http://localhost:8503"
 DEFAULT_OPENROUTER_APP_TITLE = "Vostavo"
-OLLAMA_INFERENCE_PROFILE = "ollama_native_schema_no_thinking_v3"
+OLLAMA_INFERENCE_PROFILE = "ollama_native_schema_no_thinking_v4"
+OLLAMA_REMOTE_INFERENCE_PROFILE = "ollama_native_schema_no_thinking_v3"
 LMSTUDIO_INFERENCE_PROFILE = "lmstudio_bounded_v1"
 OPENROUTER_INFERENCE_PROFILE = "openrouter_json_schema_v1"
+OLLAMA_MIN_CONTEXT = 8192
+OLLAMA_MAX_CONTEXT = 16384
+OLLAMA_TEMPLATE_RESERVE = 1024
+OLLAMA_REPAIR_RESERVE = 1024
+OLLAMA_TOO_LONG_MESSAGE = (
+    "This recording is too long for the local model. Try a shorter recording and assess it again."
+)
 
 
 class LLMClientError(RuntimeError):
     pass
+
+
+class OllamaContextTooLongError(LLMClientError):
+    def __init__(self) -> None:
+        super().__init__(OLLAMA_TOO_LONG_MESSAGE)
 
 
 class LLMSchemaError(LLMClientError):
@@ -222,15 +235,40 @@ def _local_ollama_url(base_url: str | None) -> str | None:
     return f"{url}/api/chat"
 
 
+def ollama_inference_profile(base_url: str | None) -> str:
+    return OLLAMA_INFERENCE_PROFILE if _local_ollama_url(base_url) else OLLAMA_REMOTE_INFERENCE_PROFILE
+
+
+def _ollama_context_size(prompt: str, num_predict: int, *, repair_room: bool = False) -> int:
+    # UTF-8 bytes conservatively choose a window; they cannot prove that the
+    # model's tokenized prompt will overflow it. Reserve room for the template
+    # and, when needed, the validation-repair instructions.
+    estimated = (len(prompt.encode("utf-8")) + OLLAMA_TEMPLATE_RESERVE + num_predict
+                 + (OLLAMA_REPAIR_RESERVE if repair_room else 0))
+    return OLLAMA_MIN_CONTEXT if estimated <= OLLAMA_MIN_CONTEXT else OLLAMA_MAX_CONTEXT
+
+
+def _ollama_retry_context(provider: str, base_url: str | None, prompt: str,
+                          num_predict: int, max_validation_retries: int) -> int | None:
+    if normalize_provider(provider) == "ollama" and _local_ollama_url(base_url):
+        return _ollama_context_size(prompt, num_predict, repair_room=max_validation_retries > 0)
+    return None
+
+
 def _ollama_native_payload(model: str, prompt: str, extra_payload: dict[str, Any] | None,
-                           require_json_object: bool) -> dict[str, Any]:
+                           require_json_object: bool, num_ctx: int | None = None) -> dict[str, Any]:
+    num_predict = (6144 if (extra_payload or {}).get("response_format", {}).get("json_schema", {}).get("name")
+                   == "assess_speaking_tutor" else 2048)
+    context_size = num_ctx if num_ctx is not None else _ollama_context_size(prompt, num_predict)
     payload: dict[str, Any] = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False,
         "think": False,
-        "options": {"temperature": 0.2, "num_ctx": 8192,
-                    "num_predict": 6144 if (extra_payload or {}).get("response_format", {}).get("json_schema", {}).get("name") == "assess_speaking_tutor" else 2048},
+        "truncate": False,
+        "shift": False,
+        "options": {"temperature": 0.2, "num_ctx": context_size,
+                    "num_predict": num_predict},
     }
     response_format = (extra_payload or {}).get("response_format") or {}
     if response_format.get("type") == "json_schema":
@@ -252,6 +290,10 @@ def _extract_ollama_native_text(result: dict[str, Any]) -> str:
     return content
 
 
+def _bounded_validation_error(exc: Exception) -> str:
+    return str(exc).encode("utf-8")[:600].decode("utf-8", errors="ignore")
+
+
 def _chat_completion(
     provider: str,
     model: str,
@@ -265,15 +307,19 @@ def _chat_completion(
     openrouter_app_title: str | None = None,
     extra_payload: dict[str, Any] | None = None,
     require_json_object: bool = False,
+    native_context_size: int | None = None,
 ) -> str:
     normalized_provider = normalize_provider(provider)
     from assessment_runtime.cloud_transport import completion
     transport = completion.get()
     if transport is not None:
-        return transport({"operation": "completion", "provider": normalized_provider, "model": model, "prompt": prompt,
-                          "timeout": timeout_sec, "schema": (extra_payload or {}).get("response_format", {}).get("json_schema"),
-                          "max_output_tokens": (extra_payload or {}).get("max_tokens"),
-                          "json_object": require_json_object})["text"]
+        message = {"operation": "completion", "provider": normalized_provider, "model": model, "prompt": prompt,
+                   "timeout": timeout_sec, "schema": (extra_payload or {}).get("response_format", {}).get("json_schema"),
+                   "max_output_tokens": (extra_payload or {}).get("max_tokens"),
+                   "json_object": require_json_object}
+        if native_context_size is not None:
+            message["native_context_size"] = native_context_size
+        return transport(message)["text"]
     if normalized_provider in {"chatgpt", "xai", "groq"}:
         from assessment_runtime.responses_client import complete, ResponsesError
         schema = (extra_payload or {}).get("response_format", {}).get("json_schema")
@@ -307,8 +353,21 @@ def _chat_completion(
         raise LLMClientError(f"Unsupported provider '{provider}'.")
 
     if normalized_provider == "ollama" and (native_url := _local_ollama_url(base_url)):
-        native_payload = _ollama_native_payload(model, prompt, extra_payload, require_json_object)
-        return _extract_ollama_native_text(_post_json(native_url, native_payload, headers, timeout_sec))
+        native_payload = _ollama_native_payload(model, prompt, extra_payload, require_json_object,
+                                                num_ctx=native_context_size)
+        try:
+            result = _post_json(native_url, native_payload, headers, timeout_sec)
+        except LLMClientError as exc:
+            if (str(exc).startswith("HTTP 400:") and
+                    "the prompt is longer than the context length currently available to the model" in str(exc).lower()):
+                raise OllamaContextTooLongError() from exc
+            raise
+        if result.get("done_reason") == "length":
+            prompt_tokens, output_tokens = result.get("prompt_eval_count"), result.get("eval_count")
+            if (isinstance(prompt_tokens, int) and isinstance(output_tokens, int) and
+                    prompt_tokens + output_tokens >= native_payload["options"]["num_ctx"]):
+                raise OllamaContextTooLongError()
+        return _extract_ollama_native_text(result)
 
     url = f"{resolved_url}/chat/completions"
     payload = {
@@ -517,6 +576,7 @@ def generate_rubric(
     asr_words: list[dict[str, Any]] | None = None,
 ) -> tuple[RubricResult, str]:
     attempt_prompt = prompt
+    native_context_size = _ollama_retry_context(provider, base_url, prompt, 2048, max_validation_retries)
     last_error: Exception | None = None
     uncertainty_error: UncertainTranscriptEvidenceError | None = None
     for attempt in range(max_validation_retries + 1):
@@ -532,6 +592,7 @@ def generate_rubric(
             openrouter_app_title=openrouter_app_title,
             require_json_object=True,
             extra_payload=_generation_payload(provider, "rubric"),
+            native_context_size=native_context_size,
         )
         try:
             payload = extract_json_object(raw)
@@ -552,7 +613,7 @@ def generate_rubric(
                 attempt_prompt = (
                     prompt
                     + "\n\nThe previous answer failed output validation."
-                    + f"\nError: {exc}\nReturn only valid JSON in the requested schema and feedback language."
+                    + f"\nError: {_bounded_validation_error(exc)}\nReturn only valid JSON in the requested schema and feedback language."
                 )
     if uncertainty_error is not None:
         raise LLMTranscriptUncertaintyError(
@@ -573,6 +634,7 @@ def generate_tutor(
     """One provider call per attempt; validate only JSON structure and quote grounding."""
     last_error: Exception | None = None
     attempt_prompt = prompt
+    native_context_size = _ollama_retry_context(provider, base_url, prompt, 6144, max_validation_retries)
     for attempt in range(max_validation_retries + 1):
         try:
             raw = _chat_completion(
@@ -582,6 +644,7 @@ def generate_tutor(
                 openrouter_app_title=openrouter_app_title,
                 require_json_object=True,
                 extra_payload={**(_generation_payload(provider, "tutor") or {}), "max_tokens": 8192},
+                native_context_size=native_context_size,
             )
         except LLMClientError as exc:
             if attempt >= max_validation_retries or "truncated" not in str(exc).lower():
@@ -594,7 +657,7 @@ def generate_tutor(
             _reject_cloud_reply()
             last_error = exc
             if attempt < max_validation_retries:
-                attempt_prompt = prompt + f"\nYour previous JSON failed structural validation: {exc}. Return the complete Tutor JSON; copy quotes exactly from the transcript."
+                attempt_prompt = prompt + f"\nYour previous JSON failed structural validation: {_bounded_validation_error(exc)}. Return the complete Tutor JSON; copy quotes exactly from the transcript."
     raise LLMSchemaError(f"Failed to produce valid Tutor output: {last_error}")
 
 
@@ -621,6 +684,7 @@ def generate_coaching_summary(
     if feedback_language not in UI_LANGUAGES:
         raise LLMSchemaError(f"compact coaching is unavailable for feedback language {feedback_language}")
     attempt_prompt = prompt
+    native_context_size = _ollama_retry_context(provider, base_url, prompt, 2048, max_validation_retries)
     last_error: Exception | None = None
     for attempt in range(max_validation_retries + 1):
         raw = _chat_completion(
@@ -637,6 +701,7 @@ def generate_coaching_summary(
             extra_payload=_generation_payload(provider, "coaching", target_duration_sec=target_duration_sec,
                                               feedback_language=feedback_language,
                                               practice_language=practice_language),
+            native_context_size=native_context_size,
         )
         try:
             payload = extract_json_object(raw)
@@ -659,7 +724,7 @@ def generate_coaching_summary(
                 attempt_prompt = (
                     prompt
                     + "\n\nThe previous answer failed output validation."
-                    + f"\nError: {exc}\nReturn only valid JSON in the requested schema and feedback language."
+                    + f"\nError: {_bounded_validation_error(exc)}\nReturn only valid JSON in the requested schema and feedback language."
                 )
     raise LLMSchemaError(f"Failed to produce valid coaching output: {last_error}")
 
