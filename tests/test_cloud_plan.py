@@ -653,6 +653,65 @@ def test_backend_reply_cache_retains_paid_success_after_worker_disappears(tmp_pa
     assert result['cost_usd'] == 0 and result['original_cost_usd'] == .01
 
 
+@pytest.mark.parametrize(('provider', 'endpoint_url', 'regenerate'), [
+    ('ollama', 'http://localhost:11434/v1', True),
+    ('ollama', 'https://ollama.com/v1', False),
+    ('openrouter', None, False),
+])
+def test_broker_reply_cache_invalidates_v3_only_for_local_ollama(tmp_path, monkeypatch, provider, endpoint_url, regenerate):
+    from app_backend.cloud_runtime import CloudRuntime
+    primary = ProviderConnection(connection_id='source', provider_kind=provider, default_model='fixture',
+                                 base_url=endpoint_url, secret_ref='reference')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id='source'))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', cache_root=tmp_path/'stages')
+    message = {'operation': 'completion', 'provider': provider, 'model': 'fixture',
+               'prompt': 'same Tutor prompt', 'timeout': 12, 'schema': None,
+               'native_context_size': 16384}
+    old_identity = {'connection_id': 'source', 'provider': provider, 'model': 'fixture',
+                    'base_url': endpoint_url, 'mode': None, 'prompt': message['prompt'], 'schema': None,
+                    'max_output_tokens': runtime.settings.max_output_tokens, 'json_object': False, 'version': 1}
+    old_name = 'reply-' + hashlib.sha256(json.dumps(old_identity, sort_keys=True).encode()).hexdigest()
+    StageCache(tmp_path/'stages'/'cloud-replies').run(old_name, old_identity, lambda: {
+        'text': 'v3 reply', 'provider': provider, 'model': 'fixture', 'cost_usd': None})
+    fresh = Mock(return_value={'text': 'v4 reply', 'provider': provider, 'model': 'fixture', 'cost_usd': None})
+    monkeypatch.setattr(runtime, '_complete', fresh)
+    result = runtime.handle(message)
+    assert result['text'] == ('v4 reply' if regenerate else 'v3 reply')
+    assert fresh.call_count == int(regenerate)
+
+
+def test_brokered_ollama_tutor_repair_keeps_first_context_size(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.cloud_transport import completion
+    from assessment_runtime.llm_client import LLMSchemaError, generate_tutor
+    primary = ProviderConnection(connection_id='source', provider_kind='ollama', default_model='fixture',
+                                 base_url='http://localhost:11434/v1')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id='source'))
+    runtime = CloudRuntime(tmp_path, state, lambda _: '', cache_root=tmp_path/'stages')
+    requests = []
+    def broker(message):
+        requests.append(message)
+        reset = completion.set(None)  # Simulate the broker's separate process.
+        try:
+            return runtime.handle(message)
+        finally:
+            completion.reset(reset)
+    replies = Mock(return_value={'message': {'content': '{}'}, 'done': True, 'done_reason': 'stop'})
+    monkeypatch.setattr('assessment_runtime.llm_client._post_json', replies)
+    reset = completion.set(broker)
+    try:
+        with pytest.raises(LLMSchemaError):
+            generate_tutor('ollama', 'fixture', 'a' * 5000, transcript='learner transcript',
+                           base_url='http://localhost:11434/v1')
+    finally:
+        completion.reset(reset)
+    sent = [call.args[1] for call in replies.call_args_list]
+    assert len(sent) == 2
+    assert [payload['options']['num_ctx'] for payload in sent] == [16384, 16384]
+    assert [message['native_context_size'] for message in requests if message['operation'] == 'completion'] == [16384, 16384]
+    assert 'previous JSON failed' in sent[1]['messages'][0]['content']
+
+
 def test_managed_openrouter_tutor_receives_full_output_budget(tmp_path, monkeypatch):
     from app_backend.cloud_runtime import CloudRuntime
     primary = connection('google/gemini-3.8-flash')
@@ -750,23 +809,31 @@ def test_pre_checkpoint_take_retains_identity_and_practice_date(tmp_path):
     assert cache.attempt_id() == 'old-take'
 
 
-def test_recovery_retries_failed_tutor_and_reuses_transcript(tmp_path, monkeypatch):
+@pytest.mark.parametrize(('language', 'transcript'), [
+    ('en', 'hello world'), ('it', 'ciao mondo'),
+])
+def test_recovery_retries_context_limited_tutor_and_reuses_transcript(tmp_path, monkeypatch, language, transcript):
     import assess_speaking
-    from assessment_runtime.llm_client import LLMClientError
+    from assessment_runtime.llm_client import OllamaContextTooLongError, OLLAMA_TOO_LONG_MESSAGE
     from test_assess_speaking import _sample_tutor
     source = tmp_path/'synthetic.wav'; source.write_bytes(b'fixture')
     audio = Mock(return_value={'duration_sec':30.,'pauses':[]})
-    speech = Mock(return_value={'detected_language':'it','language_probability':.99,'text':'ciao mondo','words':[{'text':'ciao','t0':0.,'t1':.5},{'text':'mondo','t0':.6,'t1':1.}]})
-    tutor = Mock(side_effect=[LLMClientError('quota'), (_sample_tutor(), '{}')])
+    speech = Mock(return_value={'detected_language':language,'language_probability':.99,'text':transcript,
+                                'words':[{'text':word,'t0':i*.6,'t1':i*.6+.5} for i, word in enumerate(transcript.split())]})
+    tutor = Mock(side_effect=[OllamaContextTooLongError(), (_sample_tutor(), '{}')])
     monkeypatch.setattr(assess_speaking, 'load_audio_features', audio)
     monkeypatch.setattr(assess_speaking, 'transcribe', speech)
     monkeypatch.setattr(assess_speaking, 'generate_tutor', tutor)
-    args = dict(provider='ollama',llm_model='chosen',expected_language='it',min_word_count=1,stage_cache_dir=tmp_path/'stages')
+    args = dict(provider='ollama',llm_model='chosen',expected_language=language,feedback_language=language,
+                min_word_count=1,stage_cache_dir=tmp_path/'stages')
     first = assess_speaking.run_assessment(source, **args)
-    assert 'llm_unavailable' in first['report']['warnings']
+    assert 'llm_context_too_long' in first['report']['warnings']
+    assert OLLAMA_TOO_LONG_MESSAGE in first['report']['errors']
+    assert first['transcript_full'] == transcript
     second = assess_speaking.run_assessment(source, **args)
-    assert 'llm_unavailable' not in second['report']['warnings']
+    assert 'llm_context_too_long' not in second['report']['warnings']
     assert second['report']['tutor'] is not None
+    assert second['transcript_full'] == transcript
     assert audio.call_count == speech.call_count == 1 and tutor.call_count == 2
 
 

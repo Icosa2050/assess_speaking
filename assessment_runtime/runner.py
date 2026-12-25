@@ -137,7 +137,8 @@ def _resume_coaching(request: AssessmentRunRequest, status_callback) -> dict[str
     from assess_core.schemas import AssessmentReport
     from assessment_runtime.assessment_prompts import coaching_prompt
     from assessment_runtime.eligibility import eligibility
-    from assessment_runtime.llm_client import generate_coaching_summary
+    from assessment_runtime.llm_client import (LLMClientError, OllamaContextTooLongError,
+                                               OLLAMA_TOO_LONG_MESSAGE, generate_coaching_summary)
     from assess_core.settings import Settings
     import assess_speaking as assess_cli
 
@@ -172,20 +173,30 @@ def _resume_coaching(request: AssessmentRunRequest, status_callback) -> dict[str
     api_key = request.llm_api_key if request.llm_api_key is not None else (
         None if provider in {"chatgpt", "xai", "groq"} else assess_cli._resolve_llm_api_key(provider)
     )
-    coaching, _ = generate_coaching_summary(
-        provider=provider, model=model, prompt=prompt,
-        timeout_sec=request.llm_timeout_sec if request.llm_timeout_sec is not None else settings.llm_timeout_sec,
-        openrouter_api_key=os.getenv("OPENROUTER_API_KEY"),
-        base_url=base_url,
-        api_key=api_key() if callable(api_key) else api_key,
-        openrouter_http_referer=os.getenv("OPENROUTER_HTTP_REFERER"),
-        openrouter_app_title=os.getenv("OPENROUTER_APP_TITLE"),
-        max_validation_retries=1, target_duration_sec=target_duration,
-        rubric=report["rubric"], transcript=transcript,
-        feedback_language=feedback_language, practice_language=language,
-    )
-    report["coaching"] = coaching.to_dict()
-    report["warnings"] = [warning for warning in report["warnings"] if warning != "coaching_unavailable"]
+    try:
+        coaching, _ = generate_coaching_summary(
+            provider=provider, model=model, prompt=prompt,
+            timeout_sec=request.llm_timeout_sec if request.llm_timeout_sec is not None else settings.llm_timeout_sec,
+            openrouter_api_key=os.getenv("OPENROUTER_API_KEY"),
+            base_url=base_url,
+            api_key=api_key() if callable(api_key) else api_key,
+            openrouter_http_referer=os.getenv("OPENROUTER_HTTP_REFERER"),
+            openrouter_app_title=os.getenv("OPENROUTER_APP_TITLE"),
+            max_validation_retries=1, target_duration_sec=target_duration,
+            rubric=report["rubric"], transcript=transcript,
+            feedback_language=feedback_language, practice_language=language,
+        )
+    except LLMClientError as exc:
+        if not isinstance(exc, OllamaContextTooLongError):
+            raise
+        report["warnings"] = list(dict.fromkeys([*report["warnings"], "llm_context_too_long"]))
+        if str(exc) not in report.get("errors", []):
+            report["errors"] = [*report.get("errors", []), str(exc)]
+    else:
+        report["coaching"] = coaching.to_dict()
+        report["warnings"] = [warning for warning in report["warnings"]
+                              if warning not in {"coaching_unavailable", "llm_context_too_long"}]
+        report["errors"] = [error for error in report.get("errors", []) if error != OLLAMA_TOO_LONG_MESSAGE]
     report = AssessmentReport.from_dict(report).to_dict()
     if status_callback is not None:
         status_callback("finalizing_report")

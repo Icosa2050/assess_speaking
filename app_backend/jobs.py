@@ -309,7 +309,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
     def cloud_request(message):
         nonlocal cloud_transport_dead
         nonlocal last_reply
-        from assessment_runtime.llm_client import LLMClientError
+        from assessment_runtime.llm_client import LLMClientError, OllamaContextTooLongError
         if cloud_transport_dead:
             raise LLMClientError("Cloud transport stopped. Resume retained work after the provider request finishes.")
         if message.get("operation") == "reject_reply":
@@ -328,6 +328,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             cloud_transport_dead = True
             raise LLMClientError("Cloud response did not match its stage. Resume retained work.")
         if result.get("error"):
+            if result.get("error_type") == "ollama_context_too_long":
+                raise OllamaContextTooLongError()
             raise LLMClientError(result["error"])
         value = result["value"]
         if message["operation"] == "completion":
@@ -792,8 +794,12 @@ class JobManager:
                     from app_core.chatgpt_auth import ChatGPTAuthError
                     from assessment_runtime.responses_client import ResponsesError
                     from assessment_runtime.groq_asr import GroqASRError
-                    safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError))
+                    from assessment_runtime.llm_client import OllamaContextTooLongError
+                    safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
+                                            OllamaContextTooLongError))
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
+                    if isinstance(exc, OllamaContextTooLongError):
+                        result["error_type"] = "ollama_context_too_long"
                 finally:
                     active.clear()
                 channel.send(result)

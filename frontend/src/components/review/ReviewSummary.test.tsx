@@ -74,6 +74,13 @@ describe("Review quality safeguards", () => {
     expect(hasModelGeneratedFeedback(report, "coaching")).toBe(false);
   });
 
+  it("keeps a completed rubric after coaching resume hits the context limit", () => {
+    const report = {warnings: ["coaching_unavailable", "llm_context_too_long"],
+      rubric: {overall: 4}, coaching: {coach_summary: "Rule-based practice tip."}};
+    expect(hasModelGeneratedFeedback(report)).toBe(true);
+    expect(hasModelGeneratedFeedback(report, "coaching")).toBe(false);
+  });
+
   it.each(["en", "it"] as const)("labels only model-produced coaching in %s", locale => {
     const cases = [
       { warnings: [], llm: 3.8, expected: true },
@@ -355,6 +362,14 @@ describe("Review quality safeguards", () => {
     render(<ReviewSummary summary={summary} translate={createTranslator("fr")} />);
     expect(screen.getByText(createTranslator("fr")("review.compact_unavailable_summary"))).not.toHaveAttribute("lang");
     expect(screen.getByText(createTranslator("fr")("review.compact_unavailable_step", { duration: 90 }))).not.toHaveAttribute("lang");
+  });
+
+  it.each(["en", "it"] as const)("uses a shorter %s fallback after context overflow", locale => {
+    const summary = summarize({ input: { feedback_language: locale, expected_language: locale },
+      warnings: ["coaching_unavailable", "llm_context_too_long"], coaching: {} });
+    render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+    expect(screen.getByText(createTranslator(locale)("review.compact_context_too_long_step"))).toBeVisible();
+    expect(screen.queryByText(createTranslator(locale)("review.compact_unavailable_step", {duration: 90}))).not.toBeInTheDocument();
   });
 
   it("preserves historical coaching without new optional instruction fields", () => {

@@ -284,6 +284,28 @@ it.each(["en", "it"] as const)("does not label rule-based rehearsal coaching as 
   expect(screen.getByTestId("rehearsal-result-0")).not.toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
 });
 
+it.each(["en", "it"] as const)("shows %s context advice and a retry action for a retained rehearsal part", async locale => {
+  const session = createRehearsal("it", "B1", "Alex", {
+    provider: "ollama_local", model: "test", baseUrl: "http://localhost:11434", whisper: "small", feedbackLanguage: locale,
+  });
+  session.phase = "review";
+  session.parts[0] = {...session.parts[0], recorded: true, reportId: "long-part"};
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({payload: {report: {
+    session_id: "long-part", metrics: {duration_sec: 90}, checks: assessableChecks,
+    eligibility: {state: "content_unverified"}, scores: {final: null}, rubric: null,
+    warnings: ["llm_context_too_long"], coaching: {coach_summary: "Rule-based practice tip."},
+  }}} as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
+  renderWithProviders(<RehearsalRoute />, {initialEntries: ["/rehearsal"], locale,
+    appState: {draft: {speakerId: "Alex"}, microphoneSetupPassed: true}});
+  fireEvent.click(await screen.findByRole("button", {name: /IT.*Alex/}));
+  expect(await screen.findByTestId("rehearsal-context-too-long-0")).toHaveTextContent(
+    createTranslator(locale)("review.warning_codes.llm_context_too_long"));
+  expect(screen.getByTestId("rehearsal-retry-0")).toHaveTextContent(createTranslator(locale)("review.record_again"));
+  expect(screen.getByTestId("rehearsal-result-0")).toContainElement(screen.getByTestId("rehearsal-retry-0"));
+});
+
 it("shows the current cloud route for an old local rehearsal awaiting analysis", async () => {
   const session = createRehearsal("en", "B1", "Alex", {
     provider: "ollama_local", model: "old-local-model", baseUrl: "http://localhost:11434",

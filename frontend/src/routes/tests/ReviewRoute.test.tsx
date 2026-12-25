@@ -265,6 +265,21 @@ describe("Review route", () => {
     expect(screen.queryByTestId("review-next-step-exercise")).not.toBeInTheDocument();
   });
 
+  it.each(["en", "it"] as const)("shows recovered %s coaching without stale record-again advice", async locale => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report, warnings: [],
+      coaching: {summary: "Clear answer.", fixes: [], next_step: "Use one specific example next time.",
+        feedback_language: locale, practice_language: locale},
+    } };
+    renderWithProviders(<AppFrame />, {initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: {reportId: "recovered", transcript: "Saved transcript", scoreOverall: 3.5,
+        band: "4", summary: "", payload},
+    }});
+    expect(await screen.findByTestId("review-coach-takeaway")).toHaveTextContent("Clear answer.");
+    expect(screen.getAllByText(createTranslator(locale)("age_gate.ai_label")).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("review-record-again")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-general-practice-tips")).not.toBeInTheDocument();
+  });
+
   it.each(["en", "de", "it", "fr", "es"] as const)("uses a concise localized fallback in %s", async (locale) => {
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,
       input: { ...reviewPayload.report.input, feedback_language: "en", target_duration_sec: 120 },
@@ -647,6 +662,39 @@ describe("Review route", () => {
     } });
     expect(await screen.findByTestId("review-result-estimate")).toHaveTextContent("3.5/5");
     expect(screen.queryByRole("button", { name: "Resume unfinished analysis" })).not.toBeInTheDocument();
+  });
+
+  it.each(["en", "it"] as const)("shows %s context advice and keeps the transcript available", async locale => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      rubric: undefined, eligibility: {state: "content_unverified"},
+      warnings: ["llm_context_too_long"],
+    } };
+    renderWithProviders(<AppFrame />, {initialEntries: ["/review"], locale, appState: {
+      ...validDraftState,
+      review: {reportId: "report-1", transcript: "Full transcript text", scoreOverall: null,
+        band: "", summary: "", payload},
+    }});
+    const translate = createTranslator(locale);
+    expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.llm_context_too_long"));
+    expect(screen.getByTestId("review-record-again")).toHaveAttribute("href", "/session-setup");
+    expect(screen.getByTestId("review-record-again")).toHaveTextContent(translate("review.record_again"));
+    fireEvent.click(screen.getByTestId("review-evidence-toggle"));
+    expect(screen.getByDisplayValue("Full transcript text")).toBeVisible();
+  });
+
+  it.each(["en", "it"] as const)("offers a shorter %s next step after context overflow", async locale => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { ...reviewPayload.report.input, feedback_language: locale, target_duration_sec: 120 },
+      coaching: {}, warnings: ["coaching_unavailable", "llm_context_too_long"],
+    } };
+    renderWithProviders(<AppFrame />, {initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: {reportId: "context", transcript: "Saved transcript", scoreOverall: 3.5,
+        band: "4", summary: "", payload},
+    }});
+    const nextStep = await screen.findByTestId("review-compact-next-step");
+    expect(nextStep).toHaveTextContent(createTranslator(locale)("review.compact_context_too_long_step"));
+    expect(nextStep).not.toHaveTextContent(createTranslator(locale)("review.compact_unavailable_step", {duration: 120}));
   });
 
   it("renders an existing review summary with warnings and evidence", async () => {
