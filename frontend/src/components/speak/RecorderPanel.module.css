@@ -121,7 +121,7 @@
 .title { margin: 0; font-size: 1.35rem; color: var(--color-text); }
 .body { margin: 0; color: var(--color-text-muted); line-height: 1.55; }
 .controlButton.modeSelected[aria-pressed="true"],
-.controlButton.modeSelected[aria-pressed="true"]:is(:hover, :active):not(:disabled) { background: var(--color-selected); border-color: var(--color-selected-border); }
+.controlButton.modeSelected[aria-pressed="true"]:is(:hover, :active):not(:disabled) { background: var(--color-selected); border-color: var(--color-selected-border); color: var(--color-text); }
 .controlButton.stopControl[type="button"],
 .controlButton.stopControl[type="button"]:is(:hover, :active):not(:disabled) { background: var(--color-recording); border-color: var(--color-recording); color: var(--color-on-recording); }
 .uploadControl { display: grid; gap: 0.625rem; padding: 0.875rem; border: 1px dashed var(--color-border-control); border-radius: var(--radius-control); background: var(--color-surface-subtle); color: var(--color-text); font-weight: 600; cursor: pointer; }

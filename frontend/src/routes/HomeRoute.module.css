@@ -18,12 +18,12 @@
   gap: 1rem;
   padding: clamp(1.25rem, 3vw, 2rem);
   border-color: var(--color-selected-border);
-  background-color: var(--color-accent);
+  background-color: var(--color-practice-panel);
   background-image:
-    linear-gradient(135deg, var(--color-on-brand-tint) 1px, transparent 1px);
+    linear-gradient(135deg, var(--color-practice-tint) 1px, transparent 1px);
   background-size: 18px 18px;
   box-shadow: var(--shadow-card);
-  color: var(--color-on-accent);
+  color: var(--color-practice-ink);
 }
 
 .primaryPracticeCard > * {
@@ -49,10 +49,10 @@
   width: fit-content;
   gap: var(--space-sm);
   padding: 0.3rem 0.65rem;
-  border: 1px solid var(--color-on-brand-border);
+  border: 1px solid var(--color-practice-border);
   border-radius: var(--radius-full);
-  background-color: var(--color-on-brand-tint);
-  color: var(--color-on-accent);
+  background-color: var(--color-practice-tint);
+  color: var(--color-practice-ink);
   font-size: var(--font-size-label);
   font-weight: 750;
 }
@@ -87,7 +87,7 @@
 
 .primaryTitle {
   max-width: 12ch;
-  color: var(--color-on-accent);
+  color: var(--color-practice-ink);
   font-size: clamp(1.7rem, 4vw, 2.45rem);
   line-height: var(--line-height-tight);
 }
@@ -105,13 +105,13 @@
 
 .primaryPracticeCard .cardBody {
   max-width: 58ch;
-  color: var(--color-on-accent-muted);
+  color: var(--color-practice-ink);
 }
 
 .actionHint {
   max-width: 58ch;
   margin: 0;
-  color: var(--color-on-accent-muted);
+  color: var(--color-practice-ink);
   font-size: var(--font-size-label);
   line-height: var(--line-height-body);
 }
@@ -177,7 +177,7 @@
 }
 
 .primaryPracticeCard .action:focus-visible {
-  outline-color: var(--color-focus-on-brand);
+  outline-color: var(--color-practice-ink);
 }
 
 .primaryAction {
@@ -189,9 +189,9 @@
 }
 
 .primaryPracticeCard .primaryAction {
-  border-color: var(--color-on-accent);
-  background-color: var(--color-on-accent);
-  color: var(--color-accent-strong);
+  border-color: var(--color-practice-action);
+  background-color: var(--color-practice-action);
+  color: var(--color-practice-action-ink);
 }
 
 .primaryAction:hover:not(:disabled) {
@@ -201,9 +201,9 @@
 }
 
 .primaryPracticeCard .primaryAction:hover:not(:disabled) {
-  border-color: var(--color-on-accent);
-  background-color: var(--color-surface);
-  color: var(--color-accent-strong);
+  border-color: var(--color-practice-action-hover);
+  background-color: var(--color-practice-action-hover);
+  color: var(--color-practice-action-ink);
 }
 
 .secondaryAction {
@@ -212,31 +212,31 @@
 }
 
 .primaryPracticeCard .secondaryAction {
-  border-color: var(--color-on-brand-border);
-  background-color: var(--color-on-brand-tint);
-  color: var(--color-on-accent);
+  border-color: var(--color-practice-border);
+  background-color: var(--color-practice-tint);
+  color: var(--color-practice-ink);
 }
 
 .primaryPracticeCard .secondaryAction:hover:not(:disabled) {
-  border-color: var(--color-on-brand);
-  background-color: var(--color-on-brand-tint);
+  border-color: var(--color-practice-ink);
+  background-color: var(--color-practice-tint);
 }
 
 .primaryPracticeCard .disabledAction,
 .action:disabled {
   cursor: not-allowed;
-  background-color: var(--color-disabled-surface);
-  color: var(--color-disabled-text);
-  border-color: var(--color-border-control);
+  background-color: var(--color-practice-panel);
+  color: var(--color-practice-disabled);
+  border: 1px dashed var(--color-practice-disabled-border);
 }
 
 .readinessMeter {
   --progress-ring-size: 7.5rem;
-  --progress-ring-track: var(--color-brand-hover);
-  --progress-ring-fill: var(--color-on-accent);
-  --progress-ring-center: var(--color-brand-hover);
-  --progress-ring-text: var(--color-on-accent);
-  --progress-ring-muted: var(--color-on-accent-muted);
+  --progress-ring-track: var(--color-practice-inset);
+  --progress-ring-fill: var(--color-practice-ink);
+  --progress-ring-center: var(--color-practice-inset);
+  --progress-ring-text: var(--color-practice-ink);
+  --progress-ring-muted: var(--color-practice-ink);
 }
 
 .diagnosticsList {

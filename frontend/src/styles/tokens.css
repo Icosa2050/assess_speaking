@@ -46,8 +46,16 @@
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --shadow-card: 0 3px 12px rgba(15, 20, 35, 0.06);
   --shadow-overlay: 0 18px 48px rgba(15, 20, 35, 0.18);
-  --color-on-brand-tint: rgba(255, 255, 255, 0.07);
-  --color-on-brand-border: rgba(255, 255, 255, 0.85);
+  --color-practice-panel: var(--color-brand);
+  --color-practice-ink: var(--color-on-brand);
+  --color-practice-inset: var(--color-brand-hover);
+  --color-practice-action: var(--color-on-brand);
+  --color-practice-action-hover: var(--color-surface);
+  --color-practice-action-ink: var(--color-brand-hover);
+  --color-practice-tint: rgba(255, 255, 255, 0.07);
+  --color-practice-border: rgba(255, 255, 255, 0.85);
+  --color-practice-disabled: #dce2f4;
+  --color-practice-disabled-border: rgba(255, 255, 255, 0.62);
   --color-shadow-ambient: rgba(15, 20, 35, 0.06);
   --color-scrim: rgba(0, 0, 0, 0.65);
   --color-on-brand: #ffffff;
@@ -94,8 +102,13 @@
 [data-theme="dark"] {
   color-scheme: dark;
   --color-surface-raised: var(--color-surface-subtle);
-  --color-on-brand-tint: rgba(13, 16, 26, 0.07);
-  --color-on-brand-border: rgba(13, 16, 26, 0.85);
+  --color-practice-panel: var(--color-brand-tint);
+  --color-practice-ink: var(--color-text);
+  --color-practice-inset: var(--color-surface);
+  --color-practice-action: var(--color-brand);
+  --color-practice-action-hover: var(--color-brand-hover);
+  --color-practice-action-ink: var(--color-on-brand);
+  --color-practice-disabled: var(--color-text-muted);
   --color-shadow-ambient: rgba(0, 0, 0, 0.24);
   --color-scrim: rgba(0, 0, 0, 0.75);
   --color-on-brand: #0d101a;

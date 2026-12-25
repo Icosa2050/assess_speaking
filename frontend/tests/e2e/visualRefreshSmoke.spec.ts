@@ -1,3 +1,4 @@
+import { contrastRatio, paletteIds, showPalette } from "../contrast";
 import { stubReadyReadiness } from "../readinessStub";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -581,20 +582,6 @@ const expectNoPageHorizontalOverflow = async (page: Page) => {
   expect(overflow.overflowingElements, JSON.stringify(overflow, null, 2)).toEqual([]);
 };
 
-const contrastRatio = (foreground: string, background: string) => {
-  const luminance = (color: string) => {
-    const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
-    if (!channels || channels.length !== 3) throw new Error(`Expected an RGB color, got ${color}`);
-    const [red, green, blue] = channels.map(value => {
-      const normalized = value / 255;
-      return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  };
-  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
-  return (lighter + 0.05) / (darker + 0.05);
-};
-
 const expectStatusRailIconContrast = async (page: Page, state: "active" | "attention") => {
   const icon = page.locator(`[data-testid="speak.status_rail"] [data-step-state="${state}"] > span`).first();
   await expect(icon).toBeVisible();
@@ -777,6 +764,44 @@ test("renders primary visual-refresh artifacts without serif typography", async 
   await expect(page.getByTestId("history-detail-full-report")).toHaveAttribute("open", "");
   await expect(page.getByTestId("review-summary")).toBeVisible();
   await expectMobileRouteAudit(page, "visual-refresh-smoke-history-expanded-mobile.png");
+});
+
+test("Home keeps the practice panel dark and the disabled draft readable in every palette", async ({ page }) => {
+  await installVisualBackend(page);
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const resume = page.getByTestId("home.resume");
+  const start = page.getByTestId("home.start_new");
+  await expect(resume).toBeDisabled();
+  await start.focus();
+  const output = process.env.THEME_MIGRATION_SCREENSHOT_DIR;
+  for (const palette of paletteIds) {
+    for (const theme of ["light", "dark"]) {
+      await showPalette(page, palette, theme);
+      const colors = await resume.evaluate(button => {
+        const panel = button.closest("section")!;
+        const action = panel.querySelector('[data-testid="home.start_new"]')!;
+        const main = getComputedStyle(action);
+        const draft = getComputedStyle(button);
+        return {
+          panel: getComputedStyle(panel).backgroundColor, ink: getComputedStyle(panel).color,
+          start: main.backgroundColor, label: main.color, focus: main.outlineColor,
+          resume: draft.backgroundColor, disabled: draft.color, border: draft.borderStyle,
+        };
+      });
+      const label = `${palette} ${theme}`;
+      expect(colors.resume, label).toBe(colors.panel);
+      expect(colors.border, label).toBe("dashed");
+      expect(contrastRatio(colors.ink, colors.panel), label).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.disabled, colors.resume), label).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.label, colors.start), label).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.start, colors.panel), label).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(colors.focus, colors.panel), label).toBeGreaterThanOrEqual(3);
+      if (theme === "dark") expect(contrastRatio("rgb(255, 255, 255)", colors.panel), label).toBeGreaterThanOrEqual(7);
+      if (output) await page.screenshot({ path: path.join(output, `${palette}-${theme}-home.png`) });
+    }
+  }
 });
 
 test("keyboard palette selection, System changes and reset are independent", async ({ page }) => {
@@ -1248,11 +1273,12 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
         mkdirSync(output, { recursive: true });
         if (route !== "your-data" && route !== "speak-wait") await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: path.join(output, `${locale}-${theme}-${route}-${viewport.width}x${viewport.height}.png`) });
-        if (locale === "en" && viewport.width === 1360 && (route === "home" || route === "review")) {
-          for (const palette of ["plum", "clay", "evergreen", "contrast", "indigo"]) {
+        if (locale === "en" && viewport.width === 1360 && route === "review") {
+          for (const palette of paletteIds) {
             await page.evaluate(id => { document.documentElement.dataset.palette = id; }, palette);
             await page.screenshot({ path: path.join(output, `${palette}-${theme}-${route}.png`) });
           }
+          await page.evaluate(() => { document.documentElement.dataset.palette = "indigo"; });
         }
         if (route === "settings") {
           await page.getByTestId("settings.appearance").scrollIntoViewIfNeeded();

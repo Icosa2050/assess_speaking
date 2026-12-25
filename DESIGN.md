@@ -118,6 +118,8 @@ The values above describe **Indigo in light mode**, the default colour theme. De
 
 Settings offers five named swatches. Plum uses soft violet, Clay uses warm terracotta, Evergreen retains the previous green, and High contrast pairs black with white by day and yellow with black at night. Native radio controls mark the choice and support arrow keys. Back to default restores Indigo. Changes appear immediately and stay on this device.
 
+The Home practice panel uses the deep tint of the selected theme at night. Reserve the bright fill for the primary action. A disabled Resume draft uses the panel background with a dashed outline and readable muted text. Selected recording controls always pair the selected surface with the regular text colour.
+
 ### Colour implementation
 
 - Define a palette once in `frontend/public/palettes.css`, with both modes together. The same selectors style the document and its preview swatches. Add its translated name in each locale under `settings.palette_names`. The English keys supply the picker order and the list of accepted IDs.

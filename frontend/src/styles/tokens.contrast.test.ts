@@ -92,13 +92,20 @@ for (const palette of PALETTES) {
         check("success", ["score-track", "success-bg"], 3);
         check("on-brand", ["brand-hover"], 3);
       });
-      it("checks the secondary action's translucent fill and border", () => {
-        const brand = color("brand");
-        const fill = blend(color("on-brand-tint"), brand);
-        const border = blend(color("on-brand-border"), fill);
-        expect(contrast(color("on-brand"), fill)).toBeGreaterThanOrEqual(4.5);
+      it("checks the Home panel, readiness ring, actions and disabled draft", () => {
+        check("practice-ink", ["practice-panel", "practice-inset"]);
+        check("practice-action-ink", ["practice-action", "practice-action-hover"]);
+        check("practice-action", ["practice-panel"], 3);
+        check("practice-action-hover", ["practice-panel"], 3);
+        check("practice-disabled", ["practice-panel"]);
+        const panel = color("practice-panel");
+        const disabledBorder = blend(color("practice-disabled-border"), panel);
+        expect(contrast(disabledBorder, panel)).toBeGreaterThanOrEqual(3);
+        const fill = blend(color("practice-tint"), panel);
+        const border = blend(color("practice-border"), fill);
+        expect(contrast(color("practice-ink"), fill)).toBeGreaterThanOrEqual(4.5);
         expect(contrast(border, fill)).toBeGreaterThanOrEqual(3);
-        expect(contrast(border, brand)).toBeGreaterThanOrEqual(3);
+        expect(contrast(border, panel)).toBeGreaterThanOrEqual(3);
       });
     });
   }
