@@ -431,7 +431,7 @@ export const ThemeForm = ({
                   />
                   <span
                     style={{
-                      opacity: customThemeSaveEnabled ? 1 : 0.6,
+                      color: customThemeSaveEnabled ? "inherit" : "var(--color-disabled-text)",
                     }}
                   >
                     {translate("setup.custom_theme_save")}

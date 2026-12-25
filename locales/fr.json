@@ -1267,6 +1267,15 @@
     "about_licenses_loading": "Chargement des mentions tierces…",
     "about_licenses_failed": "Impossible de charger les mentions tierces. Réessayez.",
     "appearance": "Apparence",
+    "palette": "Thème de couleurs",
+    "palette_reset": "Revenir au thème par défaut",
+    "palette_names": {
+      "indigo": "Indigo",
+      "plum": "Prune",
+      "clay": "Argile",
+      "evergreen": "Vert sapin",
+      "contrast": "Contraste élevé"
+    },
     "appearance_system": "Système",
     "appearance_light": "Clair",
     "appearance_dark": "Sombre",

@@ -3,17 +3,18 @@ version: alpha
 name: Vostavo Learner Coach
 description: A calm, motivating speaking-practice interface for adult language learners.
 colors:
-  ink: "#243033"
-  muted: "#5B676B"
-  surface: "#F8FAF8"
-  surface-soft: "#EDF3EF"
+  ink: "#192039"
+  muted: "#4B5672"
+  surface: "#F6F7FB"
+  surface-soft: "#EEF1F9"
   surface-raised: "#FFFFFF"
-  primary: "#276A73"
-  primary-hover: "#1F5961"
-  progress: "#3F7A52"
-  focus: "#6B5CA5"
-  caution: "#94472B"
-  border-soft: "#CED8D2"
+  primary: "#394B91"
+  primary-hover: "#2B3978"
+  progress: "#155C45"
+  focus: "#7A3394"
+  caution: "#7A4B00"
+  border-soft: "#CDD3E4"
+  border-control: "#636F8C"
 typography:
   display:
     fontFamily: Inter
@@ -81,7 +82,8 @@ components:
     rounded: "{rounded.md}"
     padding: 16px
   field-frame:
-    backgroundColor: "{colors.border-soft}"
+    backgroundColor: "{colors.surface-raised}"
+    borderColor: "{colors.border-control}"
     textColor: "{colors.ink}"
     typography: "{typography.body}"
     rounded: "{rounded.md}"
@@ -112,7 +114,17 @@ Vostavo should feel like a calm speaking coach: focused, steady, and encouraging
 
 ## Colors
 
-Use a balanced light palette, not a beige editorial theme and not a single-hue blue dashboard. `primary` is for the main learner action. `progress` is for growth and completed states. `focus` is for selected practice focus. `caution` is for setup or review warnings.
+The values above describe **Indigo in light mode**, the default colour theme. Deep ink-blue actions on pale slate give learners a clear next step without competing with long feedback. In dark mode, navy surfaces and pale periwinkle actions preserve that hierarchy. **System** follows the device by default. Switching Light, Dark or System keeps the same colour theme.
+
+Settings offers five named swatches. Plum uses soft violet, Clay uses warm terracotta, Evergreen retains the previous green, and High contrast pairs black with white by day and yellow with black at night. Native radio controls mark the choice and support arrow keys. Back to default restores Indigo. Changes appear immediately and stay on this device.
+
+### Colour implementation
+
+- Define a palette once in `frontend/public/palettes.css`, with both modes together. The same selectors style the document and its preview swatches. Add its translated name in each locale under `settings.palette_names`. The English keys supply the picker order and the list of accepted IDs.
+- The loading window and the main document load this stylesheet before `theme-init.js` resolves the stored palette and appearance. Unknown IDs fall back to Indigo. Keep practice topics separate from this preference.
+- Use semantic variables in components and SVGs. Shared roles and status colours live in `src/styles/tokens.css`, with compatibility aliases in `base.css`. Reserve green for success outside Evergreen, amber for warnings and red for errors and recording. Always pair status with text or a recognizable symbol. Keep chart values available as text.
+- Test each mode with `tokens.contrast.test.ts`. Normal text, including disabled labels, must reach 4.5:1. Meaningful control boundaries, charts and keyboard focus must reach 3:1 against adjacent surfaces. Check both edges of translucent controls.
+- Preserve the existing navy icon and logo with their small turquoise accents. The desktop loading window uses the same canvas and text tokens as the main window.
 
 ## Typography
 

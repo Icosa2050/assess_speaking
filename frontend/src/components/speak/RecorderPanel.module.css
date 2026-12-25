@@ -142,7 +142,7 @@
 .timer[data-recording] .timerFill { background: var(--color-recording); }
 .timer[data-timer-state="minimum"] .timerFill,
 .timer[data-timer-state="goal"] .timerFill { background: var(--color-progress); }
-.timerMinimum { position: absolute; inset-block: -0.2rem; width: 2px; margin-inline-start: -1px; background: var(--color-text-muted); }
+.timerMinimum { position: absolute; inset-block: -0.2rem; width: 2px; margin-inline-start: -1px; background: var(--color-score-marker); box-shadow: 0 0 0 1px var(--color-surface); }
 .timerCaption { margin: 0; color: var(--color-text-muted); font-size: var(--font-size-compact); line-height: 1.45; }
 .timer[data-timer-state="goal"] .timerCaption { color: var(--color-success); }
 @media (prefers-reduced-motion: reduce) { .timerFill { transition: none; } }

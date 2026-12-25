@@ -1267,6 +1267,15 @@
     "about_licenses_loading": "Loading third-party notices…",
     "about_licenses_failed": "Third-party notices could not be loaded. Try again.",
     "appearance": "Appearance",
+    "palette": "Colour theme",
+    "palette_reset": "Back to default",
+    "palette_names": {
+      "indigo": "Indigo",
+      "plum": "Plum",
+      "clay": "Clay",
+      "evergreen": "Evergreen",
+      "contrast": "High contrast"
+    },
     "appearance_system": "System",
     "appearance_light": "Light",
     "appearance_dark": "Dark",

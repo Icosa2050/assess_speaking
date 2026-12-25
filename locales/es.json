@@ -1267,6 +1267,15 @@
     "about_licenses_loading": "Cargando avisos de terceros…",
     "about_licenses_failed": "No se pudieron cargar los avisos de terceros. Inténtalo de nuevo.",
     "appearance": "Apariencia",
+    "palette": "Tema de color",
+    "palette_reset": "Volver al tema predeterminado",
+    "palette_names": {
+      "indigo": "Índigo",
+      "plum": "Ciruela",
+      "clay": "Arcilla",
+      "evergreen": "Verde pino",
+      "contrast": "Alto contraste"
+    },
     "appearance_system": "Sistema",
     "appearance_light": "Claro",
     "appearance_dark": "Oscuro",

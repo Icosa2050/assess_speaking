@@ -1267,6 +1267,15 @@
     "about_licenses_loading": "Caricamento delle licenze di terze parti…",
     "about_licenses_failed": "Impossibile caricare le licenze di terze parti. Riprova.",
     "appearance": "Aspetto",
+    "palette": "Tema colori",
+    "palette_reset": "Ripristina tema predefinito",
+    "palette_names": {
+      "indigo": "Indaco",
+      "plum": "Prugna",
+      "clay": "Argilla",
+      "evergreen": "Verde pino",
+      "contrast": "Contrasto elevato"
+    },
     "appearance_system": "Sistema",
     "appearance_light": "Chiaro",
     "appearance_dark": "Scuro",

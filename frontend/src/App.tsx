@@ -1,4 +1,4 @@
-import { lazy, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { applyAppearance, systemPrefersDark } from "@/lib/state/appearance";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -74,6 +74,10 @@ export const AppFrame = () => {
   const location = useLocation();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const appearance = useAppStore((state) => state.preferences.appearance);
+  const palette = useAppStore((state) => state.preferences.palette);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.palette = palette;
+  }, [palette]);
   const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
   const [localTutorNotice, setLocalTutorNotice] = useState(false);
   const runtimeSettings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings(), enabled: !LOCAL_TUTOR_ENABLED });
@@ -92,7 +96,7 @@ export const AppFrame = () => {
       }
     } catch { setLocalTutorNotice(true); }
   }, [runtimeSettings.data, setFeedbackMode]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     applyAppearance(appearance, systemPrefersDark());
     if (appearance !== "system" || typeof window.matchMedia !== "function") return;
     const media = window.matchMedia("(prefers-color-scheme: dark)");

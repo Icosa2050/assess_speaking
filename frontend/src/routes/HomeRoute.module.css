@@ -222,15 +222,17 @@
   background-color: var(--color-on-brand-tint);
 }
 
-.disabledAction,
+.primaryPracticeCard .disabledAction,
 .action:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  background-color: var(--color-disabled-surface);
+  color: var(--color-disabled-text);
+  border-color: var(--color-border-control);
 }
 
 .readinessMeter {
   --progress-ring-size: 7.5rem;
-  --progress-ring-track: var(--color-on-brand-border);
+  --progress-ring-track: var(--color-brand-hover);
   --progress-ring-fill: var(--color-on-accent);
   --progress-ring-center: var(--color-brand-hover);
   --progress-ring-text: var(--color-on-accent);

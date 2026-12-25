@@ -58,6 +58,15 @@ textarea {
   font: inherit;
 }
 
+input[type="radio"], input[type="checkbox"] {
+  accent-color: var(--color-brand);
+}
+
+:where(input, textarea)::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
 button {
   color: var(--color-text);
   background-color: var(--color-surface);

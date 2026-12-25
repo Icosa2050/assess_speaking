@@ -1,3 +1,27 @@
+import enMessages from "@locales/en.json";
+
+export type Palette = keyof typeof enMessages.settings.palette_names;
+export const PALETTES = Object.keys(enMessages.settings.palette_names) as Palette[];
+export const DEFAULT_PALETTE: Palette = "indigo";
+export const PALETTE_STORAGE_KEY = "vostavo.palette.v1";
+
+export const readPalette = (): Palette => {
+  try {
+    const saved = window.localStorage.getItem(PALETTE_STORAGE_KEY);
+    return PALETTES.find(id => id === saved) ?? DEFAULT_PALETTE;
+  } catch {
+    return DEFAULT_PALETTE;
+  }
+};
+
+export const persistPalette = (palette: Palette): void => {
+  try {
+    window.localStorage.setItem(PALETTE_STORAGE_KEY, palette);
+  } catch {
+    // The in-memory preference still works for this visit.
+  }
+};
+
 export type Appearance = "system" | "light" | "dark";
 
 export const APPEARANCE_STORAGE_KEY = "vostavo.appearance.v1";
