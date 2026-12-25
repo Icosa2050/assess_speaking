@@ -1,3 +1,5 @@
+import type { ReviewDisplaySummary } from "@/components/review/ReviewSummary";
+
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
@@ -24,3 +26,13 @@ export const hasModelGeneratedFeedback = (reportValue: unknown, scope: "report" 
   if (scope === "coaching") return aiCoaching;
   return aiCoaching || aiTutor || aiRubric || aiScore;
 };
+
+export const hasVisibleModelFeedback = (summary: ReviewDisplaySummary, hideCoachSummary = false,
+  hideNextStep = false): boolean => summary.hasAiFeedback && Boolean(
+    summary.llmScore !== null || summary.tutorReport || summary.styleSuggestions.length ||
+    summary.recurringGrammar.length || summary.recurringCoherence.length ||
+    (summary.hasAiCoaching && (summary.strengths.length || summary.priorities.length ||
+      (!hideCoachSummary && (summary.coachSummary || summary.compactReport?.summary || summary.legacyFullText)) ||
+      (!hideNextStep && (summary.nextFocus || summary.nextExercise || summary.compactReport?.nextStep)) ||
+      summary.nextAttemptInstruction))
+  );

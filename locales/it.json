@@ -80,7 +80,7 @@
     "consent_fallback": "Se il Tutor principale non funziona, lo stesso testo può essere inviato a {provider} ({host}) e {recipient}. Anche questo percorso è incluso nel consenso.",
     "consent_fallback_charge": "Un percorso alternativo a pagamento può addebitare costi al tuo account se il Tutor principale non funziona.",
     "consent_openrouter_free": "Con un percorso OpenRouter gratuito, il fornitore del modello può conservare la trascrizione e la risposta del Tutor, usarle per addestrare modelli e pubblicarle in dataset pubblici.",
-    "consent_openrouter_paid": "Nei percorsi a pagamento, un fornitore può conservare la trascrizione per la sicurezza o il funzionamento del servizio. Controlla le impostazioni del tuo account e del fornitore.",
+    "consent_openrouter_paid": "Nei percorsi a pagamento, un fornitore può conservare la trascrizione per la sicurezza o il funzionamento del servizio. Controlla le impostazioni del tuo account e del fornitore. Vostavo chiede ai fornitori dei percorsi OpenRouter a pagamento di non conservare né raccogliere i tuoi dati, ma non può garantire cosa faccia ciascun fornitore.",
     "consent_confirm": "Acconsento e ricevo il feedback",
     "consent_cancel": "Non ora",
     "mode_cloud": "Tutor cloud",
@@ -326,7 +326,7 @@
     "fallback": "Alternativa abilitata: il testo può essere inviato a {provider} su {host} ({model}, {mode}).",
     "openrouter": "OpenRouter inoltra il testo al fornitore del modello selezionato.",
     "openrouter_free": "Con i percorsi gratuiti, il fornitore del modello può conservare la trascrizione e la risposta del Tutor, usarle per addestrare modelli e pubblicarle in dataset pubblici.",
-    "openrouter_paid": "Nei percorsi a pagamento, un fornitore può conservare la trascrizione per la sicurezza o il funzionamento del servizio. Controlla le impostazioni del tuo account e del fornitore."
+    "openrouter_paid": "Nei percorsi a pagamento, un fornitore può conservare la trascrizione per la sicurezza o il funzionamento del servizio. Controlla le impostazioni del tuo account e del fornitore. Vostavo chiede ai fornitori dei percorsi OpenRouter a pagamento di non conservare né raccogliere i tuoi dati, ma non può garantire cosa faccia ciascun fornitore."
   },
   "runtime_setup": {
     "microphone_test_title": "Test del microfono",

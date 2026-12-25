@@ -80,7 +80,7 @@
     "consent_fallback": "Falls der Tutor ausfällt, kann derselbe Text an {provider} ({host}) und {recipient} gehen. Dieser Weg ist in der Zustimmung enthalten.",
     "consent_fallback_charge": "Ein kostenpflichtiger Ersatzweg kann dein Konto belasten, wenn der Tutor-Hauptweg ausfällt.",
     "consent_openrouter_free": "Bei einer kostenlosen OpenRouter-Route kann der Modellanbieter dein Transkript und die Tutor-Antwort speichern, zum Trainieren von Modellen verwenden und in öffentlichen Datensätzen veröffentlichen.",
-    "consent_openrouter_paid": "Bei kostenpflichtigen Routen kann ein Anbieter dein Transkript für Sicherheit oder den Betrieb aufbewahren. Prüfe deine Konto- und Anbietereinstellungen.",
+    "consent_openrouter_paid": "Bei kostenpflichtigen Routen kann ein Anbieter dein Transkript für Sicherheit oder den Betrieb aufbewahren. Prüfe deine Konto- und Anbietereinstellungen. Vostavo bittet die Anbieter auf kostenpflichtigen OpenRouter-Routen, deine Daten weder zu speichern noch zu sammeln, kann aber nicht garantieren, was die einzelnen Anbieter tun.",
     "consent_confirm": "Zustimmen und Tutor-Feedback erhalten",
     "consent_cancel": "Jetzt nicht",
     "mode_cloud": "Cloud-Tutor",
@@ -326,7 +326,7 @@
     "fallback": "Aktivierte Alternative: Text kann an {provider} unter {host} gesendet werden ({model}, {mode}).",
     "openrouter": "OpenRouter leitet Text an den Anbieter des ausgewählten Modells weiter.",
     "openrouter_free": "Bei kostenlosen Routen kann der Modellanbieter das Transkript und die Tutor-Antwort speichern, zum Trainieren von Modellen verwenden und in öffentlichen Datensätzen veröffentlichen.",
-    "openrouter_paid": "Bei kostenpflichtigen Routen kann ein Anbieter das Transkript für Sicherheit oder den Betrieb aufbewahren. Prüfe deine Konto- und Anbietereinstellungen."
+    "openrouter_paid": "Bei kostenpflichtigen Routen kann ein Anbieter das Transkript für Sicherheit oder den Betrieb aufbewahren. Prüfe deine Konto- und Anbietereinstellungen. Vostavo bittet die Anbieter auf kostenpflichtigen OpenRouter-Routen, deine Daten weder zu speichern noch zu sammeln, kann aber nicht garantieren, was die einzelnen Anbieter tun."
   },
   "runtime_setup": {
     "microphone_test_title": "Mikrofontest",

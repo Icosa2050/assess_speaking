@@ -16,6 +16,13 @@ describe("translation catalog integrity", () => {
       }
     }
   });
+  it("provides the paid request disclosure in all five locales", () => {
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      for (const key of ["tutor.consent_openrouter_paid", "sharing.openrouter_paid"]) {
+        expect(t(key, { locale })).toContain("Vostavo");
+      }
+    }
+  });
   afterEach(() => { Reflect.deleteProperty(window, "__VOSTAVO_DESKTOP__"); });
   const englishKeys = flattenLocaleKeys(loadLocaleMessages("en"));
 

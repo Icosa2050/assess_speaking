@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { ReviewState } from "@/lib/state/sessionDraft";
-import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
+import { hasModelGeneratedFeedback, hasVisibleModelFeedback } from "@/lib/feedbackProvenance";
 import { CompactFixList } from "./CompactFixList";
 import { TranscriptFeedback } from "./TranscriptFeedback";
 
@@ -609,7 +609,7 @@ export const ReviewSummary = ({
     data-testid="review-summary"
     data-semantic-id="review-summary"
   >
-    {summary.hasAiFeedback &&
+    {hasVisibleModelFeedback(summary, hideCoachSummary, hideNextStep) &&
       <p data-testid="ai-feedback-label" style={{ margin: 0, fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
     <section style={cardStyle}>
       <p
