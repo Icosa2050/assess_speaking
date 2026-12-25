@@ -81,6 +81,25 @@ describe("Review quality safeguards", () => {
     expect(hasModelGeneratedFeedback(report, "coaching")).toBe(false);
   });
 
+  it.each(["en", "it"] as const)("shows the AI label only after visible feedback or a successful context retry in %s", locale => {
+    const translate = createTranslator(locale);
+    const rubric = { overall: 4 };
+    const fallback = { warnings: ["coaching_unavailable", "llm_context_too_long"], rubric,
+      coaching: { coach_summary: "Rule-based practice tip." } };
+    const view = render(<ReviewSummary summary={summarize(fallback)} translate={translate} />);
+    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
+
+    view.rerender(<ReviewSummary summary={summarize({ ...fallback, rubric: { ...rubric,
+      style_suggestions: [{ original: "old", suggestion: "new", explanation: "Model advice" }] } })} translate={translate} />);
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(translate("age_gate.ai_label"));
+
+    view.rerender(<ReviewSummary summary={summarize({ warnings: [], rubric,
+      coaching: { coach_summary: "Coaching after retry." } })} translate={translate} />);
+    expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Coaching after retry.");
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(translate("age_gate.ai_label"));
+    view.unmount();
+  });
+
   it.each(["en", "it"] as const)("labels only model-produced coaching in %s", locale => {
     const cases = [
       { warnings: [], llm: 3.8, expected: true },
