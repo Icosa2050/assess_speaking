@@ -16,6 +16,7 @@ import { useReadiness } from "@/lib/setup/useReadiness";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { displayWhisperCachePath, LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
+import { DEFAULT_PALETTE, PALETTES } from "@/lib/state/appearance";
 import { useAppStore } from "@/lib/state/appStore";
 import { SUPPORTED_UI_LOCALES, type UiLocale } from "@/lib/state/sessionDraft";
 import tauriConfig from "../../src-tauri/tauri.conf.json";
@@ -79,6 +80,7 @@ export const SettingsRoute = () => {
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const preferences = useAppStore((state) => state.preferences);
   const setUiLocale = useAppStore((state) => state.setUiLocale);
+  const setPalette = useAppStore((state) => state.setPalette);
   const setAppearance = useAppStore((state) => state.setAppearance);
   const setActiveConnectionId = useAppStore((state) => state.setActiveConnectionId);
   const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
@@ -318,6 +320,22 @@ export const SettingsRoute = () => {
             <option value="dark">{translate("settings.appearance_dark")}</option>
           </select>
         </label>
+        <fieldset className={styles.palettePicker}>
+          <legend>{translate("settings.palette")}</legend>
+          <div className={styles.palettes}>
+            {PALETTES.map(id => (
+              <label key={id} className={styles.palette}>
+                <span aria-hidden="true" className={styles.swatch} data-palette={id} />
+                <input type="radio" name="palette" value={id} checked={preferences.palette === id}
+                  onChange={() => setPalette(id)} />
+                <span>{translate(`settings.palette_names.${id}`)}</span>
+              </label>
+            ))}
+          </div>
+          <Button variant="quiet" onClick={() => setPalette(DEFAULT_PALETTE)}>
+            {translate("settings.palette_reset")}
+          </Button>
+        </fieldset>
       </section>
       <section
         style={cardStyle}

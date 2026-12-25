@@ -491,6 +491,26 @@ def test_local_signed_dmg_skips_notarization(tmp_path: Path) -> None:
     assert '--timestamp=none' in run_mock.call_args_list[2].args[0]
 
 
+def test_dmg_uses_default_light_colors_regardless_of_palette_order(tmp_path: Path) -> None:
+    css = tmp_path / 'frontend/public/palettes.css'
+    css.parent.mkdir(parents=True)
+    css.write_text("""
+[data-theme="dark"] {
+  --color-brand: #aaaaaa;
+}
+:root, [data-palette="indigo"] {
+  --color-brand: #123456;
+}
+[data-palette="plum"] {
+  --color-canvas: #bbbbbb;
+}
+""")
+    with patch.object(create_dmg, 'ROOT', tmp_path):
+        assert create_dmg.light_theme_color('--color-brand') == (0x12, 0x34, 0x56)
+        with pytest.raises(RuntimeError, match='Missing light theme color: --color-canvas'):
+            create_dmg.light_theme_color('--color-canvas')
+
+
 def test_dmg_layout_creates_only_two_visible_items_and_deterministic_arrow(tmp_path: Path) -> None:
     stage = tmp_path / 'stage'
     (stage / 'Vostavo.app').mkdir(parents=True)

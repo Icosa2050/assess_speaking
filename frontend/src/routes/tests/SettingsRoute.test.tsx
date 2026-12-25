@@ -614,6 +614,20 @@ describe("Settings route", () => {
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
   });
 
+  it("previews the translated palette immediately and resets it independently", async () => {
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: "de" }));
+    renderWithProviders(<AppFrame />, {initialEntries: ["/settings"], locale: "de"});
+    const picker = within(await screen.findByRole("group", {name: "Farbschema"}));
+    expect(picker.getAllByRole("radio")).toHaveLength(5);
+    const option = picker.getByRole("radio", {name: "Hoher Kontrast"});
+    fireEvent.click(option);
+    expect(option).toBeChecked();
+    expect(document.documentElement.dataset.palette).toBe("contrast");
+    fireEvent.click(picker.getByRole("button", {name: "Zurück zum Standard"}));
+    expect(picker.getByRole("radio", {name: "Indigo"})).toBeChecked();
+    expect(document.documentElement.dataset.palette).toBe("indigo");
+  });
+
   it("uses the support endpoints for storage, cleanup, and support bundles", async () => {
     mockedGetMaintenanceStorage.mockResolvedValue({
       app_data_root: "/tmp/vostavo-app",

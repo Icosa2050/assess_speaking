@@ -302,6 +302,9 @@
       "",
       "renders primary visual-refresh artifacts without serif typography"
     ],
+    ["e2e/visualRefreshSmoke.spec.ts", "", "Home keeps the practice panel dark and the disabled draft readable in every palette"],
+    ["e2e/visualRefreshSmoke.spec.ts", "", "keyboard palette selection, System changes and reset are independent"],
+    ["e2e/visualRefreshSmoke.spec.ts", "", "saved palette paints the loading and main canvas before React starts"],
     [
       "e2e/visualRefreshSmoke.spec.ts",
       "",
@@ -765,6 +768,9 @@
     ["e2e/visualRefreshSmoke.spec.ts", "webkit", "assessment wait explains a stall and recovers without a second upload"],
     ["e2e/visualRefreshSmoke.spec.ts", "webkit", "cancelled upload keeps local media without claiming a lost confirmation"],
     ["e2e/visualRefreshSmoke.spec.ts", "webkit", "renders primary visual-refresh artifacts without serif typography"],
+    ["e2e/visualRefreshSmoke.spec.ts", "webkit", "Home keeps the practice panel dark and the disabled draft readable in every palette"],
+    ["e2e/visualRefreshSmoke.spec.ts", "webkit", "keyboard palette selection, System changes and reset are independent"],
+    ["e2e/visualRefreshSmoke.spec.ts", "webkit", "saved palette paints the loading and main canvas before React starts"],
     ["e2e/visualRefreshSmoke.spec.ts", "webkit", "stored appearance is applied before loading and main DOM content is ready"],
     ["e2e/visualRefreshSmoke.spec.ts", "webkit", "system default and explicit themes keep the journal card usable at desktop sizes"],
     ["e2e/visualRefreshSmoke.spec.ts", "webkit", "start-fresh actions stay reachable at 200% (de)"],

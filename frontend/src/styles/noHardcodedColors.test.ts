@@ -63,13 +63,16 @@ describe("semantic color boundary", () => {
     expect(violations("color: var(--color-text)")).toHaveLength(0);
   });
 
-  it("keeps all frontend source colors in tokens.css", () => {
+  it("keeps frontend colours in the shared token and palette stylesheets", () => {
     const src = [resolve(process.cwd(), "src"), resolve(process.cwd(), "frontend/src")]
       .find(path => { try { return readdirSync(path).length > 0; } catch { return false; } });
     if (!src) throw new Error("Could not locate frontend/src");
     const frontend = resolve(src, "..");
     const tokenSheet = resolve(src, "styles/tokens.css");
-    const paths = [...sourceFiles(src, tokenSheet), ...sourceFiles(resolve(frontend, "public"), tokenSheet), resolve(frontend, "index.html")];
+    const paletteSheet = resolve(frontend, "public/palettes.css");
+    const paths = [...sourceFiles(src, tokenSheet), ...sourceFiles(resolve(frontend, "public"), paletteSheet), resolve(frontend, "index.html")];
+    const outsideTokens = readFileSync(paletteSheet, "utf8").replace(/^\s*--color-[\w-]+:[^;]+;/gm, "");
+    expect(violations(outsideTokens)).toEqual([]);
     const found = paths.flatMap(path => violations(readFileSync(path, "utf8")).map(value => `${path}: ${value}`));
     expect(found).toEqual([]);
   });

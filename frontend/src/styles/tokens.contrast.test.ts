@@ -1,17 +1,30 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { PALETTES } from "@/lib/state/appearance";
 
-import tokens from "../../tokens.reference.json";
+// Read the real cascade, including semantic aliases, without keeping a second
+// table of colours in sync with the shipped stylesheets.
+const sheet = document.createElement("style");
+sheet.textContent = ["public/palettes.css", "src/styles/tokens.css"]
+  .map(path => readFileSync(resolve(process.cwd(), path), "utf8")).join("\n");
+document.head.append(sheet);
 
-const tokenSheet = ["src/styles/tokens.css", "frontend/src/styles/tokens.css"]
-  .map(path => resolve(process.cwd(), path)).find(existsSync);
-if (!tokenSheet) throw new Error("Could not locate frontend/src/styles/tokens.css");
-const css = readFileSync(tokenSheet, "utf8");
-const themeBlocks = {
-  light: css.match(/:root, \[data-theme="light"\]\s*\{([^}]*)\}/)?.[1] ?? "",
-  dark: css.match(/\[data-theme="dark"\]\s*\{([^}]*)\}/)?.[1] ?? "",
-};
+function colorsFor(palette: string, mode: string) {
+  const root = document.documentElement;
+  root.dataset.palette = palette;
+  root.dataset.theme = mode;
+  const css = getComputedStyle(root);
+  expect(css.getPropertyValue("--palette-id").trim()).toBe(palette);
+  function color(role: string): string {
+    const value = css.getPropertyValue("--color-" + role).trim();
+    const alias = value.match(/^var\(--color-(.+)\)$/);
+    if (alias) return color(alias[1]);
+    if (!/^#[a-f0-9]{6}$|^rgba\(/i.test(value)) throw new Error(`Invalid ${role}: ${value}`);
+    return value;
+  }
+  return color;
+}
 
 const luminance = (hex: string) => {
   const channel = (start: number) => {
@@ -35,58 +48,65 @@ const blend = (overlay: string, background: string): string => {
   return `#${rgb.map(channel => channel.toString(16).padStart(2, "0")).join("")}`;
 };
 
-const pairs = [
-  ["color-text", "color-surface", 4.5],
-  ["color-text-muted", "color-surface", 4.5],
-  ["color-brand", "color-surface", 4.5],
-  ["color-brand", "color-selected", 4.5],
-  ["color-on-brand", "color-brand", 4.5],
-  ["color-on-brand", "color-score-fill", 4.5],
-  ["color-border-control", "color-surface", 3],
-  ["color-border-control", "color-surface-subtle", 3],
-  ["color-border-control", "color-canvas", 3],
-  ["color-focus", "color-surface", 3],
-  ["color-focus", "color-surface-subtle", 3],
-  ["color-focus", "color-canvas", 3],
-  ["color-focus", "color-selected", 3],
-  ["color-focus-on-brand", "color-brand", 3],
-  ["color-selected-border", "color-selected", 3],
-  ["color-disabled-text", "color-disabled-surface", 4.5],
-  ["color-on-recording", "color-recording", 4.5],
-  ["color-success", "color-success-bg", 4.5],
-  ["color-warning", "color-warning-bg", 4.5],
-  ["color-error", "color-error-bg", 4.5],
-  ["color-info", "color-info-bg", 4.5],
-] as const;
+for (const palette of PALETTES) {
+  for (const mode of ["light", "dark"]) {
+    describe(`${palette} / ${mode} WCAG 2.2 contrast`, () => {
+      const color = colorsFor(palette, mode);
+      function check(ink: string, backgrounds: string[], minimum = 4.5) {
+        for (const bg of backgrounds) {
+          expect(contrast(color(ink), color(bg)), `${ink} on ${bg}`).toBeGreaterThanOrEqual(minimum);
+        }
+      }
 
-describe("used design token contrast", () => {
-  for (const theme of ["light", "dark"] as const) {
-    const colors = tokens.semantic[theme];
-    it(`${theme}: CSS declarations match JSON semantic colors`, () => {
-      for (const [name, value] of Object.entries(colors)) {
-        expect(themeBlocks[theme]).toContain(`--${name}: ${value};`);
-      }
-    });
-    it.each(pairs)(`${theme}: %s on %s meets %s:1`, (foreground, background, minimum) => {
-      expect(contrast(colors[foreground], colors[background])).toBeGreaterThanOrEqual(minimum);
-    });
-    it(`${theme}: danger button text meets 4.5:1`, () => {
-      const foreground = theme === "light" ? colors["color-surface"] : colors["color-canvas"];
-      expect(contrast(foreground, colors["color-error"])).toBeGreaterThanOrEqual(4.5);
-    });
-    it(`${theme}: the hero secondary action has visible text and both border edges`, () => {
-      const brand = colors["color-brand"];
-      const tintedFill = blend(colors["color-on-brand-tint"], brand);
-      const border = blend(colors["color-on-brand-border"], brand);
-      expect(contrast(colors["color-on-brand"], tintedFill)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(border, tintedFill)).toBeGreaterThanOrEqual(3);
-      expect(contrast(border, brand)).toBeGreaterThanOrEqual(3);
-    });
-    it(`${theme}: every CEFR badge label meets normal-text contrast`, () => {
-      for (const level of ["a1", "a2", "b1", "b2", "c1", "c2"] as const) {
-        expect(contrast(colors[`color-cefr-${level}-text`], colors[`color-cefr-${level}-bg`]), level)
-          .toBeGreaterThanOrEqual(4.5);
-      }
+      const surfaces = ["surface", "surface-subtle", "surface-raised", "canvas", "selected",
+        "success-bg", "warning-bg", "error-bg", "info-bg"];
+      it("checks normal and muted text, links and disabled controls", () => {
+        for (const ink of ["text", "text-muted", "brand"]) check(ink, surfaces);
+        check("disabled-text", ["disabled-surface", "surface", "canvas"]);
+        check("on-brand", ["brand", "brand-hover", "score-fill", "success"]);
+        check("brand-hover", ["surface"]);
+        check("on-recording", ["recording"]);
+        check(mode === "light" ? "surface" : "canvas", ["error"]);
+      });
+      it("checks focus and meaningful borders against adjacent colours", () => {
+        check("border-control", [...surfaces, "disabled-surface"], 3);
+        check("selected-border", surfaces, 3);
+        check("focus", surfaces, 3);
+        check("focus-on-brand", ["brand", "brand-hover", "error", "recording"], 3);
+      });
+      it("checks status text, status boundaries and CEFR badges", () => {
+        for (const status of ["success", "warning", "error", "info"]) {
+          const backgrounds = [status + "-bg", "surface", "surface-subtle", "canvas"];
+          check(status, backgrounds);
+          check(status + "-border", backgrounds, 3);
+        }
+        for (const level of ["a1", "a2", "b1", "b2", "c1", "c2"]) {
+          check(`cefr-${level}-text`, [`cefr-${level}-bg`]);
+        }
+      });
+      it("checks chart lines, axes, timer, progress tracks and recording meter", () => {
+        for (const ink of ["chart-line", "chart-grid", "score-marker", "recording", "success"]) {
+          check(ink, ["surface", "surface-subtle", "error-bg"], 3);
+        }
+        check("score-fill", ["surface", "score-track"], 3);
+        check("success", ["score-track", "success-bg"], 3);
+        check("on-brand", ["brand-hover"], 3);
+      });
+      it("checks the Home panel, readiness ring, actions and disabled draft", () => {
+        check("practice-ink", ["practice-panel", "practice-inset"]);
+        check("practice-action-ink", ["practice-action", "practice-action-hover"]);
+        check("practice-action", ["practice-panel"], 3);
+        check("practice-action-hover", ["practice-panel"], 3);
+        check("practice-disabled", ["practice-panel"]);
+        const panel = color("practice-panel");
+        const disabledBorder = blend(color("practice-disabled-border"), panel);
+        expect(contrast(disabledBorder, panel)).toBeGreaterThanOrEqual(3);
+        const fill = blend(color("practice-tint"), panel);
+        const border = blend(color("practice-border"), fill);
+        expect(contrast(color("practice-ink"), fill)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(border, fill)).toBeGreaterThanOrEqual(3);
+        expect(contrast(border, panel)).toBeGreaterThanOrEqual(3);
+      });
     });
   }
-});
+}

@@ -1,3 +1,4 @@
+import { contrastRatio, paletteIds, showPalette } from "../contrast";
 import { stubReadyReadiness } from "../readinessStub";
 import { expect, test } from "../fixtures";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -170,6 +171,22 @@ test("rehearsal requires calibration and retains learner choices through setup",
   await page.getByTestId("rehearsal-prepare").click();
   await page.getByTestId("rehearsal-speak").click();
   await expect(page.getByTestId("speak.record_start")).toBeEnabled();
+
+  const record = page.getByTestId("speak.input_mode_record");
+  await expect(record).toHaveAttribute("aria-pressed", "true");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const palette of paletteIds) {
+    for (const theme of ["light", "dark"]) {
+      await showPalette(page, palette, theme);
+      const colors = await record.evaluate(button => {
+        const style = getComputedStyle(button);
+        return { text: style.color, fill: style.backgroundColor };
+      });
+      const ratio = contrastRatio(colors.text, colors.fill);
+      console.log(`Record ${palette} ${theme} ${colors.text} / ${colors.fill} ${ratio.toFixed(2)}:1`);
+      expect.soft(ratio, `Selected Record in ${palette} ${theme}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
 });
 
   test("rejects near-clipping input and keeps calibration incomplete", async ({ page }) => {

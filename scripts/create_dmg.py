@@ -14,8 +14,11 @@ WIDTH, HEIGHT = 640, 300
 
 
 def light_theme_color(token: str) -> tuple[int, int, int]:
-    css = (ROOT / 'frontend/src/styles/tokens.css').read_text()
-    match = re.search(rf'(?m)^\s*{re.escape(token)}:\s*#([0-9a-fA-F]{{6}});', css)
+    css = (ROOT / 'frontend/public/palettes.css').read_text()
+    root = re.search(r'(?m)^\s*:root\s*(?:,[^{]+)?\{([^}]*)\}', css)
+    if not root:
+        raise RuntimeError('Missing default light palette')
+    match = re.search(rf'(?m)^\s*{re.escape(token)}:\s*#([0-9a-fA-F]{{6}});', root.group(1))
     if not match:
         raise RuntimeError(f'Missing light theme color: {token}')
     return tuple(bytes.fromhex(match.group(1)))

@@ -13,7 +13,7 @@ import {
   readMicrophoneChoice,
   rememberedInputMissing,
 } from "@/lib/setup/microphoneCheck";
-import { persistAppearance, type Appearance } from "./appearance";
+import { persistAppearance, persistPalette, type Appearance, type Palette } from "./appearance";
 import { desktopBridge } from "@/lib/runtime/desktopBridge";
 import { clearRetryDraft, persistRetryDraft, readRetryDraft } from "./retryBriefStorage";
 
@@ -71,6 +71,7 @@ export interface AppStoreActions {
   invalidateMicrophoneSetup: () => void;
   setUiLocale: (locale: string) => void;
   setAppearance: (appearance: Appearance) => void;
+  setPalette: (palette: Palette) => void;
   setActiveConnectionId: (connectionId: string) => void;
   setSetupComplete: (setupComplete: boolean) => void;
   setFeedbackMode: (mode: AppPreferencesState["feedbackMode"]) => void;
@@ -147,6 +148,10 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
           uiLocale: resolveUiLocale(locale),
         },
       })),
+    setPalette: (palette) => {
+      persistPalette(palette);
+      set((state) => ({ preferences: { ...state.preferences, palette } }));
+    },
     setAppearance: (appearance) => {
       persistAppearance(appearance);
       set((state) => ({ preferences: { ...state.preferences, appearance } }));

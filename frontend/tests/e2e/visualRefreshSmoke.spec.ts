@@ -1,3 +1,4 @@
+import { contrastRatio, paletteIds, showPalette } from "../contrast";
 import { stubReadyReadiness } from "../readinessStub";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -581,20 +582,6 @@ const expectNoPageHorizontalOverflow = async (page: Page) => {
   expect(overflow.overflowingElements, JSON.stringify(overflow, null, 2)).toEqual([]);
 };
 
-const contrastRatio = (foreground: string, background: string) => {
-  const luminance = (color: string) => {
-    const channels = color.match(/[\d.]+/g)?.slice(0, 3).map(Number);
-    if (!channels || channels.length !== 3) throw new Error(`Expected an RGB color, got ${color}`);
-    const [red, green, blue] = channels.map(value => {
-      const normalized = value / 255;
-      return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  };
-  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
-  return (lighter + 0.05) / (darker + 0.05);
-};
-
 const expectStatusRailIconContrast = async (page: Page, state: "active" | "attention") => {
   const icon = page.locator(`[data-testid="speak.status_rail"] [data-step-state="${state}"] > span`).first();
   await expect(icon).toBeVisible();
@@ -779,6 +766,88 @@ test("renders primary visual-refresh artifacts without serif typography", async 
   await expectMobileRouteAudit(page, "visual-refresh-smoke-history-expanded-mobile.png");
 });
 
+test("Home keeps the practice panel dark and the disabled draft readable in every palette", async ({ page }) => {
+  await installVisualBackend(page);
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const resume = page.getByTestId("home.resume");
+  const start = page.getByTestId("home.start_new");
+  await expect(resume).toBeDisabled();
+  await start.focus();
+  const output = process.env.THEME_MIGRATION_SCREENSHOT_DIR;
+  for (const palette of paletteIds) {
+    for (const theme of ["light", "dark"]) {
+      await showPalette(page, palette, theme);
+      const colors = await resume.evaluate(button => {
+        const panel = button.closest("section")!;
+        const action = panel.querySelector('[data-testid="home.start_new"]')!;
+        const main = getComputedStyle(action);
+        const draft = getComputedStyle(button);
+        return {
+          panel: getComputedStyle(panel).backgroundColor, ink: getComputedStyle(panel).color,
+          start: main.backgroundColor, label: main.color, focus: main.outlineColor,
+          resume: draft.backgroundColor, disabled: draft.color, border: draft.borderStyle,
+        };
+      });
+      const label = `${palette} ${theme}`;
+      expect(colors.resume, label).toBe(colors.panel);
+      expect(colors.border, label).toBe("dashed");
+      expect(contrastRatio(colors.ink, colors.panel), label).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.disabled, colors.resume), label).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.label, colors.start), label).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.start, colors.panel), label).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(colors.focus, colors.panel), label).toBeGreaterThanOrEqual(3);
+      if (theme === "dark") expect(contrastRatio("rgb(255, 255, 255)", colors.panel), label).toBeGreaterThanOrEqual(7);
+      if (output) await page.screenshot({ path: path.join(output, `${palette}-${theme}-home.png`) });
+    }
+  }
+});
+
+test("keyboard palette selection, System changes and reset are independent", async ({ page }) => {
+  await installVisualBackend(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto("/settings");
+  const root = page.locator("html");
+  const picker = page.getByRole("group", { name: "Colour theme" });
+  const indigo = picker.getByRole("radio", { name: "Indigo" });
+  const plum = picker.getByRole("radio", { name: "Plum" });
+  await expect(indigo).toBeChecked();
+  await indigo.press("ArrowRight");
+  await expect(plum).toBeFocused();
+  await expect(plum).toBeChecked();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(250, 246, 251)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(30, 19, 33)");
+  await page.reload();
+  await expect(plum).toBeChecked();
+  await page.getByTestId("settings.appearance").selectOption("light");
+  await expect(root).toHaveAttribute("data-palette", "plum");
+  await picker.getByRole("button", { name: "Back to default" }).click();
+  await expect(indigo).toBeChecked();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await page.reload();
+  await expect(indigo).toBeChecked();
+});
+
+test("saved palette paints the loading and main canvas before React starts", async ({ page }) => {
+  await page.goto("/loading.html");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.route("**/src/main.tsx*", route => route.abort());
+  for (const [saved, expected, canvas] of [
+    ["plum", "plum", "rgb(30, 19, 33)"],
+    ["unknown", "indigo", "rgb(17, 21, 37)"],
+  ]) {
+    await page.evaluate(id => localStorage.setItem("vostavo.palette.v1", id), saved);
+    for (const url of ["/loading.html", "/"]) {
+      await page.goto(url);
+      await expect(page.locator("#root > *")).toHaveCount(0);
+      await expect(page.locator("html")).toHaveAttribute("data-palette", expected);
+      await expect(page.locator("html")).toHaveCSS("background-color", canvas);
+    }
+  }
+});
+
 test("stored appearance is applied before loading and main DOM content is ready", async ({ page }) => {
   await installVisualBackend(page);
   await page.addInitScript(() => {
@@ -815,7 +884,7 @@ test("system default and explicit themes keep the journal card usable at desktop
   await installVisualBackend(page);
   await page.goto("/");
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(17, 27, 25)");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(17, 21, 37)");
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/runtime-setup");
   await page.getByText("Other ways", { exact: true }).click();
@@ -863,7 +932,7 @@ test("system default and explicit themes keep the journal card usable at desktop
     await recordMode.focus();
     await expect(recordMode).toHaveCSS("outline-width", "3px");
     await recordMode.hover();
-    await expect(recordMode).toHaveCSS("background-color", "rgb(223, 241, 236)");
+    await expect(recordMode).toHaveCSS("background-color", "rgb(227, 233, 255)");
     await expect(page.getByTestId("speak.record_start")).toHaveCSS("min-height", "48px");
     await expectNoPageHorizontalOverflow(page);
     await captureScreenshot(page, `migration-speak-${suffix}`);
@@ -892,13 +961,13 @@ test("system default and explicit themes keep the journal card usable at desktop
     await page.goBack();
     await page.getByRole("link", { name: "Session Setup" }).click();
     const darkSpeaker = page.getByTestId("setup.speaker_id");
-    await expect(darkSpeaker).toHaveCSS("background-color", "rgb(28, 41, 37)");
-    await expect(darkSpeaker).toHaveCSS("color", "rgb(242, 248, 244)");
+    await expect(darkSpeaker).toHaveCSS("background-color", "rgb(27, 33, 53)");
+    await expect(darkSpeaker).toHaveCSS("color", "rgb(244, 246, 255)");
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     const darkJournal = page.getByTestId("journal-panel");
     const panelBackground = await darkJournal.evaluate(element => getComputedStyle(element).backgroundColor);
     const headingColor = await darkJournal.locator("h2").evaluate(element => getComputedStyle(element).color);
-    expect(panelBackground).toBe("rgb(28, 41, 37)");
+    expect(panelBackground).toBe("rgb(27, 33, 53)");
     expect(contrastRatio(headingColor, panelBackground)).toBeGreaterThanOrEqual(4.5);
     const backup = darkJournal.getByRole("button", { name: "Create and save backup" });
     await backup.focus();
@@ -907,7 +976,7 @@ test("system default and explicit themes keep the journal card usable at desktop
     await expect(backup).toBeFocused();
     await expect(backup).toHaveCSS("outline-width", "3px");
     const focusColor = await backup.evaluate(element => getComputedStyle(element).outlineColor);
-    expect(focusColor).toBe("rgb(206, 181, 255)");
+    expect(focusColor).toBe("rgb(242, 182, 250)");
     expect(contrastRatio(focusColor, panelBackground)).toBeGreaterThanOrEqual(3);
     await captureScreenshot(page, `migration-journal-dark-${viewport.width}x${viewport.height}.png`);
     await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
@@ -1204,6 +1273,13 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
         mkdirSync(output, { recursive: true });
         if (route !== "your-data" && route !== "speak-wait") await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: path.join(output, `${locale}-${theme}-${route}-${viewport.width}x${viewport.height}.png`) });
+        if (locale === "en" && viewport.width === 1360 && route === "review") {
+          for (const palette of paletteIds) {
+            await page.evaluate(id => { document.documentElement.dataset.palette = id; }, palette);
+            await page.screenshot({ path: path.join(output, `${palette}-${theme}-${route}.png`) });
+          }
+          await page.evaluate(() => { document.documentElement.dataset.palette = "indigo"; });
+        }
         if (route === "settings") {
           await page.getByTestId("settings.appearance").scrollIntoViewIfNeeded();
           await page.screenshot({ path: path.join(output, `${locale}-${theme}-settings-appearance-${viewport.width}x${viewport.height}.png`) });
@@ -1470,8 +1546,8 @@ test(`semantic light and dark surfaces keep primary routes readable at both desk
     await page.getByTestId("speak.submit").click();
     const retryGoal = page.getByTestId("speak-retry-goal");
     await expect(retryGoal).toBeDisabled();
-    await expect(retryGoal).toHaveCSS("background-color", theme === "light" ? "rgb(227, 233, 229)" : "rgb(51, 69, 61)");
-    await expect(retryGoal).toHaveCSS("color", theme === "light" ? "rgb(65, 88, 80)" : "rgb(198, 215, 206)");
+    await expect(retryGoal).toHaveCSS("background-color", theme === "light" ? "rgb(227, 231, 241)" : "rgb(51, 59, 84)");
+    await expect(retryGoal).toHaveCSS("color", theme === "light" ? "rgb(75, 86, 114)" : "rgb(195, 203, 227)");
     outcome = "failed";
     await expect(page.getByTestId("speak.retry_assessment")).toBeVisible({ timeout: 15_000 });
     await page.setViewportSize({ width: 1440, height: 810 });

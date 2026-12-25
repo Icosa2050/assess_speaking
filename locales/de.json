@@ -1267,6 +1267,15 @@
     "about_licenses_loading": "Lizenzen von Drittanbietern werden geladen…",
     "about_licenses_failed": "Die Lizenzen konnten nicht geladen werden. Versuche es erneut.",
     "appearance": "Erscheinungsbild",
+    "palette": "Farbschema",
+    "palette_reset": "Zurück zum Standard",
+    "palette_names": {
+      "indigo": "Indigo",
+      "plum": "Pflaume",
+      "clay": "Terrakotta",
+      "evergreen": "Tannengrün",
+      "contrast": "Hoher Kontrast"
+    },
     "appearance_system": "System",
     "appearance_light": "Hell",
     "appearance_dark": "Dunkel",

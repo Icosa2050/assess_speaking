@@ -6,6 +6,9 @@ import { createAppStore } from "./appStore";
 import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE,
+  DEFAULT_PALETTE,
+  PALETTE_STORAGE_KEY,
+  readPalette,
   applyAppearance,
   readAppearance,
   resolvedTheme,
@@ -13,6 +16,18 @@ import {
 
 describe("appearance preference", () => {
   beforeEach(() => window.localStorage.clear());
+
+  it("restores only known colour themes and never changes the appearance", () => {
+    expect(readPalette()).toBe(DEFAULT_PALETTE);
+    for (const id of ["missing", "constructor", "__proto__"]) {
+      window.localStorage.setItem(PALETTE_STORAGE_KEY, id);
+      expect(readPalette()).toBe(DEFAULT_PALETTE);
+    }
+    const store = createAppStore();
+    store.getState().setAppearance("dark");
+    store.getState().setPalette("clay");
+    expect(createAppStore().getState().preferences).toMatchObject({ appearance: "dark", palette: "clay" });
+  });
 
   it("defaults to System, ignores stale values, and restores a saved choice", () => {
     expect(readAppearance()).toBe("system");
@@ -53,7 +68,8 @@ describe("appearance preference", () => {
     const setItem = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new Error("blocked"); });
     const store = createAppStore();
     store.getState().setAppearance("dark");
-    expect(store.getState().preferences.appearance).toBe("dark");
+    store.getState().setPalette("contrast");
+    expect(store.getState().preferences).toMatchObject({ appearance: "dark", palette: "contrast" });
     setItem.mockRestore();
   });
 });

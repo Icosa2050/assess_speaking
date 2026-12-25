@@ -1,0 +1,157 @@
+/* Shared by the loading window, the app and the swatches. The root falls
+   back to Indigo even when a saved palette no longer exists. */
+
+:root, [data-palette="indigo"] {
+  --palette-id: indigo;
+  --color-canvas: #f6f7fb;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #eef1f9;
+  --color-text: #192039;
+  --color-text-muted: #4b5672;
+  --color-brand: #394b91;
+  --color-brand-hover: #2b3978;
+  --color-brand-tint: #e3e9ff;
+  --color-border-decorative: #cdd3e4;
+  --color-border-control: #636f8c;
+  --color-focus: #7a3394;
+  --color-disabled-surface: #e3e7f1;
+}
+
+[data-theme="dark"], [data-theme="dark"] [data-palette="indigo"] {
+  --color-canvas: #111525;
+  --color-surface: #1b2135;
+  --color-surface-subtle: #272e46;
+  --color-text: #f4f6ff;
+  --color-text-muted: #c3cbe3;
+  --color-brand: #afbfff;
+  --color-brand-hover: #cbd5ff;
+  --color-brand-tint: #303d6b;
+  --color-border-decorative: #454f6c;
+  --color-border-control: #a4b0d1;
+  --color-focus: #f2b6fa;
+  --color-disabled-surface: #333b54;
+}
+
+[data-palette="plum"] {
+  --palette-id: plum;
+  --color-canvas: #faf6fb;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f4edf6;
+  --color-text: #301d35;
+  --color-text-muted: #634c68;
+  --color-brand: #733874;
+  --color-brand-hover: #562357;
+  --color-brand-tint: #f3e0f6;
+  --color-border-decorative: #decce0;
+  --color-border-control: #806384;
+  --color-focus: #3056a2;
+  --color-disabled-surface: #eee3ef;
+}
+
+[data-theme="dark"][data-palette="plum"], [data-theme="dark"] [data-palette="plum"] {
+  --color-canvas: #1e1321;
+  --color-surface: #2b1d30;
+  --color-surface-subtle: #39283f;
+  --color-text: #fff4ff;
+  --color-text-muted: #e2c7e6;
+  --color-brand: #e6aff0;
+  --color-brand-hover: #f4cefb;
+  --color-brand-tint: #503457;
+  --color-border-decorative: #67496c;
+  --color-border-control: #c19bc8;
+  --color-focus: #99caff;
+  --color-disabled-surface: #49354d;
+}
+
+[data-palette="clay"] {
+  --palette-id: clay;
+  --color-canvas: #fcf8f2;
+  --color-surface: #fffefb;
+  --color-surface-subtle: #f7eee5;
+  --color-text: #34251e;
+  --color-text-muted: #665046;
+  --color-brand: #8b4022;
+  --color-brand-hover: #703016;
+  --color-brand-tint: #fbe5d3;
+  --color-border-decorative: #e6d3c4;
+  --color-border-control: #806554;
+  --color-focus: #374aa0;
+  --color-disabled-surface: #f0e4d8;
+}
+
+[data-theme="dark"][data-palette="clay"], [data-theme="dark"] [data-palette="clay"] {
+  --color-canvas: #211714;
+  --color-surface: #30221c;
+  --color-surface-subtle: #403028;
+  --color-text: #fff5eb;
+  --color-text-muted: #e2c9b9;
+  --color-brand: #ffba8f;
+  --color-brand-hover: #ffd3b6;
+  --color-brand-tint: #553525;
+  --color-border-decorative: #715041;
+  --color-border-control: #c6a58f;
+  --color-focus: #a5caff;
+  --color-disabled-surface: #4b392f;
+}
+
+[data-palette="evergreen"] {
+  --palette-id: evergreen;
+  --color-canvas: #f7f9f7;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #edf4f0;
+  --color-text: #172822;
+  --color-text-muted: #415850;
+  --color-brand: #12635d;
+  --color-brand-hover: #0a514d;
+  --color-brand-tint: #dff1ec;
+  --color-border-decorative: #c8d8d0;
+  --color-border-control: #576f67;
+  --color-focus: #5b37a6;
+  --color-disabled-surface: #e3e9e5;
+}
+
+[data-theme="dark"][data-palette="evergreen"], [data-theme="dark"] [data-palette="evergreen"] {
+  --color-canvas: #111b19;
+  --color-surface: #1c2925;
+  --color-surface-subtle: #263832;
+  --color-text: #f2f8f4;
+  --color-text-muted: #c6d7ce;
+  --color-brand: #7bd8c4;
+  --color-brand-hover: #a7eadb;
+  --color-brand-tint: #1c4238;
+  --color-border-decorative: #526b5e;
+  --color-border-control: #a1b9ab;
+  --color-focus: #ceb5ff;
+  --color-disabled-surface: #33453d;
+}
+
+[data-palette="contrast"] {
+  --palette-id: contrast;
+  --color-canvas: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f4f4f4;
+  --color-text: #000000;
+  --color-text-muted: #272727;
+  --color-brand: #000000;
+  --color-brand-hover: #161616;
+  --color-brand-tint: #fff1a6;
+  --color-border-decorative: #545454;
+  --color-border-control: #141414;
+  --color-focus: #0036c0;
+  --color-disabled-surface: #e6e6e6;
+}
+
+[data-theme="dark"][data-palette="contrast"], [data-theme="dark"] [data-palette="contrast"] {
+  --color-canvas: #000000;
+  --color-surface: #000000;
+  --color-surface-subtle: #101010;
+  --color-text: #ffffff;
+  --color-text-muted: #eeeeee;
+  --color-brand: #ffe34b;
+  --color-brand-hover: #fff5aa;
+  --color-brand-tint: #332d00;
+  --color-border-decorative: #bbbbbb;
+  --color-border-control: #ffffff;
+  --color-focus: #66dcff;
+  --color-disabled-surface: #292929;
+}

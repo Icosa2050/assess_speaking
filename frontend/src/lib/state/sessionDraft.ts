@@ -1,4 +1,4 @@
-import { readAppearance, type Appearance } from "./appearance";
+import { readAppearance, readPalette, type Appearance, type Palette } from "./appearance";
 
 export const DEFAULT_UI_LOCALE = "en";
 export const SUPPORTED_UI_LOCALES = ["en", "de", "es", "fr", "it"] as const;
@@ -49,6 +49,7 @@ export type RuntimeSetupConnectionTestState =
 export interface AppPreferencesState {
   uiLocale: UiLocale;
   appearance: Appearance;
+  palette: Palette;
   activeConnectionId: string;
   setupComplete: boolean;
   feedbackMode: "openrouter" | "chatgpt_handoff";
@@ -123,6 +124,7 @@ export const buildAppPreferences = (
 ): AppPreferencesState => ({
   uiLocale: overrides.uiLocale ?? DEFAULT_UI_LOCALE,
   appearance: overrides.appearance ?? readAppearance(),
+  palette: overrides.palette ?? readPalette(),
   activeConnectionId: overrides.activeConnectionId ?? "",
   setupComplete: overrides.setupComplete ?? false,
   feedbackMode: overrides.feedbackMode ?? readFeedbackMode(),
