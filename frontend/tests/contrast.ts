@@ -4,11 +4,14 @@ import { readFileSync } from "node:fs";
 const english = JSON.parse(readFileSync(new URL("../../locales/en.json", import.meta.url), "utf8"));
 export const paletteIds = Object.keys(english.settings.palette_names);
 
-// With reduced motion enabled, wait for the short CSS transitions to settle.
 export async function showPalette(page: Page, palette: string, theme: string) {
   await page.evaluate(async choice => {
     Object.assign(document.documentElement.dataset, choice);
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    // Reduced motion still transitions fills. Wait for finite effects, ignoring looping indicators.
+    const running = document.getAnimations().filter(animation =>
+      animation.playState === "running" && Number.isFinite(animation.effect?.getComputedTiming().endTime)
+    );
+    await Promise.allSettled(running.map(animation => animation.finished));
   }, { palette, theme });
 }
 
