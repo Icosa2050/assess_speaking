@@ -611,9 +611,11 @@ export const SetupRoute = () => {
       const saved = response.connections.find(c => c.connection_id === savedConnectionId);
       const sessionOnly = saved?.provider_metadata.persistent === false;
       await handleInvalidateRuntime();
-      const currentCloud = connection.provider_choice === "openrouter" && saved?.has_api_key
+      const currentCloud = connection.provider_choice === "openrouter" && saved?.has_api_key &&
+        saved.provider_metadata.auth === "openrouter-pkce"
         ? await cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : null;
       const needsAccessChoice = connection.provider_choice === "openrouter" && saved?.has_api_key &&
+        saved.provider_metadata.auth === "openrouter-pkce" &&
         !currentCloud?.settings.openrouter_modes[savedConnectionId];
       const readiness = await apiClient.getReadiness(undefined, "openrouter");
       const tutorReadyAfterSave = readiness.checks.some(check => check.key === "ai_tutor" && check.state === "available");
@@ -695,6 +697,13 @@ export const SetupRoute = () => {
             </StatusBanner>
           ) : null}
           {(cloudDisclosureOpen || cloudPanelOpened) ? <CloudSettingsPanel locale={locale} connections={runtimeSettings?.connections ?? []}
+            nextStep={returningToReview ? "review" : "practice"}
+            onNextStep={() => {
+              if (returningToReview) {
+                void queryClient.invalidateQueries({queryKey:["runtime","resume-sharing"]});
+                navigate("/review");
+              } else navigate("/session-setup");
+            }}
             onSignedIn={() => { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); }}
             onAccessReady={(id) => {
               setActiveConnectionId(id); setFeedbackMode("openrouter"); setSetupComplete(true); setShowFeedbackChoice(false);

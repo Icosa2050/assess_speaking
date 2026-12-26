@@ -14,6 +14,7 @@ BASE = 'https://openrouter.ai/api/v1'
 FREE_TUTOR_MODELS_PATH = Path(__file__).with_name('free_tutor_models.json')
 PRIVATE_PROVIDER_POLICY = {'zdr': True, 'data_collection': 'deny'}
 GUARDRAIL_URL = 'https://openrouter.ai/workspaces/default/guardrails'
+HYDROGEN_TUTOR_TEMPERATURE = 0.2
 
 
 class OpenRouterError(CloudPolicyError):
@@ -148,7 +149,7 @@ def paid_key_limit_status(api_key: str) -> str:
 
 
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
-             json_object: bool = False) -> dict:
+             json_object: bool = False, tutor_temperature: float | None = None) -> dict:
     model = connection.default_model
     free_model = bool(model and model.endswith(':free'))
     if connection.provider_metadata.get('auth') == 'openrouter-pkce' and mode == 'free' and ungated_primary_tutor_model(model):
@@ -169,6 +170,8 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             raise OpenRouterError('The selected model does not advertise structured-output support.')
         payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': settings.max_output_tokens,
                    'provider': {'allow_fallbacks': False, 'require_parameters': True}, 'usage': {'include': True}}
+        if model == 'google/gemini-4-hydrogen' and tutor_temperature is not None and 'temperature' in item.get('supported_parameters', []):
+            payload['temperature'] = tutor_temperature
         if mode == 'paid' and not free_model:
             payload['provider'].update(PRIVATE_PROVIDER_POLICY)
         payload['provider']['max_price'] = {'prompt': float(money(prices['prompt']) * 1_000_000),

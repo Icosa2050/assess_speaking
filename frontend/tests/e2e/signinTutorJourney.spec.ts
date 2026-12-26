@@ -66,6 +66,7 @@ for (const language of ["en", "it"] as const) {
     test.setTimeout(150_000);
     writeFileSync(path.join(process.env.VOSTAVO_CONNECTIONS_TEST_ROOT!, "scenario.json"), JSON.stringify({ mode: "free", language }));
     expect((await request.patch(`${backend}/v1/runtime/preferences`, { data: { ui_locale: language } })).ok()).toBeTruthy();
+    await calibrateMicrophone(page, "/runtime-setup", true);
     await page.goto("/runtime-setup#runtime-setup-cloud");
     await expect(page.getByTestId("primary_setup.continue")).toBeVisible();
     const panel = page.getByRole("region", { name: language === "en" ? "Cloud services" : "Servizi cloud" });
@@ -80,6 +81,7 @@ for (const language of ["en", "it"] as const) {
     const access = panel.getByRole("button", { name: language === "en" ? "Use paid Tutor feedback" : "Usa il feedback del Tutor a pagamento" });
     await expect(access).toBeVisible();
     await expect(panel).toContainText(language === "en" ? "No free Tutor model" : "Nessun modello Tutor gratuito");
+    await expect(panel).toContainText(language === "en" ? "About 4–5 cents per feedback" : "Circa 4–5 centesimi per feedback");
     await page.screenshot({ path: testInfo.outputPath(`${language}-access-choice.png`), fullPage: true });
     const before = await (await request.get(`${backend}/v1/runtime/cloud`, { headers })).json();
     expect(before.settings.openrouter_modes).toEqual({});
@@ -91,8 +93,7 @@ for (const language of ["en", "it"] as const) {
     const cloud = await (await request.get(`${backend}/v1/runtime/cloud`, { headers })).json();
     expect(cloud.settings.openrouter_modes[connection.connection_id]).toBe("paid");
     await page.screenshot({ path: testInfo.outputPath(`${language}-tutor-ready.png`), fullPage: true });
-    await calibrateMicrophone(page, "/runtime-setup", true);
-    await page.getByTestId("primary_setup.continue").click();
+    await panel.getByRole("button", { name: language === "en" ? "Start practising" : "Inizia a esercitarti" }).click();
     await expect(page).toHaveURL(/\/session-setup$/);
     await page.getByTestId("setup.speaker_id").fill(`fixture-${language}`);
     await page.getByTestId("setup.customize_details").click();
@@ -110,6 +111,8 @@ for (const language of ["en", "it"] as const) {
     await page.getByTestId("speak.submit").click();
     const consent = page.getByTestId("speak-cloud-tutor-consent");
     await expect(consent).toBeVisible();
+    await expect(consent).toContainText(language === "en" ? "About 4–5 cents per feedback" : "Circa 4–5 centesimi per feedback");
+    await page.screenshot({ path: testInfo.outputPath(`${language}-send-confirmation.png`), fullPage: true });
     await consent.getByRole("button", { name: language === "en" ? "Agree and get Tutor feedback" : "Acconsento e ricevo il feedback" }).click();
     await expect(page).toHaveURL(/\/review$/, { timeout: 60_000 });
     await expect(page.getByTestId("review-tutor")).toBeVisible();

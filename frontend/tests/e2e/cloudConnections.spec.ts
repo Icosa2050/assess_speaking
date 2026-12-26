@@ -257,8 +257,9 @@ test("first run still creates a provider in Setup", async ({page}) => {
   await page.getByTestId("runtime_connection.api_key").fill("fixture-api-key");
   await page.getByTestId("runtime_connection.save_connection").click();
   await expect.poll(() => saved).toBe(true);
+  expect(savedModel).toBe("google/gemini-4-hydrogen");
   await expect(page).toHaveURL(/\/runtime-setup$/);
-  await expect(page.getByTestId("runtime_connection.form_status")).toContainText("Choose Tutor access");
+  await expect(page.getByTestId("runtime_connection.form_status")).toContainText("Saved, but not working yet");
 });
 
 test("Session-only provider save returns to Settings with a credential warning", async ({page}) => {

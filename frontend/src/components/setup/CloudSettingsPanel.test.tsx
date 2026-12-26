@@ -13,9 +13,10 @@ for (const [locale, paidLabel, savedLabel] of [
   ["en", "Use paid Tutor feedback", "Choose Tutor access for the active connection before saving."],
   ["it", "Usa il feedback del Tutor a pagamento", "Scegli l’accesso al Tutor per la connessione attiva prima di salvare."],
 ] as const) it(`finishes a signed-in ${locale} connection only after an explicit access press`, async () => {
-  const signedIn = { ...record("signed-in", "openrouter"), model: "", is_default: true,
+  const signedIn = { ...record("signed-in", "openrouter"), model: "", base_url: "https://openrouter.ai/api/v1", is_default: true,
     provider_metadata: { auth: "openrouter-pkce" } };
   const ready = vi.fn();
+  const next = vi.fn();
   const requests: object[] = [];
   let latest = settings;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -26,8 +27,9 @@ for (const [locale, paidLabel, savedLabel] of [
     }
     return new Response(JSON.stringify({ settings: latest, spending: {spent_usd:0,reserved_usd:0,unresolved_requests:[]} }));
   }));
-  renderWithProviders(<CloudSettingsPanel locale={locale} connections={[signedIn]} onAccessReady={ready} />);
+  renderWithProviders(<CloudSettingsPanel locale={locale} connections={[signedIn]} onAccessReady={ready} onNextStep={next} />);
   expect(await screen.findByText(/Gemini 4 Hydrogen/)).toBeVisible();
+  expect(screen.getByText(locale === "en" ? /About 4–5 cents per feedback/ : /Circa 4–5 centesimi per feedback/)).toBeVisible();
   expect(screen.queryByRole("button", {name:/free Tutor feedback|feedback gratuito del Tutor/})).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", {name:locale === "en" ? "Save cloud settings" : "Salva impostazioni cloud"}));
   expect(await screen.findByText(savedLabel)).toBeVisible();
@@ -36,9 +38,28 @@ for (const [locale, paidLabel, savedLabel] of [
   await waitFor(() => expect(requests).toEqual([{mode:"paid", model:"google/gemini-4-hydrogen"}]));
   await waitFor(() => expect(ready).toHaveBeenCalledWith("signed-in"));
   await waitFor(() => expect(screen.queryByRole("button", {name:paidLabel})).not.toBeInTheDocument());
+  const accessCard = screen.getByRole("region", { name: locale === "en" ? "Finish Tutor setup for signed-in" : "Completa la configurazione del Tutor per signed-in" });
+  expect(within(accessCard).getByRole("status")).toHaveTextContent(locale === "en" ? "Tutor feedback is ready." : "Il feedback del Tutor è pronto.");
+  fireEvent.click(within(accessCard).getByRole("button", {name:locale === "en" ? "Start practising" : "Inizia a esercitarti"}));
+  expect(next).toHaveBeenCalledOnce();
+});
+it("offers a return to the same review beside the ready result", async () => {
+  const signedIn = { ...record("review", "openrouter"), model: "", is_default: true,
+    provider_metadata: { auth: "openrouter-pkce" } };
+  const next = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
+    String(url).endsWith("/access") ? { ready: true, reason: "available" }
+      : { settings, spending: {spent_usd:0,reserved_usd:0,unresolved_requests:[]} }
+  ))));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[signedIn]} nextStep="review" onNextStep={next} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Use paid Tutor feedback" }));
+  const card = await screen.findByRole("region", { name: "Finish Tutor setup for review" });
+  await waitFor(() => expect(within(card).getByRole("status")).toHaveTextContent("Tutor feedback is ready."));
+  fireEvent.click(within(card).getByRole("button", { name: "Return to this review" }));
+  expect(next).toHaveBeenCalledOnce();
 });
 it("explains an older free selection that cannot provide Tutor feedback", async () => {
-  const legacy = { ...record("legacy", "openrouter"), is_default: true };
+  const legacy = { ...record("legacy", "openrouter"), is_default: true, provider_metadata: {auth:"openrouter-pkce"} };
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
     settings: { ...settings, openrouter_modes: { legacy: "free" } },
     spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] },
@@ -46,6 +67,21 @@ it("explains an older free selection that cannot provide Tutor feedback", async 
   renderWithProviders(<CloudSettingsPanel locale="en" connections={[legacy]} />);
   expect(await screen.findByText("No free Tutor model has passed the quality check yet.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Use paid Tutor feedback" })).toBeVisible();
+});
+it("keeps a working typed-key connection and its model without a sign-in choice", async () => {
+  const manual = { ...record("manual", "openrouter"), model: "vendor/previously-saved-model", is_default: true };
+  const saved: CloudSettings[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") saved.push(JSON.parse(String(init.body)) as CloudSettings);
+    return new Response(JSON.stringify({ settings, spending: {spent_usd:0,reserved_usd:0,unresolved_requests:[]} }));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[manual]} />);
+  await screen.findByRole("button", { name: "Save cloud settings" });
+  expect(screen.queryByText(/You are signed in, but/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use paid Tutor feedback" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save cloud settings" }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].openrouter_modes).toEqual({});
 });
 for(const locale of ["en","it"] as const) it(`saves independent cloud ASR and explicit paid fallback (${locale})`,async()=>{
   const saved: CloudSettings[]=[];

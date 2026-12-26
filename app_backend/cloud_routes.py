@@ -133,6 +133,8 @@ def install_cloud_routes(app, config, load_state):
                            and item.provider_kind == 'openrouter'), None)
         if connection is None:
             raise HTTPException(404, detail='This connection is missing. Sign in again.')
+        if connection.provider_metadata.get('auth') != 'openrouter-pkce':
+            raise HTTPException(400, detail='Edit this connection in Setup to keep or change its saved model.')
         key = resolve_connection_runtime(connection).api_key
         if not key:
             raise HTTPException(400, detail='This connection needs a key. Sign in again.')

@@ -2256,7 +2256,7 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(1));
     expect(mockedPutRuntimeSettings.mock.calls[0][0].last_test_status).toBe("failed");
-    expect(await screen.findByText("Choose Tutor access for the active connection before saving.")).toBeVisible();
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
     expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
     expect(first.store.getState().preferences.setupComplete).toBe(false);
 
@@ -2265,7 +2265,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
     expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).toBe("failed");
     expect(first.store.getState().preferences.setupComplete).toBe(false);
-    expect(await screen.findByText("Choose Tutor access for the active connection before saving.")).toBeVisible();
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
 
     first.unmount();
     const reopened = renderWithProviders(<AppFrame />, {
@@ -2277,7 +2277,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(3));
-    expect(await screen.findByText("Choose Tutor access for the active connection before saving.")).toBeVisible();
+    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
     expect(reopened.store.getState().preferences.setupComplete).toBe(false);
   });
 });

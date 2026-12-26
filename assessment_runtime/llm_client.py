@@ -308,6 +308,7 @@ def _chat_completion(
     extra_payload: dict[str, Any] | None = None,
     require_json_object: bool = False,
     native_context_size: int | None = None,
+    tutor_request: bool = False,
 ) -> str:
     normalized_provider = normalize_provider(provider)
     from assessment_runtime.cloud_transport import completion
@@ -316,7 +317,7 @@ def _chat_completion(
         message = {"operation": "completion", "provider": normalized_provider, "model": model, "prompt": prompt,
                    "timeout": timeout_sec, "schema": (extra_payload or {}).get("response_format", {}).get("json_schema"),
                    "max_output_tokens": (extra_payload or {}).get("max_tokens"),
-                   "json_object": require_json_object}
+                   "json_object": require_json_object, "tutor_request": tutor_request}
         if native_context_size is not None:
             message["native_context_size"] = native_context_size
         return transport(message)["text"]
@@ -645,6 +646,7 @@ def generate_tutor(
                 require_json_object=True,
                 extra_payload={**(_generation_payload(provider, "tutor") or {}), "max_tokens": 8192},
                 native_context_size=native_context_size,
+                tutor_request=True,
             )
         except LLMClientError as exc:
             if attempt >= max_validation_retries or "truncated" not in str(exc).lower():

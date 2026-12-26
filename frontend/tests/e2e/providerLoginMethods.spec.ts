@@ -50,16 +50,13 @@ for (const locale of ["en", "it"]) {
         await r.fulfill({json:state()});
       });
       if (method.choice === "openrouter") {
-        let accessChosen = false;
         await page.route("**/v1/runtime/cloud**", async r => {
           if (new URL(r.request().url()).pathname.endsWith("/access")) {
-            expect(r.request().postDataJSON()).toEqual({ mode: "paid", model: method.model });
-            accessChosen = true;
-            return r.fulfill({ json: { ready: true, reason: "available" } });
+            throw new Error("A typed-key connection must keep its saved model without managed access");
           }
           return r.fulfill({ json: { settings: {
             version: 1, asr_provider: "local", asr_connection_id: "", asr_model: "whisper-large-v3",
-            openrouter_modes: accessChosen ? { "fixture-connection": "paid" } : {},
+            openrouter_modes: {},
             fallback_connection_id: "", paid_fallback_enabled: false, monthly_budget_usd: 5, max_output_tokens: 4096,
           }, spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } } });
         });
@@ -75,10 +72,6 @@ for (const locale of ["en", "it"]) {
       await expect(page.getByTestId("runtime_connection.form_status")).toContainText("Probe 1 succeeded");
       expect(probes[0]).toMatchObject({api_key:method.key ? "fixture-api-key" : "",provider_choice:method.choice});
       await page.getByTestId("runtime_connection.save_connection").click();
-      if (method.choice === "openrouter") {
-        await expect(page.getByTestId("runtime_connection.form_status")).toContainText(locale === "en" ? "Choose Tutor access" : "Scegli l’accesso al Tutor");
-        await page.getByRole("button", { name: locale === "en" ? "Use paid Tutor feedback" : "Usa il feedback del Tutor a pagamento" }).click();
-      }
       await expect(page.getByTestId("settings.connection_row_delete")).toHaveCount(1);
       await page.reload();
       await page.getByTestId("settings.connection_row_edit").click();
