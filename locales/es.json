@@ -11,6 +11,36 @@
     "correct_answer": "Elegí la respuesta equivocada",
     "ai_label": "Comentarios generados por IA. Pueden contener errores."
   },
+  "tutor_access": {
+    "choice_title": "Elige cómo practicar",
+    "choice_body": "Los comentarios del Tutor aún no están listos. Elige cómo continuar.",
+    "setup_feedback": "Configurar los comentarios del Tutor",
+    "practice_only": "Practicar sin comentarios",
+    "return_review": "Volver a esta revisión",
+    "access_title": "Termina la configuración del Tutor para {label}",
+    "missing_choice": "Has iniciado sesión, pero aún debes elegir el acceso al Tutor para esta conexión.",
+    "missing_model": "Esta conexión aún necesita un modelo Tutor. Elige abajo los comentarios del Tutor de pago para terminar la configuración.",
+    "paid_explain": "Usa Gemini 4 Hydrogen para recibir comentarios del Tutor. Cada respuesta puede tener un coste. Vostavo limita esta conexión a {budget} USD al mes; la clave de la cuenta también necesita un límite de gasto.",
+    "estimated_price": "Unos {cents} céntimos por comentario en las pruebas medidas de inglés e italiano. El cargo real puede variar.",
+    "use_paid": "Usar comentarios de pago del Tutor",
+    "free_unavailable": "Ningún modelo gratuito del Tutor ha superado aún la prueba de calidad.",
+    "free_explain": "Usa {model} para recibir comentarios gratuitos del Tutor. Se comprueba su disponibilidad antes de usarlo.",
+    "use_free": "Usar comentarios gratuitos del Tutor",
+    "ready": "Los comentarios del Tutor están listos.",
+    "start_practising": "Empezar a practicar",
+    "not_ready": "Se ha guardado tu elección, pero el Tutor aún no está listo. Revisa la guía de configuración.",
+    "signed_in": "Sesión iniciada. Elige abajo el acceso al Tutor para terminar la configuración.",
+    "save_missing": "Elige el acceso al Tutor para la conexión activa antes de guardar.",
+    "review_practice": "Elegiste practicar sin comentarios del Tutor. Aquí están tu grabación y la transcripción.",
+    "review_missing": "Los comentarios del Tutor para esta grabación están incompletos. Aquí tienes la grabación, la transcripción y los resultados disponibles. Reanuda el análisis arriba si está disponible o elige Intentar de nuevo abajo.",
+    "review_setup": "Configurar los comentarios del Tutor",
+    "check_setup": "Comprobar la configuración del Tutor",
+    "missing_key": "Esta conexión necesita que inicies sesión. Conecta tu cuenta en Configuración y vuelve a intentarlo.",
+    "missing_key_recovery": "Esta conexión necesita una clave de OpenRouter. Introdúcela en Configuración o vuelve a conectar tu cuenta y reinténtalo.",
+    "missing_manual_key": "Esta conexión necesita una clave de OpenRouter.",
+    "manual_key_action": "Introduce una clave en los detalles de la conexión",
+    "invalid_budget": "Introduce un límite mensual entre 0,01 y 1000 USD."
+  },
   "nav": {
     "main_navigation": "Navegación principal",
     "skip_to_content": "Ir al contenido",
@@ -461,7 +491,7 @@
       },
       "openrouter": {
         "label": "OpenRouter",
-        "hint": "Usa un identificador de modelo disponible a través de OpenRouter, como google/gemini-3.1-pro-preview."
+        "hint": "Elige abajo el modelo Tutor verificado. Los demás ID de modelo son para uso avanzado y podrían no ofrecer comentarios del Tutor."
       },
       "openai_compatible": {
         "label": "Servicio compatible con OpenAI",
@@ -552,6 +582,7 @@
     "model_required": "Escribe el nombre de un modelo antes de guardar.",
     "local_endpoint_unavailable": "Un tutor en este Mac no está disponible en esta versión. Elige un proveedor en la nube o una dirección remota, o vuelve a Solo práctica.",
     "save_untested": "Guardado, pero aún no funciona. Prueba la conexión para terminar de configurar el tutor de IA.",
+    "save_readiness_unavailable": "Conexión guardada, pero no se pudo comprobar si el Tutor está listo. Abre Configuración y elige Comprobar de nuevo.",
     "connection_errors": {
       "local_not_running": "{app} no se está ejecutando. Abre la app {app} y vuelve a intentarlo.",
       "lmstudio_not_running": "El servidor de LM Studio no se está ejecutando. Abre LM Studio, inicia su servidor local y vuelve a intentarlo.",

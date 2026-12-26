@@ -175,9 +175,87 @@ describe("Review route", () => {
       draft: { ...validDraftState.draft, cefrLevel: "C1", promptText: "Describe your new job.", durationSec: 120 },
       review: { reportId: "retained-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(await screen.findByText(/You chose to practise without Tutor feedback/)).toBeVisible();
     expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
     expect(screen.queryByText(createTranslator("en")("age_gate.ai_label"))).not.toBeInTheDocument();
+  });
+
+  it.each(["en", "it"] as const)("explains an %s practice-only take and offers Tutor setup", async (practiceLanguage) => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { provider: "chatgpt_handoff", asr_provider: "faster_whisper", expected_language: practiceLanguage },
+      warnings: ["llm_skipped_manual_handoff"],
+    } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      preferences:{...validDraftState.preferences, feedbackMode:"chatgpt_handoff"},
+      review: { reportId: `practice-${practiceLanguage}`, transcript: "Saved transcript", scoreOverall: null,
+        band: "", summary: "", payload },
+    } });
+    expect(await screen.findByText("You chose to practise without Tutor feedback. Your recording and transcript are here.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Set up Tutor feedback" }));
+    expect(await screen.findByRole("region", {name:"Cloud services"})).toBeVisible();
+    const cloud = document.getElementById("runtime-setup-cloud");
+    expect(cloud).toHaveFocus();
+    expect(cloud?.closest("details")).toHaveAttribute("open");
+  });
+
+  it("offers an explicit switch from practice-only to an already ready Tutor", async () => {
+    const payload = {...reviewPayload, report:{...reviewPayload.report,
+      input:{provider:"chatgpt_handoff", asr_provider:"faster_whisper", expected_language:"en"},
+      warnings:["llm_skipped_manual_handoff"]}};
+    mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"small",
+      active_connection_id:"conn-primary", asr_provider:"local", connections:[{
+        connection_id:"conn-primary", provider_key:"openrouter", provider_choice:"openrouter",
+        provider_label:"OpenRouter", label:"Tutor", model:"google/gemini-4-hydrogen",
+        base_url:"https://openrouter.ai/api/v1", is_default:true, is_local:false,
+        requires_api_key:true, has_api_key:true, secret_state:"present", last_test_status:"",
+        last_tested_at:"", openrouter_http_referer:"", openrouter_app_title:"",
+        provider_metadata:{auth:"openrouter-pkce"},
+      }]});
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/review"], locale:"en", appState:{
+      ...validDraftState, preferences:{...validDraftState.preferences, feedbackMode:"chatgpt_handoff"},
+      review:{reportId:"ready-practice", transcript:"Saved transcript", scoreOverall:null, band:"", summary:"", payload},
+    }});
+    fireEvent.click(await screen.findByRole("button", {name:"Set up Tutor feedback"}));
+    const useTutor = await screen.findByRole("button", {name:"Use my Tutor"});
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    fireEvent.click(useTutor);
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(screen.getByText("Tutor feedback is ready.")).toBeVisible();
+  });
+
+  it("does not switch a practice-only review to a Tutor with a failed test", async () => {
+    const payload = {...reviewPayload, report:{...reviewPayload.report,
+      input:{provider:"chatgpt_handoff", asr_provider:"faster_whisper", expected_language:"en"},
+      warnings:["llm_skipped_manual_handoff"]}};
+    mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"small",
+      active_connection_id:"conn-primary", asr_provider:"local", connections:[{
+        connection_id:"conn-primary", provider_key:"openrouter", provider_choice:"openrouter",
+        provider_label:"OpenRouter", label:"Tutor", model:"google/gemini-4-hydrogen",
+        base_url:"https://openrouter.ai/api/v1", is_default:true, is_local:false,
+        requires_api_key:true, has_api_key:true, secret_state:"present", last_test_status:"failed",
+        last_tested_at:"", openrouter_http_referer:"", openrouter_app_title:"",
+        provider_metadata:{auth:"openrouter-pkce"},
+      }]});
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/review"], locale:"en", appState:{
+      ...validDraftState, preferences:{...validDraftState.preferences, feedbackMode:"chatgpt_handoff"},
+      review:{reportId:"failed-practice", transcript:"Saved transcript", scoreOverall:null, band:"", summary:"", payload},
+    }});
+    fireEvent.click(await screen.findByRole("button", {name:"Set up Tutor feedback"}));
+    expect(await screen.findByRole("region", {name:"Cloud services"})).toBeVisible();
+    expect(screen.queryByRole("button", {name:"Use my Tutor"})).not.toBeInTheDocument();
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+  });
+
+  it("opens visible Tutor checks from an interrupted feedback report", async () => {
+    const payload = {...reviewPayload, report:{...reviewPayload.report, warnings:["llm_unavailable"]}};
+    renderWithProviders(<AppFrame />, {initialEntries:["/review"], locale:"en", appState:{
+      ...validDraftState,
+      review:{reportId:"interrupted", transcript:"Saved transcript", scoreOverall:null, band:"", summary:"", payload},
+    }});
+    fireEvent.click(await screen.findByRole("button", {name:"Check Tutor setup"}));
+    expect(await screen.findByRole("region", {name:"Cloud services"})).toBeVisible();
+    expect(document.getElementById("runtime-setup-cloud")).toHaveFocus();
   });
 
   it("does not label rule-based next-step coaching when an AI rubric was accepted", async () => {
@@ -206,7 +284,7 @@ describe("Review route", () => {
       ...validDraftState,
       review: { reportId: "unknown-asr", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(await screen.findByText(/You chose to practise without Tutor feedback/)).toBeVisible();
     expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
   });
 
@@ -229,7 +307,7 @@ describe("Review route", () => {
       preferences: { ...validDraftState.preferences, feedbackMode: "chatgpt_handoff" },
       review: { reportId: "handoff-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(await screen.findByText(/You chose to practise without Tutor feedback/)).toBeVisible();
     expect(screen.queryByTestId("review-handoff-tutor-option")).not.toBeInTheDocument();
   });
 
@@ -677,6 +755,9 @@ describe("Review route", () => {
     const translate = createTranslator(locale);
     expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
       translate("review.warning_codes.llm_context_too_long"));
+    expect(screen.getByText(translate("tutor_access.review_missing"))).toBeVisible();
+    expect(screen.getByRole("region", {name: translate("review.try_again")})).toHaveTextContent(translate("review.try_again"));
+    expect(screen.queryByRole("button", {name: translate("tutor_access.review_setup")})).not.toBeInTheDocument();
     expect(screen.getByTestId("review-record-again")).toHaveAttribute("href", "/session-setup");
     expect(screen.getByTestId("review-record-again")).toHaveTextContent(translate("review.record_again"));
     fireEvent.click(screen.getByTestId("review-evidence-toggle"));

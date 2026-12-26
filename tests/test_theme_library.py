@@ -2,6 +2,7 @@ import tempfile
 import unittest
 import inspect
 from pathlib import Path
+from unittest.mock import patch
 
 from assessment_runtime import theme_library
 from assess_core.language_profiles import LANGUAGE_PROFILE_DEFAULTS
@@ -100,6 +101,18 @@ class ThemeLibraryTests(unittest.TestCase):
         self.assertEqual(loaded["speaker_id"], "bern")
         self.assertEqual(loaded["ui_locale"], "de")
         self.assertEqual(loaded["language"], "it")
+
+    def test_workspace_prefs_keep_previous_file_when_replace_fails(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_dir = Path(tmpdir)
+            theme_library.save_workspace_prefs(log_dir, {"ui_locale": "en"})
+            path = theme_library.workspace_prefs_path(log_dir)
+            before = path.read_bytes()
+            with patch.object(theme_library.os, "replace", side_effect=OSError("disk failure")):
+                with self.assertRaises(OSError):
+                    theme_library.save_workspace_prefs(log_dir, {"ui_locale": "it"})
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(sorted(item.name for item in log_dir.iterdir()), ["workspace_prefs.json"])
 
     def test_save_and_load_workspace_prefs_preserves_speaker_profiles(self):
         with tempfile.TemporaryDirectory() as tmpdir:

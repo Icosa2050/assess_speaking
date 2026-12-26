@@ -5,7 +5,7 @@ import type { RuntimeSettingsConnection } from "../../src/lib/api/types";
 const methods = [
   { choice: "groq", provider: "groq", url: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", key: true },
   { choice: "xai", provider: "xai", url: "https://api.x.ai/v1", model: "fixture-grok", key: true },
-  { choice: "openrouter", provider: "openrouter", url: "https://openrouter.ai/api/v1", model: "google/gemini-3.8-flash", key: true },
+  { choice: "openrouter", provider: "openrouter", url: "https://openrouter.ai/api/v1", model: "google/gemini-4-hydrogen", key: true },
   { choice: "ollama_cloud", provider: "ollama", url: "https://ollama.com/api", model: "fixture-cloud", key: true },
   { choice: "ollama_local", provider: "ollama", url: "http://localhost:11434", model: "fixture-local", key: false },
   { choice: "lmstudio_local", provider: "lmstudio", url: "http://localhost:1234/v1", model: "fixture-local", key: false },
@@ -49,6 +49,18 @@ for (const locale of ["en", "it"]) {
         expect(r.request().method()).toBe("DELETE"); deletes++; saved = null;
         await r.fulfill({json:state()});
       });
+      if (method.choice === "openrouter") {
+        await page.route("**/v1/runtime/cloud**", async r => {
+          if (new URL(r.request().url()).pathname.endsWith("/access")) {
+            throw new Error("A typed-key connection must keep its saved model without managed access");
+          }
+          return r.fulfill({ json: { settings: {
+            version: 1, asr_provider: "local", asr_connection_id: "", asr_model: "whisper-large-v3",
+            openrouter_modes: {},
+            fallback_connection_id: "", paid_fallback_enabled: false, monthly_budget_usd: 5, max_output_tokens: 4096,
+          }, spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } } });
+        });
+      }
       await page.goto("/settings");
       await page.getByTestId("settings.open_setup").click();
       await page.getByTestId("runtime_connection.provider").selectOption(method.choice);

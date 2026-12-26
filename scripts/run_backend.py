@@ -242,6 +242,10 @@ def _run_startup_cleanup(config) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if os.environ.get('VOSTAVO_FIXTURE_GUARD_LOG'):
+        import webbrowser
+        if not getattr(webbrowser.open, '__vostavo_fixture_guard__', False):
+            raise RuntimeError('Fixture isolation is missing; backend was not started')
     args = _parse_args(argv)
     if args.app_data_dir:
         os.environ[APP_DATA_HOME_ENV_VAR] = args.app_data_dir

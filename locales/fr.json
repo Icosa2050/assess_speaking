@@ -11,6 +11,36 @@
     "correct_answer": "Je me suis trompé de réponse",
     "ai_label": "Retour généré par IA. Il peut contenir des erreurs."
   },
+  "tutor_access": {
+    "choice_title": "Choisir comment s’entraîner",
+    "choice_body": "Les commentaires du Tutor ne sont pas encore prêts. Choisissez la suite.",
+    "setup_feedback": "Configurer les commentaires du Tutor",
+    "practice_only": "S’entraîner sans commentaires",
+    "return_review": "Revenir à cette évaluation",
+    "access_title": "Terminer la configuration du Tutor pour {label}",
+    "missing_choice": "Vous êtes connecté, mais vous devez encore choisir l’accès au Tutor pour cette connexion.",
+    "missing_model": "Il manque encore un modèle Tutor pour cette connexion. Choisissez ci-dessous les commentaires payants du Tutor pour terminer la configuration.",
+    "paid_explain": "Utilisez Gemini 4 Hydrogen pour les commentaires du Tutor. Chaque commentaire peut entraîner des frais. Vostavo limite cette connexion à {budget} USD par mois ; la clé du compte doit aussi avoir un plafond de dépenses.",
+    "estimated_price": "Environ {cents} centimes par retour dans les essais mesurés en anglais et en italien. Le coût réel peut varier.",
+    "use_paid": "Utiliser le Tutor payant",
+    "free_unavailable": "Aucun modèle Tutor gratuit n’a encore réussi le contrôle de qualité.",
+    "free_explain": "Utilisez {model} pour les commentaires gratuits du Tutor. La disponibilité est vérifiée avant utilisation.",
+    "use_free": "Utiliser le Tutor gratuit",
+    "ready": "Les commentaires du Tutor sont prêts.",
+    "start_practising": "Commencer à s’entraîner",
+    "not_ready": "Votre choix a été enregistré, mais le Tutor n’est pas encore prêt. Consultez le guide de configuration.",
+    "signed_in": "Connexion réussie. Choisissez l’accès au Tutor ci-dessous pour terminer la configuration.",
+    "save_missing": "Choisissez l’accès au Tutor pour la connexion active avant d’enregistrer.",
+    "review_practice": "Vous avez choisi de vous entraîner sans commentaires du Tutor. Votre enregistrement et sa transcription sont ici.",
+    "review_missing": "Les commentaires du Tutor pour cet enregistrement sont incomplets. L’enregistrement, la transcription et les résultats disponibles sont ici. Reprenez l’analyse ci-dessus si possible, ou choisissez Réessayer ci-dessous.",
+    "review_setup": "Configurer les commentaires du Tutor",
+    "check_setup": "Vérifier la configuration du Tutor",
+    "missing_key": "Cette connexion nécessite une identification. Connectez votre compte dans la configuration, puis réessayez.",
+    "missing_key_recovery": "Cette connexion nécessite une clé OpenRouter. Saisissez-la dans Configuration ou reconnectez votre compte, puis réessayez.",
+    "missing_manual_key": "Cette connexion nécessite une clé OpenRouter.",
+    "manual_key_action": "Saisissez une clé dans les détails de la connexion",
+    "invalid_budget": "Saisissez une limite mensuelle entre 0,01 et 1000 USD."
+  },
   "nav": {
     "main_navigation": "Navigation principale",
     "skip_to_content": "Aller au contenu",
@@ -461,7 +491,7 @@
       },
       "openrouter": {
         "label": "OpenRouter",
-        "hint": "Utilise l’identifiant d’un modèle accessible via OpenRouter, comme google/gemini-3.1-pro-preview."
+        "hint": "Choisissez ci-dessous le modèle Tutor vérifié. Les autres identifiants sont destinés à un usage avancé et peuvent ne pas fournir de retour du Tutor."
       },
       "openai_compatible": {
         "label": "Service générique compatible OpenAI",
@@ -552,6 +582,7 @@
     "model_required": "Saisis un nom de modèle avant d’enregistrer.",
     "local_endpoint_unavailable": "Un tuteur sur ce Mac n’est pas disponible dans cette version. Choisis un fournisseur cloud ou une adresse distante, ou reviens au mode entraînement seul.",
     "save_untested": "Enregistré, mais pas encore fonctionnel. Teste la connexion pour terminer la configuration du tuteur IA.",
+    "save_readiness_unavailable": "Connexion enregistrée, mais la disponibilité du Tutor n’a pas pu être vérifiée. Ouvre la configuration et choisis Vérifier à nouveau.",
     "connection_errors": {
       "local_not_running": "{app} n’est pas lancé. Ouvre l’app {app}, puis réessaie.",
       "lmstudio_not_running": "Le serveur LM Studio n’est pas lancé. Ouvre LM Studio, démarre son serveur local, puis réessaie.",

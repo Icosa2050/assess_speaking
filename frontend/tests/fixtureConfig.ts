@@ -36,6 +36,8 @@ export function fixtureConfig(lane: "default" | "connections" | "journeys", back
     PYTHON_KEYRING_BACKEND: "scripts.journey_keyring.MemoryKeyring",
     PYTHONPATH: [path.join(repo, "tests/helpers/cloud_guard"), repo].join(path.delimiter),
     VOSTAVO_FIXTURE_GUARD_LOG: path.join(folder, "guards.jsonl"),
+    ...(lane === "connections" ? { VOSTAVO_CLOUD_FIXTURE_ROOT: folder } : {}),
+    BROWSER: "/usr/bin/false",
     VOSTAVO_HOME: path.join(folder, "app"), VOSTAVO_CACHE_HOME: path.join(folder, "cache"),
     ...(process.env.VOSTAVO_DEV_LOCAL_TUTOR === "1" ? { VOSTAVO_DEV_LOCAL_TUTOR: "1" } : {}),
     ...(lane === "journeys" ? { VOSTAVO_JOURNEY_AUDIO_DIR: path.join(folder, "audio") } : {}),

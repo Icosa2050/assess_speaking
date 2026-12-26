@@ -9,6 +9,180 @@ import { queryKeys } from "@/lib/query/queryClient";
 const settings: CloudSettings = {version:1, asr_provider:"local",asr_connection_id:"",asr_model:"whisper-large-v3",openrouter_modes:{},fallback_connection_id:"",paid_fallback_enabled:false,monthly_budget_usd:5,max_output_tokens:4096};
 const record=(id:string, provider:string):RuntimeSettingsConnection=>({connection_id:id,provider_key:provider,provider_choice:provider,provider_label:provider,label:id,model:"vendor/model:free",base_url:"",is_default:false,is_local:false,requires_api_key:true,has_api_key:true,secret_state:"present",last_test_status:"",last_tested_at:"",openrouter_http_referer:"",openrouter_app_title:"",provider_metadata:{}});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+for (const [locale, paidLabel, savedLabel] of [
+  ["en", "Use paid Tutor feedback", "Choose Tutor access for the active connection before saving."],
+  ["it", "Usa il feedback del Tutor a pagamento", "Scegli l’accesso al Tutor per la connessione attiva prima di salvare."],
+] as const) it(`finishes a signed-in ${locale} connection only after an explicit access press`, async () => {
+  const signedIn = { ...record("signed-in", "openrouter"), model: "", base_url: "https://openrouter.ai/api/v1", is_default: true,
+    provider_metadata: { auth: "openrouter-pkce" } };
+  const ready = vi.fn();
+  const next = vi.fn();
+  const requests: object[] = [];
+  let latest = settings;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/access")) {
+      requests.push(JSON.parse(String(init?.body)));
+      latest = { ...latest, openrouter_modes: { "signed-in": "paid" } };
+      return new Response(JSON.stringify({ ready: true, reason: "available" }));
+    }
+    return new Response(JSON.stringify({ settings: latest, spending: {spent_usd:0,reserved_usd:0,unresolved_requests:[]} }));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale={locale} connections={[signedIn]} onAccessReady={ready} onNextStep={next} />);
+  expect(await screen.findByText(/Gemini 4 Hydrogen/)).toBeVisible();
+  expect(screen.getByText(locale === "en" ? /About 4–5 cents per feedback/ : /Circa 4–5 centesimi per feedback/)).toBeVisible();
+  expect(screen.queryByRole("button", {name:/free Tutor feedback|feedback gratuito del Tutor/})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name:locale === "en" ? "Save cloud settings" : "Salva impostazioni cloud"}));
+  expect(await screen.findByText(savedLabel)).toBeVisible();
+  expect(requests).toHaveLength(0);
+  fireEvent.change(screen.getByRole("spinbutton"), {target:{value:"1"}});
+  expect(screen.getByText(/1\.00 USD/)).toBeVisible();
+  fireEvent.change(screen.getByRole("spinbutton"), {target:{value:"0"}});
+  expect(screen.getByRole("alert")).toHaveTextContent(locale === "en" ? "Enter a monthly limit between 0.01 and 1000 USD." : "Inserisci un limite mensile tra 0,01 e 1000 USD.");
+  expect(screen.getByRole("button", {name:paidLabel})).toBeDisabled();
+  fireEvent.change(screen.getByRole("spinbutton"), {target:{value:"1"}});
+  fireEvent.click(screen.getByRole("button", {name:paidLabel}));
+  await waitFor(() => expect(requests).toEqual([{mode:"paid", model:"google/gemini-4-hydrogen", monthly_budget_usd:1}]));
+  await waitFor(() => expect(ready).toHaveBeenCalledWith("signed-in"));
+  await waitFor(() => expect(screen.queryByRole("button", {name:paidLabel})).not.toBeInTheDocument());
+  const accessCard = screen.getByRole("region", { name: locale === "en" ? "Finish Tutor setup for signed-in" : "Completa la configurazione del Tutor per signed-in" });
+  expect(within(accessCard).getByRole("status")).toHaveTextContent(locale === "en" ? "Tutor feedback is ready." : "Il feedback del Tutor è pronto.");
+  fireEvent.click(within(accessCard).getByRole("button", {name:locale === "en" ? "Start practising" : "Inizia a esercitarti"}));
+  expect(next).toHaveBeenCalledOnce();
+  const mode = screen.getByRole("combobox", {name:locale === "en" ? "OpenRouter access: signed-in" : "Accesso OpenRouter: signed-in"});
+  await waitFor(() => expect(mode).toHaveValue("paid"));
+  fireEvent.change(mode, {target:{value:""}});
+  expect(within(accessCard).queryByText(locale === "en" ? "Tutor feedback is ready." : "Il feedback del Tutor è pronto.")).not.toBeInTheDocument();
+  expect(within(accessCard).getByRole("button", {name:paidLabel})).toBeVisible();
+});
+it("offers a return to the same review beside the ready result", async () => {
+  const signedIn = { ...record("review", "openrouter"), model: "", is_default: true,
+    provider_metadata: { auth: "openrouter-pkce" } };
+  const next = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
+    String(url).endsWith("/access") ? { ready: true, reason: "available" }
+      : { settings, spending: {spent_usd:0,reserved_usd:0,unresolved_requests:[]} }
+  ))));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[signedIn]} nextStep="review" onNextStep={next} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Use paid Tutor feedback" }));
+  const card = await screen.findByRole("region", { name: "Finish Tutor setup for review" });
+  await waitFor(() => expect(within(card).getByRole("status")).toHaveTextContent("Tutor feedback is ready."));
+  fireEvent.click(within(card).getByRole("button", { name: "Return to this review" }));
+  expect(next).toHaveBeenCalledOnce();
+});
+it("explains an older free selection that cannot provide Tutor feedback", async () => {
+  const legacy = { ...record("legacy", "openrouter"), is_default: true, provider_metadata: {auth:"openrouter-pkce"} };
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+    settings: { ...settings, openrouter_modes: { legacy: "free" } },
+    spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] },
+  }), { status: 200 })));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[legacy]} />);
+  expect(await screen.findByText("No free Tutor model has passed the quality check yet.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Use paid Tutor feedback" })).toBeVisible();
+});
+it("keeps the accepted access mode when a pending dropdown edit is cleared", async () => {
+  const signedIn = { ...record("signed-in", "openrouter"), model: "google/gemini-4-hydrogen", is_default:true,
+    provider_metadata:{auth:"openrouter-pkce"} };
+  let latest = settings;
+  const saved: CloudSettings[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url:string, init?:RequestInit) => {
+    if (String(url).endsWith("/access")) {
+      latest = {...latest, openrouter_modes:{"signed-in":"paid"}};
+      return new Response(JSON.stringify({ready:true, reason:"available"}));
+    }
+    if (init?.method === "PUT") {
+      latest = JSON.parse(String(init.body)) as CloudSettings;
+      saved.push(latest);
+    }
+    return new Response(JSON.stringify({settings:latest, spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]}}));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[signedIn]} />);
+  const selector = await screen.findByRole("combobox", {name:"OpenRouter access: signed-in"});
+  fireEvent.change(selector, {target:{value:"paid"}});
+  fireEvent.change(selector, {target:{value:""}});
+  fireEvent.click(screen.getByRole("button", {name:"Use paid Tutor feedback"}));
+  await waitFor(() => expect(selector).toHaveValue("paid"));
+  fireEvent.click(screen.getByRole("button", {name:"Save cloud settings"}));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].openrouter_modes["signed-in"]).toBe("paid");
+  expect(screen.queryByText("Choose Tutor access for the active connection before saving.")).not.toBeInTheDocument();
+});
+for (const initialMode of ["missing", "paid"] as const) it(`keeps access repair visible with an empty model and ${initialMode} mode`, async () => {
+  const signedIn = { ...record("signed-in", "openrouter"), model: "", is_default: true,
+    provider_metadata: {auth:"openrouter-pkce"} };
+  const initial = {...settings, openrouter_modes: initialMode === "paid" ? {"signed-in":"paid"} : {}};
+  const accessRequests: object[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/access")) {
+      accessRequests.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ready:true, reason:"available"}));
+    }
+    return new Response(JSON.stringify({settings:initial, spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]}}));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[signedIn]} />);
+  const mode = await screen.findByRole("combobox", {name:"OpenRouter access: signed-in"});
+  if (initialMode === "missing") fireEvent.change(mode, {target:{value:"paid"}});
+  expect(mode).toHaveValue("paid");
+  expect(screen.getByRole("region", {name:"Finish Tutor setup for signed-in"})).toBeVisible();
+  fireEvent.click(screen.getByRole("button", {name:"Save cloud settings"}));
+  expect(await screen.findByText("Choose Tutor access for the active connection before saving.")).toBeVisible();
+  expect(screen.getByRole("button", {name:"Use paid Tutor feedback"})).toBeVisible();
+  fireEvent.click(screen.getByRole("button", {name:"Use paid Tutor feedback"}));
+  await waitFor(() => expect(accessRequests).toEqual([{mode:"paid", model:"google/gemini-4-hydrogen", monthly_budget_usd:5}]));
+});
+for (const auth of ["signed-in", "typed-key"] as const) {
+  for (const mode of ["none", "free", "paid"] as const) {
+    for (const [modelState, model] of [["none", ""], ["approved", "google/gemini-4-hydrogen"],
+      ["other saved", "vendor/older-model"]] as const) {
+      it(`shows the correct access path for ${auth}, ${mode} mode, ${modelState} model`, async () => {
+        const connection = {...record("matrix", "openrouter"), model, is_default:true,
+          provider_metadata: auth === "signed-in" ? {auth:"openrouter-pkce"} : {}};
+        const saved = {...settings, openrouter_modes: mode === "none" ? {} : {matrix:mode}};
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({settings:saved,
+          spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]}}))));
+        renderWithProviders(<CloudSettingsPanel locale="en" connections={[connection]} />);
+        const selector = await screen.findByRole("combobox", {name:"OpenRouter access: matrix"});
+        expect(selector).toHaveValue(mode === "none" ? "" : mode);
+        const repair = screen.queryByRole("region", {name:"Finish Tutor setup for matrix"});
+        if (auth === "signed-in" && (mode !== "paid" || !model)) {
+          expect(repair).toBeVisible();
+          expect(within(repair!).getByRole("button", {name:"Use paid Tutor feedback"})).toBeEnabled();
+        } else {
+          expect(repair).not.toBeInTheDocument();
+          if (auth === "typed-key") expect(screen.queryByText(/You are signed in/)).not.toBeInTheDocument();
+        }
+      });
+    }
+  }
+}
+it("keeps a working typed-key connection and its model without a sign-in choice", async () => {
+  const manual = { ...record("manual", "openrouter"), model: "vendor/previously-saved-model", is_default: true };
+  const saved: CloudSettings[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") saved.push(JSON.parse(String(init.body)) as CloudSettings);
+    return new Response(JSON.stringify({ settings, spending: {spent_usd:0,reserved_usd:0,unresolved_requests:[]} }));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[manual]} />);
+  await screen.findByRole("button", { name: "Save cloud settings" });
+  expect(screen.queryByText(/You are signed in, but/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use paid Tutor feedback" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save cloud settings" }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].openrouter_modes).toEqual({});
+});
+it("keeps free-only access selectable for a typed-key free model", async () => {
+  const manual = { ...record("manual", "openrouter"), is_default: true };
+  const saved: CloudSettings[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") saved.push(JSON.parse(String(init.body)) as CloudSettings);
+    return new Response(JSON.stringify({ settings, spending: {spent_usd:0,reserved_usd:0,unresolved_requests:[]} }));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[manual]} />);
+  const mode = await screen.findByRole("combobox", { name: "OpenRouter access: manual" });
+  expect(within(mode).getByRole("option", {name:"Free models only"})).toBeEnabled();
+  fireEvent.change(mode, {target:{value:"free"}});
+  fireEvent.click(screen.getByRole("button", {name:"Save cloud settings"}));
+  await waitFor(() => expect(saved[0].openrouter_modes).toEqual({manual:"free"}));
+});
 for(const locale of ["en","it"] as const) it(`saves independent cloud ASR and explicit paid fallback (${locale})`,async()=>{
   const saved: CloudSettings[]=[];
   vi.stubGlobal("fetch",vi.fn(async (_url:string,init?:RequestInit)=>{

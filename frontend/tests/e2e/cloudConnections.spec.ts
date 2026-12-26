@@ -176,7 +176,7 @@ for (const locale of ["en", "it"] as const) {
     await panel.getByRole("button",{name:locale==="en"?"Connect OpenRouter":"Collega OpenRouter",exact:true}).click();
     await expect(panel.getByRole("link")).toHaveAttribute("href",/^https:\/\/openrouter.ai\/auth/);
     finished=true;
-    await expect(panel.getByRole("status").filter({ hasText: locale==="en"?"Choose an OpenRouter model":"scegli un modello OpenRouter" })).toContainText(locale==="en"?"Choose an OpenRouter model":"scegli un modello OpenRouter");
+    await expect(panel.getByRole("status").filter({ hasText: locale==="en"?"Choose Tutor access":"Scegli qui sotto l’accesso al Tutor" })).toContainText(locale==="en"?"Choose Tutor access":"Scegli qui sotto l’accesso al Tutor");
   });
 }
 
@@ -253,17 +253,20 @@ test("first run still creates a provider in Setup", async ({page}) => {
   await page.getByText("Other ways", { exact: true }).click();
   await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
   await page.getByTestId("runtime_connection.connection_label").fill("First provider");
+  await page.getByTestId("runtime_connection.model").selectOption("google/gemini-4-hydrogen");
   await page.getByTestId("runtime_connection.api_key").fill("fixture-api-key");
   await page.getByTestId("runtime_connection.save_connection").click();
   await expect.poll(() => saved).toBe(true);
+  expect(savedModel).toBe("google/gemini-4-hydrogen");
   await expect(page).toHaveURL(/\/runtime-setup$/);
+  await expect(page.getByTestId("runtime_connection.form_status")).toContainText("Saved, but not working yet");
 });
 
 test("Session-only provider save returns to Settings with a credential warning", async ({page}) => {
   let saved = false;
   const record = () => ({
     connection_id: "session-key", provider_key: "openrouter", provider_choice: "openrouter",
-    provider_label: "OpenRouter", label: "Session key", model: "google/gemini-3.8-flash",
+    provider_label: "OpenRouter", label: "Session key", model: "google/gemini-4-hydrogen",
     base_url: "https://openrouter.ai/api/v1", is_default: true, is_local: false,
     requires_api_key: true, has_api_key: true, secret_state: "present",
     last_test_status: "", last_tested_at: "", openrouter_http_referer: "",
@@ -273,10 +276,11 @@ test("Session-only provider save returns to Settings with a credential warning",
     if (r.request().method() === "PUT") saved = true;
     await r.fulfill({json: {ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: saved ? "session-key" : "", connections: saved ? [record()] : []}});
   });
+  await page.route("**/v1/runtime/cloud", r => r.fulfill({ json: { settings: { openrouter_modes: { "session-key": "paid" } } } }));
   await page.goto("/settings");
   await page.getByTestId("settings.open_setup").click();
   await page.getByTestId("runtime_connection.provider").selectOption("openrouter");
-  await page.getByTestId("runtime_connection.model").selectOption("google/gemini-3.8-flash");
+  await page.getByTestId("runtime_connection.model").selectOption("google/gemini-4-hydrogen");
   await page.getByTestId("runtime_connection.api_key").fill("fixture-key");
   await page.getByTestId("runtime_connection.save_connection").click();
   await expect(page).toHaveURL(/\/settings$/);

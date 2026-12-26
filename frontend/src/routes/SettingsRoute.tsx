@@ -25,7 +25,7 @@ import styles from "./SettingsRoute.module.css";
 const LICENSE_PAGE_CHARS = 24_000;
 
 type SettingsOrigin = "home" | "runtime-setup" | "session-setup" | "speak" | "review" | "library" | "guide" | "history";
-type SettingsLocationState = { from?: SettingsOrigin; focusConnectionId?: string; fromSetup?: boolean; saveNotice?: "session-only"; connectionNotice?: string };
+type SettingsLocationState = { from?: SettingsOrigin; focusConnectionId?: string; fromSetup?: boolean; saveVerified?: boolean; saveNotice?: "session-only"; connectionNotice?: string };
 
 const cardStyle = {
   display: "grid",
@@ -149,8 +149,21 @@ export const SettingsRoute = () => {
   }, [runtimeSettingsQuery.data]);
   useEffect(() => {
     if (runtimeSettingsQuery.data?.active_connection_id) setActiveConnectionId(runtimeSettingsQuery.data.active_connection_id);
-    setSetupComplete(preferences.feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured) || (runtimeSettingsQuery.data?.connections.length ?? 0) > 0);
-  }, [runtimeQuery.data, runtimeSettingsQuery.data, preferences.feedbackMode, setActiveConnectionId, setSetupComplete]);
+    // Setup has already classified the save and its readiness check. Keep that
+    // result when returning here, including an unverified saved connection.
+    const returned = location.state as SettingsLocationState | null;
+    if (returned?.fromSetup) {
+      if (!readinessQuery.data) return;
+      const active = runtimeSettingsQuery.data?.connections.find(c => c.connection_id === runtimeSettingsQuery.data.active_connection_id);
+      const savedVerification = returned.focusConnectionId === active?.connection_id ? returned.saveVerified : undefined;
+      const tutorReady = readinessQuery.data.checks.some(c => c.key === "ai_tutor" && c.state === "available");
+      setSetupComplete(Boolean(tutorReady && active?.last_test_status !== "failed" && savedVerification !== false &&
+        (preferences.setupComplete || savedVerification === true ||
+          active?.provider_metadata.auth === "openrouter-pkce" && active.has_api_key || active?.last_test_status === "passed")));
+    } else {
+      setSetupComplete(preferences.feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured) || (runtimeSettingsQuery.data?.connections.length ?? 0) > 0);
+    }
+  }, [runtimeQuery.data, runtimeSettingsQuery.data, readinessQuery.data, preferences.feedbackMode, preferences.setupComplete, location.state, setActiveConnectionId, setSetupComplete]);
 
   const runtimeReady = canEnterSpeak(buildSetupReadinessRows({
     readiness: readinessQuery.data,
@@ -164,7 +177,9 @@ export const SettingsRoute = () => {
     && connections.some((connection) => connection.connectionId === (location.state as SettingsLocationState).focusConnectionId)
     ? translate("settings.session_only_saved_notice") : "";
   const connectionNotice = (location.state as SettingsLocationState | null)?.connectionNotice || "";
-  const openSetup = (connectionId: string) => navigate("/runtime-setup", {
+  const openSetup = (connectionId: string) => navigate(runtimeSettingsQuery.data?.connections.some(c =>
+    c.connection_id === connectionId && c.provider_metadata.auth === "openrouter-pkce")
+    ? "/runtime-setup#runtime-setup-cloud" : "/runtime-setup#runtime-setup-connection", {
     state: { connectionId, returnTo: "/settings", settingsFrom: returnOrigin, from: returnOrigin },
   });
 

@@ -4,8 +4,47 @@ import json
 import os
 from pathlib import Path
 import socket
+import subprocess
+import webbrowser
 
 if os.environ.get('VOSTAVO_FIXTURE_GUARD_LOG'):
+    guard_log = Path(os.environ['VOSTAVO_FIXTURE_GUARD_LOG'])
+    def record(event):
+        with guard_log.open('a') as log:
+            log.write(json.dumps({'pid': os.getpid(), event: True}) + '\n')
+
+    def blocked_browser_open(*_args, **_kwargs):
+        record('browser_blocked')
+        return False
+    blocked_browser_open.__vostavo_fixture_guard__ = True
+    webbrowser.open = blocked_browser_open
+    webbrowser.open_new = blocked_browser_open
+    webbrowser.open_new_tab = blocked_browser_open
+
+    native_openers = {'open', 'xdg-open', 'start', 'explorer.exe'}
+    def is_native_open(command):
+        if isinstance(command, (list, tuple)):
+            executable = str(command[0]) if command else ''
+        else:
+            executable = str(command).strip().split(' ', 1)[0]
+        return Path(executable).name.lower() in native_openers
+    original_popen = subprocess.Popen
+    def guarded_popen(command, *args, **kwargs):
+        if is_native_open(command):
+            record('native_open_blocked')
+            raise PermissionError('Fixture blocked external app launch')
+        return original_popen(command, *args, **kwargs)
+    subprocess.Popen = guarded_popen
+    original_system = os.system
+    def guarded_system(command):
+        if is_native_open(command):
+            record('native_open_blocked')
+            raise PermissionError('Fixture blocked external app launch')
+        return original_system(command)
+    os.system = guarded_system
+    if hasattr(os, 'startfile'):
+        os.startfile = lambda *_args, **_kwargs: (_ for _ in ()).throw(PermissionError('Fixture blocked external app launch'))
+
     def local(host):
         if host in ('localhost', '', None):
             return True
@@ -35,8 +74,7 @@ if os.environ.get('VOSTAVO_FIXTURE_GUARD_LOG'):
         try:
             probe.connect(('192.0.2.1', 443))
         except PermissionError:
-            with Path(os.environ['VOSTAVO_FIXTURE_GUARD_LOG']).open('a') as log:
-                log.write(json.dumps({'pid': os.getpid(), 'guard': True}) + '\n')
+            record('guard')
         else:
             raise RuntimeError('Fixture guard inactive')
 

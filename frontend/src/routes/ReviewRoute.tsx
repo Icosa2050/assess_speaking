@@ -241,6 +241,7 @@ export const ReviewRoute = () => {
   }, [assessmentQuery.error, locale, setRecordingError, sharingQuery.data?.analysis.provider]);
 
   const summary = useMemo(() => selectReviewSummary(review), [review]);
+  const missingTutorFeedback = handoffReport || (interruptedAnalysis && !summary.hasAiCoaching && !intentionallySkipped);
   const [chosenGoal, setChosenGoal] = useState("");
   useEffect(() => setChosenGoal(summary.legacyFullText?.nextFocus ? "" : summary.nextFocus.slice(0, 12000)),
     [summary.reportId, summary.nextFocus, summary.legacyFullText?.nextFocus]);
@@ -397,7 +398,13 @@ export const ReviewRoute = () => {
       </section>}
 
       <ReviewResult summary={summary} translate={translate} />
-      {handoffReport && <p role="status">{translate("primary_setup.practice_only_result")}</p>}
+      {missingTutorFeedback && <section style={cardStyle} aria-label={translate(handoffReport ? "tutor_access.review_setup" : "review.try_again")}>
+        <p role="status" style={{margin:0}}>{translate(handoffReport ? "tutor_access.review_practice" : "tutor_access.review_missing")}</p>
+        {handoffReport && <Button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-cloud", {state:{returnTo:"/review"}})}>
+          {translate("tutor_access.review_setup")}</Button>}
+        {!handoffReport && <Button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-cloud", {state:{returnTo:"/review"}})}>
+          {translate("tutor_access.check_setup")}</Button>}
+      </section>}
       {handoffReport && <div className={styles.actionRow}>
         <Button variant="primary" onClick={handleTryAgain} data-testid="review-action-try-again">{translate("review.try_again")}</Button>
         <Button variant="secondary" onClick={handleChangeTask} data-testid="review-action-new-setup">{translate("review.new_setup")}</Button>

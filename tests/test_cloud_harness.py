@@ -1,10 +1,35 @@
 """Terminal polling must tolerate a worker publishing its final job snapshot."""
 import json
+import os
+from pathlib import Path
+import subprocess
+import sys
 from unittest.mock import Mock
 
 import pytest
 
 from tests.helpers import cloud_harness
+
+
+def test_fixture_guard_blocks_browser_and_native_open_without_starting_os_app(tmp_path):
+    guard = Path(__file__).parent / 'helpers/cloud_guard'
+    log = tmp_path / 'guards.jsonl'
+    env = {**os.environ, 'PYTHONPATH': os.pathsep.join((str(guard), str(Path(__file__).parents[1]))),
+           'VOSTAVO_FIXTURE_GUARD_LOG': str(log), 'BROWSER': '/usr/bin/false'}
+    code = '''import os, subprocess, webbrowser
+assert webbrowser.open('https://example.invalid/fixture-check') is False
+try: subprocess.Popen(['open', 'https://example.invalid/fixture-check'])
+except PermissionError: pass
+else: raise AssertionError('native open was not blocked')
+try: os.system('open https://example.invalid/fixture-check')
+except PermissionError: pass
+else: raise AssertionError('shell open was not blocked')
+'''
+    result = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    entries = [json.loads(line) for line in log.read_text().splitlines()]
+    assert sum(entry.get('browser_blocked', False) for entry in entries) == 1
+    assert sum(entry.get('native_open_blocked', False) for entry in entries) == 2
 
 
 @pytest.mark.parametrize('partial', ['', '{"worker_pid":', None])
