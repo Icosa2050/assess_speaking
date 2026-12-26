@@ -34,6 +34,7 @@
     "review_practice": "Du hast Üben ohne Tutor-Feedback gewählt. Deine Aufnahme und das Transkript sind hier.",
     "review_missing": "Das Tutor-Feedback für diese Aufnahme ist unvollständig. Aufnahme, Transkript und verfügbare Ergebnisse findest du hier. Setze die Analyse oben fort, falls möglich, oder wähle unten Erneut versuchen.",
     "review_setup": "Tutor-Feedback einrichten",
+    "check_setup": "Tutor-Einrichtung prüfen",
     "missing_key": "Für diese Verbindung musst du dich anmelden. Verbinde dein Konto in der Einrichtung und versuche es erneut.",
     "missing_key_recovery": "Diese Verbindung braucht einen OpenRouter-Schlüssel. Gib ihn in der Einrichtung ein oder verbinde dein Konto erneut. Versuche es dann noch einmal.",
     "missing_manual_key": "Für diese Verbindung fehlt ein OpenRouter-Schlüssel.",

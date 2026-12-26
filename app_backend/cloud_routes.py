@@ -148,6 +148,8 @@ def install_cloud_routes(app, config, load_state):
                 limit_status = paid_key_limit_status(key)
             except (OpenRouterError, CloudPolicyError):
                 raise HTTPException(503, detail='Could not check the spending limit. Try again.') from None
+            if limit_status == 'limit_exhausted':
+                raise HTTPException(400, detail="This key's spending limit is used up. Raise its limit or wait for its reset, then check again.")
             if limit_status != 'ready':
                 raise HTTPException(400, detail='Set a spending limit on this account key before using paid Tutor feedback.')
         else:

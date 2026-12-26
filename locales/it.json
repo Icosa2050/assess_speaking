@@ -34,6 +34,7 @@
     "review_practice": "Hai scelto di esercitarti senza feedback del Tutor. La registrazione e la trascrizione sono qui.",
     "review_missing": "Il feedback del Tutor per questa registrazione è incompleto. Qui trovi la registrazione, la trascrizione e gli eventuali risultati disponibili. Riprendi l’analisi qui sopra, se possibile, oppure scegli Riprova qui sotto.",
     "review_setup": "Configura il feedback del Tutor",
+    "check_setup": "Controlla la configurazione del Tutor",
     "missing_key": "Questa connessione richiede l’accesso. Collega l’account in Configurazione, poi riprova.",
     "missing_key_recovery": "Questa connessione richiede una chiave OpenRouter. Inseriscila in Configurazione oppure ricollega l’account, poi riprova.",
     "missing_manual_key": "Questa connessione richiede una chiave OpenRouter.",

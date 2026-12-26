@@ -544,6 +544,12 @@
     [
       "e2e/signinTutorJourney.spec.ts",
       "",
+      "practice without feedback in Italian",
+      "repairs a practice-only take and uses Tutor feedback next"
+    ],
+    [
+      "e2e/signinTutorJourney.spec.ts",
+      "",
       "en",
       "first launch signs in, chooses paid Tutor, records and receives feedback (en)"
     ],

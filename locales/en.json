@@ -34,6 +34,7 @@
     "review_practice": "You chose to practise without Tutor feedback. Your recording and transcript are here.",
     "review_missing": "Tutor feedback for this take is incomplete. Your recording, transcript and any available results are here. Resume the analysis above if available, or choose Try again below.",
     "review_setup": "Set up Tutor feedback",
+    "check_setup": "Check Tutor setup",
     "missing_key": "This connection needs sign-in. Connect your account in Setup, then try again.",
     "missing_key_recovery": "This connection needs an OpenRouter key. Enter one in Setup or reconnect your account, then try again.",
     "missing_manual_key": "This connection needs an OpenRouter key.",

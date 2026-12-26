@@ -79,6 +79,33 @@ it("explains an older free selection that cannot provide Tutor feedback", async 
   expect(await screen.findByText("No free Tutor model has passed the quality check yet.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Use paid Tutor feedback" })).toBeVisible();
 });
+it("keeps the accepted access mode when a pending dropdown edit is cleared", async () => {
+  const signedIn = { ...record("signed-in", "openrouter"), model: "google/gemini-4-hydrogen", is_default:true,
+    provider_metadata:{auth:"openrouter-pkce"} };
+  let latest = settings;
+  const saved: CloudSettings[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url:string, init?:RequestInit) => {
+    if (String(url).endsWith("/access")) {
+      latest = {...latest, openrouter_modes:{"signed-in":"paid"}};
+      return new Response(JSON.stringify({ready:true, reason:"available"}));
+    }
+    if (init?.method === "PUT") {
+      latest = JSON.parse(String(init.body)) as CloudSettings;
+      saved.push(latest);
+    }
+    return new Response(JSON.stringify({settings:latest, spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]}}));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[signedIn]} />);
+  const selector = await screen.findByRole("combobox", {name:"OpenRouter access: signed-in"});
+  fireEvent.change(selector, {target:{value:"paid"}});
+  fireEvent.change(selector, {target:{value:""}});
+  fireEvent.click(screen.getByRole("button", {name:"Use paid Tutor feedback"}));
+  await waitFor(() => expect(selector).toHaveValue("paid"));
+  fireEvent.click(screen.getByRole("button", {name:"Save cloud settings"}));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].openrouter_modes["signed-in"]).toBe("paid");
+  expect(screen.queryByText("Choose Tutor access for the active connection before saving.")).not.toBeInTheDocument();
+});
 for (const initialMode of ["missing", "paid"] as const) it(`keeps access repair visible with an empty model and ${initialMode} mode`, async () => {
   const signedIn = { ...record("signed-in", "openrouter"), model: "", is_default: true,
     provider_metadata: {auth:"openrouter-pkce"} };

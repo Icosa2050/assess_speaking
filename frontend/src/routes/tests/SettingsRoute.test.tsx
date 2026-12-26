@@ -219,6 +219,48 @@ describe("Settings route", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Set up a provider" })).toHaveFocus());
   });
 
+  it.each([
+    ["available", "", undefined, true],
+    ["not_configured", "", undefined, false],
+    ["available", "failed", undefined, false],
+    ["available", "", false, false],
+  ] as const)("rebuilds signed-in completion after a Settings reload: %s readiness, %s test, %s save", async (reason, testStatus, saveVerified, complete) => {
+    const signedIn = {...bravoConnection, last_test_status:testStatus,
+      provider_metadata:{auth:"openrouter-pkce"}};
+    mockedGetRuntime.mockResolvedValue({configured:true, provider:"openrouter", model:signedIn.model,
+      base_url:signedIn.base_url, requires_api_key:true, has_api_key:true});
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[signedIn]}));
+    mockedGetReadiness.mockResolvedValue(reason === "available" ? readyReadiness : readinessWith("ai_tutor", reason));
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+      state:{fromSetup:true, focusConnectionId:"conn-bravo", saveVerified}}], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:false}}});
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(complete));
+  });
+
+  it("opens signed-in connection repair from Settings with the cloud controls visible", async () => {
+    const signedIn = {...bravoConnection, model:"", last_test_status:"",
+      provider_metadata:{auth:"openrouter-pkce"}};
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[signedIn]}));
+    renderWithProviders(<AppFrame />, {initialEntries:["/settings"], locale:"en"});
+    fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+    expect(await screen.findByRole("region", {name:"Cloud services"})).toBeVisible();
+    const cloud = document.getElementById("runtime-setup-cloud");
+    expect(cloud).toHaveFocus();
+    expect(cloud?.closest("details")).toHaveAttribute("open");
+  });
+
+  it("returns to Settings after explicitly choosing an already ready Tutor", async () => {
+    const signedIn = {...bravoConnection, provider_metadata:{auth:"openrouter-pkce"}};
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[signedIn]}));
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/settings"], locale:"en",
+      appState:{preferences:{feedbackMode:"chatgpt_handoff"}}});
+    fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+    fireEvent.click(await screen.findByRole("button", {name:"Use my Tutor"}));
+    expect(await screen.findByRole("heading", {name:"Saved connections"})).toBeVisible();
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+  });
+
   it("shows Whisper download progress, a localized failure, and a working retry", async () => {
     let attempt = 0;
     let server: "idle" | "running" | "failed" | "done" = "idle";

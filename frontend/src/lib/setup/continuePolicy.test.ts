@@ -15,6 +15,23 @@ const input: SetupContinueInput = {
 };
 
 describe("Setup Continue", () => {
+  it.each([
+    [null, "not set up", "choose_feedback", null],
+    [null, "incomplete", "choose_feedback", null],
+    [null, "ready", "navigate", "openrouter"],
+    ["chatgpt_handoff", "not set up", "navigate", "chatgpt_handoff"],
+    ["chatgpt_handoff", "incomplete", "navigate", "chatgpt_handoff"],
+    ["chatgpt_handoff", "ready", "navigate", "chatgpt_handoff"],
+    ["openrouter", "not set up", "choose_feedback", null],
+    ["openrouter", "incomplete", "choose_feedback", null],
+    ["openrouter", "ready", "navigate", "openrouter"],
+  ] as const)("keeps the explicit mode decision for %s preference and %s Tutor", (savedFeedbackMode, tutorState, action, feedbackMode) => {
+    const ready = tutorState === "ready";
+    const decision = decideSetupContinue({...input, savedFeedbackMode,
+      savedTutorReady:ready, normalTutorReady:ready});
+    expect(decision).toEqual({action, feedbackMode,
+      route:action === "navigate" ? "/session-setup" : null, signIn:false});
+  });
   it.each([null, "under_18"] as const)("blocks %s before any setup route", ageBand => {
     expect(decideSetupContinue({ ...input, ageBand })).toEqual({
       action: "age_required", feedbackMode: null, route: null, signIn: false,

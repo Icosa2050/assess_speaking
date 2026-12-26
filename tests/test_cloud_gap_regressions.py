@@ -323,6 +323,11 @@ def test_existing_signed_in_connection_needs_explicit_access_before_tutor_is_rea
             json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 0})
         assert invalid.status_code == 422
         assert read_settings(config.app_data.root).monthly_budget_usd == 1
+        monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'limit_exhausted')
+        exhausted = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access', headers=headers,
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
+        assert exhausted.status_code == 400
+        assert 'Raise its limit or wait for its reset' in exhausted.json()['detail']
         saved = api.get('/v1/runtime/settings').json()
         assert saved['connections'][0]['model'] == 'google/gemini-4-hydrogen'
         after = api.get('/v1/readiness?feedback_mode=openrouter').json()

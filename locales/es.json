@@ -34,6 +34,7 @@
     "review_practice": "Elegiste practicar sin comentarios del Tutor. Aquí están tu grabación y la transcripción.",
     "review_missing": "Los comentarios del Tutor para esta grabación están incompletos. Aquí tienes la grabación, la transcripción y los resultados disponibles. Reanuda el análisis arriba si está disponible o elige Intentar de nuevo abajo.",
     "review_setup": "Configurar los comentarios del Tutor",
+    "check_setup": "Comprobar la configuración del Tutor",
     "missing_key": "Esta conexión necesita que inicies sesión. Conecta tu cuenta en Configuración y vuelve a intentarlo.",
     "missing_key_recovery": "Esta conexión necesita una clave de OpenRouter. Introdúcela en Configuración o vuelve a conectar tu cuenta y reinténtalo.",
     "missing_manual_key": "Esta conexión necesita una clave de OpenRouter.",

@@ -117,6 +117,8 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
   const chooseAccess = (connectionId: string, mode: "paid" | "free", model: string) => void act(async () => {
     if (!settings || !validBudget) return;
     const result = await cloudRequest<{ready:boolean;reason:string}>(`/openrouter/connections/${connectionId}/access`, "POST", {mode, model, monthly_budget_usd: settings.monthly_budget_usd});
+    modeEdits.current.delete(connectionId);
+    setSettings(current => current && {...current, openrouter_modes:{...current.openrouter_modes, [connectionId]:mode}});
     await Promise.all([
       client.invalidateQueries({queryKey:["runtime"]}),
       client.invalidateQueries({queryKey:["runtime", "cloud"]}),

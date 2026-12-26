@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import type { APIRequestContext, Page, TestInfo } from "@playwright/test";
 import { calibrateMicrophone } from "../journeys/microphone";
 import { expect, test } from "../fixtures";
 
@@ -20,21 +21,19 @@ test.beforeEach(async ({ request }) => {
   } })).ok()).toBeTruthy();
 });
 
-test.describe("practice without feedback", () => {
-  test.use({ locale: "en" });
-  test("requires an explicit choice and explains the recorded take", async ({ page, request }, testInfo) => {
-    test.setTimeout(150_000);
-    writeFileSync(path.join(process.env.VOSTAVO_CONNECTIONS_TEST_ROOT!, "scenario.json"), JSON.stringify({ mode: "free", language: "en" }));
-    expect((await request.patch(`${backend}/v1/runtime/preferences`, { data: { ui_locale: "en" } })).ok()).toBeTruthy();
+const practiceThenTutor = async (page: Page, request: APIRequestContext, testInfo: TestInfo, language: "en" | "it") => {
+    const it = language === "it";
+    writeFileSync(path.join(process.env.VOSTAVO_CONNECTIONS_TEST_ROOT!, "scenario.json"), JSON.stringify({ mode: "free", language }));
+    expect((await request.patch(`${backend}/v1/runtime/preferences`, { data: { ui_locale: language } })).ok()).toBeTruthy();
     await page.goto("/runtime-setup");
     await page.getByTestId("primary_setup.continue").click();
-    await expect(page.getByRole("heading", { name: "Choose how to practise" })).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath("practice-choice.png"), fullPage: true });
-    await page.getByRole("button", { name: "Practise without feedback" }).click();
+    await expect(page.getByRole("heading", { name: it ? "Scegli come esercitarti" : "Choose how to practise" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(it ? "it-practice-choice.png" : "practice-choice.png"), fullPage: true });
+    await page.getByRole("button", { name: it ? "Esercitati senza feedback" : "Practise without feedback" }).click();
     await expect(page).toHaveURL(/\/session-setup$/);
-    await page.getByTestId("setup.speaker_id").fill("practice-fixture");
+    await page.getByTestId("setup.speaker_id").fill(`practice-${language}`);
     await page.getByTestId("setup.customize_details").click();
-    await page.getByTestId("setup.learning_language").selectOption("en");
+    await page.getByTestId("setup.learning_language").selectOption(language);
     await page.getByTestId("setup.cefr").selectOption("B1");
     await page.getByTestId("setup.duration").selectOption("90");
     await page.getByTestId("setup.continue").click();
@@ -47,15 +46,65 @@ test.describe("practice without feedback", () => {
     await expect(page.getByTestId("speak.submit")).toBeEnabled();
     await page.getByTestId("speak.submit").click();
     await expect(page).toHaveURL(/\/review$/, { timeout: 60_000 });
-    await expect(page.getByText("You chose to practise without Tutor feedback. Your recording and transcript are here.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Set up Tutor feedback" })).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath("practice-review.png"), fullPage: true });
+    await expect(page.getByText(it ? "Hai scelto di esercitarti senza feedback del Tutor. La registrazione e la trascrizione sono qui." :
+      "You chose to practise without Tutor feedback. Your recording and transcript are here.")).toBeVisible();
+    const setupLabel = it ? "Configura il feedback del Tutor" : "Set up Tutor feedback";
+    await expect(page.getByRole("button", { name: setupLabel })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(it ? "it-practice-review.png" : "practice-review.png"), fullPage: true });
     const transcript = await page.getByTestId("review-transcript").inputValue();
-    await page.getByRole("button", { name: "Set up Tutor feedback" }).click();
-    await expect(page).toHaveURL(/\/runtime-setup$/);
-    await page.getByRole("button", { name: "Return to this review" }).click();
+    await page.getByRole("button", { name: setupLabel }).click();
+    await expect(page).toHaveURL(/\/runtime-setup#runtime-setup-cloud$/);
+    const cloud = page.locator("#runtime-setup-cloud");
+    await expect(cloud).toBeFocused();
+    const panel = page.getByRole("region", {name:it ? "Servizi cloud" : "Cloud services"});
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("button", {name:it ? "Collega OpenRouter" : "Connect OpenRouter"})).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath(`${language}-practice-repair-open.png`), fullPage:true});
+    await page.getByRole("button", { name: it ? "Torna a questa revisione" : "Return to this review" }).click();
     await expect(page).toHaveURL(/\/review$/);
     await expect(page.getByTestId("review-transcript")).toHaveValue(transcript);
+    await page.getByRole("button", { name: setupLabel }).click();
+    await panel.getByRole("button", {name:it ? "Collega OpenRouter" : "Connect OpenRouter"}).click();
+    const link = panel.getByRole("link", {name:it ? "Continua nel browser" : "Continue in your browser"});
+    await expect(link).toBeVisible();
+    const authorization = new URL((await link.getAttribute("href"))!);
+    const callback = new URL(authorization.searchParams.get("callback_url")!);
+    callback.searchParams.set("state", authorization.searchParams.get("state")!);
+    callback.searchParams.set("code", "fixture-code");
+    expect((await request.get(callback.toString())).ok()).toBeTruthy();
+    await panel.getByRole("button", {name:it ? "Usa il feedback del Tutor a pagamento" : "Use paid Tutor feedback"}).click();
+    await expect(panel.getByRole("status").filter({hasText:it ? "Il feedback del Tutor è pronto" : "Tutor feedback is ready"})).toBeVisible();
+    await panel.getByRole("button", {name:it ? "Torna a questa revisione" : "Return to this review"}).click();
+    await expect(page).toHaveURL(/\/review$/);
+    await expect(page.getByTestId("review-transcript")).toHaveValue(transcript);
+    await page.getByTestId("review-action-try-again").click();
+    await expect(page).toHaveURL(/\/speak$/);
+    await page.getByTestId("speak.input_mode_record").click();
+    await page.getByTestId("speak.record_start").click();
+    await page.waitForTimeout(32_000);
+    await page.getByTestId("speak.record_stop").click();
+    await expect(page.getByTestId("speak.submit")).toBeEnabled();
+    await page.getByTestId("speak.submit").click();
+    const consent = page.getByTestId("speak-cloud-tutor-consent");
+    await expect(consent).toBeVisible();
+    await consent.getByRole("button", {name:it ? "Acconsento e ricevo il feedback" : "Agree and get Tutor feedback"}).click();
+    await expect(page).toHaveURL(/\/review$/, {timeout:60_000});
+    await expect(page.getByTestId("review-tutor")).toBeVisible();
+};
+
+test.describe("practice without feedback", () => {
+  test.use({ locale: "en" });
+  test("requires an explicit choice and explains the recorded take", async ({page,request},testInfo) => {
+    test.setTimeout(240_000);
+    await practiceThenTutor(page, request, testInfo, "en");
+  });
+});
+
+test.describe("practice without feedback in Italian", () => {
+  test.use({ locale: "it" });
+  test("repairs a practice-only take and uses Tutor feedback next", async ({page,request},testInfo) => {
+    test.setTimeout(240_000);
+    await practiceThenTutor(page, request, testInfo, "it");
   });
 });
 

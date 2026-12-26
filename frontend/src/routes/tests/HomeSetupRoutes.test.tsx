@@ -84,6 +84,28 @@ const optionalTutorReadiness = () => {
 };
 
 describe("Home and Runtime Setup routes", () => {
+  it("keeps a direct practice-only exit when Tutor is ready", async () => {
+    mockedGetRuntime.mockResolvedValue({configured:true, provider:"openrouter", model:"google/gemini-4-hydrogen",
+      base_url:"https://openrouter.ai/api/v1", requires_api_key:true, has_api_key:true});
+    mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo",
+      active_connection_id:"paid", asr_provider:"local", connections:[{
+        connection_id:"paid", provider_key:"openrouter", provider_choice:"openrouter", provider_label:"OpenRouter",
+        label:"Tutor", model:"google/gemini-4-hydrogen", base_url:"https://openrouter.ai/api/v1",
+        is_default:true, is_local:false, requires_api_key:true, has_api_key:true, secret_state:"present",
+        last_test_status:"passed", last_tested_at:"2026-12-26", openrouter_http_referer:"",
+        openrouter_app_title:"", provider_metadata:{auth:"openrouter-pkce"},
+      }]});
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({settings:{
+      version:1, asr_provider:"local", asr_connection_id:"", asr_model:"whisper-large-v3",
+      openrouter_modes:{paid:"paid"}, fallback_connection_id:"", paid_fallback_enabled:false,
+      monthly_budget_usd:5, max_output_tokens:4096,
+    }, spending:{spent_usd:0, reserved_usd:0, unresolved_requests:[]}}))));
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup"], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", activeConnectionId:"paid", setupComplete:true}}});
+    fireEvent.click(await screen.findByRole("button", {name:"Practise without feedback"}));
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+  });
   it("focuses and scrolls to the feedback choice revealed by Continue", async () => {
     mockedGetRuntime.mockResolvedValue({configured:false, provider:"", model:"", base_url:"",
       requires_api_key:false, has_api_key:false});
@@ -2384,7 +2406,7 @@ describe("Home and Runtime Setup routes", () => {
       discovered_models:[edited.model], tested_at:"2026-12-26T12:00:00Z", content_preview:"ok"});
     mockedPutRuntimeSettings.mockResolvedValue({...original, active_connection_id:"edited"});
     mockedPostRuntimeSettingsSetDefault.mockResolvedValue(original);
-    renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/runtime-setup",
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/runtime-setup",
       state:{returnTo:"/settings", connectionId:"edited"}}], locale:"en",
       appState:{preferences:{activeConnectionId:"active", setupComplete:true}}});
     fireEvent.click(await screen.findByTestId("runtime_connection.test_connection"));
@@ -2394,6 +2416,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByRole("heading", {name:"Saved connections"}, {timeout:5000})).toBeVisible();
     expect(screen.queryByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).not.toBeInTheDocument();
     expect(screen.queryByText(/Tutor readiness could not be checked/)).not.toBeInTheDocument();
+    expect(store.getState().preferences.setupComplete).toBe(false);
   });
 });
 
