@@ -19,6 +19,7 @@
     "return_review": "Return to this review",
     "access_title": "Finish Tutor setup for {label}",
     "missing_choice": "You are signed in, but this connection still needs a Tutor access choice.",
+    "missing_model": "This connection still needs a Tutor model. Choose paid Tutor feedback below to finish setup.",
     "paid_explain": "Use Gemini 4 Hydrogen for Tutor feedback. Each feedback may incur a charge. Vostavo limits this connection to {budget} USD per month; your account key also needs a spending limit.",
     "estimated_price": "About {cents} cents per feedback in measured English and Italian runs. Actual charges can vary.",
     "use_paid": "Use paid Tutor feedback",
@@ -34,6 +35,7 @@
     "review_missing": "Tutor feedback for this take is incomplete. Your recording, transcript and any available results are here. Resume the analysis above if available, or choose Try again below.",
     "review_setup": "Set up Tutor feedback",
     "missing_key": "This connection needs sign-in. Connect your account in Setup, then try again.",
+    "missing_key_recovery": "This connection needs an OpenRouter key. Enter one in Setup or reconnect your account, then try again.",
     "missing_manual_key": "This connection needs an OpenRouter key.",
     "manual_key_action": "Enter a key in Connection details",
     "invalid_budget": "Enter a monthly limit between 0.01 and 1000 USD."

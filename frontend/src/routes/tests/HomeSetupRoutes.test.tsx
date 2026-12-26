@@ -84,6 +84,51 @@ const optionalTutorReadiness = () => {
 };
 
 describe("Home and Runtime Setup routes", () => {
+  it("focuses and scrolls to the feedback choice revealed by Continue", async () => {
+    mockedGetRuntime.mockResolvedValue({configured:false, provider:"", model:"", base_url:"",
+      requires_api_key:false, has_api_key:false});
+    mockedGetReadiness.mockResolvedValue(optionalTutorReadiness());
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({settings:{
+      version:1, asr_provider:"local", asr_connection_id:"", asr_model:"whisper-large-v3",
+      openrouter_modes:{}, fallback_connection_id:"", paid_fallback_enabled:false,
+      monthly_budget_usd:5, max_output_tokens:4096,
+    }, spending:{spent_usd:0, reserved_usd:0, unresolved_requests:[]}}))));
+    const scroll = vi.fn();
+    const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {configurable:true, value:scroll});
+    try {
+      renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup"], locale:"en"});
+      const continueButton = await screen.findByTestId("primary_setup.continue");
+      await waitFor(() => expect(continueButton).toBeEnabled());
+      fireEvent.click(continueButton);
+      const choice = await screen.findByRole("region", {name:"Choose how to practise"});
+      await waitFor(() => expect(choice).toHaveFocus());
+      expect(scroll).toHaveBeenCalledWith({block:"start", behavior:"smooth"});
+    } finally {
+      if (previous) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", previous);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+  it.each(["none", "free", "paid"] as const)("keeps model and key repair visible for a typed-key connection with %s mode", async mode => {
+    mockedGetRuntime.mockResolvedValue({configured:false, provider:"openrouter", model:"",
+      base_url:"https://openrouter.ai/api/v1", requires_api_key:true, has_api_key:false});
+    mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo",
+      active_connection_id:"typed-key", connections:[{connection_id:"typed-key", provider_key:"openrouter",
+        provider_choice:"openrouter", provider_label:"OpenRouter", label:"Typed key", model:"",
+        base_url:"https://openrouter.ai/api/v1", is_default:true, is_local:false,
+        requires_api_key:true, has_api_key:false, secret_state:"missing", last_test_status:"", last_tested_at:"",
+        openrouter_http_referer:"", openrouter_app_title:"", provider_metadata:{}}]});
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({settings:{
+      version:1, asr_provider:"local", asr_connection_id:"", asr_model:"whisper-large-v3",
+      openrouter_modes:mode === "none" ? {} : {"typed-key":mode}, fallback_connection_id:"",
+      paid_fallback_enabled:false, monthly_budget_usd:5, max_output_tokens:4096,
+    }, spending:{spent_usd:0, reserved_usd:0, unresolved_requests:[]}}))));
+    renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup#runtime-setup-connection"], locale:"en"});
+    await openOtherWays();
+    expect(await screen.findByTestId("runtime_connection.model")).toBeVisible();
+    expect(screen.getByTestId("runtime_connection.api_key")).toBeVisible();
+  });
   it("keeps copy and paste out of Other ways after the app gate", async () => {
     mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });

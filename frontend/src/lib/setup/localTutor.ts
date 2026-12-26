@@ -65,7 +65,7 @@ export const describeConnectionError = ({
   const app =
     localApp ?? translate(`runtime_setup.provider_options.${providerChoice}.label`, { value: providerChoice });
   const modelName = String(model || "").trim();
-  if (/OPENROUTER_API_KEY is not set/i.test(detail)) return translate("tutor_access.missing_key");
+  if (/OPENROUTER_API_KEY is not set/i.test(detail)) return translate("tutor_access.missing_key_recovery");
   switch (kind) {
     case "not_running":
       if (providerChoice === "lmstudio_local") return translate("runtime_setup.connection_errors.lmstudio_not_running");

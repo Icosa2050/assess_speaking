@@ -329,6 +329,29 @@ def test_existing_signed_in_connection_needs_explicit_access_before_tutor_is_rea
         assert next(check for check in after['checks'] if check['key'] == 'ai_tutor')['state'] == 'available'
 
 
+@pytest.mark.parametrize('auth', ['signed-in', 'typed-key'])
+@pytest.mark.parametrize('mode', ['none', 'free', 'paid'])
+@pytest.mark.parametrize('model', ['', 'google/gemini-4-hydrogen', 'vendor/older-model', 'vendor/older-model:free'])
+def test_openrouter_readiness_matrix_never_calls_an_invalid_free_route_ready(tmp_path, auth, mode, model):
+    from app_backend.app import _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_core.diagnostics import collect_readiness
+    from app_core.services import save_provider_connection
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8861)
+    state = _load_persisted_state(config)
+    connection = ProviderConnection(connection_id='matrix', provider_kind='openrouter', label='Matrix',
+        default_model=model, base_url='https://openrouter.ai/api/v1', auth_mode='bearer',
+        secret_ref='matrix-key', provider_metadata={'auth': 'openrouter-pkce'} if auth == 'signed-in' else {})
+    save_provider_connection(state, connection, api_key='fixture-key')
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={} if mode == 'none' else {'matrix': mode}))
+    tutor = next(check for check in collect_readiness(_load_persisted_state(config), config.app_data).checks
+                 if check.key == 'ai_tutor')
+    ready = bool(model) and (auth == 'typed-key' or mode == 'paid') and (
+        mode != 'free' or auth == 'typed-key' and model.endswith(':free'))
+    assert (tutor.state == 'available') is ready
+
+
 def test_typed_key_connection_does_not_replace_its_saved_model_from_sign_in_choice(tmp_path):
     from fastapi.testclient import TestClient
     from app_backend.app import create_app, _load_persisted_state

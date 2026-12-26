@@ -144,7 +144,16 @@ test.describe("existing sign-in", () => {
     await page.reload();
     await expect(panel.getByText("You are signed in, but this connection still needs a Tutor access choice.")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("existing-connection-repair.png"), fullPage: true });
+    const cloudBefore = await (await request.get(`${backend}/v1/runtime/cloud`, { headers })).json();
+    expect((await request.put(`${backend}/v1/runtime/cloud`, {headers, data:{
+      ...cloudBefore.settings, openrouter_modes:{[connection.connection_id]:"paid"},
+    }})).ok()).toBeTruthy();
+    await page.reload();
+    await expect(panel.getByText("This connection still needs a Tutor model. Choose paid Tutor feedback below to finish setup.")).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath("existing-paid-empty-model.png"), fullPage:true});
     await panel.getByRole("button", { name: "Use paid Tutor feedback" }).click();
     await expect(panel.getByRole("status").filter({ hasText: "Tutor feedback is ready" })).toBeVisible();
+    await panel.getByRole("button", {name:"Save cloud settings"}).click();
+    await expect(panel.getByText("Saved", {exact:true})).toBeVisible();
   });
 });

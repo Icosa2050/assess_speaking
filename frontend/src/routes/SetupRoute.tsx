@@ -361,6 +361,12 @@ export const SetupRoute = () => {
   });
   const primaryContinueDecision = getContinueDecision("/session-setup", true);
   const returnCheck = requiredRows.find((row) => row.key !== "microphone" && isBlockingSetupReadinessRow(row) && !canContinueWithCheck(row.status));
+  useEffect(() => {
+    if (!showFeedbackChoice || primaryContinueDecision.action !== "choose_feedback") return;
+    const choice = document.getElementById("tutor-access-feedback-choice");
+    choice?.scrollIntoView?.({block:"start", behavior:"smooth"});
+    choice?.focus();
+  }, [showFeedbackChoice, primaryContinueDecision.action]);
 
   const initialDraft = buildDraftFromConnection(editingConnection, translate);
   const formResetToken = JSON.stringify({
@@ -667,7 +673,7 @@ export const SetupRoute = () => {
         <Button size="large" variant="primary" disabled={primaryConnecting || primaryContinueDecision.action === "wait"}
           onClick={() => continueToPractice("/session-setup", true)}
           data-testid="primary_setup.continue">{translate("primary_setup.continue")}</Button>
-        {showFeedbackChoice && primaryContinueDecision.action === "choose_feedback" ? <section aria-label={translate("tutor_access.choice_title")}>
+        {showFeedbackChoice && primaryContinueDecision.action === "choose_feedback" ? <section id="tutor-access-feedback-choice" tabIndex={-1} aria-label={translate("tutor_access.choice_title")}>
           <h3>{translate("tutor_access.choice_title")}</h3>
           <p>{translate("tutor_access.choice_body")}</p>
           <Button type="button" onClick={() => { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }}>

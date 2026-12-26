@@ -33,11 +33,12 @@ describe("assessment error guidance", () => {
     expect(message).toContain("Other ways");
   });
 
-  it.each(["en", "it"] as const)("turns a missing account key into a sign-in fix (%s)", locale => {
+  it.each(["en", "it"] as const)("turns a missing OpenRouter key into key-entry or sign-in guidance (%s)", locale => {
     const message = assessmentErrorDetail(
       { code: "runtime_error", detail: "OPENROUTER_API_KEY is not set" }, createTranslator(locale), "openrouter",
     );
-    expect(message).toContain(locale === "en" ? "Connect your account in Setup" : "Collega l’account in Configurazione");
+    expect(message).toContain(locale === "en" ? "Enter one in Setup" : "Inseriscila in Configurazione");
+    expect(message).toContain(locale === "en" ? "reconnect your account" : "ricollega l’account");
     expect(message).not.toContain("OPENROUTER_API_KEY");
   });
 });

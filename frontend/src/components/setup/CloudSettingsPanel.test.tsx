@@ -48,6 +48,11 @@ for (const [locale, paidLabel, savedLabel] of [
   expect(within(accessCard).getByRole("status")).toHaveTextContent(locale === "en" ? "Tutor feedback is ready." : "Il feedback del Tutor è pronto.");
   fireEvent.click(within(accessCard).getByRole("button", {name:locale === "en" ? "Start practising" : "Inizia a esercitarti"}));
   expect(next).toHaveBeenCalledOnce();
+  const mode = screen.getByRole("combobox", {name:locale === "en" ? "OpenRouter access: signed-in" : "Accesso OpenRouter: signed-in"});
+  await waitFor(() => expect(mode).toHaveValue("paid"));
+  fireEvent.change(mode, {target:{value:""}});
+  expect(within(accessCard).queryByText(locale === "en" ? "Tutor feedback is ready." : "Il feedback del Tutor è pronto.")).not.toBeInTheDocument();
+  expect(within(accessCard).getByRole("button", {name:paidLabel})).toBeVisible();
 });
 it("offers a return to the same review beside the ready result", async () => {
   const signedIn = { ...record("review", "openrouter"), model: "", is_default: true,
@@ -74,6 +79,54 @@ it("explains an older free selection that cannot provide Tutor feedback", async 
   expect(await screen.findByText("No free Tutor model has passed the quality check yet.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Use paid Tutor feedback" })).toBeVisible();
 });
+for (const initialMode of ["missing", "paid"] as const) it(`keeps access repair visible with an empty model and ${initialMode} mode`, async () => {
+  const signedIn = { ...record("signed-in", "openrouter"), model: "", is_default: true,
+    provider_metadata: {auth:"openrouter-pkce"} };
+  const initial = {...settings, openrouter_modes: initialMode === "paid" ? {"signed-in":"paid"} : {}};
+  const accessRequests: object[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/access")) {
+      accessRequests.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ready:true, reason:"available"}));
+    }
+    return new Response(JSON.stringify({settings:initial, spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]}}));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[signedIn]} />);
+  const mode = await screen.findByRole("combobox", {name:"OpenRouter access: signed-in"});
+  if (initialMode === "missing") fireEvent.change(mode, {target:{value:"paid"}});
+  expect(mode).toHaveValue("paid");
+  expect(screen.getByRole("region", {name:"Finish Tutor setup for signed-in"})).toBeVisible();
+  fireEvent.click(screen.getByRole("button", {name:"Save cloud settings"}));
+  expect(await screen.findByText("Choose Tutor access for the active connection before saving.")).toBeVisible();
+  expect(screen.getByRole("button", {name:"Use paid Tutor feedback"})).toBeVisible();
+  fireEvent.click(screen.getByRole("button", {name:"Use paid Tutor feedback"}));
+  await waitFor(() => expect(accessRequests).toEqual([{mode:"paid", model:"google/gemini-4-hydrogen", monthly_budget_usd:5}]));
+});
+for (const auth of ["signed-in", "typed-key"] as const) {
+  for (const mode of ["none", "free", "paid"] as const) {
+    for (const [modelState, model] of [["none", ""], ["approved", "google/gemini-4-hydrogen"],
+      ["other saved", "vendor/older-model"]] as const) {
+      it(`shows the correct access path for ${auth}, ${mode} mode, ${modelState} model`, async () => {
+        const connection = {...record("matrix", "openrouter"), model, is_default:true,
+          provider_metadata: auth === "signed-in" ? {auth:"openrouter-pkce"} : {}};
+        const saved = {...settings, openrouter_modes: mode === "none" ? {} : {matrix:mode}};
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({settings:saved,
+          spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]}}))));
+        renderWithProviders(<CloudSettingsPanel locale="en" connections={[connection]} />);
+        const selector = await screen.findByRole("combobox", {name:"OpenRouter access: matrix"});
+        expect(selector).toHaveValue(mode === "none" ? "" : mode);
+        const repair = screen.queryByRole("region", {name:"Finish Tutor setup for matrix"});
+        if (auth === "signed-in" && (mode !== "paid" || !model)) {
+          expect(repair).toBeVisible();
+          expect(within(repair!).getByRole("button", {name:"Use paid Tutor feedback"})).toBeEnabled();
+        } else {
+          expect(repair).not.toBeInTheDocument();
+          if (auth === "typed-key") expect(screen.queryByText(/You are signed in/)).not.toBeInTheDocument();
+        }
+      });
+    }
+  }
+}
 it("keeps a working typed-key connection and its model without a sign-in choice", async () => {
   const manual = { ...record("manual", "openrouter"), model: "vendor/previously-saved-model", is_default: true };
   const saved: CloudSettings[] = [];

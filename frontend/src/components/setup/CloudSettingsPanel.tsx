@@ -146,7 +146,7 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
     {url&&<a href={url} target="_blank" rel="noopener noreferrer">{t[16]}</a>}
     {attempt&&<Button type="button" onClick={()=>void act(async()=>{await cloudRequest("/openrouter/cancel","POST");setAttempt("");setUrl("");})}>{t[17]}</Button>}
       {settings && connections.filter(c => c.provider_key === "openrouter" && c.provider_metadata.auth === "openrouter-pkce" &&
-        (accessResult?.id === c.connection_id || !settings.openrouter_modes[c.connection_id] || settings.openrouter_modes[c.connection_id] === "free" &&
+        (accessResult?.id === c.connection_id || !c.model || !query.data?.settings.openrouter_modes[c.connection_id] || query.data.settings.openrouter_modes[c.connection_id] === "free" &&
           !(FREE_TUTOR_MODELS.gate_passed as string[]).includes(c.model))).map(c =>
         <section key={c.connection_id} aria-label={translate("tutor_access.access_title", {label:c.label})}>
           <h3>{translate("tutor_access.access_title", {label:c.label})}</h3>
@@ -155,7 +155,8 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
             {accessResult.ready && onNextStep ? <Button type="button" variant="primary" onClick={onNextStep}>
               {translate(nextStep === "review" ? "tutor_access.return_review" : "tutor_access.start_practising")}</Button> : null}
           </> : <>
-            <p>{translate(settings.openrouter_modes[c.connection_id] === "free" ? "tutor_access.free_unavailable" : "tutor_access.missing_choice")}</p>
+            <p>{translate(c.model && query.data?.settings.openrouter_modes[c.connection_id] === "free" ? "tutor_access.free_unavailable" :
+              !c.model && query.data?.settings.openrouter_modes[c.connection_id] ? "tutor_access.missing_model" : "tutor_access.missing_choice")}</p>
             <p>{translate("tutor_access.paid_explain", {budget:settings.monthly_budget_usd.toFixed(2)})}</p>
             {!validBudget && <p role="alert">{translate("tutor_access.invalid_budget")}</p>}
             {c.base_url === HYDROGEN_GLOBAL_BASE_URL ? <p>{translate("tutor_access.estimated_price", {cents:HYDROGEN_ESTIMATED_COST_CENTS})}</p> : null}
@@ -169,7 +170,7 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
     {settings&&<fieldset disabled={busy} style={{display:"grid",gap:".8rem",border:0,padding:0}}>
       <label>{t[1]} <select value={settings.asr_provider} onChange={e=>update({asr_provider:e.target.value})}><option value="local">{t[2]}</option><option value="groq">{t[3]}</option></select></label>
       {settings.asr_provider==="groq"&&<><label>{t[4]} <select value={settings.asr_connection_id} onChange={e=>update({asr_connection_id:e.target.value})}><option value="">{t[20]}</option>{connections.filter(c=>c.provider_key==="groq").map(c=><option key={c.connection_id} value={c.connection_id}>{c.label}</option>)}</select></label><label>{t[5]} <select value={settings.asr_model} onChange={e=>update({asr_model:e.target.value})}><option>whisper-large-v3</option><option>whisper-large-v3-turbo</option></select></label></>}
-      {connections.filter(c=>c.provider_key==="openrouter").map(c=><label key={c.connection_id}>{t[6]}: {c.label} <select value={settings.openrouter_modes[c.connection_id]||""} onChange={e=>{const modes={...settings.openrouter_modes};if(e.target.value)modes[c.connection_id]=e.target.value;else delete modes[c.connection_id];update({openrouter_modes:modes});}}><option value="">{t[7]}</option><option value="free" disabled={c.provider_metadata.auth === "openrouter-pkce" && !HAS_GATED_FREE_TUTOR}>{t[8]}</option><option value="paid">{t[9]}</option></select></label>)}
+      {connections.filter(c=>c.provider_key==="openrouter").map(c=><label key={c.connection_id}>{t[6]}: {c.label} <select value={settings.openrouter_modes[c.connection_id]||""} onChange={e=>{const modes={...settings.openrouter_modes};if(e.target.value)modes[c.connection_id]=e.target.value;else delete modes[c.connection_id];setAccessResult(current=>current?.id===c.connection_id?null:current);update({openrouter_modes:modes});}}><option value="">{t[7]}</option><option value="free" disabled={c.provider_metadata.auth === "openrouter-pkce" && !HAS_GATED_FREE_TUTOR}>{t[8]}</option><option value="paid">{t[9]}</option></select></label>)}
       <label>{t[12]} <input type="number" min="0.01" max="1000" step="0.01" value={settings.monthly_budget_usd} onChange={e=>update({monthly_budget_usd:Number(e.target.value)})}/></label>
       <label>{t[11]} <select value={settings.fallback_connection_id} onChange={e=>update({fallback_connection_id:e.target.value,paid_fallback_enabled:false})}><option value="">{t[20]}</option>{connections.filter(c=>c.provider_key==="openrouter"&&!c.is_default).map(c=><option key={c.connection_id} value={c.connection_id}>{c.label} — {c.model}</option>)}</select></label>
       <label><input type="checkbox" checked={settings.paid_fallback_enabled} disabled={!settings.fallback_connection_id} onChange={e=>update({paid_fallback_enabled:e.target.checked,openrouter_modes:e.target.checked?{...settings.openrouter_modes,[settings.fallback_connection_id]:"paid"}:settings.openrouter_modes})}/>{t[10]}</label>

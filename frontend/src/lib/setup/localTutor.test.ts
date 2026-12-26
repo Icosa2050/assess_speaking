@@ -72,6 +72,13 @@ describe("localTutor", () => {
     expect(describeConnectionError({ detail: "Something odd", providerChoice: "ollama_local", translate })).toBeNull();
   });
 
+  it.each(["en", "it"] as const)("offers key entry for a missing OpenRouter key (%s)", locale => {
+    const message = describeConnectionError({detail:"OPENROUTER_API_KEY is not set", providerChoice:"openrouter",
+      translate:createTranslator(locale)});
+    expect(message).toContain(locale === "en" ? "Enter one in Setup" : "Inseriscila in Configurazione");
+    expect(message).not.toContain("OPENROUTER_API_KEY");
+  });
+
   it("translates the guidance in every supported language", () => {
     for (const locale of SUPPORTED_UI_LOCALES) {
       const message = describeConnectionError({
