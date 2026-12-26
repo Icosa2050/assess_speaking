@@ -708,6 +708,7 @@ export const SetupRoute = () => {
       {mayUseAccountRoutes(ageBand) && !returningToSettings ? <p className={styles.accountNote}>{translate("primary_setup.chatgpt_paid_note")}</p> : null}
       {mayUseAccountRoutes(ageBand) ? <div id="runtime-setup-cloud" tabIndex={-1}>
         {feedbackMode === "chatgpt_handoff" && activeConnection?.provider_choice === "openrouter" && activeConnection.has_api_key &&
+          activeConnection.last_test_status !== "failed" &&
           tutorAvailable(tutorReadinessQuery.data) ? <Button type="button" onClick={() => {
             setFeedbackMode("openrouter"); setSetupComplete(true);
             if (returningToSettings) returnToSettings(activeConnection.connection_id);

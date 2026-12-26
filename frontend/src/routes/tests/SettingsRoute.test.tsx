@@ -238,6 +238,48 @@ describe("Settings route", () => {
     await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(complete));
   });
 
+  it("keeps a verified typed-key save complete without a test marker", async () => {
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[bravoConnection]}));
+    mockedGetReadiness.mockResolvedValue(readyReadiness);
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+      state:{fromSetup:true, focusConnectionId:"conn-bravo", saveVerified:true}}], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:false}}});
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+  });
+
+  it("rebuilds a different active signed-in Tutor after a secondary save", async () => {
+    const active = {...bravoConnection, last_test_status:"", provider_metadata:{auth:"openrouter-pkce"}};
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[active]}));
+    mockedGetReadiness.mockResolvedValue(readyReadiness);
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+      state:{fromSetup:true, focusConnectionId:"conn-old", saveVerified:false}}], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:false}}});
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+  });
+
+  it("does not apply an old failed save to a newly active connection", async () => {
+    const old = {...bravoConnection, connection_id:"conn-old", label:"Old Tutor", is_default:true};
+    const next = {...bravoConnection, is_default:false};
+    const initial = runtimeSettings({active_connection_id:"conn-old", connections:[old,next]});
+    const updated = runtimeSettings({active_connection_id:"conn-bravo", connections:[{...old,is_default:false},{...next,is_default:true}]});
+    let activeChanged = false;
+    mockedGetRuntimeSettings.mockImplementation(async () => activeChanged ? updated : initial);
+    mockedGetReadiness.mockResolvedValue(readyReadiness);
+    mockedPostRuntimeSettingsSetDefault.mockImplementation(async () => { activeChanged = true; return updated; });
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+      state:{fromSetup:true, focusConnectionId:"conn-old", saveVerified:false}}], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:false}}});
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(screen.getByTestId("settings.connection_id").querySelectorAll("option")).toHaveLength(2));
+    fireEvent.change(screen.getByTestId("settings.connection_id"), {target:{value:"conn-bravo"}});
+    expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-bravo");
+    fireEvent.click(screen.getByTestId("settings.connection_row_set_default"));
+    await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("conn-bravo"));
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+  });
+
   it("opens signed-in connection repair from Settings with the cloud controls visible", async () => {
     const signedIn = {...bravoConnection, model:"", last_test_status:"",
       provider_metadata:{auth:"openrouter-pkce"}};

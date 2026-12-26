@@ -224,6 +224,29 @@ describe("Review route", () => {
     expect(screen.getByText("Tutor feedback is ready.")).toBeVisible();
   });
 
+  it("does not switch a practice-only review to a Tutor with a failed test", async () => {
+    const payload = {...reviewPayload, report:{...reviewPayload.report,
+      input:{provider:"chatgpt_handoff", asr_provider:"faster_whisper", expected_language:"en"},
+      warnings:["llm_skipped_manual_handoff"]}};
+    mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"small",
+      active_connection_id:"conn-primary", asr_provider:"local", connections:[{
+        connection_id:"conn-primary", provider_key:"openrouter", provider_choice:"openrouter",
+        provider_label:"OpenRouter", label:"Tutor", model:"google/gemini-4-hydrogen",
+        base_url:"https://openrouter.ai/api/v1", is_default:true, is_local:false,
+        requires_api_key:true, has_api_key:true, secret_state:"present", last_test_status:"failed",
+        last_tested_at:"", openrouter_http_referer:"", openrouter_app_title:"",
+        provider_metadata:{auth:"openrouter-pkce"},
+      }]});
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/review"], locale:"en", appState:{
+      ...validDraftState, preferences:{...validDraftState.preferences, feedbackMode:"chatgpt_handoff"},
+      review:{reportId:"failed-practice", transcript:"Saved transcript", scoreOverall:null, band:"", summary:"", payload},
+    }});
+    fireEvent.click(await screen.findByRole("button", {name:"Set up Tutor feedback"}));
+    expect(await screen.findByRole("region", {name:"Cloud services"})).toBeVisible();
+    expect(screen.queryByRole("button", {name:"Use my Tutor"})).not.toBeInTheDocument();
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+  });
+
   it("opens visible Tutor checks from an interrupted feedback report", async () => {
     const payload = {...reviewPayload, report:{...reviewPayload.report, warnings:["llm_unavailable"]}};
     renderWithProviders(<AppFrame />, {initialEntries:["/review"], locale:"en", appState:{
