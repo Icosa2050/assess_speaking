@@ -31,9 +31,12 @@
     "signed_in": "Angemeldet. Wähle unten den Tutor-Zugriff, um die Einrichtung abzuschließen.",
     "save_missing": "Wähle vor dem Speichern den Tutor-Zugriff für die aktive Verbindung.",
     "review_practice": "Du hast Üben ohne Tutor-Feedback gewählt. Deine Aufnahme und das Transkript sind hier.",
-    "review_missing": "Diese Aufnahme hat kein Tutor-Feedback, weil der Tutor beim Einreichen nicht bereit war.",
+    "review_missing": "Das Tutor-Feedback für diese Aufnahme ist unvollständig. Aufnahme, Transkript und verfügbare Ergebnisse findest du hier. Setze die Analyse oben fort, falls möglich, oder wähle unten Erneut versuchen.",
     "review_setup": "Tutor-Feedback einrichten",
-    "missing_key": "Für diese Verbindung musst du dich anmelden. Verbinde dein Konto in der Einrichtung und versuche es erneut."
+    "missing_key": "Für diese Verbindung musst du dich anmelden. Verbinde dein Konto in der Einrichtung und versuche es erneut.",
+    "missing_manual_key": "Für diese Verbindung fehlt ein OpenRouter-Schlüssel.",
+    "manual_key_action": "Schlüssel in den Verbindungsdetails eingeben",
+    "invalid_budget": "Gib ein Monatslimit zwischen 0,01 und 1000 USD ein."
   },
   "nav": {
     "main_navigation": "Hauptnavigation",
@@ -576,6 +579,7 @@
     "model_required": "Gib vor dem Speichern einen Modellnamen ein.",
     "local_endpoint_unavailable": "Ein Tutor auf diesem Mac ist in dieser Version nicht verfügbar. Wähle einen Cloud-Anbieter oder einen entfernten Endpunkt oder kehre zu Nur Üben zurück.",
     "save_untested": "Gespeichert, funktioniert aber noch nicht. Teste die Verbindung, um den KI-Tutor fertig einzurichten.",
+    "save_readiness_unavailable": "Verbindung gespeichert, aber die Tutor-Bereitschaft konnte nicht geprüft werden. Öffne die Einrichtung und wähle Erneut prüfen.",
     "connection_errors": {
       "local_not_running": "{app} läuft nicht. Öffne die App {app} und versuche es erneut.",
       "lmstudio_not_running": "Der LM-Studio-Server läuft nicht. Öffne LM Studio, starte den lokalen Server und versuche es erneut.",

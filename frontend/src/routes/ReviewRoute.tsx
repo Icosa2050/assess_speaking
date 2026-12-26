@@ -398,10 +398,10 @@ export const ReviewRoute = () => {
       </section>}
 
       <ReviewResult summary={summary} translate={translate} />
-      {missingTutorFeedback && <section style={cardStyle} aria-label={translate("tutor_access.review_setup")}>
+      {missingTutorFeedback && <section style={cardStyle} aria-label={translate(handoffReport ? "tutor_access.review_setup" : "review.try_again")}>
         <p role="status" style={{margin:0}}>{translate(handoffReport ? "tutor_access.review_practice" : "tutor_access.review_missing")}</p>
-        <Button type="button" onClick={() => navigate("/runtime-setup", {state:{returnTo:"/review"}})}>
-          {translate("tutor_access.review_setup")}</Button>
+        {handoffReport && <Button type="button" onClick={() => navigate("/runtime-setup", {state:{returnTo:"/review"}})}>
+          {translate("tutor_access.review_setup")}</Button>}
       </section>}
       {handoffReport && <div className={styles.actionRow}>
         <Button variant="primary" onClick={handleTryAgain} data-testid="review-action-try-again">{translate("review.try_again")}</Button>

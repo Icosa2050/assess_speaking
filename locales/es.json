@@ -31,9 +31,12 @@
     "signed_in": "Sesión iniciada. Elige abajo el acceso al Tutor para terminar la configuración.",
     "save_missing": "Elige el acceso al Tutor para la conexión activa antes de guardar.",
     "review_practice": "Elegiste practicar sin comentarios del Tutor. Aquí están tu grabación y la transcripción.",
-    "review_missing": "Esta grabación no tiene comentarios del Tutor porque no estaba listo cuando la enviaste.",
+    "review_missing": "Los comentarios del Tutor para esta grabación están incompletos. Aquí tienes la grabación, la transcripción y los resultados disponibles. Reanuda el análisis arriba si está disponible o elige Intentar de nuevo abajo.",
     "review_setup": "Configurar los comentarios del Tutor",
-    "missing_key": "Esta conexión necesita que inicies sesión. Conecta tu cuenta en Configuración y vuelve a intentarlo."
+    "missing_key": "Esta conexión necesita que inicies sesión. Conecta tu cuenta en Configuración y vuelve a intentarlo.",
+    "missing_manual_key": "Esta conexión necesita una clave de OpenRouter.",
+    "manual_key_action": "Introduce una clave en los detalles de la conexión",
+    "invalid_budget": "Introduce un límite mensual entre 0,01 y 1000 USD."
   },
   "nav": {
     "main_navigation": "Navegación principal",
@@ -576,6 +579,7 @@
     "model_required": "Escribe el nombre de un modelo antes de guardar.",
     "local_endpoint_unavailable": "Un tutor en este Mac no está disponible en esta versión. Elige un proveedor en la nube o una dirección remota, o vuelve a Solo práctica.",
     "save_untested": "Guardado, pero aún no funciona. Prueba la conexión para terminar de configurar el tutor de IA.",
+    "save_readiness_unavailable": "Conexión guardada, pero no se pudo comprobar si el Tutor está listo. Abre Configuración y elige Comprobar de nuevo.",
     "connection_errors": {
       "local_not_running": "{app} no se está ejecutando. Abre la app {app} y vuelve a intentarlo.",
       "lmstudio_not_running": "El servidor de LM Studio no se está ejecutando. Abre LM Studio, inicia su servidor local y vuelve a intentarlo.",

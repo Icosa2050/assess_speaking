@@ -11,10 +11,12 @@ from app_core.diagnostics import collect_readiness
 from app_core.preference_lock import synchronized_preferences
 from app_core.secret_store import delete_secret
 from app_core.services import save_provider_connection, set_default_provider_connection
+from app_core.services import resolve_log_dir
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
 from app_core.runtime_providers import requires_api_key
 from app_core.state import ProviderConnection
 from uuid import uuid4
+from assessment_runtime.theme_library import restore_workspace_prefs, workspace_prefs_path
 
 
 class SpendingReconciliation(BaseModel):
@@ -25,6 +27,7 @@ class SpendingReconciliation(BaseModel):
 class OpenRouterAccessChoice(BaseModel):
     mode: Literal['free', 'paid']
     model: str
+    monthly_budget_usd: float = Field(gt=0, le=1000, allow_inf_nan=False)
 
 
 PAID_TUTOR_MODEL = 'google/gemini-4-hydrogen'
@@ -157,9 +160,13 @@ def install_cloud_routes(app, config, load_state):
         previous_model = connection.default_model
         previous_active = state.prefs.active_connection_id
         previous_settings = read_settings(root)
+        prefs_dir = resolve_log_dir(state.prefs.log_dir)
+        prefs_path = workspace_prefs_path(prefs_dir)
+        previous_prefs = prefs_path.read_bytes() if prefs_path.exists() else None
         connection.default_model = choice.model
         settings = previous_settings.model_copy(deep=True)
         settings.openrouter_modes[connection_id] = choice.mode
+        settings.monthly_budget_usd = choice.monthly_budget_usd
         try:
             write_settings(root, settings)
             if not set_default_provider_connection(state, connection_id, persist_draft=False):
@@ -167,7 +174,10 @@ def install_cloud_routes(app, config, load_state):
         except Exception:  # quality: allow[broad-except] restore the prior access choice on any save failure
             connection.default_model = previous_model
             state.prefs.active_connection_id = previous_active
-            write_settings(root, previous_settings)
+            try:
+                write_settings(root, previous_settings)
+            finally:
+                restore_workspace_prefs(prefs_dir, previous_prefs)
             raise
         check = next(item for item in collect_readiness(load_state(config), config.app_data).checks
                      if item.key == 'ai_tutor')

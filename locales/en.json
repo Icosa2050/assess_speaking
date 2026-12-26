@@ -31,9 +31,12 @@
     "signed_in": "Signed in. Choose Tutor access below to finish setup.",
     "save_missing": "Choose Tutor access for the active connection before saving.",
     "review_practice": "You chose to practise without Tutor feedback. Your recording and transcript are here.",
-    "review_missing": "This take has no Tutor feedback because Tutor was not ready when it was submitted.",
+    "review_missing": "Tutor feedback for this take is incomplete. Your recording, transcript and any available results are here. Resume the analysis above if available, or choose Try again below.",
     "review_setup": "Set up Tutor feedback",
-    "missing_key": "This connection needs sign-in. Connect your account in Setup, then try again."
+    "missing_key": "This connection needs sign-in. Connect your account in Setup, then try again.",
+    "missing_manual_key": "This connection needs an OpenRouter key.",
+    "manual_key_action": "Enter a key in Connection details",
+    "invalid_budget": "Enter a monthly limit between 0.01 and 1000 USD."
   },
   "nav": {
     "main_navigation": "Main navigation",
@@ -576,6 +579,7 @@
     "model_required": "Enter a model name before saving.",
     "local_endpoint_unavailable": "A Tutor on this Mac is unavailable in this version. Choose a cloud provider or a remote endpoint, or return to Practice only.",
     "save_untested": "Saved, but not working yet. Test the connection to finish setting up the AI tutor.",
+    "save_readiness_unavailable": "Connection saved, but Tutor readiness could not be checked. Open Setup and choose Check again.",
     "connection_errors": {
       "local_not_running": "{app} is not running. Open the {app} app, then try again.",
       "lmstudio_not_running": "The LM Studio server is not running. Open LM Studio, start its local server, then try again.",

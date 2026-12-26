@@ -314,10 +314,15 @@ def test_existing_signed_in_connection_needs_explicit_access_before_tutor_is_rea
         assert next(check for check in before['checks'] if check['key'] == 'ai_tutor')['state'] == 'needs_setup'
         assert read_settings(config.app_data.root).openrouter_modes == {}
         chosen = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access', headers=headers,
-            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen'})
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
         assert chosen.status_code == 200
         assert chosen.json()['ready'] is True
         assert read_settings(config.app_data.root).openrouter_modes == {'signed-in': 'paid'}
+        assert read_settings(config.app_data.root).monthly_budget_usd == 1
+        invalid = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access', headers=headers,
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 0})
+        assert invalid.status_code == 422
+        assert read_settings(config.app_data.root).monthly_budget_usd == 1
         saved = api.get('/v1/runtime/settings').json()
         assert saved['connections'][0]['model'] == 'google/gemini-4-hydrogen'
         after = api.get('/v1/readiness?feedback_mode=openrouter').json()
@@ -341,11 +346,41 @@ def test_typed_key_connection_does_not_replace_its_saved_model_from_sign_in_choi
         before = api.get('/v1/readiness?feedback_mode=openrouter').json()
         assert next(check for check in before['checks'] if check['key'] == 'ai_tutor')['state'] == 'available'
         chosen = api.post('/v1/runtime/cloud/openrouter/connections/typed-key/access', headers=headers,
-            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen'})
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
         assert chosen.status_code == 400
         saved = api.get('/v1/runtime/settings').json()
         assert saved['connections'][0]['model'] == 'vendor/previously-saved-model'
         assert read_settings(config.app_data.root).openrouter_modes == {}
+
+
+def test_access_failure_restores_persisted_preferences_and_budget(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app, _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_core.services import save_provider_connection, set_default_provider_connection
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8861)
+    state = _load_persisted_state(config)
+    connection = ProviderConnection(connection_id='signed-in', provider_kind='openrouter', label='OpenRouter',
+        default_model='', base_url='https://openrouter.ai/api/v1', auth_mode='bearer',
+        secret_ref='cloud-signed-in', provider_metadata={'auth': 'openrouter-pkce'})
+    save_provider_connection(state, connection, api_key='fixture-key')
+    monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'ready')
+
+    def fail_after_preferences_are_saved(current_state, connection_id, *, persist_draft):
+        set_default_provider_connection(current_state, connection_id, persist_draft=persist_draft)
+        raise OSError('later save failure')
+
+    monkeypatch.setattr('app_backend.cloud_routes.set_default_provider_connection', fail_after_preferences_are_saved)
+    headers = {'X-Vostavo-Client': 'desktop'}
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8861', raise_server_exceptions=False) as api:
+        path = config.app_data.reports_dir/'workspace_prefs.json'
+        before = path.read_bytes()
+        response = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access', headers=headers,
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
+        assert response.status_code == 500
+        assert path.read_bytes() == before
+        assert read_settings(config.app_data.root).model_dump() == CloudSettings().model_dump()
 
 
 @pytest.mark.parametrize('terminal', ['expired', 'replacement'])

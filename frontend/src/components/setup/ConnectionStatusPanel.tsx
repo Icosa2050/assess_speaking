@@ -139,7 +139,9 @@ export const ConnectionStatusPanel = ({
           }}
         >
           {credentialsItem.status === "error" && activeConnection?.provider_key === "openrouter"
-            ? <>{translate("tutor_access.missing_key")} <a href="#runtime-setup-cloud">{translate("tutor_access.setup_feedback")}</a></>
+            ? activeConnection.provider_metadata.auth === "openrouter-pkce"
+              ? <>{translate("tutor_access.missing_key")} <a href="#runtime-setup-cloud">{translate("tutor_access.setup_feedback")}</a></>
+              : <>{translate("tutor_access.missing_manual_key")} <a href="#runtime-setup-connection">{translate("tutor_access.manual_key_action")}</a></>
             : renderDiagnosticText(credentialsItem, translate)}
         </p>
       ) : null}

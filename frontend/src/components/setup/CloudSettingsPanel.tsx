@@ -112,8 +112,11 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
     return next;
   });
   const missingAccount = settings && [settings.asr_provider === "groq" ? settings.asr_connection_id : "", settings.fallback_connection_id, ...Object.keys(settings.openrouter_modes)].filter(Boolean).some(id => !connections.some(c => c.connection_id === id));
+  const validBudget = Boolean(settings && Number.isFinite(settings.monthly_budget_usd) &&
+    settings.monthly_budget_usd >= 0.01 && settings.monthly_budget_usd <= 1000);
   const chooseAccess = (connectionId: string, mode: "paid" | "free", model: string) => void act(async () => {
-    const result = await cloudRequest<{ready:boolean;reason:string}>(`/openrouter/connections/${connectionId}/access`, "POST", {mode, model});
+    if (!settings || !validBudget) return;
+    const result = await cloudRequest<{ready:boolean;reason:string}>(`/openrouter/connections/${connectionId}/access`, "POST", {mode, model, monthly_budget_usd: settings.monthly_budget_usd});
     await Promise.all([
       client.invalidateQueries({queryKey:["runtime"]}),
       client.invalidateQueries({queryKey:["runtime", "cloud"]}),
@@ -154,18 +157,19 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
           </> : <>
             <p>{translate(settings.openrouter_modes[c.connection_id] === "free" ? "tutor_access.free_unavailable" : "tutor_access.missing_choice")}</p>
             <p>{translate("tutor_access.paid_explain", {budget:settings.monthly_budget_usd.toFixed(2)})}</p>
+            {!validBudget && <p role="alert">{translate("tutor_access.invalid_budget")}</p>}
             {c.base_url === HYDROGEN_GLOBAL_BASE_URL ? <p>{translate("tutor_access.estimated_price", {cents:HYDROGEN_ESTIMATED_COST_CENTS})}</p> : null}
-            <Button type="button" disabled={busy || !c.has_api_key} onClick={() => chooseAccess(c.connection_id, "paid", PAID_TUTOR_MODEL)}>
+            <Button type="button" disabled={busy || !c.has_api_key || !validBudget} onClick={() => chooseAccess(c.connection_id, "paid", PAID_TUTOR_MODEL)}>
               {translate("tutor_access.use_paid")}</Button>
             {HAS_GATED_FREE_TUTOR ? <><p>{translate("tutor_access.free_explain", {model:GATED_FREE_TUTOR_MODEL})}</p>
-              <Button type="button" disabled={busy || !c.has_api_key} onClick={() => chooseAccess(c.connection_id, "free", GATED_FREE_TUTOR_MODEL)}>
+              <Button type="button" disabled={busy || !c.has_api_key || !validBudget} onClick={() => chooseAccess(c.connection_id, "free", GATED_FREE_TUTOR_MODEL)}>
                 {translate("tutor_access.use_free")}</Button></> : settings.openrouter_modes[c.connection_id] === "free" ? null : <p>{translate("tutor_access.free_unavailable")}</p>}
           </>}
         </section>)}
     {settings&&<fieldset disabled={busy} style={{display:"grid",gap:".8rem",border:0,padding:0}}>
       <label>{t[1]} <select value={settings.asr_provider} onChange={e=>update({asr_provider:e.target.value})}><option value="local">{t[2]}</option><option value="groq">{t[3]}</option></select></label>
       {settings.asr_provider==="groq"&&<><label>{t[4]} <select value={settings.asr_connection_id} onChange={e=>update({asr_connection_id:e.target.value})}><option value="">{t[20]}</option>{connections.filter(c=>c.provider_key==="groq").map(c=><option key={c.connection_id} value={c.connection_id}>{c.label}</option>)}</select></label><label>{t[5]} <select value={settings.asr_model} onChange={e=>update({asr_model:e.target.value})}><option>whisper-large-v3</option><option>whisper-large-v3-turbo</option></select></label></>}
-      {connections.filter(c=>c.provider_key==="openrouter").map(c=><label key={c.connection_id}>{t[6]}: {c.label} <select value={settings.openrouter_modes[c.connection_id]||""} onChange={e=>{const modes={...settings.openrouter_modes};if(e.target.value)modes[c.connection_id]=e.target.value;else delete modes[c.connection_id];update({openrouter_modes:modes});}}><option value="">{t[7]}</option><option value="free" disabled={!HAS_GATED_FREE_TUTOR}>{t[8]}</option><option value="paid">{t[9]}</option></select></label>)}
+      {connections.filter(c=>c.provider_key==="openrouter").map(c=><label key={c.connection_id}>{t[6]}: {c.label} <select value={settings.openrouter_modes[c.connection_id]||""} onChange={e=>{const modes={...settings.openrouter_modes};if(e.target.value)modes[c.connection_id]=e.target.value;else delete modes[c.connection_id];update({openrouter_modes:modes});}}><option value="">{t[7]}</option><option value="free" disabled={c.provider_metadata.auth === "openrouter-pkce" && !HAS_GATED_FREE_TUTOR}>{t[8]}</option><option value="paid">{t[9]}</option></select></label>)}
       <label>{t[12]} <input type="number" min="0.01" max="1000" step="0.01" value={settings.monthly_budget_usd} onChange={e=>update({monthly_budget_usd:Number(e.target.value)})}/></label>
       <label>{t[11]} <select value={settings.fallback_connection_id} onChange={e=>update({fallback_connection_id:e.target.value,paid_fallback_enabled:false})}><option value="">{t[20]}</option>{connections.filter(c=>c.provider_key==="openrouter"&&!c.is_default).map(c=><option key={c.connection_id} value={c.connection_id}>{c.label} — {c.model}</option>)}</select></label>
       <label><input type="checkbox" checked={settings.paid_fallback_enabled} disabled={!settings.fallback_connection_id} onChange={e=>update({paid_fallback_enabled:e.target.checked,openrouter_modes:e.target.checked?{...settings.openrouter_modes,[settings.fallback_connection_id]:"paid"}:settings.openrouter_modes})}/>{t[10]}</label>

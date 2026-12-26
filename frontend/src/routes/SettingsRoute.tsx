@@ -149,8 +149,12 @@ export const SettingsRoute = () => {
   }, [runtimeSettingsQuery.data]);
   useEffect(() => {
     if (runtimeSettingsQuery.data?.active_connection_id) setActiveConnectionId(runtimeSettingsQuery.data.active_connection_id);
-    setSetupComplete(preferences.feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured) || (runtimeSettingsQuery.data?.connections.length ?? 0) > 0);
-  }, [runtimeQuery.data, runtimeSettingsQuery.data, preferences.feedbackMode, setActiveConnectionId, setSetupComplete]);
+    // Setup has already classified the save and its readiness check. Keep that
+    // result when returning here, including an unverified saved connection.
+    if (!(location.state as SettingsLocationState | null)?.fromSetup) {
+      setSetupComplete(preferences.feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured) || (runtimeSettingsQuery.data?.connections.length ?? 0) > 0);
+    }
+  }, [runtimeQuery.data, runtimeSettingsQuery.data, preferences.feedbackMode, location.state, setActiveConnectionId, setSetupComplete]);
 
   const runtimeReady = canEnterSpeak(buildSetupReadinessRows({
     readiness: readinessQuery.data,

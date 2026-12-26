@@ -691,6 +691,9 @@ describe("Review route", () => {
     const translate = createTranslator(locale);
     expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
       translate("review.warning_codes.llm_context_too_long"));
+    expect(screen.getByText(translate("tutor_access.review_missing"))).toBeVisible();
+    expect(screen.getByRole("region", {name: translate("review.try_again")})).toHaveTextContent(translate("review.try_again"));
+    expect(screen.queryByRole("button", {name: translate("tutor_access.review_setup")})).not.toBeInTheDocument();
     expect(screen.getByTestId("review-record-again")).toHaveAttribute("href", "/session-setup");
     expect(screen.getByTestId("review-record-again")).toHaveTextContent(translate("review.record_again"));
     fireEvent.click(screen.getByTestId("review-evidence-toggle"));

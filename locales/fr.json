@@ -31,9 +31,12 @@
     "signed_in": "Connexion réussie. Choisissez l’accès au Tutor ci-dessous pour terminer la configuration.",
     "save_missing": "Choisissez l’accès au Tutor pour la connexion active avant d’enregistrer.",
     "review_practice": "Vous avez choisi de vous entraîner sans commentaires du Tutor. Votre enregistrement et sa transcription sont ici.",
-    "review_missing": "Cet enregistrement n’a pas de commentaires du Tutor, car il n’était pas prêt lors de l’envoi.",
+    "review_missing": "Les commentaires du Tutor pour cet enregistrement sont incomplets. L’enregistrement, la transcription et les résultats disponibles sont ici. Reprenez l’analyse ci-dessus si possible, ou choisissez Réessayer ci-dessous.",
     "review_setup": "Configurer les commentaires du Tutor",
-    "missing_key": "Cette connexion nécessite une identification. Connectez votre compte dans la configuration, puis réessayez."
+    "missing_key": "Cette connexion nécessite une identification. Connectez votre compte dans la configuration, puis réessayez.",
+    "missing_manual_key": "Cette connexion nécessite une clé OpenRouter.",
+    "manual_key_action": "Saisissez une clé dans les détails de la connexion",
+    "invalid_budget": "Saisissez une limite mensuelle entre 0,01 et 1000 USD."
   },
   "nav": {
     "main_navigation": "Navigation principale",
@@ -576,6 +579,7 @@
     "model_required": "Saisis un nom de modèle avant d’enregistrer.",
     "local_endpoint_unavailable": "Un tuteur sur ce Mac n’est pas disponible dans cette version. Choisis un fournisseur cloud ou une adresse distante, ou reviens au mode entraînement seul.",
     "save_untested": "Enregistré, mais pas encore fonctionnel. Teste la connexion pour terminer la configuration du tuteur IA.",
+    "save_readiness_unavailable": "Connexion enregistrée, mais la disponibilité du Tutor n’a pas pu être vérifiée. Ouvre la configuration et choisis Vérifier à nouveau.",
     "connection_errors": {
       "local_not_running": "{app} n’est pas lancé. Ouvre l’app {app}, puis réessaie.",
       "lmstudio_not_running": "Le serveur LM Studio n’est pas lancé. Ouvre LM Studio, démarre son serveur local, puis réessaie.",

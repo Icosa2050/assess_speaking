@@ -606,29 +606,38 @@ export const SetupRoute = () => {
       if (!(unchangedConnection && matchingTest && !matchingTest.passed)) setLastTest(null);
       const savedConnectionId = connection.connection_id || response.active_connection_id;
       const { restored, restoreFailed } = await restorePreviousActiveConnection(response.active_connection_id);
-      setActiveConnectionId(restored?.active_connection_id || response.active_connection_id);
+      const activeAfterSave = restored?.active_connection_id || response.active_connection_id;
+      setActiveConnectionId(activeAfterSave);
       setFeedbackMode("openrouter");
       const saved = response.connections.find(c => c.connection_id === savedConnectionId);
       const sessionOnly = saved?.provider_metadata.persistent === false;
       await handleInvalidateRuntime();
-      const currentCloud = connection.provider_choice === "openrouter" && saved?.has_api_key &&
-        saved.provider_metadata.auth === "openrouter-pkce"
-        ? await cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : null;
+      const needsManagedCheck = connection.provider_choice === "openrouter" && saved?.has_api_key &&
+        saved.provider_metadata.auth === "openrouter-pkce";
+      const savedIsActive = savedConnectionId === activeAfterSave;
+      const [cloudCheck, readinessCheck] = await Promise.allSettled([
+        needsManagedCheck ? cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : Promise.resolve(null),
+        savedIsActive ? apiClient.getReadiness(undefined, "openrouter") : Promise.resolve(null),
+      ]);
+      const checkFailed = cloudCheck.status === "rejected" || readinessCheck.status === "rejected";
+      const currentCloud = cloudCheck.status === "fulfilled" ? cloudCheck.value : null;
       const needsAccessChoice = connection.provider_choice === "openrouter" && saved?.has_api_key &&
         saved.provider_metadata.auth === "openrouter-pkce" &&
+        !checkFailed &&
         !currentCloud?.settings.openrouter_modes[savedConnectionId];
-      const readiness = await apiClient.getReadiness(undefined, "openrouter");
-      const tutorReadyAfterSave = readiness.checks.some(check => check.key === "ai_tutor" && check.state === "available");
-      const verifiedWorking = working && tutorReadyAfterSave && !needsAccessChoice;
+      const tutorReadyAfterSave = !savedIsActive || readinessCheck.status === "fulfilled" &&
+        Boolean(readinessCheck.value?.checks.some(check => check.key === "ai_tutor" && check.state === "available"));
+      const verifiedWorking = working && !checkFailed && tutorReadyAfterSave && !needsAccessChoice;
       setSetupComplete(verifiedWorking && response.connections.length > 0);
       setFormStatus(verifiedWorking ? "saved" : "saved-untested");
-      setFormStatusMessage(translate(needsAccessChoice ? "tutor_access.save_missing" : !verifiedWorking
+      setFormStatusMessage(translate(checkFailed ? "runtime_setup.save_readiness_unavailable" : needsAccessChoice ? "tutor_access.save_missing" : !verifiedWorking
         ? "runtime_setup.save_untested"
         : sessionOnly ? "settings.session_only_saved_notice" : "runtime_setup.save_success"));
       if (needsAccessChoice) { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }
       if (returningToSettings && !needsAccessChoice) returnToSettings(savedConnectionId, sessionOnly ? "session-only" : undefined,
         restoreFailed ? translate("settings.active_restore_failed_notice")
-          : verifiedWorking ? undefined : translate("runtime_setup.save_untested"));
+          : checkFailed ? translate("runtime_setup.save_readiness_unavailable")
+            : verifiedWorking ? undefined : translate("runtime_setup.save_untested"));
     } catch (caught) {
       const detail = caught instanceof Error ? caught.message : String(caught);
       setFormStatus("save-failed");

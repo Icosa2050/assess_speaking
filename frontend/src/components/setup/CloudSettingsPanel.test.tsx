@@ -34,8 +34,14 @@ for (const [locale, paidLabel, savedLabel] of [
   fireEvent.click(screen.getByRole("button", {name:locale === "en" ? "Save cloud settings" : "Salva impostazioni cloud"}));
   expect(await screen.findByText(savedLabel)).toBeVisible();
   expect(requests).toHaveLength(0);
+  fireEvent.change(screen.getByRole("spinbutton"), {target:{value:"1"}});
+  expect(screen.getByText(/1\.00 USD/)).toBeVisible();
+  fireEvent.change(screen.getByRole("spinbutton"), {target:{value:"0"}});
+  expect(screen.getByRole("alert")).toHaveTextContent(locale === "en" ? "Enter a monthly limit between 0.01 and 1000 USD." : "Inserisci un limite mensile tra 0,01 e 1000 USD.");
+  expect(screen.getByRole("button", {name:paidLabel})).toBeDisabled();
+  fireEvent.change(screen.getByRole("spinbutton"), {target:{value:"1"}});
   fireEvent.click(screen.getByRole("button", {name:paidLabel}));
-  await waitFor(() => expect(requests).toEqual([{mode:"paid", model:"google/gemini-4-hydrogen"}]));
+  await waitFor(() => expect(requests).toEqual([{mode:"paid", model:"google/gemini-4-hydrogen", monthly_budget_usd:1}]));
   await waitFor(() => expect(ready).toHaveBeenCalledWith("signed-in"));
   await waitFor(() => expect(screen.queryByRole("button", {name:paidLabel})).not.toBeInTheDocument());
   const accessCard = screen.getByRole("region", { name: locale === "en" ? "Finish Tutor setup for signed-in" : "Completa la configurazione del Tutor per signed-in" });
@@ -82,6 +88,20 @@ it("keeps a working typed-key connection and its model without a sign-in choice"
   fireEvent.click(screen.getByRole("button", { name: "Save cloud settings" }));
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(saved[0].openrouter_modes).toEqual({});
+});
+it("keeps free-only access selectable for a typed-key free model", async () => {
+  const manual = { ...record("manual", "openrouter"), is_default: true };
+  const saved: CloudSettings[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") saved.push(JSON.parse(String(init.body)) as CloudSettings);
+    return new Response(JSON.stringify({ settings, spending: {spent_usd:0,reserved_usd:0,unresolved_requests:[]} }));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[manual]} />);
+  const mode = await screen.findByRole("combobox", { name: "OpenRouter access: manual" });
+  expect(within(mode).getByRole("option", {name:"Free models only"})).toBeEnabled();
+  fireEvent.change(mode, {target:{value:"free"}});
+  fireEvent.click(screen.getByRole("button", {name:"Save cloud settings"}));
+  await waitFor(() => expect(saved[0].openrouter_modes).toEqual({manual:"free"}));
 });
 for(const locale of ["en","it"] as const) it(`saves independent cloud ASR and explicit paid fallback (${locale})`,async()=>{
   const saved: CloudSettings[]=[];

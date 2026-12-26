@@ -31,9 +31,12 @@
     "signed_in": "Accesso effettuato. Scegli qui sotto l’accesso al Tutor per completare la configurazione.",
     "save_missing": "Scegli l’accesso al Tutor per la connessione attiva prima di salvare.",
     "review_practice": "Hai scelto di esercitarti senza feedback del Tutor. La registrazione e la trascrizione sono qui.",
-    "review_missing": "Questa registrazione non ha il feedback del Tutor perché il Tutor non era pronto al momento dell’invio.",
+    "review_missing": "Il feedback del Tutor per questa registrazione è incompleto. Qui trovi la registrazione, la trascrizione e gli eventuali risultati disponibili. Riprendi l’analisi qui sopra, se possibile, oppure scegli Riprova qui sotto.",
     "review_setup": "Configura il feedback del Tutor",
-    "missing_key": "Questa connessione richiede l’accesso. Collega l’account in Configurazione, poi riprova."
+    "missing_key": "Questa connessione richiede l’accesso. Collega l’account in Configurazione, poi riprova.",
+    "missing_manual_key": "Questa connessione richiede una chiave OpenRouter.",
+    "manual_key_action": "Inserisci una chiave nei dettagli della connessione",
+    "invalid_budget": "Inserisci un limite mensile tra 0,01 e 1000 USD."
   },
   "nav": {
     "main_navigation": "Navigazione principale",
@@ -576,6 +579,7 @@
     "model_required": "Inserisci il nome di un modello prima di salvare.",
     "local_endpoint_unavailable": "Un Tutor su questo Mac non è disponibile in questa versione. Scegli un provider cloud o un indirizzo remoto, oppure torna a Solo pratica.",
     "save_untested": "Salvato, ma non funziona ancora. Prova la connessione per completare la configurazione del tutor IA.",
+    "save_readiness_unavailable": "Connessione salvata, ma non è stato possibile verificarne la disponibilità per il Tutor. Apri Configurazione e scegli Controlla di nuovo.",
     "connection_errors": {
       "local_not_running": "{app} non è in esecuzione. Apri l’app {app}, poi riprova.",
       "lmstudio_not_running": "Il server di LM Studio non è in esecuzione. Apri LM Studio, avvia il suo server locale, poi riprova.",
