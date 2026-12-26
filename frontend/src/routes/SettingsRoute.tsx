@@ -155,17 +155,15 @@ export const SettingsRoute = () => {
     if (returned?.fromSetup) {
       if (!readinessQuery.data) return;
       const active = runtimeSettingsQuery.data?.connections.find(c => c.connection_id === runtimeSettingsQuery.data.active_connection_id);
-      const savedResultApplies = !returned.focusConnectionId || returned.focusConnectionId === active?.connection_id;
-      const durableEvidence = active?.provider_metadata.auth === "openrouter-pkce" && active.has_api_key || active?.last_test_status === "passed";
-      if (!savedResultApplies && !durableEvidence) return;
-      const savedVerification = savedResultApplies ? returned.saveVerified : undefined;
+      const savedVerification = returned.focusConnectionId === active?.connection_id ? returned.saveVerified : undefined;
       const tutorReady = readinessQuery.data.checks.some(c => c.key === "ai_tutor" && c.state === "available");
       setSetupComplete(Boolean(tutorReady && active?.last_test_status !== "failed" && savedVerification !== false &&
-        (savedVerification === true || durableEvidence)));
+        (preferences.setupComplete || savedVerification === true ||
+          active?.provider_metadata.auth === "openrouter-pkce" && active.has_api_key || active?.last_test_status === "passed")));
     } else {
       setSetupComplete(preferences.feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured) || (runtimeSettingsQuery.data?.connections.length ?? 0) > 0);
     }
-  }, [runtimeQuery.data, runtimeSettingsQuery.data, readinessQuery.data, preferences.feedbackMode, location.state, setActiveConnectionId, setSetupComplete]);
+  }, [runtimeQuery.data, runtimeSettingsQuery.data, readinessQuery.data, preferences.feedbackMode, preferences.setupComplete, location.state, setActiveConnectionId, setSetupComplete]);
 
   const runtimeReady = canEnterSpeak(buildSetupReadinessRows({
     readiness: readinessQuery.data,

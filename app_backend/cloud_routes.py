@@ -160,12 +160,17 @@ def install_cloud_routes(app, config, load_state):
             except OpenRouterError:
                 raise HTTPException(503, detail='Could not confirm that free feedback is available. Try again later.') from None
         previous_model = connection.default_model
+        previous_test_status = connection.last_test_status
+        previous_tested_at = connection.last_tested_at
         previous_active = state.prefs.active_connection_id
         previous_settings = read_settings(root)
         prefs_dir = resolve_log_dir(state.prefs.log_dir)
         prefs_path = workspace_prefs_path(prefs_dir)
         previous_prefs = prefs_path.read_bytes() if prefs_path.exists() else None
         connection.default_model = choice.model
+        if previous_model != choice.model or previous_settings.openrouter_modes.get(connection_id) != choice.mode:
+            connection.last_test_status = ''
+            connection.last_tested_at = ''
         settings = previous_settings.model_copy(deep=True)
         settings.openrouter_modes[connection_id] = choice.mode
         settings.monthly_budget_usd = choice.monthly_budget_usd
@@ -175,6 +180,8 @@ def install_cloud_routes(app, config, load_state):
                 raise ValueError('This connection is missing. Sign in again.')
         except Exception:  # quality: allow[broad-except] restore the prior access choice on any save failure
             connection.default_model = previous_model
+            connection.last_test_status = previous_test_status
+            connection.last_tested_at = previous_tested_at
             state.prefs.active_connection_id = previous_active
             try:
                 write_settings(root, previous_settings)
