@@ -31,6 +31,8 @@ test("WebKit lets an adult choose local practice without account or copy and pas
   await page.getByText("Other ways", { exact: true }).click();
   await expect(page.getByTestId("chatgpt-handoff-choose")).toHaveCount(0);
   await primary.click();
+  await expect(page.getByRole("button", { name: "Practise without feedback" })).toBeVisible();
+  await page.getByRole("button", { name: "Practise without feedback" }).click();
   await expect(page).toHaveURL(/\/session-setup$/);
   expect(connectionTests).toBe(0);
 

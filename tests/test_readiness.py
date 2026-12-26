@@ -49,7 +49,8 @@ def readiness_env(tmp_path, monkeypatch):
         yield config, client, secrets, health, cached
 
 
-def save_selection(config, *, provider="ollama", model="tutor-model", asr="local", asr_connection="speech", metadata=None):
+def save_selection(config, *, provider="ollama", model="tutor-model", asr="local", asr_connection="speech", metadata=None,
+                   openrouter_mode="paid"):
     connections = [ProviderConnection(
         connection_id="tutor", provider_kind=provider, default_model=model,
         base_url="http://localhost:11434/v1" if provider in {"ollama", "lmstudio"} else "https://example.test/v1",
@@ -68,6 +69,7 @@ def save_selection(config, *, provider="ollama", model="tutor-model", asr="local
     write_settings(config.app_data.root, CloudSettings(
         asr_provider=asr, asr_connection_id=asr_connection if asr == "groq" else "",
         asr_model="whisper-large-v3-turbo",
+        openrouter_modes={"tutor": openrouter_mode} if provider == "openrouter" and openrouter_mode else {},
     ))
 
 
@@ -254,7 +256,7 @@ def test_ungated_candidate_with_paid_access_mode_is_ready(readiness_env, monkeyp
 def test_pkce_connection_without_saved_access_mode_is_not_ready(readiness_env):
     config, client, _, _, _ = readiness_env
     save_selection(config, provider='openrouter', model='google/gemini-3.8-flash',
-                   metadata={'auth': 'openrouter-pkce'})
+                   metadata={'auth': 'openrouter-pkce'}, openrouter_mode=None)
     response = client.get('/v1/readiness').json()
     tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
     assert (tutor['state'], tutor['reason']) == ('needs_setup', 'not_configured')
@@ -266,9 +268,14 @@ def test_pkce_connection_without_saved_access_mode_is_not_ready(readiness_env):
     assert (tutor['state'], tutor['reason']) == ('available', 'available')
 
 
-def test_manual_openrouter_connection_does_not_require_pkce_access_mode(readiness_env):
+def test_manual_openrouter_connection_needs_explicit_access_mode(readiness_env):
     config, client, _, _, _ = readiness_env
-    save_selection(config, provider='openrouter', model='google/gemini-3.8-flash')
+    save_selection(config, provider='openrouter', model='google/gemini-3.8-flash', openrouter_mode=None)
+    response = client.get('/v1/readiness').json()
+    tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
+    assert (tutor['state'], tutor['reason']) == ('needs_setup', 'not_configured')
+
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={'tutor': 'paid'}))
     response = client.get('/v1/readiness').json()
     tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
     assert (tutor['state'], tutor['reason']) == ('available', 'available')
