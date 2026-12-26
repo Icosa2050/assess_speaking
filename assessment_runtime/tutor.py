@@ -13,7 +13,7 @@ from assess_core.schemas import RubricResult, SchemaValidationError
 from assessment_runtime.output_validation import UncertainTranscriptEvidenceError, _asr_quote_guard, normalize_evidence
 
 TUTOR_PROMPT_VERSION = "tutor_single_v2"
-CLOUD_TUTOR_MODELS = frozenset({"google/gemini-3.8-flash", "anthropic/claude-sonnet-5.5"})
+CLOUD_TUTOR_MODELS = frozenset({"google/gemini-4-hydrogen", "google/gemini-3.8-flash", "anthropic/claude-sonnet-5.5"})
 SCORE_NAMES = ("fluency", "cohesion", "accuracy", "range", "overall", "topic_relevance_score")
 CATEGORIES = (
     "gender_agreement", "number_agreement", "article_usage", "preposition_choice",

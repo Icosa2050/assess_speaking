@@ -153,12 +153,14 @@ export const SetupRoute = () => {
   const navigation = location.state as { returnTo?: string; connectionId?: string; settingsFrom?: string; from?: string } | null;
   const returningToSpeak = navigation?.returnTo === "/speak";
   const returningToSettings = navigation?.returnTo === "/settings";
+  const returningToReview = navigation?.returnTo === "/review";
   const requestedConnectionId = returningToSettings ? navigation?.connectionId || "__new__" : null;
   const [otherWaysOpen, setOtherWaysOpen] = useState(Boolean(hash) || returningToSettings);
   const ageBand = readAgeBand();
   const [ageMessage, setAgeMessage] = useState("");
   const [connectRequest, setConnectRequest] = useState(0);
   const [primaryConnecting, setPrimaryConnecting] = useState(false);
+  const [showFeedbackChoice, setShowFeedbackChoice] = useState(false);
   const [pendingOtherWaysTarget, setPendingOtherWaysTarget] = useState<string | null>(null);
   useEffect(() => { if (hash || returningToSettings) setOtherWaysOpen(true); }, [hash, returningToSettings]);
   useEffect(() => {
@@ -239,7 +241,8 @@ export const SetupRoute = () => {
     activeConnection.has_api_key && activeConnection.secret_state === "present" &&
     activeConnection.model === PRIMARY_TUTOR_ROUTE.model &&
     cloudSettingsQuery.data?.settings.openrouter_modes[activeConnection.connection_id] === "free";
-  const localTutorAsr = activeConnection?.model === "google/gemini-3.8-flash" ||
+  const localTutorAsr = activeConnection?.model === "google/gemini-4-hydrogen" ||
+    activeConnection?.model === "google/gemini-3.8-flash" ||
     activeConnection?.model === "anthropic/claude-sonnet-5.5" ||
     activeConnection?.provider_choice === "openrouter" && activeConnection.model.endsWith(":free");
   const whisperDownload = useWhisperModelDownload(selectedWhisperModel, {
@@ -469,6 +472,10 @@ export const SetupRoute = () => {
       return;
     }
     if (decision.action === "wait") return;
+    if (decision.action === "choose_feedback") {
+      setShowFeedbackChoice(true);
+      return;
+    }
     if (decision.action === "other_ways") {
       setAgeMessage(translate("primary_setup.no_gated_model"));
       setOtherWaysOpen(true);
@@ -601,17 +608,25 @@ export const SetupRoute = () => {
       const { restored, restoreFailed } = await restorePreviousActiveConnection(response.active_connection_id);
       setActiveConnectionId(restored?.active_connection_id || response.active_connection_id);
       setFeedbackMode("openrouter");
-      setSetupComplete(working && response.connections.length > 0);
-      setFormStatus(working ? "saved" : "saved-untested");
       const saved = response.connections.find(c => c.connection_id === savedConnectionId);
       const sessionOnly = saved?.provider_metadata.persistent === false;
-      setFormStatusMessage(translate(!working
+      await handleInvalidateRuntime();
+      const currentCloud = connection.provider_choice === "openrouter" && saved?.has_api_key
+        ? await cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : null;
+      const needsAccessChoice = connection.provider_choice === "openrouter" && saved?.has_api_key &&
+        !currentCloud?.settings.openrouter_modes[savedConnectionId];
+      const readiness = await apiClient.getReadiness(undefined, "openrouter");
+      const tutorReadyAfterSave = readiness.checks.some(check => check.key === "ai_tutor" && check.state === "available");
+      const verifiedWorking = working && tutorReadyAfterSave && !needsAccessChoice;
+      setSetupComplete(verifiedWorking && response.connections.length > 0);
+      setFormStatus(verifiedWorking ? "saved" : "saved-untested");
+      setFormStatusMessage(translate(needsAccessChoice ? "tutor_access.save_missing" : !verifiedWorking
         ? "runtime_setup.save_untested"
         : sessionOnly ? "settings.session_only_saved_notice" : "runtime_setup.save_success"));
-      await handleInvalidateRuntime();
-      if (returningToSettings) returnToSettings(savedConnectionId, sessionOnly ? "session-only" : undefined,
+      if (needsAccessChoice) { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }
+      if (returningToSettings && !needsAccessChoice) returnToSettings(savedConnectionId, sessionOnly ? "session-only" : undefined,
         restoreFailed ? translate("settings.active_restore_failed_notice")
-          : working ? undefined : translate("runtime_setup.save_untested"));
+          : verifiedWorking ? undefined : translate("runtime_setup.save_untested"));
     } catch (caught) {
       const detail = caught instanceof Error ? caught.message : String(caught);
       setFormStatus("save-failed");
@@ -641,6 +656,16 @@ export const SetupRoute = () => {
         <Button size="large" variant="primary" disabled={primaryConnecting || primaryContinueDecision.action === "wait"}
           onClick={() => continueToPractice("/session-setup", true)}
           data-testid="primary_setup.continue">{translate("primary_setup.continue")}</Button>
+        {showFeedbackChoice && primaryContinueDecision.action === "choose_feedback" ? <section aria-label={translate("tutor_access.choice_title")}>
+          <h3>{translate("tutor_access.choice_title")}</h3>
+          <p>{translate("tutor_access.choice_body")}</p>
+          <Button type="button" onClick={() => { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }}>
+            {translate("tutor_access.setup_feedback")}</Button>
+          <Button type="button" onClick={() => { setFeedbackMode("chatgpt_handoff"); setSetupComplete(true); navigate("/session-setup"); }}>
+            {translate("tutor_access.practice_only")}</Button>
+        </section> : null}
+        {returningToReview ? <Button type="button" onClick={() => { void queryClient.invalidateQueries({queryKey:["runtime","resume-sharing"]}); navigate("/review"); }}>
+          {translate("tutor_access.return_review")}</Button> : null}
         {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <PrimaryTutorConnection locale={locale} startSignal={connectRequest}
           onWorkingChange={setPrimaryConnecting}
           onConnected={(id) => { setActiveConnectionId(id); setFeedbackMode("openrouter"); setSetupComplete(false); }} /> : null}
@@ -669,7 +694,15 @@ export const SetupRoute = () => {
               <Button onClick={() => void runtimeSettingsQuery.refetch()}>{translate("first_run.retry_saved_settings")}</Button>
             </StatusBanner>
           ) : null}
-          {(cloudDisclosureOpen || cloudPanelOpened) ? <CloudSettingsPanel locale={locale} connections={runtimeSettings?.connections ?? []}/> : null}
+          {(cloudDisclosureOpen || cloudPanelOpened) ? <CloudSettingsPanel locale={locale} connections={runtimeSettings?.connections ?? []}
+            onSignedIn={() => { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); }}
+            onAccessReady={(id) => {
+              setActiveConnectionId(id); setFeedbackMode("openrouter"); setSetupComplete(true); setShowFeedbackChoice(false);
+              if (returningToSettings) {
+                const connection = runtimeSettings?.connections.find(item => item.connection_id === id);
+                returnToSettings(id, connection?.provider_metadata.persistent === false ? "session-only" : undefined);
+              }
+            }} /> : null}
         </Disclosure>
       </div> : null}
 
@@ -758,6 +791,7 @@ export const SetupRoute = () => {
           activeConnection={activeConnection}
           diagnostics={diagnosticsItems}
           runtime={runtime}
+          tutorReady={aiTutorReady}
         />
       </details>
       </details>

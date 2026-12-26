@@ -9,6 +9,7 @@ export const assessmentErrorDetail = (error: ServiceError | null | undefined, tr
   if (error.code === "recording_too_short") return translate("speak.recording_too_short");
   if (error.code === "media_decode_error") return translate("speak.media_decode_error");
   if (error.code === "sharing_changed") return translate("sharing.changed");
+  if (/OPENROUTER_API_KEY is not set/i.test(error.detail || "")) return translate("tutor_access.missing_key");
   if (/(?:Free feedback is busy|Free feedback has reached its limit)/i.test(error.detail || "")) {
     const seconds = /Try again in (\d+) seconds/i.exec(error.detail || "")?.[1];
     return seconds ? translate("primary_setup.free_retry_seconds", { seconds }) : translate("primary_setup.free_retry_later");

@@ -491,7 +491,7 @@ describe("Settings route", () => {
     mockedPutRuntimeSettings.mockResolvedValue(saved);
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     fireEvent.click((await screen.findAllByTestId("settings.connection_row_edit"))[1]);
-    fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "google/gemini-3.8-flash" } });
+    fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "google/gemini-4-hydrogen" } });
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
       last_test_status: "", last_tested_at: "",
@@ -518,6 +518,9 @@ describe("Settings route", () => {
   });
 
   it("shows a session-only warning after returning from Setup", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      openrouter_modes: { "conn-bravo": "paid" }, paid_fallback_enabled: false,
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
     const sessionOnly = runtimeSettings({ connections: [alphaConnection, { ...bravoConnection, provider_metadata: { persistent: false } }] });
     mockedGetRuntimeSettings.mockResolvedValueOnce(runtimeSettings()).mockResolvedValue(sessionOnly);
     mockedPutRuntimeSettings.mockResolvedValue(sessionOnly);

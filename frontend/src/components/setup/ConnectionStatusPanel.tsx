@@ -10,6 +10,7 @@ type ConnectionStatusPanelProps = {
   activeConnection?: RuntimeSettingsConnection | null;
   diagnostics: DiagnosticItem[];
   runtime?: RuntimeResponse;
+  tutorReady?: boolean;
 };
 
 const sectionStyle = {
@@ -55,6 +56,7 @@ export const ConnectionStatusPanel = ({
   activeConnection,
   diagnostics,
   runtime,
+  tutorReady = false,
 }: ConnectionStatusPanelProps) => {
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const translate = createTranslator(locale);
@@ -67,9 +69,10 @@ export const ConnectionStatusPanel = ({
   const modelLabel = translate("runtime_setup.model");
   const baseUrlLabel = translate("runtime_setup.base_url");
 
-  const readinessText = runtime?.configured
+  const readinessText = tutorReady
     ? translate("runtime_setup.current_connection_ready")
-    : renderDiagnosticText(runtimeItem, translate) ?? translate("home.runtime_setup_body");
+    : runtime?.configured ? translate("tutor_access.choice_body")
+      : renderDiagnosticText(runtimeItem, translate) ?? translate("home.runtime_setup_body");
 
   return (
     <section style={sectionStyle}>
@@ -77,7 +80,7 @@ export const ConnectionStatusPanel = ({
         style={{
           margin: 0,
           fontWeight: 600,
-          color: runtime?.configured ? "var(--color-success)" : "var(--color-warning)",
+          color: tutorReady ? "var(--color-success)" : "var(--color-warning)",
         }}
       >
         {readinessText}
@@ -135,7 +138,9 @@ export const ConnectionStatusPanel = ({
             lineHeight: 1.55,
           }}
         >
-          {renderDiagnosticText(credentialsItem, translate)}
+          {credentialsItem.status === "error" && activeConnection?.provider_key === "openrouter"
+            ? <>{translate("tutor_access.missing_key")} <a href="#runtime-setup-cloud">{translate("tutor_access.setup_feedback")}</a></>
+            : renderDiagnosticText(credentialsItem, translate)}
         </p>
       ) : null}
 

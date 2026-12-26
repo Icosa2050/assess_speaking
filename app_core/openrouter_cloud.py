@@ -23,7 +23,7 @@ class OpenRouterError(CloudPolicyError):
         self.retry_after = retry_after
 
 
-def _free_tutor_config() -> tuple[str, set[str]]:
+def _free_tutor_config() -> tuple[str, list[str]]:
     """Only Tutor-gate results may enable the managed free route.
 
     Muse Ember is a test candidate in the allowlist, not a released Tutor.
@@ -38,13 +38,13 @@ def _free_tutor_config() -> tuple[str, set[str]]:
                 or not all(isinstance(item, str) and item.endswith(':free') and not item.startswith('openrouter/') for item in allowed)
                 or not isinstance(gate_passed, list) or not all(isinstance(item, str) and item in allowed for item in gate_passed)):
             raise ValueError('Invalid free Tutor model list')
-        return model, set(gate_passed)
+        return model, gate_passed
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise OpenRouterError('Free feedback is unavailable. Try again later or choose Other ways.') from exc
 
 
 def gate_passed_free_tutor_models() -> set[str]:
-    return _free_tutor_config()[1]
+    return set(_free_tutor_config()[1])
 
 
 def ungated_primary_tutor_model(model: str) -> bool:
@@ -54,10 +54,10 @@ def ungated_primary_tutor_model(model: str) -> bool:
 
 def free_tutor_model() -> str:
     """Return a validated first-run model; never promote an allowlist candidate."""
-    model, gate_passed = _free_tutor_config()
-    if model not in gate_passed:
+    _, gate_passed = _free_tutor_config()
+    if not gate_passed:
         raise OpenRouterError('No free Tutor model has passed the quality check yet. Choose Other ways.')
-    return model
+    return gate_passed[0]
 
 
 def free_tutor_model_available() -> str:

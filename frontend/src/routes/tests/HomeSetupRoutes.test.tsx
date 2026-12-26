@@ -116,7 +116,7 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.click(screen.getByTestId("primary_setup.continue"));
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
     expect(store.getState().preferences.activeConnectionId).toBe("chatgpt-account");
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(store.getState().preferences.feedbackMode).toBe(savedMode === "chatgpt_handoff" ? "chatgpt_handoff" : "openrouter");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
   });
   it("waits for cloud settings before an adult can use primary Continue", async () => {
@@ -950,8 +950,8 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
     expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
-    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
-    expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue("meta/muse-ember-1.1:free");
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("");
+    expect(screen.queryByTestId("runtime_connection.custom_model")).not.toBeInTheDocument();
   });
 
   it("offers browser login when a saved Tutor model has no available credential", async () => {
@@ -2212,6 +2212,13 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("lets a failed test of the active cloud connection beat its ready readiness check", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      version: 1, asr_provider: "local", asr_connection_id: "", asr_model: "whisper-large-v3",
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+      monthly_budget_usd: 5, max_output_tokens: 4096,
+    }, spending: {
+      spent_usd: 0, reserved_usd: 0, unresolved_requests: [],
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
     let savedCloud = {
       connection_id: "conn-cloud", provider_key: "openrouter", provider_choice: "openrouter", provider_label: "OpenRouter",
       label: "Cloud tutor", model: "google/gemini-3.1-pro-preview", base_url: "https://openrouter.ai/api/v1",
@@ -2249,7 +2256,7 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(1));
     expect(mockedPutRuntimeSettings.mock.calls[0][0].last_test_status).toBe("failed");
-    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(await screen.findByText("Choose Tutor access for the active connection before saving.")).toBeVisible();
     expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
     expect(first.store.getState().preferences.setupComplete).toBe(false);
 
@@ -2258,7 +2265,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
     expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).toBe("failed");
     expect(first.store.getState().preferences.setupComplete).toBe(false);
-    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(await screen.findByText("Choose Tutor access for the active connection before saving.")).toBeVisible();
 
     first.unmount();
     const reopened = renderWithProviders(<AppFrame />, {
@@ -2270,7 +2277,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(3));
-    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    expect(await screen.findByText("Choose Tutor access for the active connection before saving.")).toBeVisible();
     expect(reopened.store.getState().preferences.setupComplete).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import type { createTranslator } from "@/lib/i18n";
-import { PRIMARY_TUTOR_ROUTE } from "@/lib/setup/primaryTutorRoute";
+import { HAS_GATED_FREE_TUTOR, PRIMARY_TUTOR_ROUTE } from "@/lib/setup/primaryTutorRoute";
 
 type Translate = ReturnType<typeof createTranslator>;
 
@@ -19,7 +19,7 @@ const LOCAL_APP_NAMES: Record<string, string> = {
  * Ollama starts with the recommended model, LM Studio waits for detection.
  */
 export const defaultModelForProvider = (providerChoice: string): string => {
-  if (providerChoice === PRIMARY_TUTOR_ROUTE.providerChoice) return PRIMARY_TUTOR_ROUTE.model;
+  if (providerChoice === PRIMARY_TUTOR_ROUTE.providerChoice) return HAS_GATED_FREE_TUTOR ? PRIMARY_TUTOR_ROUTE.model : "";
   if (providerChoice === "ollama_local") return RECOMMENDED_LOCAL_TUTOR_MODEL;
   if (providerChoice === "groq") return "openai/gpt-oss-120b";
   return "";
@@ -29,6 +29,7 @@ export type ConnectionErrorKind = "not_running" | "timeout" | "model_missing" | 
 
 export const classifyConnectionError = (detail: string): ConnectionErrorKind => {
   const text = String(detail || "");
+  if (/OPENROUTER_API_KEY is not set/i.test(text)) return "unauthorized";
   if (/errno (61|111|113|8)\b|connection refused|econnrefused|failed to establish|no route to host|nodename nor servname|name or service not known|network error/i.test(text)) {
     return "not_running";
   }
@@ -64,6 +65,7 @@ export const describeConnectionError = ({
   const app =
     localApp ?? translate(`runtime_setup.provider_options.${providerChoice}.label`, { value: providerChoice });
   const modelName = String(model || "").trim();
+  if (/OPENROUTER_API_KEY is not set/i.test(detail)) return translate("tutor_access.missing_key");
   switch (kind) {
     case "not_running":
       if (providerChoice === "lmstudio_local") return translate("runtime_setup.connection_errors.lmstudio_not_running");

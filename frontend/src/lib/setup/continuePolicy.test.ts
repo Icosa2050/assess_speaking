@@ -31,7 +31,21 @@ describe("Setup Continue", () => {
     expect(decideSetupContinue({ ...input, savedFeedbackMode: "chatgpt_handoff", connectIfNeeded: false }).feedbackMode).toBeNull();
   });
 
-  it("uses practice only for a local connection when local Tutor is unavailable", () => {
-    expect(decideSetupContinue({ ...input, activeConnectionIsLocal: true }).feedbackMode).toBe("chatgpt_handoff");
+  it("asks before using practice only for a local connection when local Tutor is unavailable", () => {
+    expect(decideSetupContinue({ ...input, activeConnectionIsLocal: true }).action).toBe("choose_feedback");
+  });
+
+  it.each(["en", "it"])("asks for a choice instead of silently dropping Tutor in %s practice", () => {
+    expect(decideSetupContinue({ ...input, savedTutorReady: false, normalTutorReady: false,
+      primaryConnected: false, savedFeedbackMode: "openrouter" })).toEqual({
+      action: "choose_feedback", feedbackMode: null, route: null, signIn: false,
+    });
+  });
+
+  it("respects a saved explicit practice-only choice", () => {
+    expect(decideSetupContinue({ ...input, savedFeedbackMode: "chatgpt_handoff",
+      savedTutorReady: false, normalTutorReady: false })).toEqual({
+      action: "navigate", feedbackMode: "chatgpt_handoff", route: "/session-setup", signIn: false,
+    });
   });
 });

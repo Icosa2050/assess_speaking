@@ -9,6 +9,44 @@ import { queryKeys } from "@/lib/query/queryClient";
 const settings: CloudSettings = {version:1, asr_provider:"local",asr_connection_id:"",asr_model:"whisper-large-v3",openrouter_modes:{},fallback_connection_id:"",paid_fallback_enabled:false,monthly_budget_usd:5,max_output_tokens:4096};
 const record=(id:string, provider:string):RuntimeSettingsConnection=>({connection_id:id,provider_key:provider,provider_choice:provider,provider_label:provider,label:id,model:"vendor/model:free",base_url:"",is_default:false,is_local:false,requires_api_key:true,has_api_key:true,secret_state:"present",last_test_status:"",last_tested_at:"",openrouter_http_referer:"",openrouter_app_title:"",provider_metadata:{}});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+for (const [locale, paidLabel, savedLabel] of [
+  ["en", "Use paid Tutor feedback", "Choose Tutor access for the active connection before saving."],
+  ["it", "Usa il feedback del Tutor a pagamento", "Scegli l’accesso al Tutor per la connessione attiva prima di salvare."],
+] as const) it(`finishes a signed-in ${locale} connection only after an explicit access press`, async () => {
+  const signedIn = { ...record("signed-in", "openrouter"), model: "", is_default: true,
+    provider_metadata: { auth: "openrouter-pkce" } };
+  const ready = vi.fn();
+  const requests: object[] = [];
+  let latest = settings;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/access")) {
+      requests.push(JSON.parse(String(init?.body)));
+      latest = { ...latest, openrouter_modes: { "signed-in": "paid" } };
+      return new Response(JSON.stringify({ ready: true, reason: "available" }));
+    }
+    return new Response(JSON.stringify({ settings: latest, spending: {spent_usd:0,reserved_usd:0,unresolved_requests:[]} }));
+  }));
+  renderWithProviders(<CloudSettingsPanel locale={locale} connections={[signedIn]} onAccessReady={ready} />);
+  expect(await screen.findByText(/Gemini 4 Hydrogen/)).toBeVisible();
+  expect(screen.queryByRole("button", {name:/free Tutor feedback|feedback gratuito del Tutor/})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name:locale === "en" ? "Save cloud settings" : "Salva impostazioni cloud"}));
+  expect(await screen.findByText(savedLabel)).toBeVisible();
+  expect(requests).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", {name:paidLabel}));
+  await waitFor(() => expect(requests).toEqual([{mode:"paid", model:"google/gemini-4-hydrogen"}]));
+  await waitFor(() => expect(ready).toHaveBeenCalledWith("signed-in"));
+  await waitFor(() => expect(screen.queryByRole("button", {name:paidLabel})).not.toBeInTheDocument());
+});
+it("explains an older free selection that cannot provide Tutor feedback", async () => {
+  const legacy = { ...record("legacy", "openrouter"), is_default: true };
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+    settings: { ...settings, openrouter_modes: { legacy: "free" } },
+    spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] },
+  }), { status: 200 })));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[legacy]} />);
+  expect(await screen.findByText("No free Tutor model has passed the quality check yet.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Use paid Tutor feedback" })).toBeVisible();
+});
 for(const locale of ["en","it"] as const) it(`saves independent cloud ASR and explicit paid fallback (${locale})`,async()=>{
   const saved: CloudSettings[]=[];
   vi.stubGlobal("fetch",vi.fn(async (_url:string,init?:RequestInit)=>{

@@ -1,0 +1,147 @@
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { calibrateMicrophone } from "../journeys/microphone";
+import { expect, test } from "../fixtures";
+
+const backend = process.env.VOSTAVO_FIXTURE_BACKEND_URL!;
+const headers = { "X-Vostavo-Client": "desktop" };
+
+test.beforeEach(async ({ request }) => {
+  const saved = await (await request.get(`${backend}/v1/runtime/settings`, { headers })).json();
+  for (const connection of saved.connections as { connection_id: string; provider_key: string }[]) {
+    const route = connection.provider_key === "chatgpt"
+      ? `/v1/runtime/chatgpt/connections/${connection.connection_id}`
+      : `/v1/runtime/settings/connections/${connection.connection_id}`;
+    expect((await request.delete(`${backend}${route}`, { headers })).ok()).toBeTruthy();
+  }
+  const cloud = await (await request.get(`${backend}/v1/runtime/cloud`, { headers })).json();
+  expect((await request.put(`${backend}/v1/runtime/cloud`, { headers, data: {
+    ...cloud.settings, openrouter_modes: {}, fallback_connection_id: "", paid_fallback_enabled: false,
+  } })).ok()).toBeTruthy();
+});
+
+test.describe("practice without feedback", () => {
+  test.use({ locale: "en" });
+  test("requires an explicit choice and explains the recorded take", async ({ page, request }, testInfo) => {
+    test.setTimeout(150_000);
+    writeFileSync(path.join(process.env.VOSTAVO_CONNECTIONS_TEST_ROOT!, "scenario.json"), JSON.stringify({ mode: "free", language: "en" }));
+    expect((await request.patch(`${backend}/v1/runtime/preferences`, { data: { ui_locale: "en" } })).ok()).toBeTruthy();
+    await page.goto("/runtime-setup");
+    await page.getByTestId("primary_setup.continue").click();
+    await expect(page.getByRole("heading", { name: "Choose how to practise" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("practice-choice.png"), fullPage: true });
+    await page.getByRole("button", { name: "Practise without feedback" }).click();
+    await expect(page).toHaveURL(/\/session-setup$/);
+    await page.getByTestId("setup.speaker_id").fill("practice-fixture");
+    await page.getByTestId("setup.customize_details").click();
+    await page.getByTestId("setup.learning_language").selectOption("en");
+    await page.getByTestId("setup.cefr").selectOption("B1");
+    await page.getByTestId("setup.duration").selectOption("90");
+    await page.getByTestId("setup.continue").click();
+    await expect(page).toHaveURL(/\/speak$/);
+    await page.getByTestId("speak.input_mode_record").click();
+    await calibrateMicrophone(page, "/speak");
+    await page.getByTestId("speak.record_start").click();
+    await page.waitForTimeout(32_000);
+    await page.getByTestId("speak.record_stop").click();
+    await expect(page.getByTestId("speak.submit")).toBeEnabled();
+    await page.getByTestId("speak.submit").click();
+    await expect(page).toHaveURL(/\/review$/, { timeout: 60_000 });
+    await expect(page.getByText("You chose to practise without Tutor feedback. Your recording and transcript are here.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Set up Tutor feedback" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("practice-review.png"), fullPage: true });
+    const transcript = await page.getByTestId("review-transcript").inputValue();
+    await page.getByRole("button", { name: "Set up Tutor feedback" }).click();
+    await expect(page).toHaveURL(/\/runtime-setup$/);
+    await page.getByRole("button", { name: "Return to this review" }).click();
+    await expect(page).toHaveURL(/\/review$/);
+    await expect(page.getByTestId("review-transcript")).toHaveValue(transcript);
+  });
+});
+
+for (const language of ["en", "it"] as const) {
+  test.describe(language, () => {
+  test.use({ locale: language });
+  test(`first launch signs in, chooses paid Tutor, records and receives feedback (${language})`, async ({ page, request }, testInfo) => {
+    test.setTimeout(150_000);
+    writeFileSync(path.join(process.env.VOSTAVO_CONNECTIONS_TEST_ROOT!, "scenario.json"), JSON.stringify({ mode: "free", language }));
+    expect((await request.patch(`${backend}/v1/runtime/preferences`, { data: { ui_locale: language } })).ok()).toBeTruthy();
+    await page.goto("/runtime-setup#runtime-setup-cloud");
+    await expect(page.getByTestId("primary_setup.continue")).toBeVisible();
+    const panel = page.getByRole("region", { name: language === "en" ? "Cloud services" : "Servizi cloud" });
+    await panel.getByRole("button", { name: language === "en" ? "Connect OpenRouter" : "Collega OpenRouter" }).click();
+    const link = panel.getByRole("link", { name: language === "en" ? "Continue in your browser" : "Continua nel browser" });
+    await expect(link).toBeVisible();
+    const authorization = new URL((await link.getAttribute("href"))!);
+    const callback = new URL(authorization.searchParams.get("callback_url")!);
+    callback.searchParams.set("state", authorization.searchParams.get("state")!);
+    callback.searchParams.set("code", "fixture-code");
+    expect((await request.get(callback.toString())).ok()).toBeTruthy();
+    const access = panel.getByRole("button", { name: language === "en" ? "Use paid Tutor feedback" : "Usa il feedback del Tutor a pagamento" });
+    await expect(access).toBeVisible();
+    await expect(panel).toContainText(language === "en" ? "No free Tutor model" : "Nessun modello Tutor gratuito");
+    await page.screenshot({ path: testInfo.outputPath(`${language}-access-choice.png`), fullPage: true });
+    const before = await (await request.get(`${backend}/v1/runtime/cloud`, { headers })).json();
+    expect(before.settings.openrouter_modes).toEqual({});
+    await access.click();
+    await expect(panel.getByRole("status").filter({ hasText: language === "en" ? "Tutor feedback is ready" : "Il feedback del Tutor è pronto" })).toBeVisible();
+    const saved = await (await request.get(`${backend}/v1/runtime/settings`, { headers })).json();
+    const connection = saved.connections.find((item: { provider_key: string }) => item.provider_key === "openrouter");
+    expect(connection).toMatchObject({ model: "google/gemini-4-hydrogen", is_default: true, has_api_key: true });
+    const cloud = await (await request.get(`${backend}/v1/runtime/cloud`, { headers })).json();
+    expect(cloud.settings.openrouter_modes[connection.connection_id]).toBe("paid");
+    await page.screenshot({ path: testInfo.outputPath(`${language}-tutor-ready.png`), fullPage: true });
+    await calibrateMicrophone(page, "/runtime-setup", true);
+    await page.getByTestId("primary_setup.continue").click();
+    await expect(page).toHaveURL(/\/session-setup$/);
+    await page.getByTestId("setup.speaker_id").fill(`fixture-${language}`);
+    await page.getByTestId("setup.customize_details").click();
+    await page.getByTestId("setup.learning_language").selectOption(language);
+    await page.getByTestId("setup.cefr").selectOption("B1");
+    await page.getByTestId("setup.duration").selectOption("90");
+    await page.getByTestId("setup.continue").click();
+    await expect(page).toHaveURL(/\/speak$/);
+    await page.getByTestId("speak.input_mode_record").click();
+    await page.getByTestId("speak.record_start").click();
+    await expect(page.getByTestId("speak.record_stop")).toBeVisible();
+    await page.waitForTimeout(32_000);
+    await page.getByTestId("speak.record_stop").click();
+    await expect(page.getByTestId("speak.submit")).toBeEnabled();
+    await page.getByTestId("speak.submit").click();
+    const consent = page.getByTestId("speak-cloud-tutor-consent");
+    await expect(consent).toBeVisible();
+    await consent.getByRole("button", { name: language === "en" ? "Agree and get Tutor feedback" : "Acconsento e ricevo il feedback" }).click();
+    await expect(page).toHaveURL(/\/review$/, { timeout: 60_000 });
+    await expect(page.getByTestId("review-tutor")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`${language}-review-feedback.png`), fullPage: true });
+  });
+  });
+}
+
+test.describe("existing sign-in", () => {
+  test.use({ locale: "en" });
+  test("shows the missing access choice and repairs it without guessing", async ({ page, request }, testInfo) => {
+    writeFileSync(path.join(process.env.VOSTAVO_CONNECTIONS_TEST_ROOT!, "scenario.json"), JSON.stringify({ mode: "free", language: "en" }));
+    expect((await request.patch(`${backend}/v1/runtime/preferences`, { data: { ui_locale: "en" } })).ok()).toBeTruthy();
+    await page.goto("/runtime-setup#runtime-setup-cloud");
+    const panel = page.getByRole("region", { name: "Cloud services" });
+    await panel.getByRole("button", { name: "Connect OpenRouter" }).click();
+    const link = panel.getByRole("link", { name: "Continue in your browser" });
+    await expect(link).toBeVisible();
+    const authorization = new URL((await link.getAttribute("href"))!);
+    const callback = new URL(authorization.searchParams.get("callback_url")!);
+    callback.searchParams.set("state", authorization.searchParams.get("state")!);
+    callback.searchParams.set("code", "fixture-code");
+    expect((await request.get(callback.toString())).ok()).toBeTruthy();
+    await expect(panel.getByRole("button", { name: "Use paid Tutor feedback" })).toBeVisible();
+    const saved = await (await request.get(`${backend}/v1/runtime/settings`, { headers })).json();
+    const connection = saved.connections.find((item: { provider_key: string }) => item.provider_key === "openrouter");
+    expect(connection.model).toBe("");
+    expect((await (await request.get(`${backend}/v1/runtime/cloud`, { headers })).json()).settings.openrouter_modes[connection.connection_id]).toBeUndefined();
+    await page.reload();
+    await expect(panel.getByText("You are signed in, but this connection still needs a Tutor access choice.")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("existing-connection-repair.png"), fullPage: true });
+    await panel.getByRole("button", { name: "Use paid Tutor feedback" }).click();
+    await expect(panel.getByRole("status").filter({ hasText: "Tutor feedback is ready" })).toBeVisible();
+  });
+});

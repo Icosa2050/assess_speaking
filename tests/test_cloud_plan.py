@@ -48,6 +48,17 @@ def test_first_run_free_model_requires_pinned_zero_price_catalog(monkeypatch, tm
     assert free_tutor_model_available() == model
 
 
+def test_new_gate_passed_model_becomes_available_without_changing_old_candidate(monkeypatch, tmp_path):
+    candidate = 'vendor/old:free'
+    approved = 'vendor/new:free'
+    config = tmp_path / 'free_tutor_models.json'
+    config.write_text(json.dumps({'default': candidate, 'allowed': [candidate, approved], 'gate_passed': [approved]}))
+    monkeypatch.setattr('app_core.openrouter_cloud.FREE_TUTOR_MODELS_PATH', config)
+    transport(monkeypatch, lambda _request: httpx.Response(200, json=catalog(approved)))
+    assert free_tutor_model() == approved
+    assert free_tutor_model_available() == approved
+
+
 @pytest.mark.parametrize('reply', [
     lambda model: catalog(model, prompt='.000001'),
     lambda model: catalog('different/model:free'),

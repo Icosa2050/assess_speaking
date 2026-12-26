@@ -11,6 +11,28 @@
     "correct_answer": "I chose the wrong answer",
     "ai_label": "AI-generated feedback. It can be wrong."
   },
+  "tutor_access": {
+    "choice_title": "Choose how to practise",
+    "choice_body": "Tutor feedback is not ready yet. Choose a next step.",
+    "setup_feedback": "Set up Tutor feedback",
+    "practice_only": "Practise without feedback",
+    "return_review": "Return to this review",
+    "access_title": "Finish Tutor setup for {label}",
+    "missing_choice": "You are signed in, but this connection still needs a Tutor access choice.",
+    "paid_explain": "Use Gemini 4 Hydrogen for Tutor feedback. Each feedback may incur a charge. Vostavo limits this connection to {budget} USD per month; your account key also needs a spending limit.",
+    "use_paid": "Use paid Tutor feedback",
+    "free_unavailable": "No free Tutor model has passed the quality check yet.",
+    "free_explain": "Use {model} for free Tutor feedback. Availability is checked before use.",
+    "use_free": "Use free Tutor feedback",
+    "ready": "Tutor feedback is ready.",
+    "not_ready": "Your choice was saved, but Tutor is not ready yet. Check the setup guide.",
+    "signed_in": "Signed in. Choose Tutor access below to finish setup.",
+    "save_missing": "Choose Tutor access for the active connection before saving.",
+    "review_practice": "You chose to practise without Tutor feedback. Your recording and transcript are here.",
+    "review_missing": "This take has no Tutor feedback because Tutor was not ready when it was submitted.",
+    "review_setup": "Set up Tutor feedback",
+    "missing_key": "This connection needs sign-in. Connect your account in Setup, then try again."
+  },
   "nav": {
     "main_navigation": "Main navigation",
     "skip_to_content": "Skip to content",
@@ -461,7 +483,7 @@
       },
       "openrouter": {
         "label": "OpenRouter",
-        "hint": "Use a routed OpenRouter model id such as google/gemini-3.1-pro-preview."
+        "hint": "Choose the checked Tutor model below. Other model IDs are for advanced use and may not provide Tutor feedback."
       },
       "openai_compatible": {
         "label": "Generic OpenAI-compatible",

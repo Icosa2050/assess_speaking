@@ -281,8 +281,7 @@ def _ai_tutor_readiness(state, paths: AppDataPaths) -> ReadinessCheck:
     check.detail_args = {key: str(runtime.detail_args[key]) for key in ("provider", "model") if key in runtime.detail_args}
     connection = active_connection(state.prefs)
     openrouter_mode = None
-    if (connection is not None and connection.provider_kind == 'openrouter' and
-            connection.provider_metadata.get('auth') == 'openrouter-pkce'):
+    if connection is not None and connection.provider_kind == 'openrouter':
         openrouter_mode = read_settings(paths.root).openrouter_modes.get(connection.connection_id)
         if openrouter_mode is None:
             check.state, check.reason = 'needs_setup', 'not_configured'

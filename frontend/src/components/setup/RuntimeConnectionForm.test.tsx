@@ -28,7 +28,9 @@ describe("OpenRouter Tutor model setup", () => {
     expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("ollama_local");
     rerender(<RuntimeConnectionForm {...props} accountRoutesAllowed />);
     expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
-    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("google/gemini-3.8-flash");
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
+    expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue("google/gemini-3.8-flash");
+    expect(screen.queryByText(/gemini-3.1-pro-preview/)).not.toBeInTheDocument();
   });
 
   it("hides saved cloud key controls after the age gate creates a new local draft", () => {
@@ -44,8 +46,9 @@ describe("OpenRouter Tutor model setup", () => {
     render(<RuntimeConnectionForm locale="en" initialDraft={draft} initialSecretState="present"
       onTest={vi.fn()} onSave={onSave} />);
     const picker = screen.getByTestId("runtime_connection.model");
-    expect(picker).toHaveValue("google/gemini-3.8-flash");
-    expect(within(picker).getByRole("option", { name: /Claude Sonnet/ })).toBeInTheDocument();
+    expect(picker).toHaveValue("__custom__");
+    expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue("google/gemini-3.8-flash");
+    expect(within(picker).getByRole("option", { name: /Gemini 4 Hydrogen/ })).toBeInTheDocument();
     fireEvent.change(picker, { target: { value: "__custom__" } });
     fireEvent.change(screen.getByTestId("runtime_connection.custom_model"), { target: { value: "vendor/model:free" } });
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
@@ -63,10 +66,10 @@ describe("OpenRouter Tutor model setup", () => {
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     expect(onSave).not.toHaveBeenCalled();
     expect(picker).toHaveAttribute("aria-invalid", "true");
-    fireEvent.change(picker, { target: { value: "google/gemini-3.8-flash" } });
+    fireEvent.change(picker, { target: { value: "google/gemini-4-hydrogen" } });
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     expect(onSave).toHaveBeenCalledWith({ clearSavedSecret: false,
-      draft: expect.objectContaining({ model: "google/gemini-3.8-flash" }) });
+      draft: expect.objectContaining({ model: "google/gemini-4-hydrogen" }) });
   });
 
   it("keeps a detected non-Tutor model visible and editable", () => {

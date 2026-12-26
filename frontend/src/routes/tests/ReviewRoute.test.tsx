@@ -175,9 +175,23 @@ describe("Review route", () => {
       draft: { ...validDraftState.draft, cefrLevel: "C1", promptText: "Describe your new job.", durationSec: 120 },
       review: { reportId: "retained-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(await screen.findByText(/You chose to practise without Tutor feedback/)).toBeVisible();
     expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
     expect(screen.queryByText(createTranslator("en")("age_gate.ai_label"))).not.toBeInTheDocument();
+  });
+
+  it.each(["en", "it"] as const)("explains an %s practice-only take and offers Tutor setup", async (practiceLanguage) => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { provider: "chatgpt_handoff", asr_provider: "faster_whisper", expected_language: practiceLanguage },
+      warnings: ["llm_skipped_manual_handoff"],
+    } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en", appState: {
+      ...validDraftState,
+      review: { reportId: `practice-${practiceLanguage}`, transcript: "Saved transcript", scoreOverall: null,
+        band: "", summary: "", payload },
+    } });
+    expect(await screen.findByText("You chose to practise without Tutor feedback. Your recording and transcript are here.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Set up Tutor feedback" })).toBeVisible();
   });
 
   it("does not label rule-based next-step coaching when an AI rubric was accepted", async () => {
@@ -206,7 +220,7 @@ describe("Review route", () => {
       ...validDraftState,
       review: { reportId: "unknown-asr", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(await screen.findByText(/You chose to practise without Tutor feedback/)).toBeVisible();
     expect(screen.queryByTestId("chatgpt-request-preview")).not.toBeInTheDocument();
   });
 
@@ -229,7 +243,7 @@ describe("Review route", () => {
       preferences: { ...validDraftState.preferences, feedbackMode: "chatgpt_handoff" },
       review: { reportId: "handoff-take", transcript: "I went to Rome.", scoreOverall: null, band: "", summary: "", payload },
     } });
-    expect(await screen.findByText(/Your practice is saved here/)).toBeVisible();
+    expect(await screen.findByText(/You chose to practise without Tutor feedback/)).toBeVisible();
     expect(screen.queryByTestId("review-handoff-tutor-option")).not.toBeInTheDocument();
   });
 

@@ -11,6 +11,28 @@
     "correct_answer": "Elegí la respuesta equivocada",
     "ai_label": "Comentarios generados por IA. Pueden contener errores."
   },
+  "tutor_access": {
+    "choice_title": "Elige cómo practicar",
+    "choice_body": "Los comentarios del Tutor aún no están listos. Elige cómo continuar.",
+    "setup_feedback": "Configurar los comentarios del Tutor",
+    "practice_only": "Practicar sin comentarios",
+    "return_review": "Volver a esta revisión",
+    "access_title": "Termina la configuración del Tutor para {label}",
+    "missing_choice": "Has iniciado sesión, pero aún debes elegir el acceso al Tutor para esta conexión.",
+    "paid_explain": "Usa Gemini 4 Hydrogen para recibir comentarios del Tutor. Cada respuesta puede tener un coste. Vostavo limita esta conexión a {budget} USD al mes; la clave de la cuenta también necesita un límite de gasto.",
+    "use_paid": "Usar comentarios de pago del Tutor",
+    "free_unavailable": "Ningún modelo gratuito del Tutor ha superado aún la prueba de calidad.",
+    "free_explain": "Usa {model} para recibir comentarios gratuitos del Tutor. Se comprueba su disponibilidad antes de usarlo.",
+    "use_free": "Usar comentarios gratuitos del Tutor",
+    "ready": "Los comentarios del Tutor están listos.",
+    "not_ready": "Se ha guardado tu elección, pero el Tutor aún no está listo. Revisa la guía de configuración.",
+    "signed_in": "Sesión iniciada. Elige abajo el acceso al Tutor para terminar la configuración.",
+    "save_missing": "Elige el acceso al Tutor para la conexión activa antes de guardar.",
+    "review_practice": "Elegiste practicar sin comentarios del Tutor. Aquí están tu grabación y la transcripción.",
+    "review_missing": "Esta grabación no tiene comentarios del Tutor porque no estaba listo cuando la enviaste.",
+    "review_setup": "Configurar los comentarios del Tutor",
+    "missing_key": "Esta conexión necesita que inicies sesión. Conecta tu cuenta en Configuración y vuelve a intentarlo."
+  },
   "nav": {
     "main_navigation": "Navegación principal",
     "skip_to_content": "Ir al contenido",
@@ -461,7 +483,7 @@
       },
       "openrouter": {
         "label": "OpenRouter",
-        "hint": "Usa un identificador de modelo disponible a través de OpenRouter, como google/gemini-3.1-pro-preview."
+        "hint": "Elige abajo el modelo Tutor verificado. Los demás ID de modelo son para uso avanzado y podrían no ofrecer comentarios del Tutor."
       },
       "openai_compatible": {
         "label": "Servicio compatible con OpenAI",
