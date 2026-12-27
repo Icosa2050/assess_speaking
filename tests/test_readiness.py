@@ -255,6 +255,17 @@ def test_tutor_access_priority(readiness_env, signed, key, mode, failed, reason,
     health.assert_not_called()
 
 
+def test_unsupported_saved_provider_offers_edit_without_requesting_a_key(readiness_env):
+    config, client, _, health, _ = readiness_env
+    save_selection(config, provider="unsupported-provider")
+    result = client.get("/v1/readiness").json()
+    assert result["tutor"] == {"can_request": False, "reason": "connection_missing",
+                               "action": "edit_connection", "revision": 0}
+    check = next(item for item in result["checks"] if item["key"] == "ai_tutor")
+    assert (check["state"], check["reason"]) == ("needs_setup", "not_configured")
+    health.assert_not_called()
+
+
 def test_ungated_saved_primary_free_model_is_not_ready(readiness_env, monkeypatch, tmp_path):
     config, client, _, _, _ = readiness_env
     model = pending_free_tutor_model(monkeypatch, tmp_path)

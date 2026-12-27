@@ -4,7 +4,7 @@ from __future__ import annotations
 from app_backend.contracts import TutorStatus
 from app_core.cloud_policy import CloudSettings
 from app_core.openrouter_cloud import OpenRouterError, gate_passed_free_tutor_models
-from app_core.runtime_providers import requires_api_key
+from app_core.runtime_providers import SUPPORTED_PROVIDERS, requires_api_key
 from app_core.runtime_resolver import RuntimeConfig
 from app_core.services import provider_choice_for_connection
 from app_core.state import ProviderConnection
@@ -29,6 +29,8 @@ def resolve_tutor_status(
 ) -> TutorStatus:
     if practice_only:
         return TutorStatus(reason="practice_only", action="use_tutor")
+    if connection and connection.provider_kind not in SUPPORTED_PROVIDERS:
+        return TutorStatus(reason="connection_missing", action="edit_connection")
     if is_local_tutor_connection(connection) and not local_tutor_enabled():
         return TutorStatus(reason="route_disabled", action="keep_practising")
     if connection is None or runtime is None:
