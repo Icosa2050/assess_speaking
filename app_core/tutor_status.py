@@ -46,9 +46,9 @@ def resolve_tutor_status(
     if signed_in and mode is None:
         return TutorStatus(reason="access_missing", action="choose_access")
     if mode == "free" and not _eligible_free_model(runtime.model, signed_in=signed_in):
-        return TutorStatus(reason="model_unavailable", action="choose_access")
+        return TutorStatus(reason="model_unavailable", action="choose_access" if signed_in else "edit_connection")
     if not runtime.model:
         return TutorStatus(reason="model_not_selected", action="choose_access" if signed_in else "edit_connection")
     if connection.last_test_status == "failed":
-        return TutorStatus(reason="test_failed", action="check_again")
+        return TutorStatus(reason="test_failed", action="test_connection")
     return TutorStatus(reason="ready", action="review_send")

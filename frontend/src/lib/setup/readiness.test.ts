@@ -17,7 +17,7 @@ const withReason = (key: ReadinessCheck["key"], reason: ReadinessCheck["reason"]
 });
 
 const mapped = [
-  ["ai_tutor", "needs_setup", "test_failed", "settings.status_test_failed", "first_run.check_again"],
+  ["ai_tutor", "needs_setup", "test_failed", "settings.status_test_failed", "runtime_setup.test_connection"],
   ["ai_tutor", "needs_setup", "not_configured", "first_run.readiness_not_configured", "first_run.readiness_configure"],
   ["ai_tutor", "needs_setup", "credential_missing", "first_run.readiness_credential_missing", "first_run.readiness_add_credential"],
   ["ai_tutor", "unavailable", "local_service_unreachable", "first_run.readiness_service_unreachable", "first_run.readiness_start_service"],

@@ -233,8 +233,9 @@ def test_handoff_readiness_allows_practice_without_claiming_a_tutor(readiness_en
     (False, False, "", True, "credential_missing", "edit_connection"),
     (True, True, "", True, "access_missing", "choose_access"),
     (True, True, "free", True, "model_unavailable", "choose_access"),
-    (True, True, "paid", True, "test_failed", "check_again"),
-    (False, True, "", True, "test_failed", "check_again"),
+    (False, True, "free", True, "model_unavailable", "edit_connection"),
+    (True, True, "paid", True, "test_failed", "test_connection"),
+    (False, True, "", True, "test_failed", "test_connection"),
     (False, True, "", False, "ready", "review_send"),
     (True, True, "paid", False, "ready", "review_send"),
 ])

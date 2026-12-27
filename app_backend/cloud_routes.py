@@ -18,7 +18,7 @@ from app_core.runtime_resolver import active_connection, resolve_connection_runt
 from app_core.runtime_providers import requires_api_key
 from app_core.state import ProviderConnection
 from uuid import uuid4
-from assessment_runtime.theme_library import restore_workspace_prefs, workspace_prefs_path
+from assessment_runtime.theme_library import load_workspace_prefs, restore_workspace_prefs, save_workspace_prefs, workspace_prefs_path
 
 
 class SpendingReconciliation(BaseModel):
@@ -74,7 +74,30 @@ def install_cloud_routes(app, config, load_state):
             fallback = connections.get(fallback_id)
             if not fallback or fallback.provider_kind != 'openrouter':
                 raise HTTPException(400, detail='Select a saved OpenRouter fallback connection.')
+        previous = read_settings(root)
+        prefs_dir = config.app_data.reports_dir
+        prefs = load_workspace_prefs(prefs_dir)
+        changed = False
+        for record in prefs.get("connections") or []:
+            identity = str(record.get("connection_id") or "").strip() if isinstance(record, dict) else None
+            connection = connections.get(identity)
+            if (connection and connection.provider_kind == "openrouter"
+                    and previous.openrouter_modes.get(identity) != settings.openrouter_modes.get(identity)):
+                apply_connection_test(connection, connection, mode_changed=True)
+                record.update(last_test_status=connection.last_test_status, last_tested_at=connection.last_tested_at)
+                changed = True
+        path = workspace_prefs_path(prefs_dir)
+        before = path.read_bytes() if changed else None
         write_settings(root, settings)
+        if changed:
+            try:
+                save_workspace_prefs(prefs_dir, prefs)
+            except Exception:  # quality: allow[broad-except] restore the previous access modes and their test evidence
+                try:
+                    write_settings(root, previous)
+                finally:
+                    restore_workspace_prefs(prefs_dir, before)
+                raise
         return {'settings': settings.model_dump(), 'spending': SpendingLedger(root).summary()}
 
     @synchronized_preferences

@@ -132,7 +132,7 @@ class TutorStatus(BaseModel):
     ]
     action: Literal[
         "review_send", "use_tutor", "keep_practising", "sign_in", "edit_connection",
-        "choose_access", "check_again",
+        "choose_access", "check_again", "test_connection",
     ]
     revision: int = Field(default=0, ge=0)
 
