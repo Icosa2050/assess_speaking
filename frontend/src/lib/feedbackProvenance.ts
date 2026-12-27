@@ -32,7 +32,7 @@ export const hasVisibleModelFeedback = (summary: ReviewDisplaySummary, hideCoach
     summary.llmScore !== null || summary.tutorReport || summary.styleSuggestions.length ||
     summary.recurringGrammar.length || summary.recurringCoherence.length ||
     (summary.hasAiCoaching && (summary.strengths.length || summary.priorities.length ||
-      (!hideCoachSummary && (summary.coachSummary || summary.compactReport?.summary || summary.legacyFullText)) ||
+      (!hideCoachSummary && (summary.coachSummary || summary.compactReport?.summary || summary.compactReport?.fixes.length || summary.legacyFullText)) ||
       (!hideNextStep && (summary.nextFocus || summary.nextExercise || summary.compactReport?.nextStep)) ||
       summary.nextAttemptInstruction))
   );

@@ -329,6 +329,48 @@ it.each(reviewEligibilityMatrix.cases)("matches backend eligibility for $name", 
 });
 
 describe("Review quality safeguards", () => {
+  it.each(["en", "it"] as const)("shows the AI label only after visible feedback or a successful context retry in %s", locale => {
+    const translate = createTranslator(locale);
+    const rubric = { overall: 4 };
+    const fallback = { warnings: ["coaching_unavailable", "llm_context_too_long"], rubric,
+      coaching: { coach_summary: "Rule-based practice tip." } };
+    const view = render(<ReviewSummary summary={summarize(fallback)} translate={translate} />);
+    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
+
+    view.rerender(<ReviewSummary summary={summarize({ ...fallback, rubric: { ...rubric,
+      style_suggestions: [{ original: "old", suggestion: "new", explanation: "Model advice" }] } })} translate={translate} />);
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(translate("age_gate.ai_label"));
+
+    view.rerender(<ReviewSummary summary={summarize({ warnings: [], rubric,
+      coaching: { coach_summary: "Coaching after retry." } })} translate={translate} />);
+    expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Coaching after retry.");
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(translate("age_gate.ai_label"));
+    view.unmount();
+  });
+
+  it.each(["en", "it"] as const)("labels visible model fixes when filtered coaching text is empty in %s", locale => {
+    const base = summarize({ scores: { final: 3.5 }, rubric: { overall: 3.5 },
+      coaching: { summary: "Model summary", next_step: "Model next step", fixes: [{
+        you_said: "I goes", better: "I go", why: "Use the base form.",
+      }], practice_language: "en", feedback_language: locale } });
+    const summary = { ...base, llmScore: null, tutorReport: null, coachSummary: "", nextFocus: "", nextExercise: "",
+      compactReport: base.compactReport && { ...base.compactReport, summary: "", nextStep: "" } };
+    render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+    expect(screen.getByTestId("history-compact-fixes")).toHaveTextContent("I goes");
+    expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+  });
+
+  it.each(["en", "it"] as const)("does not label a too-short take or lost Tutor connection in %s", locale => {
+    const report = { scores: { final: 3.5, llm: 3.8 }, rubric: { overall: 3.8 },
+      coaching: { coach_summary: "Saved fallback advice" } };
+    const short = summarize({ ...report, checks: { ...eligibleChecks, min_words_pass: false } });
+    const view = render(<ReviewSummary summary={short} translate={createTranslator(locale)} />);
+    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
+    view.rerender(<ReviewSummary summary={summarize({ ...report, warnings: ["llm_unavailable"] })}
+      translate={createTranslator(locale)} />);
+    expect(screen.getByTestId("review-general-practice-tips")).toBeVisible();
+    expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
+  });
   it("keeps an accepted AI rubric distinct from rule-based fallback coaching", () => {
     const report = { warnings: ["coaching_unavailable"], rubric: { style_suggestions: [{ suggestion: "Try a clearer phrase." }] },
       coaching: { coach_summary: "Rule-based practice tip." } };
