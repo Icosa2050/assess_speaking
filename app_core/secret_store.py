@@ -182,6 +182,30 @@ def set_secret(account: str, value: str, *, service: str = SERVICE_NAME, env_var
         return SecretStoreStatus(persistent=False, backend_name=status.backend_name, detail=str(exc))
 
 
+def other_key_slot(reference: str) -> str:
+    """The original reference remains slot A, including for accounts saved by older builds."""
+    prefix = "vostavo-slot-b:"
+    return reference[len(prefix):] if reference.startswith(prefix) else prefix + reference
+
+
+def clear_key_slot(reference: str) -> bool:
+    """Confirm removal from both services. Never log an exception from a credential backend."""
+    keyring, status = _load_keyring_module()
+    for service in (SERVICE_NAME, LEGACY_SERVICE_NAME):
+        SessionSecretStore().delete_secret(service, reference)
+    if not status.persistent:
+        return False
+    try:
+        for service in (SERVICE_NAME, LEGACY_SERVICE_NAME):
+            if keyring.get_password(service, reference):
+                keyring.delete_password(service, reference)
+                if keyring.get_password(service, reference):
+                    return False
+    except Exception:  # quality: allow[broad-except] surface cleanup failures without exposing backend details
+        return False
+    return True
+
+
 def delete_secret(account: str, *, service: str = SERVICE_NAME, env_var_names: tuple[str, ...] = ()) -> SecretStoreStatus:
     SessionSecretStore().delete_secret(service, account)
     keyring_store = KeyringSecretStore()

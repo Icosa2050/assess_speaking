@@ -249,6 +249,11 @@ export const createApiClient = (baseUrl?: string) => ({
       },
     ),
 
+  retryKeyCleanup: (options?: ClientOptions) =>
+    requestJson<RuntimeSettingsResponse>(
+      "/v1/runtime/settings/retry-key-cleanup", { method: "POST" }, { ...options, baseUrl },
+    ),
+
   postRuntimeSettingsSetDefault: (connectionId: string, options?: ClientOptions) =>
     requestJson<RuntimeSettingsResponse>(
       `/v1/runtime/settings/connections/${pathSegment(connectionId)}/default`,

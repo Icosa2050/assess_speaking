@@ -823,7 +823,7 @@ class AppShellServiceTests(unittest.TestCase):
         self.assertEqual(sum(1 for item in state.prefs.connections if item.is_default), 1)
         self.assertTrue(next(item for item in state.prefs.connections if item.connection_id == "local").is_default)
 
-    @mock.patch("app_core.services.delete_secret")
+    @mock.patch("app_core.services.clear_key_slot", return_value=True)
     def test_delete_selected_connection_requires_explicit_reselection(self, mock_delete_secret):
         with tempfile.TemporaryDirectory() as tmpdir:
             state = AppState(
@@ -861,7 +861,9 @@ class AppShellServiceTests(unittest.TestCase):
         self.assertEqual(len(state.prefs.connections), 1)
         self.assertEqual(state.prefs.active_connection_id, "__missing__")
         self.assertFalse(state.prefs.connections[0].is_default)
-        mock_delete_secret.assert_called_once()
+        mock_delete_secret.assert_has_calls([
+            mock.call("connection:primary"), mock.call("vostavo-slot-b:connection:primary"),
+        ])
 
     @mock.patch("app_core.services.llm_health_check")
     @mock.patch("app_core.services.test_llm_connection")

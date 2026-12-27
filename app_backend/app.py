@@ -94,6 +94,7 @@ from app_core.services import (
     hydrate_state_from_storage,
     load_report_payload,
     provider_choice_for_connection,
+    retry_key_cleanup,
     save_provider_connection,
     save_state_preferences,
     advance_tutor_revision,
@@ -233,6 +234,7 @@ def _check_tutor_revision(expected: int | None, revision: int) -> None:
 
 def _build_runtime_settings_response(state) -> RuntimeSettingsResponse:
     return RuntimeSettingsResponse(
+        key_cleanup_pending=bool(load_workspace_prefs(state.prefs.log_dir).get("pending_key_cleanup")),
         tutor_intent=state.prefs.tutor_intent,
         tutor_revision=state.prefs.tutor_revision,
         ui_locale=str(state.prefs.ui_locale or ""),
@@ -337,16 +339,7 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         draft_identity = _runtime_settings_provider_identity(provider_choice, str(draft.base_url or ""))
         preserve_existing_secret = existing_identity == draft_identity
 
-    existing_secret_ref = str(getattr(existing_connection, "secret_ref", "") or "").strip()
-    should_drop_existing_secret = (
-        bool(existing_secret_ref)
-        and existing_connection is not None
-        and not connection_needs_no_secret(existing_connection)
-        and (request.clear_saved_secret or (not api_key and not preserve_existing_secret))
-    )
-    if should_drop_existing_secret:
-        delete_secret(existing_secret_ref)
-    elif preserve_existing_secret and existing_connection is not None:
+    if preserve_existing_secret and existing_connection is not None:
         api_key = _saved_connection_api_key(existing_connection)
 
     connection = build_provider_connection(
@@ -359,7 +352,7 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         openrouter_app_title=str(draft.openrouter_app_title or "").strip(),
         existing_connection=replace(existing_connection) if existing_connection else None,
     )
-    credential_changed = bool(draft.api_key.strip() or request.clear_saved_secret)
+    credential_changed = not preserve_existing_secret
     apply_connection_test(existing_connection, connection, credential_changed=credential_changed,
                           status=request.last_test_status, tested_at=request.last_tested_at)
     save_provider_connection(
@@ -608,6 +601,12 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         from app_core.cloud_policy import read_settings
         cloud = read_settings(runtime_config.app_data.root)
         return _build_runtime_settings_response(state).model_copy(update={"asr_provider": cloud.asr_provider, "asr_model": cloud.asr_model})
+
+    @app.post("/v1/runtime/settings/retry-key-cleanup", response_model=RuntimeSettingsResponse, tags=[LOCAL_RUNTIME_TAG])
+    @synchronized_preferences
+    def retry_cleanup() -> RuntimeSettingsResponse:
+        retry_key_cleanup(runtime_config.app_data.reports_dir)
+        return _build_runtime_settings_response(_load_persisted_state(runtime_config))
 
     @app.put("/v1/runtime/settings", response_model=RuntimeSettingsResponse, tags=[LOCAL_RUNTIME_TAG])
     @synchronized_preferences

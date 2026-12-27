@@ -198,6 +198,7 @@ class RuntimeSettingsConnection(BaseModel):
 
 
 class RuntimeSettingsResponse(BaseModel):
+    key_cleanup_pending: bool = False
     tutor_intent: TutorIntent
     tutor_revision: int
     ui_locale: str

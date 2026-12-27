@@ -43,7 +43,7 @@ from app_core.runtime_providers import (
     service_base_url,
 )
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime, sync_runtime_fields
-from app_core.secret_store import SecretStoreStatus, delete_secret, secret_store_status, set_secret, get_secret, SessionSecretStore, SERVICE_NAME
+from app_core.secret_store import clear_key_slot, other_key_slot, SecretStoreStatus, delete_secret, secret_store_status, set_secret, get_secret, SessionSecretStore, SERVICE_NAME
 from app_core.state import (
     AssessmentJobState,
     DEFAULT_MODEL,
@@ -224,6 +224,20 @@ def provider_choice_for_connection(connection: ProviderConnection | None, fallba
     return connection.provider_kind
 
 
+def retry_key_cleanup(log_dir) -> None:
+    prefs = load_workspace_prefs(log_dir)
+    pending = prefs.get("pending_key_cleanup", [])
+    active = {item.secret_ref for item in deserialize_connections(prefs.get("connections"))}
+    remaining = [ref for ref in pending if ref not in active and not clear_key_slot(ref)]
+    if remaining != pending:
+        prefs["pending_key_cleanup"] = remaining
+        try:
+            save_workspace_prefs(log_dir, prefs)
+        except OSError:
+            # The account already committed. A retry can safely confirm removal again.
+            return
+
+
 def save_provider_connection(
     state,
     connection: ProviderConnection,
@@ -235,6 +249,16 @@ def save_provider_connection(
 ) -> SecretStoreStatus:
     provided_api_key = str(api_key or "").strip()
     existing = list(getattr(state.prefs, "connections", []) or [])
+    retire = []
+    previous = next((c for c in existing if c.connection_id == connection.connection_id), None)
+    if previous and credential_changed and connection.provider_kind != "chatgpt":
+        reference = other_key_slot(previous.secret_ref)
+        if any(c.connection_id != connection.connection_id and reference == c.secret_ref for c in existing):
+            raise ValueError("This account needs a separate key. Add it as a new account.")
+        if not clear_key_slot(reference):
+            raise ValueError("Could not prepare secure storage. Check your keychain and try again.")
+        connection.secret_ref = reference
+        retire.append(previous.secret_ref)
     updated: list[ProviderConnection] = []
     replaced = False
     for item in existing:
@@ -254,9 +278,18 @@ def save_provider_connection(
         sync_runtime_fields(state.prefs)
     # Only the edited account owns this credential. Never re-save it under the active ID.
     state.prefs.llm_api_key = ""
-    secret_status = (secret_store_status() if connection.provider_kind == "chatgpt"
-                     else _persist_connection_secret(connection, provided_api_key))
-    save_state_preferences(state, persist_draft=persist_draft, tutor_changed=credential_changed)
+    try:
+        if connection.provider_kind == "chatgpt" or previous and not credential_changed:
+            secret_status = secret_store_status()
+            if previous and "persistent" in previous.provider_metadata:
+                connection.provider_metadata.setdefault("persistent", previous.provider_metadata["persistent"])
+        else:
+            secret_status = _persist_connection_secret(connection, provided_api_key)
+        save_state_preferences(state, persist_draft=persist_draft, tutor_changed=credential_changed, retire=retire)
+    except Exception:  # quality: allow[broad-except] discard uncommitted credentials, preserving the original slot
+        if retire or not previous and connection.provider_kind != "chatgpt":
+            clear_key_slot(connection.secret_ref)
+        raise
     return secret_status
 
 
@@ -302,11 +335,7 @@ def delete_provider_connection(
     if removed is None:
         return False
 
-    if removed.provider_kind != "chatgpt" and not connection_needs_no_secret(removed):
-        delete_secret(
-            str(removed.secret_ref or connection_secret_ref(removed.connection_id)).strip(),
-            env_var_names=_secret_env_var_names(removed.provider_kind),
-        )
+    retire = [] if removed.provider_kind == "chatgpt" else [removed.secret_ref, other_key_slot(removed.secret_ref)]
 
     next_active_id = state.prefs.active_connection_id
     if next_active_id == connection_id:
@@ -324,7 +353,7 @@ def delete_provider_connection(
         state.prefs.active_connection_id = "__missing__" if remaining else ""
         state.prefs.llm_api_key = ""
 
-    save_state_preferences(state, persist_draft=persist_draft)
+    save_state_preferences(state, persist_draft=persist_draft, retire=retire)
     return True
 
 
@@ -719,7 +748,8 @@ def hydrate_state_from_storage(state) -> Any:
     return state
 
 
-def save_state_preferences(state, *, persist_draft: bool = True, tutor_changed: bool = False) -> SecretStoreStatus:
+def save_state_preferences(state, *, persist_draft: bool = True, tutor_changed: bool = False,
+                           retire: list[str] | None = None) -> SecretStoreStatus:
     bootstrap_app_environment(log_dir=state.prefs.log_dir, whisper_cache_dir=state.prefs.whisper_cache_dir)
     current_api_key = str(getattr(state.prefs, "llm_api_key", "") or "").strip()
     if state.prefs.connections:
@@ -776,7 +806,11 @@ def save_state_preferences(state, *, persist_draft: bool = True, tutor_changed: 
     if (tutor_changed or prefs["connections"] != stored.get("connections", [])
             or prefs["active_connection_id"] != stored.get("active_connection_id", "")):
         advance_tutor_revision(prefs)
+    if retire:
+        prefs["pending_key_cleanup"] = sorted(set(prefs.get("pending_key_cleanup", []) + retire))
     save_workspace_prefs(state.prefs.log_dir or DEFAULT_LOG_DIR, prefs)
+    if retire:
+        retry_key_cleanup(state.prefs.log_dir)
     state.prefs.tutor_intent, state.prefs.tutor_revision = tutor_preferences(prefs)
     if state.prefs.connections and active_connection(state.prefs) is not None:
         sync_runtime_fields(state.prefs)

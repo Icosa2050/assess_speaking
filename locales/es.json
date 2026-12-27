@@ -1417,6 +1417,8 @@
     "saved": "Ajustes guardados.",
     "save_failed": "No se pudieron guardar los ajustes: {detail}",
     "default_failed": "No se pudo cambiar la conexión predeterminada: {detail}",
+    "key_cleanup_pending": "Puede que aún haya una clave antigua guardada en este dispositivo. Desbloquea el llavero y vuelve a intentarlo.",
+    "retry_key_cleanup": "Eliminar clave antigua",
     "delete_failed": "No se pudo eliminar la conexión: {detail}",
     "support_title": "Solución de problemas y soporte",
     "support_body": "Revisa el almacenamiento local, elimina archivos de caché de forma segura y crea un paquete de soporte que proteja tu privacidad.",
