@@ -401,6 +401,7 @@ class BackendApiTests(unittest.TestCase):
             self.assertEqual(payload["product_routes"], list(CANONICAL_PRODUCT_API_ROUTES))
             self.assertEqual(payload["local_support_routes"], list(LOCAL_SUPPORT_API_ROUTES))
             self.assertEqual(payload["local_runtime_routes"], list(LOCAL_RUNTIME_MANAGEMENT_ROUTES))
+            self.assertIn("/v1/runtime/settings/retry-key-cleanup", payload["local_runtime_routes"])
             self.assertNotIn("/v1/support-bundles", payload["product_routes"])
             self.assertNotIn("/v1/assessments", payload["local_support_routes"])
 
