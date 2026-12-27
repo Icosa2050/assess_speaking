@@ -3,7 +3,8 @@ import type { Page } from "@playwright/test";
 export const tutorReadinessUrl = "**/v1/readiness?feedback_mode=openrouter";
 
 export const readyReadiness = {
-  ready: true,
+  ready: true, tutor_intent: "tutor",
+  tutor: { reason: "ready", action: "review_send", revision: 1, can_request: true },
   checks: ["speech_recognition", "ai_tutor", "media_decoder", "storage"].map((key) => ({
     key, state: "available", blocking: true, reason: "available", detail_args: {},
   })),
@@ -28,7 +29,7 @@ export async function stubLocalTutor(page: Page, fixture: string | {
   const { connection_id, provider_key: provider, model, base_url } = active;
   const sharing = {
     version: 1, available: true, fingerprint: "a".repeat(64), destination_fingerprint: "b".repeat(64),
-    tutor: { reason: "ready", action: "review_send", revision: 1, can_request: true },
+    tutor: readyReadiness.tutor,
     audio: { provider: "local", model: settings.whisper_model, connection_id: "", host: "", local: true, mode: "" },
     analysis: { provider, model, connection_id, host: new URL(base_url).hostname, local: true, mode: "" },
     fallback: null,

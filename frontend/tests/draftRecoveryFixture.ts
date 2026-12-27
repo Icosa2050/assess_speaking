@@ -1,4 +1,4 @@
-import { stubReadyReadiness } from "./readinessStub";
+import { stubLocalTutor, stubReadyReadiness } from "./readinessStub";
 import type { Page } from "./fixtures";
 
 export const injectDraftBridge = async (page: Page) => page.addInitScript(({ apiBaseUrl }) => {
@@ -103,17 +103,12 @@ export type Requests = { uploads: number; assessments: number; uploadId?: string
   loseUploadResponse?: boolean; loseAssessmentResponse?: boolean };
 export const backend = async (page: Page, requests: Requests) => {
   await stubReadyReadiness(page);
-  await page.route("**/v1/runtime", route => route.fulfill({ json: { configured: true, provider: "ollama", model: "test",
-    base_url: "http://127.0.0.1:11434/v1", requires_api_key: false, has_api_key: false } }));
-  await page.route("**/v1/runtime/settings", route => route.fulfill({ json: { ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [] } }));
+  await stubLocalTutor(page, "test");
   await page.route("**/v1/diagnostics", route => route.fulfill({ json: { items: [] } }));
   await page.route("**/v1/history", route => route.fulfill({ json: { items: [] } }));
   await page.route("**/v1/history/*", route => route.fulfill({ json: {
     payload: { report: { session_id: requests.reportId || "report-1" } },
   } }));
-  await page.route("**/v1/assessment-route", route => route.fulfill({ json: { version: 1, available: true,
-    fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
-    analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null } }));
   await page.route("**/v1/uploads/limits", route => route.fulfill({ json: { max_bytes: 100 * 1024 * 1024, available_bytes: 200 * 1024 * 1024 } }));
   await page.route("**/v1/uploads/by-request/*", route => requests.uploadId
     ? route.fulfill({ json: { audio_id: "audio-1" } }) : route.fulfill({ status: 404, json: { detail: "absent" } }));
