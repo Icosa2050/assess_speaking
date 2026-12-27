@@ -456,6 +456,8 @@ export const SetupRoute = () => {
     setFormStatusMessage("");
   };
 
+  useEffect(handleProviderChange, [requestedConnectionId]);
+
   const scrollToSetupSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView?.({
       block: "start",
