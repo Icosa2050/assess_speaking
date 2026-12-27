@@ -159,14 +159,8 @@ def load_history(history_path: Path) -> List[Record]:
             report_path = row.get("report_path", "")
             payload = _report_payload(report_path)
             report = payload.get("report", payload)
-            tutor = report.get("tutor") if isinstance(report, dict) else None
-            if isinstance(tutor, dict):
-                from assessment_runtime.evidence import supported_tutor_errors
-                grammar_categories = tuple(dict.fromkeys(
-                    item["category"] for item in supported_tutor_errors(report)
-                ))
-            else:
-                grammar_categories = parse_pipe_list(row.get("grammar_error_categories", ""))
+            from assessment_runtime.evidence import saved_grammar_categories
+            grammar_categories = saved_grammar_categories(report, row.get("grammar_error_categories", ""))
             rows.append(
                 Record(
                     timestamp=ts,

@@ -24,13 +24,25 @@ def supported_tutor_errors(report: dict[str, Any]) -> list[dict[str, Any]]:
 
     supported = []
     for group in groups.values():
-        if len(group) != 1:
-            continue
         first = group[0]
-        if (first.get("certainty") != "sure" or first.get("asr_artifact") is not False
-                or first.get("listen_to_check") is True):
+        if any(item.get("certainty") != "sure" or item.get("asr_artifact") is not False
+               or item.get("listen_to_check") is True for item in group):
             continue
-        if all(isinstance(first.get(key), str) and first[key].strip()
-               for key in ("correction", "rule", "category")):
-            supported.append(first)
+        if not all(all(isinstance(item.get(key), str) and item[key].strip()
+                       for key in ("correction", "rule", "category")) for item in group):
+            continue
+        if len({item["correction"] for item in group}) != 1:
+            continue
+        projected = dict(first)
+        projected["categories"] = tuple(dict.fromkeys(item["category"].strip() for item in group))
+        supported.append(projected)
     return supported
+
+
+def saved_grammar_categories(report: dict[str, Any], csv_categories: str = "") -> tuple[str, ...]:
+    """Use a saved Tutor's verified evidence; fall back to CSV for legacy reports."""
+    tutor = report.get("tutor") if isinstance(report, dict) else None
+    if isinstance(tutor, dict) and isinstance(tutor.get("errors"), list):
+        return tuple(dict.fromkeys(category for item in supported_tutor_errors(report)
+                                   for category in item["categories"]))
+    return tuple(dict.fromkeys(item.strip() for item in str(csv_categories).split("|") if item.strip()))

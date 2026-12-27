@@ -296,10 +296,8 @@ def _report_grammar_categories(report: dict) -> str:
         return ""
     tutor = report.get("tutor")
     if isinstance(tutor, dict) and isinstance(tutor.get("errors"), list):
-        from assessment_runtime.evidence import supported_tutor_errors
-        return "|".join(dict.fromkeys(
-            str(item["category"]) for item in supported_tutor_errors(report)
-        ))
+        from assessment_runtime.evidence import saved_grammar_categories
+        return "|".join(saved_grammar_categories(report))
     return _extract_issue_categories(report.get("rubric"), "recurring_grammar_errors")
 
 
@@ -392,8 +390,15 @@ def build_progress_delta(history_path: Path, report: dict, *, practice: dict | N
 
     grammar_counts = Counter()
     coherence_counts = Counter()
+    from assessment_runtime.evidence import saved_grammar_categories
     for row in prior_rows:
-        grammar_counts.update(_split_pipe_categories(row.get("grammar_error_categories", "")))
+        try:
+            prior_payload = json.loads(Path(row["report_path"]).read_text(encoding="utf-8"))
+            prior_report = prior_payload["report"]
+            if isinstance(prior_report, dict):
+                grammar_counts.update(saved_grammar_categories(prior_report, row.get("grammar_error_categories", "")))
+        except (OSError, ValueError, KeyError, TypeError, UnicodeError):
+            pass
         coherence_counts.update(_split_pipe_categories(row.get("coherence_issue_categories", "")))
 
     def _gate_change(key: str) -> str:

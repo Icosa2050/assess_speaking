@@ -224,9 +224,25 @@ def test_supported_errors_exclude_doubtful_conflicting_and_duplicate_quotes():
     assert supported_tutor_errors(report) == []
     report.pop("warnings")
     report["tutor"]["errors"] = [sure, dict(sure)]
-    assert supported_tutor_errors(report) == []
+    assert [item["quote"] for item in supported_tutor_errors(report)] == [sure["quote"]]
     report["tutor"]["errors"] = [sure, dict(sure, certainty="possible_asr_artifact")]
     assert supported_tutor_errors(report) == []
+
+
+def test_same_italian_correction_keeps_one_quote_and_both_categories(tmp_path):
+    error = {"quote": "abbiamo andato", "correction": "siamo andati", "rule": "Use essere.",
+             "category": "auxiliary_choice", "certainty": "sure", "asr_artifact": False}
+    report = {"tutor": {"errors": [error, dict(error, category="number_agreement"), dict(error)]}}
+    supported = supported_tutor_errors(report)
+    assert [(item["quote"], item["correction"]) for item in supported] == [
+        ("abbiamo andato", "siamo andati")]
+    assert supported[0]["categories"] == ("auxiliary_choice", "number_agreement")
+    assert assess_speaking._report_grammar_categories(report) == "auxiliary_choice|number_agreement"
+    (tmp_path / "prior.json").write_text(json.dumps({"report": report}), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text("session_id,speaker_id,learning_language,report_path\nprior,learner,it,prior.json\n", encoding="utf-8")
+    assert recent_recurring_errors(history, speaker_id="learner", language="it") == [
+        "abbiamo andato → siamo andati"]
 
 
 def test_recent_errors_reload_filters_rows_and_promotes_older_safe_rows(tmp_path):
