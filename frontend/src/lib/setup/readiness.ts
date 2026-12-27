@@ -69,6 +69,8 @@ export const resolveSetupReadinessAction = (key: SetupReadinessKey): SetupReadin
 
 const reasonCopy: Record<ReadinessCheck["reason"], { detail: string; rescue?: string }> = {
   available: { detail: "" },
+  practice_only: { detail: "runtime_setup.setup_guide_ai_practice_only" },
+  test_failed: { detail: "settings.status_test_failed", rescue: "first_run.check_again" },
   not_configured: { detail: "first_run.readiness_not_configured", rescue: "first_run.readiness_configure" },
   credential_missing: { detail: "first_run.readiness_credential_missing", rescue: "first_run.readiness_add_credential" },
   local_service_unreachable: { detail: "first_run.readiness_service_unreachable", rescue: "first_run.readiness_start_service" },

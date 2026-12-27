@@ -455,3 +455,24 @@ def test_groq_saved_key_injection_and_delete(tmp_path):
     assert not secret_store.get_secret('connection:' + saved['connection_id'])
     for path in (tmp_path/'app').rglob('*.json'):
         assert 'groq-private' not in path.read_text()
+
+
+@pytest.mark.parametrize('change', ['reconnect', 'model', 'unchanged'])
+def test_account_test_scope(tmp_path, monkeypatch, change):
+    app = create_app(build_backend_runtime_config(app_data_dir=tmp_path, port=8765))
+    account = {'connection_id': 'same', 'secret_ref': 'same-ref'}
+    models = [{'slug': 'one'}, {'slug': 'two'}]
+    monkeypatch.setattr('app_backend.chatgpt_routes.access_token', lambda _: 'fixture')
+    monkeypatch.setattr('app_backend.chatgpt_routes.account_models', lambda _: models)
+    with TestClient(app, base_url='http://127.0.0.1:8765', headers={'X-Vostavo-Client': 'desktop'}) as client:
+        app.state.chatgpt_auth.on_connected(account, models, True)
+        draft = {'connection_id': 'same', 'provider_choice': 'chatgpt', 'model': 'one'}
+        request = {'connection': draft, 'last_test_status': 'failed', 'last_tested_at': '2026-12-25'}
+        assert client.put('/v1/runtime/settings', json=request).status_code == 200
+        if change == 'reconnect':
+            app.state.chatgpt_auth.on_connected(account, models, True)
+        else:
+            body = {'model': 'two' if change == 'model' else 'one'}
+            assert client.put('/v1/runtime/chatgpt/connections/same/model', json=body).status_code == 200
+        saved = client.get('/v1/runtime/settings').json()['connections'][0]
+        assert saved['last_test_status'] == ('failed' if change == 'unchanged' else '')

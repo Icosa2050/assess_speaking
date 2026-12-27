@@ -21,18 +21,17 @@ from app_backend.config import (
     SUPPORT_BUNDLE_DIRNAME,
 )
 from app_backend.jobs import prunable_job_metadata_files
-from app_backend.contracts import ReadinessCheck, ReadinessResponse
+from app_backend.contracts import ReadinessCheck, ReadinessResponse, TutorStatus
 from assessment_runtime.asr import describe_model_availability
 from assessment_runtime.llm_client import health_check as llm_health_check
 from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
 from app_core.bootstrap import PROJECT_ROOT, bootstrap_app_environment, is_within_project_checkout
 from app_core.services import build_client_snapshot, _health_payload_models, provider_choice_for_connection
-from app_core.runtime_providers import requires_api_key
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
 from app_core.app_data import AppDataPaths
-from app_core.cloud_policy import read_settings
+from app_core.cloud_policy import CloudSettings, read_settings
 from app_core.state import DEFAULT_WHISPER_MODEL
-from app_core.tutor_capabilities import is_local_tutor_connection, local_tutor_enabled
+from app_core.tutor_status import resolve_tutor_status
 
 logger = logging.getLogger(__name__)
 
@@ -273,66 +272,50 @@ def _microphone_diagnostic() -> StartupDiagnostic:
     )
 
 
-def _ai_tutor_readiness(state, paths: AppDataPaths) -> ReadinessCheck:
-    diagnostics = {item.key: item for item in _runtime_diagnostics(state, include_runtime_health=False)}
-    runtime = diagnostics["runtime"]
-    check = ReadinessCheck(key="ai_tutor", state="available", blocking=True, reason="available")
-    # Allowlist display values: never forward health errors, endpoints, or secrets.
-    check.detail_args = {key: str(runtime.detail_args[key]) for key in ("provider", "model") if key in runtime.detail_args}
-    connection = active_connection(state.prefs)
-    openrouter_mode = None
-    signed_in_openrouter = bool(connection is not None and connection.provider_kind == 'openrouter' and
-                                connection.provider_metadata.get('auth') == 'openrouter-pkce')
-    if connection is not None and connection.provider_kind == 'openrouter':
-        openrouter_mode = read_settings(paths.root).openrouter_modes.get(connection.connection_id)
-        if signed_in_openrouter and openrouter_mode is None:
-            check.state, check.reason = 'needs_setup', 'not_configured'
-            return check
-    if (connection is not None and connection.provider_kind == 'openrouter' and
-            openrouter_mode == 'free'):
-        from app_core.openrouter_cloud import gate_passed_free_tutor_models, OpenRouterError
-        try:
-            free_model = connection.default_model.endswith(':free') and not connection.default_model.startswith('openrouter/')
-            if not free_model or signed_in_openrouter and connection.default_model not in gate_passed_free_tutor_models():
-                check.state, check.reason = 'needs_setup', 'model_unavailable'
-                return check
-        except OpenRouterError:
-            check.state, check.reason = 'needs_setup', 'model_unavailable'
-            return check
-    if connection is not None and connection.provider_kind in {"ollama", "lmstudio"}:
-        check.detail_args["connection_scope"] = "local" if connection.is_local else "cloud"
-    if connection is not None and connection.is_local and connection.provider_kind in {"ollama", "lmstudio"}:
-        resolved = resolve_connection_runtime(connection)
-        check.detail_args = {"provider": resolved.provider, "address": _safe_local_address(resolved.base_url), "connection_scope": "local"}
-        if resolved.model:
-            check.detail_args["model"] = resolved.model
-    if runtime.status != "ok":
-        check.state, check.reason = "needs_setup", "not_configured"
-    elif connection is not None and connection.is_local and connection.provider_kind in {"ollama", "lmstudio"} and not runtime.detail_args.get("model"):
-        check.state, check.reason = "needs_setup", "model_not_selected"
-    elif not runtime.detail_args.get("model"):
-        check.state, check.reason = "needs_setup", "not_configured"
-    elif "runtime_api_key" in diagnostics and diagnostics["runtime_api_key"].status != "ok":
-        check.state, check.reason = "needs_setup", "credential_missing"
-    else:
-        resolved = resolve_connection_runtime(connection)
-        choice = provider_choice_for_connection(connection)
-        if (choice == "ollama_cloud" or connection.auth_mode == "bearer") and not resolved.api_key:
-            check.state, check.reason = "needs_setup", "credential_missing"
-        elif connection.is_local and choice in {"ollama_local", "lmstudio_local"}:
-            health, models = _runtime_health_diagnostic(resolved)
-            model_names = {resolved.model}
-            if resolved.provider == "ollama" and ":" not in resolved.model.rsplit("/", 1)[-1]:
-                model_names.add(f"{resolved.model}:latest")
-            if health.status != "ok":
-                check.state, check.reason = "unavailable", health.detail_args["detail"]
-            elif model_names.isdisjoint(models):
-                check.state, check.reason = "needs_setup", "model_unavailable"
-    return check
+def _local_model_status(runtime) -> TutorStatus:
+    health, models = _runtime_health_diagnostic(runtime)
+    if health.status != "ok":
+        return TutorStatus(reason=health.detail_args["detail"], action="check_again")
+    model_names = {runtime.model}
+    if runtime.provider == "ollama" and ":" not in runtime.model.rsplit("/", 1)[-1]:
+        model_names.add(f"{runtime.model}:latest")
+    if model_names.isdisjoint(models):
+        return TutorStatus(reason="model_unavailable", action="edit_connection")
+    return TutorStatus(reason="ready", action="review_send")
 
 
-def _speech_recognition_readiness(state, paths: AppDataPaths, *, force_local: bool = False) -> ReadinessCheck:
-    settings = read_settings(paths.root)
+def _tutor_readiness(connection, settings: CloudSettings, *, chatgpt_handoff: bool) -> tuple[TutorStatus, ReadinessCheck]:
+    runtime = resolve_connection_runtime(connection) if connection and not chatgpt_handoff else None
+    status = resolve_tutor_status(connection, runtime, settings, practice_only=chatgpt_handoff)
+    if status.reason in {"practice_only", "route_disabled"}:
+        return status, ReadinessCheck(key="ai_tutor", state="needs_setup", blocking=False,
+                                      reason="practice_only", detail_args={"provider": "chatgpt_handoff"})
+
+    # Keep the existing bounded development-only probe outside saved access resolution.
+    details = {}
+    if runtime:
+        details = {"provider": runtime.provider, "model": runtime.model}
+        if runtime.provider in {"ollama", "lmstudio"}:
+            details["connection_scope"] = "local" if runtime.is_local else "cloud"
+            if runtime.is_local:
+                details["address"] = _safe_local_address(runtime.base_url)
+                if not runtime.model:
+                    del details["model"]
+                if status.can_request and provider_choice_for_connection(connection) in {"ollama_local", "lmstudio_local"}:
+                    status = _local_model_status(runtime)
+
+    # Project the saved decision onto the checklist still used by older clients.
+    reason = {"ready": "available", "connection_missing": "not_configured",
+              "access_missing": "not_configured"}.get(status.reason, status.reason)
+    if reason == "model_not_selected" and details.get("connection_scope") != "local":
+        reason = "not_configured"
+    state = "available" if status.can_request else "needs_setup"
+    if reason.startswith("local_service_"):
+        state = "unavailable"
+    return status, ReadinessCheck(key="ai_tutor", state=state, blocking=True, reason=reason, detail_args=details)
+
+
+def _speech_recognition_readiness(state, settings: CloudSettings, *, force_local: bool = False) -> ReadinessCheck:
     selected = active_connection(state.prefs)
     local_tutor_asr = selected is not None and (
         selected.default_model in CLOUD_TUTOR_MODELS or
@@ -363,12 +346,11 @@ def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = Fal
     """
     media = _media_diagnostic()
     storage = _app_data_writable_diagnostic(paths)
-    selected = active_connection(state.prefs)
-    practice_only = chatgpt_handoff or (is_local_tutor_connection(selected) and not local_tutor_enabled())
+    settings = read_settings(paths.root)
+    tutor, check = _tutor_readiness(active_connection(state.prefs), settings, chatgpt_handoff=chatgpt_handoff)
     checks = [
-        (ReadinessCheck(key="ai_tutor", state="needs_setup", blocking=False, reason="not_configured",
-                        detail_args={"provider": "chatgpt_handoff"}) if practice_only else _ai_tutor_readiness(state, paths)),
-        _speech_recognition_readiness(state, paths, force_local=practice_only),
+        check,
+        _speech_recognition_readiness(state, settings, force_local=not check.blocking),
         ReadinessCheck(
             key="media_decoder", blocking=True,
             state="available" if media.status == "ok" else "unavailable",
@@ -380,7 +362,7 @@ def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = Fal
             reason="available" if storage.status == "ok" else "storage_not_writable",
         ),
     ]
-    return ReadinessResponse(checks=checks, ready=all(check.state == "available" for check in checks if check.blocking))
+    return ReadinessResponse(tutor=tutor, checks=checks, ready=all(c.state == "available" for c in checks if c.blocking))
 
 
 def _iter_files(root: Path) -> list[Path]:

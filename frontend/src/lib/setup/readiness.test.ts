@@ -17,6 +17,7 @@ const withReason = (key: ReadinessCheck["key"], reason: ReadinessCheck["reason"]
 });
 
 const mapped = [
+  ["ai_tutor", "needs_setup", "test_failed", "settings.status_test_failed", "first_run.check_again"],
   ["ai_tutor", "needs_setup", "not_configured", "first_run.readiness_not_configured", "first_run.readiness_configure"],
   ["ai_tutor", "needs_setup", "credential_missing", "first_run.readiness_credential_missing", "first_run.readiness_add_credential"],
   ["ai_tutor", "unavailable", "local_service_unreachable", "first_run.readiness_service_unreachable", "first_run.readiness_start_service"],
@@ -72,7 +73,7 @@ describe("backend readiness mapping", () => {
   it("keeps saved practice-only mode usable without describing an AI Tutor as ready", () => {
     const response = structuredClone(ready);
     response.checks[1] = { key: "ai_tutor", state: "needs_setup", blocking: false,
-      reason: "not_configured", detail_args: { provider: "chatgpt_handoff" } };
+      reason: "practice_only", detail_args: { provider: "chatgpt_handoff" } };
     const rows = buildSetupReadinessRows({ readiness: response, microphoneStatus: "ready", microphoneSetupPassed: true });
     expect(rows[1]).toMatchObject({ status: "setup", detailKey: "runtime_setup.setup_guide_ai_practice_only" });
     expect(rows.find(row => row.key === "sample_check")).toMatchObject({

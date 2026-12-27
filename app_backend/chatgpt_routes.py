@@ -1,10 +1,13 @@
 """Local account-management endpoints; OAuth secrets never cross this API."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from app_core.chatgpt_auth import ChatGPTAuth, ChatGPTAuthError, access_token, account_models
+from app_core.runtime_connections import apply_connection_test
 from app_core.services import save_provider_connection, delete_provider_connection
 from app_core.state import ProviderConnection
 from app_core.preference_lock import PREFERENCES_LOCK, synchronized_preferences
@@ -62,6 +65,7 @@ def install_chatgpt_routes(app, runtime_config, load_state):
             secret_ref=account['secret_ref'], is_local=False,
             provider_metadata={'models': models, 'persistent': persistent, 'auth': 'chatgpt-plan'},
         )
+        apply_connection_test(previous, connection, credential_changed=True)
         save_provider_connection(state, connection, persist_draft=False)
 
     manager.on_connected = publish
@@ -94,9 +98,9 @@ def install_chatgpt_routes(app, runtime_config, load_state):
             latest = next((c for c in current.prefs.connections if c.connection_id == connection_id and c.provider_kind == 'chatgpt' and c.secret_ref == connection.secret_ref), None)
             if latest is None:
                 raise ChatGPTAuthError('This account was disconnected or changed. Reconnect before choosing a model.')
-            latest.default_model = body.model
-            latest.provider_metadata['models'] = models
-            save_provider_connection(current, latest, persist_draft=False)
+            updated = replace(latest, default_model=body.model, provider_metadata={**latest.provider_metadata, 'models': models})
+            apply_connection_test(latest, updated)
+            save_provider_connection(current, updated, persist_draft=False)
         return {'model': body.model, 'models': models}
 
     @router.delete('/connections/{connection_id}')
