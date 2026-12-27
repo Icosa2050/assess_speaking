@@ -6,11 +6,12 @@ import { MemoryRouter } from "react-router-dom";
 import { WarningsPanel } from "./WarningsPanel";
 
 describe("transcript uncertainty warnings", () => {
-  it.each(["en", "it"] as const)("keeps a saved context-limit take available in %s", locale => {
+  it.each(["en", "it"] as const)("shows the context-limit warning and recording link in %s", locale => {
     render(<MemoryRouter><WarningsPanel warnings={["llm_context_too_long"]}
       translate={createTranslator(locale)} requiresHumanReview={false} /></MemoryRouter>);
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(createTranslator(locale)("review.warning_codes.llm_context_too_long"));
-    expect(screen.queryByTestId("review-record-again")).not.toBeInTheDocument();
+    expect(screen.getByTestId("review-record-again")).toHaveAttribute("href", "/session-setup");
+    expect(screen.getByTestId("review-record-again")).toHaveTextContent(createTranslator(locale)("review.record_again"));
   });
   it("localizes the skipped-rubric warning without repeating the uncertainty message", () => {
     render(<WarningsPanel warnings={["transcript_uncertain", "llm_skipped_transcript_uncertain"]}

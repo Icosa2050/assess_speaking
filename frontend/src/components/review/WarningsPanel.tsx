@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 const cardStyle = {
@@ -111,6 +113,9 @@ export const WarningsPanel = ({
               </li>
             ))}
           </ul>
+          {warnings.includes("llm_context_too_long") && (
+            <Link to="/session-setup" data-testid="review-record-again">{translate("review.record_again")}</Link>
+          )}
         </div>
       ) : null}
 
