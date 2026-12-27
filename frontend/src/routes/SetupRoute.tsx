@@ -747,7 +747,11 @@ export const SetupRoute = () => {
       <div id="runtime-setup-connection" tabIndex={-1}>
         {returningToSettings ? <h2 id="runtime-setup-connection-heading" tabIndex={-1}>{translate(editingConnection ? "settings.edit_provider" : "settings.setup_provider")}</h2> : null}
         {missingRequestedConnection ? <p role="alert">{translate("settings.connection_missing")}</p> : null}
-        {returningToSettings && runtimeSettingsQuery.isError ? <p role="alert">{translate("settings.load_failed")}</p> : null}
+        {requestedConnectionId && runtimeSettingsQuery.isError ? <>
+          <p role="alert">{translate("tutor_access.connection_load_failed")}</p>
+          <Button type="button" disabled={runtimeSettingsQuery.isFetching}
+            onClick={() => void runtimeSettingsQuery.refetch()}>{translate("first_run.check_again")}</Button>
+        </> : null}
         {formStatus === "test-failed" ? (
           <StatusBanner title={translate("first_run.connection_retry_title")} tone="warning">
             {translate("first_run.connection_retry_body")}

@@ -38,6 +38,7 @@
     "missing_key": "Questa connessione richiede l’accesso. Collega l’account in Configurazione, poi riprova.",
     "missing_key_recovery": "Questa connessione richiede una chiave OpenRouter. Inseriscila in Configurazione oppure ricollega l’account, poi riprova.",
     "missing_manual_key": "Questa connessione richiede una chiave OpenRouter.",
+    "connection_load_failed": "Non è stato possibile caricare questa connessione. Controlla di nuovo per aprirla.",
     "switch_account": "Vuoi scartare le modifiche non salvate a {current} e passare a {target}?",
     "keep_editing": "Continua a modificare",
     "discard_and_switch": "Scarta le modifiche e cambia account",

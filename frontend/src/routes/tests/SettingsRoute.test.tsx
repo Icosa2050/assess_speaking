@@ -462,6 +462,34 @@ describe("Settings route", () => {
     }
   });
 
+  it("keeps practice-only completion through the Settings tab", async () => {
+    mockedGetReadiness.mockResolvedValue({ ready: true, checks: readyReadiness.checks.map(check =>
+      check.key === "ai_tutor" ? { ...check, state: "needs_setup", blocking: false, reason: "not_configured",
+        detail_args: { provider: "chatgpt_handoff" } } : check) });
+    const { store } = renderWithProviders(<AppFrame />, { locale: "en", initialEntries: ["/settings"],
+      appState: { preferences: { feedbackMode: "chatgpt_handoff", setupComplete: true } } });
+    fireEvent.click(await screen.findByTestId("settings.open_setup"));
+    await screen.findByTestId("runtime_connection.model");
+    fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByTestId("settings.connection_id");
+    expect(store.getState().preferences).toMatchObject({ feedbackMode: "chatgpt_handoff", setupComplete: true });
+  });
+
+  it("offers a retry instead of a blank editor when a Review repair cannot load", async () => {
+    mockedGetRuntimeSettings.mockRejectedValue(new Error("offline"));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderWithProviders(<AppFrame />, { locale: "en", queryClient, initialEntries: [{ pathname: "/runtime-setup",
+      hash: "#runtime-setup-connection", state: { returnTo: "/review", connectionId: "conn-alpha" } }] });
+    const section = within(document.getElementById("runtime-setup-connection")!);
+    await waitFor(() => expect(mockedGetRuntimeSettings).toHaveBeenCalled());
+    expect(section.queryByTestId("runtime_connection.connection_label")).toBeNull();
+    expect(await section.findByRole("alert")).toHaveTextContent("Could not load this connection");
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings());
+    fireEvent.click(section.getByRole("button", { name: "Check again" }));
+    expect(await section.findByDisplayValue(alphaConnection.label)).toBeVisible();
+    expect(screen.getByText(createTranslator("en")("tutor_access.return_review"))).toBeVisible();
+  });
+
   it("returns to the same connection and caller via the Settings tab", async () => {
     renderWithProviders(<AppFrame />, { locale: "en", initialEntries: [{ pathname: "/settings", state: { from: "review" } }] });
     fireEvent.click(await screen.findByRole("button", {
