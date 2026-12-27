@@ -88,8 +88,8 @@ def install_cloud_routes(app, config, load_state):
             advance_tutor_revision(prefs)
             path = workspace_prefs_path(prefs_dir)
             before = path.read_bytes() if path.exists() else None
-            write_settings(root, settings)
             try:
+                write_settings(root, settings)
                 save_workspace_prefs(prefs_dir, prefs)
             except Exception:  # quality: allow[broad-except] restore the prior modes, test results and revision
                 try:

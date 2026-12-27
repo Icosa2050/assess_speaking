@@ -648,8 +648,8 @@ def test_restart_fallback_checks_free_again_and_reuses_paid_reply(tmp_path, monk
     assert SpendingLedger(tmp_path).summary()['spent_usd']==.01
 
 
-@pytest.mark.parametrize("fail", [False, True])
-def test_cloud_save_invalidates_only_changed_modes(tmp_path, monkeypatch, fail):
+@pytest.mark.parametrize("fail_after", [None, "write_settings", "save_workspace_prefs"])
+def test_cloud_save_invalidates_only_changed_modes(tmp_path, monkeypatch, fail_after):
     from app_backend.app import create_app
     from app_backend.config import build_backend_runtime_config
     from app_core.runtime_connections import serialize_connections
@@ -664,22 +664,35 @@ def test_cloud_save_invalidates_only_changed_modes(tmp_path, monkeypatch, fail):
     old = CloudSettings(openrouter_modes={c.connection_id: "free" for c in accounts})
     write_settings(config.app_data.root, old)
 
-    def fail_after_save(*args):
-        save_workspace_prefs(*args)
-        raise OSError("fixture")
-
-    if fail:
-        monkeypatch.setattr("app_backend.cloud_routes.save_workspace_prefs", fail_after_save, raising=False)
     with TestClient(create_app(config), base_url="http://127.0.0.1:8765", raise_server_exceptions=False) as api:
         new = CloudSettings(openrouter_modes={"changed": "paid", "same": "free"})
-        response = api.put("/v1/runtime/cloud", json=new.model_dump(), headers={"X-Vostavo-Client": "desktop"})
-        assert response.status_code == (500 if fail else 200)
-        assert read_settings(config.app_data.root) == (old if fail else new)
+
+        def save():
+            return api.put("/v1/runtime/cloud", json=new.model_dump(), headers={"X-Vostavo-Client": "desktop"})
+
+        if fail_after:
+            write = write_settings if fail_after == "write_settings" else save_workspace_prefs
+
+            def fail_once(*args):
+                monkeypatch.setattr(f"app_backend.cloud_routes.{fail_after}", write)
+                write(*args)
+                raise OSError("fixture after replacement")
+
+            monkeypatch.setattr(f"app_backend.cloud_routes.{fail_after}", fail_once)
+            assert save().status_code == 500
+            assert read_settings(config.app_data.root) == old
+            unchanged = api.get("/v1/runtime/settings").json()
+            assert unchanged["tutor_revision"] == 0
+            assert [(c["last_test_status"], c["last_tested_at"]) for c in unchanged["connections"]] == [
+                (c.last_test_status, "yesterday") for c in accounts]
+
+        assert save().status_code == 200
+        assert read_settings(config.app_data.root) == new
         result = api.get("/v1/runtime/settings").json()
-        assert result["tutor_revision"] == (0 if fail else 1)
+        assert result["tutor_revision"] == 1
         saved = result["connections"]
         assert [(c["last_test_status"], c["last_tested_at"]) for c in saved] == [
-            (c.last_test_status, "yesterday") if fail or c.connection_id == "same" else ("", "") for c in accounts]
+            (c.last_test_status, "yesterday") if c.connection_id == "same" else ("", "") for c in accounts]
 
 
 def test_secondary_edit_and_sign_in_preserve_tutor_intent(tmp_path):
