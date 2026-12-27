@@ -19,6 +19,18 @@ describe("displayed score changes", () => {
     expect(displayedChange(3.25, 3.15)).toBe(0.1);
   });
 
+  it("agrees with displayed scores for every hundredth from 1.00 to 5.00", () => {
+    const formatter = new Intl.NumberFormat("en", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    for (let currentHundredths = 100; currentHundredths <= 500; currentHundredths += 1) {
+      const current = currentHundredths / 100;
+      expect(formatDisplayedScore(current)).toBe(formatter.format(current));
+      for (let previousHundredths = 100; previousHundredths <= 500; previousHundredths += 1) {
+        const previous = previousHundredths / 100;
+        expect(displayedChangeFromRaw(current, current - previous)).toBe(displayedChange(current, previous));
+      }
+    }
+  });
+
   it("does not invent a change without both finite values", () => {
     expect(displayedChange(3.14, null)).toBeNull();
     expect(displayedChangeFromRaw(3.14, null)).toBeNull();

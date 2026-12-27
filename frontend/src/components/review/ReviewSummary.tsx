@@ -743,8 +743,8 @@ export const ReviewSummary = ({
         {[
           ["review-metric-score-overall", translate("review.result.estimate"), summary.scoreOverall !== null ? `${formatDisplayedScore(summary.scoreOverall)}/5` : translate("review.result.no_estimate")],
           ["review-metric-band", translate("review.result.practice_band"), summary.band || "-"],
-          ["review-metric-deterministic-score", translate("review.metric_deterministic"), summary.deterministicScore !== null ? summary.deterministicScore.toFixed(1) : "-"],
-          ["review-metric-llm-score", translate("review.metric_llm"), summary.llmScore !== null ? summary.llmScore.toFixed(1) : "-"],
+          ["review-metric-deterministic-score", translate("review.metric_deterministic"), summary.deterministicScore !== null ? formatDisplayedScore(summary.deterministicScore) : "-"],
+          ["review-metric-llm-score", translate("review.metric_llm"), summary.llmScore !== null ? formatDisplayedScore(summary.llmScore) : "-"],
         ].map(([testId, label, value]) => (
           <div key={testId} style={cardStyle} data-testid={testId} data-semantic-id={testId}>
             <strong style={{ color: "var(--color-text-muted)" }}>{label}</strong>

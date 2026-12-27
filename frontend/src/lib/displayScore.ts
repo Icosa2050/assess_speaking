@@ -12,5 +12,5 @@ export const displayedChange = (current: number | null | undefined, previous: nu
 
 export const displayedChangeFromRaw = (current: number | null | undefined, rawChange: number | null | undefined): number | null =>
   typeof current === "number" && Number.isFinite(current) && typeof rawChange === "number" && Number.isFinite(rawChange)
-    ? displayedChange(current, current - rawChange)
+    ? displayedChange(current, Math.round((current - rawChange) * 100) / 100)
     : null;
