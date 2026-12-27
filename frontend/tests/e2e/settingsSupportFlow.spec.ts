@@ -27,6 +27,7 @@ test.describe("settings support flow", () => {
   });
 
   test("preferences save without a provider connection", async ({ page }) => {
+    const backend = process.env.VOSTAVO_FIXTURE_BACKEND_URL;
     await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
       ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
     } }));
@@ -38,14 +39,18 @@ test.describe("settings support flow", () => {
       await page.getByTestId("settings.ui_locale").selectOption("fr");
       await expect(page.getByTestId("settings.whisper_model")).toContainText("large-v3-turbo");
       await expect(page.getByRole("combobox", { name: "Whisper model" })).toHaveCount(0);
+      // Read the shared backend directly, bypassing the page's empty account fixture.
+      const before = await page.request.get(`${backend}/v1/runtime/settings`);
+      expect(before.ok()).toBeTruthy();
+      const { tutor_intent, tutor_revision } = await before.json();
       const saved = page.waitForResponse(response => new URL(response.url()).pathname === "/v1/runtime/preferences" && response.request().method() === "PATCH");
       await save.click();
       const response = await saved;
       expect(response.ok()).toBeTruthy();
       expect(response.request().postDataJSON()).toEqual({ ui_locale: "fr" });
-      expect(await response.json()).toEqual({ ui_locale: "fr", whisper_model: "large-v3-turbo" });
+      expect(await response.json()).toStrictEqual({ ui_locale: "fr", whisper_model: "large-v3-turbo", tutor_intent, tutor_revision });
     } finally {
-      expect((await page.request.patch(`${process.env.VOSTAVO_FIXTURE_BACKEND_URL}/v1/runtime/preferences`, {
+      expect((await page.request.patch(`${backend}/v1/runtime/preferences`, {
         data: { ui_locale: "en" },
       })).ok()).toBeTruthy();
     }
