@@ -782,7 +782,7 @@ export const ReviewSummary = ({
       {summary.tutorReport && <div data-testid="review-tutor" style={{ display: "grid", gap: "0.875rem" }}>
         <strong>{translate(summary.tutorReport.offline ? "tutor.mode_offline" : "tutor.mode_cloud")}</strong>
         {summary.tutorReport.summary && <p style={{ margin: 0 }}>{summary.tutorReport.summary}</p>}
-        {(summary.tutorReport.errors.length > 0 || summary.tutorReport.checkQuotes.length === 0) && <section>
+        {(summary.tutorReport.errors.length > 0 || (summary.tutorReport.checkQuotes.length === 0 && !summary.transcriptUncertain)) && <section>
           <h3>{translate("tutor.errors_title")}</h3>
           {summary.tutorReport.errors.length === 0 && summary.tutorReport.checkQuotes.length === 0
             ? <p>{translate("tutor.no_errors")}</p> : summary.tutorReport.errors.length > 0 ?

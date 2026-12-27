@@ -261,6 +261,14 @@ describe("Tutor evidence in results", () => {
     expect(summary.tutorReport?.levelComment).toBe("");
     expect(screen.queryByTestId("review-tutor-drills")).not.toBeInTheDocument();
   });
+
+  it.each(["en", "it"] as const)("does not claim no errors when an unreliable transcript has no Tutor items in %s", locale => {
+    const tutor = { ...doubtfulTutor(), errors: [], priorities: [] };
+    const summary = summarize({ scores: { final: 3.5 }, tutor, warnings: ["transcript_uncertain"] });
+    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    expect(screen.getByTestId("review-transcript-uncertain")).toBeVisible();
+    expect(screen.queryByText(createTranslator(locale)("tutor.no_errors"))).not.toBeInTheDocument();
+  });
 });
 
 it("shows every Tutor correction and hides model-written rules only in offline mode", () => {
