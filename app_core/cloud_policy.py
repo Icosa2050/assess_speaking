@@ -45,6 +45,12 @@ class CloudSettings(BaseModel):
         return self
 
 
+def usable_fallback_id(settings: CloudSettings, primary_id: str = '') -> str:
+    """Keep the saved backup, but omit it when it is already handling this request."""
+    chosen = settings.fallback_connection_id
+    return chosen if settings.paid_fallback_enabled and chosen and chosen != primary_id else ''
+
+
 def atomic_json(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name)

@@ -1002,3 +1002,136 @@ def test_stale_validation_rejection_cannot_discard_a_replacement_reply(tmp_path)
     cache.run(name, {'prompt':'same'}, lambda: {'text':'new valid result'})
     assert not cache.reject_reply(name, hashlib.sha256(b'old invalid result').hexdigest())
     assert cache.run(name, {'prompt':'same'}, lambda: pytest.fail('New valid result must remain published'))['text'] == 'new valid result'
+
+
+@pytest.mark.parametrize('scenario', ['access', 'default', 'save', 'delete', 'rollback'])
+def test_saved_backup_survives_account_changes(tmp_path, monkeypatch, scenario):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app, _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_backend.contracts import AssessmentCreateResponse, JobStatus
+    from app_backend.sharing import assessment_route
+    from app_core.services import save_provider_connection, set_default_provider_connection
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8861)
+    state = _load_persisted_state(config)
+    for identity in ('backup', 'active'):
+        account = ProviderConnection(connection_id=identity, provider_kind='openrouter', label=identity,
+            default_model='vendor/old', base_url='https://openrouter.ai/api/v1', auth_mode='bearer',
+            secret_ref='cloud-' + identity, provider_metadata={'auth': 'openrouter-pkce'},
+            last_test_status='failed', last_tested_at='2026-12-26T12:00:00Z')
+        save_provider_connection(state, account, api_key='fixture-' + identity)
+    limit = Mock(return_value='ready')
+    monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', limit)
+    settings = CloudSettings(openrouter_modes={'backup': 'paid', 'active': 'paid'},
+        fallback_connection_id='backup', paid_fallback_enabled=True, monthly_budget_usd=7)
+    write_settings(config.app_data.root, settings)
+    path = config.app_data.reports_dir/'workspace_prefs.json'
+    before = path.read_bytes()
+    headers = {'X-Vostavo-Client': 'desktop'}
+    access = '/v1/runtime/cloud/openrouter/connections/backup/access'
+    choice = {'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 2}
+
+    def fail_after_save(current_state, connection_id, *, persist_draft):
+        set_default_provider_connection(current_state, connection_id, persist_draft=persist_draft)
+        raise OSError('later save failure')
+
+    app = create_app(config)
+    with TestClient(app, base_url='http://127.0.0.1:8861', raise_server_exceptions=False) as api:
+        connections = '/v1/runtime/settings/connections/'
+        if scenario == 'rollback':
+            monkeypatch.setattr('app_backend.cloud_routes.set_default_provider_connection', fail_after_save)
+            assert api.post(access, headers=headers, json=choice).status_code == 500
+            assert path.read_bytes() == before
+            assert read_settings(config.app_data.root) == settings
+            return
+        if scenario == 'access':
+            result = api.post(access, headers=headers, json=choice)
+            assert result.status_code == 200
+            settings.monthly_budget_usd = 2
+        elif scenario == 'default':
+            assert api.post(connections + 'backup/default', headers=headers).status_code == 200
+        elif scenario == 'save':
+            result = api.put('/v1/runtime/settings', headers=headers, json={'connection': {
+                'connection_id': 'backup', 'label': 'backup', 'provider_choice': 'openrouter',
+                'model': 'vendor/old', 'base_url': 'https://openrouter.ai/api/v1'}})
+            assert result.status_code == 200, result.text
+        else:
+            assert api.delete(connections + 'active', headers=headers).status_code == 200
+
+        assert read_settings(config.app_data.root) == settings
+        saved = api.get('/v1/runtime/settings').json()
+        assert saved['active_connection_id'] == ('__missing__' if scenario == 'delete' else 'backup')
+        if scenario == 'delete':
+            # The panel's existing "Remove unavailable accounts" action drops only the deleted ID.
+            del settings.openrouter_modes['active']
+        assert api.put('/v1/runtime/cloud', headers=headers, json=settings.model_dump()).status_code == 200
+        assert read_settings(config.app_data.root) == settings
+        route = api.post('/v1/assessment-route', json={}).json()
+        if scenario == 'delete':
+            assert not route['available'] and route['fallback'] is None
+            assert not any(c['is_default'] for c in saved['connections'])
+            return
+        assert route['available'] and route['analysis']['connection_id'] == 'backup'
+        assert route['fallback'] is None
+        resting = _load_persisted_state(config)
+        disabled = settings.model_copy(update={'paid_fallback_enabled': False})
+        assert assessment_route(resting, disabled, {})['fingerprint'] == route['fingerprint']
+        assert api.post(connections + 'active/default', headers=headers).status_code == 200
+        restored = api.post('/v1/assessment-route', json={}).json()
+        assert restored['available'] and restored['fallback']['connection_id'] == 'backup'
+        assert restored['fingerprint'] != route['fingerprint']
+        assert assessment_route(_load_persisted_state(config), disabled, {})['fingerprint'] != restored['fingerprint']
+        # The previous receipt cannot authorize the restored destination.
+        submit = Mock(return_value=AssessmentCreateResponse(assessment_id='fixture', status=JobStatus.QUEUED))
+        monkeypatch.setattr(app.state.job_manager, 'submit', submit)
+        body = {
+            'audio_id': 'fixture', 'provider': 'openrouter', 'llm_model': 'vendor/old',
+            'whisper': 'large-v3-turbo', 'expected_language': 'it', 'feedback_language': 'it',
+            'speaker_id': 'fixture', 'task_family': 'free_monologue', 'theme': 'fixture',
+            'target_duration_sec': 90, 'target_cefr': 'B1', 'cloud_feedback_consent': True,
+            'sharing_fingerprint': route['fingerprint']}
+        rejected = api.post('/v1/assessments', headers=headers, json=body)
+        assert rejected.status_code == 409 and rejected.json()['detail']['code'] == 'sharing_changed'
+        submit.assert_not_called()
+        body['sharing_fingerprint'] = restored['fingerprint']
+        assert api.post('/v1/assessments', headers=headers, json=body).status_code == 200
+        submit.assert_called_once()
+
+
+@pytest.mark.parametrize('identity', ['missing', 'speech'])
+def test_backup_still_requires_saved_openrouter_account(tmp_path, identity):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app, _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_core.services import save_provider_connection
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8861)
+    state = _load_persisted_state(config)
+    speech = ProviderConnection(connection_id='speech', provider_kind='groq', default_model='fixture',
+        label='Speech', base_url='https://api.groq.com/openai/v1', secret_ref='cloud-speech')
+    save_provider_connection(state, speech, api_key='fixture')
+    settings = CloudSettings(openrouter_modes={identity: 'paid'}, fallback_connection_id=identity, paid_fallback_enabled=True)
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8861') as api:
+        response = api.put('/v1/runtime/cloud', headers={'X-Vostavo-Client': 'desktop'}, json=settings.model_dump())
+        assert response.status_code == 400
+        assert not read_settings(config.app_data.root).paid_fallback_enabled
+
+
+@pytest.mark.parametrize('mode', ['paid', 'free'])
+def test_primary_backup_preserves_original_quota_error(tmp_path, monkeypatch, mode):
+    from app_backend.cloud_runtime import CloudRuntime
+    primary = connection()
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id='source'))
+    settings = CloudSettings(openrouter_modes={'source': 'paid'}, fallback_connection_id='source', paid_fallback_enabled=True)
+    # Also exercise a stale mode snapshot eligible for a free-provider retry.
+    settings.openrouter_modes['source'] = mode
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture', settings=settings)
+    quota = OpenRouterError('Account quota reached', status=429)
+    dispatch = Mock(side_effect=quota)
+    monkeypatch.setattr(runtime, '_complete', dispatch)
+    with pytest.raises(OpenRouterError) as caught:
+        runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model})
+    assert caught.value is quota
+    dispatch.assert_called_once()
+    assert not runtime.fallback
