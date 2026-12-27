@@ -477,9 +477,11 @@ def test_failed_backup_test_keeps_confirmed_primary_available(tmp_path, monkeypa
             assert complete.call_args.kwargs['connection'].connection_id == 'primary'
 
 
-@pytest.mark.parametrize('broker', [False, True], ids=['direct', 'broker'])
+@pytest.mark.parametrize('broker,reason', [
+    (False, 'sharing_changed'), (True, 'sharing_changed'), (True, 'review_limit'),
+], ids=['direct', 'broker', 'spending-limit'])
 @pytest.mark.parametrize('stage', ['first', 'schema', 'compatibility', 'coaching', 'resume'])
-def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch, broker, stage):
+def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch, broker, stage, reason):
     from io import BytesIO
     from multiprocessing import Pipe
     from pathlib import Path
@@ -487,7 +489,7 @@ def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch
     from unittest.mock import Mock
     from urllib.error import HTTPError
     from app_backend.jobs import SHARING_CHANGED, _job_worker, _read_json, _write_json
-    from app_core.cloud_policy import CloudPolicyError
+    from app_core.cloud_policy import CloudPolicyError, SpendingLimitError
     from test_assess_speaking import _sample_tutor
 
     config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / 'cache', port=8765)
@@ -507,6 +509,8 @@ def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch
 
     def verify():
         if not allowed:
+            if reason == 'review_limit':
+                raise SpendingLimitError('Budget exhausted')
             raise CloudPolicyError(SHARING_CHANGED)
         return 'fixture'
 
@@ -551,7 +555,7 @@ def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch
         prior = run()
         assert prior['status'] == 'failed'
     refused = run(prior)
-    assert refused['status'] == 'failed' and refused['error']['code'] == 'sharing_changed', refused.get('error')
+    assert refused['status'] == 'failed' and refused['error']['code'] == reason, refused.get('error')
     assert posts == int(stage in {'schema', 'compatibility', 'coaching'})
     assert manager._resolve_audio_path(upload.audio_id).read_bytes() == b'fixture'
     allowed = True

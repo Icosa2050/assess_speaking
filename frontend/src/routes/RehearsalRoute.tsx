@@ -236,12 +236,12 @@ export const RehearsalRoute = () => {
         if (result.status === "queued" || result.status === "running") await waitForPoll(abort.signal);
       } while (result.status === "queued" || result.status === "running");
       if (result.status !== "completed" || !result.payload) {
-        if (result.error?.code === "sharing_changed") {
+        if (result.error?.code === "sharing_changed" || result.error?.code === "review_limit") {
           part.resumeAssessmentId = part.audioId ? part.jobId : undefined;
           part.jobId = undefined;
           await persist(current, access);
           await sharingQuery.refetch();
-          throw new Error(translate("sharing.changed"));
+          throw new Error(result.error.code === "review_limit" ? result.error.code : translate("sharing.changed"));
         }
         part.jobId = undefined; part.audioId = undefined; await persist(current, access);
         throw new Error(result.error?.detail || t("analysis_failed"));

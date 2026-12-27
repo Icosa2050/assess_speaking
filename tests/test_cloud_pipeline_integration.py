@@ -109,18 +109,47 @@ def test_free_tutor_keeps_audio_local_when_groq_asr_was_saved(tmp_path):
 
 
 @pytest.mark.parametrize('language', ['en', 'it'])
-def test_limit_after_ready_keeps_take_and_recovery_action(tmp_path, language):
-    with backend(tmp_path, 'free') as app:
-        app.set_scenario('free', language)
-        _, paid = app.configure()
-        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+@pytest.mark.parametrize('fallback', [False, True])
+def test_limit_after_ready_keeps_take_and_recovery_action(tmp_path, language, fallback):
+    scenario = 'paid-fallback' if fallback else 'free'
+    with backend(tmp_path, scenario) as app:
+        app.set_scenario(scenario, language)
+        _, paid = app.configure(fallback=fallback)
+        if not fallback:
+            app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
         settings = app.request('GET', '/v1/runtime/cloud')['settings']
         app.request('PUT', '/v1/runtime/cloud', json={**settings, 'monthly_budget_usd': 0.001})
         assert app.request('GET', '/v1/readiness')['tutor']['can_request']
-        status = app.wait(app.submit(language=language, paid=True))
-        assert status['status'] == 'completed'
-        report = status['payload']['report']
-        assert 'review_limit' in report['errors'] and 'llm_unavailable' in report['warnings']
-        assert status['payload']['transcript_full']
-        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
-        assert not any(c['phase'] == 'tutor' for c in app.dispatches())
+        identity = app.submit(language=language, paid=not fallback)
+        status = app.wait(identity)
+        assert status['status'] == 'failed' and status['error']['code'] == 'review_limit'
+        assert not app.request('GET', '/v1/history')['items']
+        assert [c['route'] for c in app.dispatches() if c['phase'] == 'tutor'] == (['free'] if fallback else [])
+        app.request('PUT', '/v1/runtime/cloud', json={**settings, 'monthly_budget_usd': 5})
+        retry = app.request('POST', f'/v1/assessments/{identity}/resume', json={'cloud_feedback_consent': True})
+        resumed = app.wait(retry['assessment_id'])
+        assert resumed['status'] == 'completed' and resumed['payload']['transcript_full']
+        report = resumed['payload']['report']
+        assert report['tutor'] and app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+        assert sum(c['phase'] == 'asr' for c in app.dispatches()) == 1
+        assert [c['route'] for c in app.dispatches() if c['phase'] == 'tutor'] == (['free', 'free', 'paid'] if fallback else ['paid'])
+
+
+@pytest.mark.parametrize('unreadable', [False, True])
+@pytest.mark.parametrize('chatgpt', [False, True])
+def test_unusable_paid_budget_does_not_block_primary(tmp_path, unreadable, chatgpt):
+    from app_core.cloud_policy import SpendingLedger
+
+    with backend(tmp_path, 'chatgpt' if chatgpt else 'free') as app:
+        _, paid = app.configure(chatgpt=chatgpt, fallback=True)
+        ledger = SpendingLedger(tmp_path / 'app')
+        if unreadable:
+            ledger.path.write_text('{')
+        else:
+            ledger.reserve(5, 5, paid)
+        assert app.request('GET', '/v1/readiness')['tutor']['can_request']
+        route = app.request('GET', '/v1/runtime/sharing')
+        assert route['available'] and route['fallback']['connection_id'] == paid
+        status = app.wait(app.submit(chatgpt=chatgpt))
+        assert status['status'] == 'completed' and status['payload']['report']['tutor']
+        assert [c['route'] for c in app.dispatches() if c['phase'] == 'tutor'] == ['free']
