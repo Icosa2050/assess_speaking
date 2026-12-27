@@ -81,6 +81,8 @@ class ScoringTests(unittest.TestCase):
                                  detected_language_probability=0.99)
         self.assertEqual(before["task_fulfillment"]["score"], after["task_fulfillment"]["score"])
         self.assertNotIn("duration_pass", before["task_fulfillment"]["signals"])
+        self.assertNotIn("speaking_time_ratio_pass", before["task_fulfillment"]["signals"])
+        self.assertNotIn("duration_sec", before["task_fulfillment"]["signals"])
         self.assertEqual(before["task_fulfillment"]["method"], "task_checks_plus_topic_v2")
 
     def test_compute_checks_adds_content_validity_gate_from_language_and_rubric(self):
