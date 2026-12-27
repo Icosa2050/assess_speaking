@@ -52,6 +52,22 @@ class CoachingSummaryTests(unittest.TestCase):
         self.assertTrue(coaching["coach_summary"].startswith("This is a useful starting point."))
         self.assertIn("Complete the full task in Italian", coaching["next_exercise"])
 
+    def test_fallback_does_not_make_speaking_ratio_a_goal(self):
+        for locale in ("en", "it"):
+            with self.subTest(locale=locale):
+                coaching = build_fallback_coaching(
+                    metrics={"duration_sec": 94, "speaking_time_sec": 54, "word_count": 50,
+                             "fillers": 0, "cohesion_markers": 2, "wpm": 120,
+                             "complexity_index": 1},
+                    checks={"language_pass": True, "content_validity_pass": True,
+                            "topic_pass": True, "duration_pass": False},
+                    theme="Travel", target_duration_sec=90, ui_locale=locale,
+                )
+                text = " ".join(coaching["strengths"] + coaching["top_3_priorities"])
+                self.assertNotIn("90", text)
+                self.assertNotIn("piu' continuo", text)
+                self.assertNotIn("continuously", text)
+
     def test_build_fallback_coaching_calls_out_short_language_mismatch_transcript(self):
         coaching = build_fallback_coaching(
             metrics={

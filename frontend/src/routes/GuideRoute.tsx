@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
+import { MIN_REVIEW_SECONDS } from "@/lib/recordingPolicy";
 import { useAppStore } from "@/lib/state/appStore";
 
 const guideData = {
@@ -25,7 +26,7 @@ const guideData = {
     { id: "language_pass" },
     { id: "topic_pass", topicFailCapScore: 2.5 },
     { id: "content_validity_pass" },
-    { id: "duration_pass", durationPassRatioPct: 80 },
+    { id: "duration_pass", minimumRecordingSeconds: MIN_REVIEW_SECONDS },
     { id: "min_words_pass", minWordCount: 5 },
   ],
   cefrDimensions: [
@@ -119,8 +120,8 @@ const gateRule = (
   translate: ReturnType<typeof createTranslator>,
 ): string => {
   if (gate.id === "duration_pass") {
-    return translate("guide.gate_rule_duration_pass", {
-      ratio: gate.durationPassRatioPct ?? "",
+    return translate("speak.recording_hint", {
+      minimum: gate.minimumRecordingSeconds ?? "",
     });
   }
   if (gate.id === "min_words_pass") {

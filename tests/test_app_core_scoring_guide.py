@@ -25,7 +25,8 @@ class ScoringGuideDataTests(unittest.TestCase):
 
         gate_rows = {row["id"]: row for row in guide["gates"]}
         self.assertIn("content_validity_pass", gate_rows)
-        self.assertEqual(gate_rows["duration_pass"]["duration_pass_ratio_pct"], 80)
+        self.assertEqual(gate_rows["duration_pass"]["minimum_recording_seconds"], 30)
+        self.assertNotIn("duration_pass_ratio_pct", gate_rows["duration_pass"])
         self.assertEqual(gate_rows["min_words_pass"]["min_word_count"], 5)
 
         cefr_rows = {

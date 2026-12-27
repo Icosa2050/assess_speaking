@@ -4,6 +4,7 @@ from typing import Any
 
 from assess_core.language_profiles import require_language_profile
 from assess_core.settings import Settings
+from assessment_runtime.recording_policy import MIN_REVIEW_SECONDS
 from assessment_runtime.scoring import (
     DETERMINISTIC_COHESION_MARKER_TARGET,
     DETERMINISTIC_COMPLEXITY_TARGET,
@@ -81,7 +82,7 @@ def build_scoring_guide_data(settings: Settings | None = None) -> dict[str, Any]
             },
             {
                 "id": "duration_pass",
-                "duration_pass_ratio_pct": int(runtime_settings.duration_pass_ratio * 100),
+                "minimum_recording_seconds": int(MIN_REVIEW_SECONDS),
             },
             {
                 "id": "min_words_pass",

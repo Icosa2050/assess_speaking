@@ -233,5 +233,13 @@ describe("Library and Guide routes", () => {
     expect(screen.getByText("Final score formula")).toBeVisible();
     expect(screen.getByText("Speaking pace (WPM)")).toBeVisible();
     expect(screen.getByText("Provisional CEFR estimate")).toBeVisible();
+    expect(screen.getByText("Use connected sentences about the topic. You need at least 30 s for feedback.")).toBeVisible();
+    expect(screen.queryByText(/80% of the target duration/)).not.toBeInTheDocument();
+  });
+
+  it("describes the decoded recording minimum in the Italian guide", async () => {
+    renderWithProviders(<AppFrame />, { initialEntries: ["/guide"], locale: "it" });
+    expect(await screen.findByTestId("guide.practice_support_intro")).toBeVisible();
+    expect(screen.getByText("Parla con frasi collegate sul tema. Per ricevere una valutazione servono almeno 30 s.")).toBeVisible();
   });
 });

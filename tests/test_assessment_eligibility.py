@@ -27,7 +27,7 @@ def assessable():
 
 def test_task_completion_is_separate_from_metric_reliability():
     result=eligibility(assessable())
-    assert result['state']=='assessable' and result['metrics_reliable'] and result['task_complete'] is False
+    assert result['state']=='assessable' and result['metrics_reliable'] and result['task_complete'] is True
 
 
 @pytest.mark.parametrize('key,value,state', [('duration_sec',12,'insufficient_speech'),('min_words_pass',False,'insufficient_speech'),('content_validity_pass',False,'invalid_content'),('language_pass',False,'invalid_content'),('content_validity_pass',None,'content_unverified'),('language_pass',None,'content_unverified')])
