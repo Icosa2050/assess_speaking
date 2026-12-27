@@ -9,6 +9,7 @@ import { RecordingReplay } from "./RecordingReplay";
 
 import { WeeklyRhythm } from "./WeeklyRhythm";
 import { isSpokenPractice, practiceRhythm } from "@/lib/history/practiceRhythm";
+import { displayedChange } from "@/lib/displayScore";
 
 type Metric = "final_score" | "elapsed_wpm" | "duration_sec" | "pause_total_sec";
 const metrics: Metric[] = ["final_score", "elapsed_wpm", "duration_sec", "pause_total_sec"];
@@ -66,7 +67,7 @@ export function PracticeProgress({ rows, selected, locale, onSelect, onRetry, ve
   const rhythm = selected ? practiceRhythm(rows, selected.speaker_id, selected.learning_language) : null;
   const noSpeech = selected ? !isSpokenPractice(selected) : false;
   const previousScore = metricValue(previous, "final_score");
-  const delta = previousScore !== null && currentScore !== null ? Math.round((currentScore - previousScore) * 10) / 10 : null;
+  const delta = displayedChange(currentScore, previousScore);
   const priorities = Array.isArray(selected?.top_priorities) ? selected.top_priorities : [];
   return <section className={styles.panel} data-testid="practice-progress">
     <header className={styles.header}>
@@ -153,7 +154,7 @@ export function PracticeProgress({ rows, selected, locale, onSelect, onRetry, ve
             <tbody>{metrics.map((item) => {
               const before = measurement(previous[item]);
               const after = measurement(selected[item]);
-              const delta = before !== null && after !== null ? Math.round((after - before) * 10) / 10 : null;
+              const delta = displayedChange(after, before);
               return <tr key={item}><th scope="row">{t(`practice.${item}`)}</th><td>{format(before)}</td><td>{format(after)}</td><td>{delta !== null && delta > 0 ? "+" : ""}{format(delta)}</td></tr>;
             })}</tbody>
           </table></div>

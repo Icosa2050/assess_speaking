@@ -16,6 +16,44 @@ const row = (id: string, score: number | null, day: string): HistoryRow => ({
 });
 
 describe("PracticeProgress chart alternative", () => {
+  it("subtracts the displayed scores in the verified comparison", () => {
+    const first = row("first", 3.14, "01");
+    const selected = row("selected", 3.56, "02");
+    render(<PracticeProgress rows={[first, selected]} selected={selected} verifiedPreviousId="first"
+      locale="en" onSelect={() => {}} onRetry={() => {}} />);
+    expect(screen.getByText("Score change from verified previous take: +0.5")).toBeVisible();
+    const cells = within(within(screen.getByTestId("practice-comparison"))
+      .getByRole("row", { name: /Overall performance/ })).getAllByRole("cell");
+    expect(cells.map(cell => cell.textContent)).toEqual(["3.1", "3.6", "+0.5"]);
+  });
+  it("subtracts displayed pace, duration and pause values in the comparison table", () => {
+    const first = { ...row("first", 3.14, "01"), elapsed_wpm: 151 * 60 / 90,
+      duration_sec: 90 + 2 / 3, pause_total_sec: 10 + 2 / 3 };
+    const selected = { ...row("selected", 3.56, "02"), elapsed_wpm: 152 * 60 / 90,
+      duration_sec: 91 + 1 / 3, pause_total_sec: 11 + 1 / 3 };
+    render(<PracticeProgress rows={[first, selected]} selected={selected} verifiedPreviousId="first"
+      locale="en" onSelect={() => {}} onRetry={() => {}} />);
+    const comparison = within(screen.getByTestId("practice-comparison"));
+    for (const [label, expected] of [
+      [/Words per minute/, ["100.7", "101.3", "+0.6"]],
+      [/Recording duration/, ["90.7", "91.3", "+0.6"]],
+      [/Detected pause time/, ["10.7", "11.3", "+0.6"]],
+    ] as const) {
+      const cells = within(comparison.getByRole("row", { name: label })).getAllByRole("cell");
+      expect(cells.map(cell => cell.textContent)).toEqual(expected);
+    }
+    const scoreCells = within(comparison.getByRole("row", { name: /Overall performance/ })).getAllByRole("cell");
+    expect(scoreCells.map(cell => cell.textContent)).toEqual(["3.1", "3.6", "+0.5"]);
+  });
+  it("uses the displayed Italian scores for a decrease", () => {
+    const first = row("first", 3.56, "01");
+    const selected = row("selected", 3.14, "02");
+    render(<PracticeProgress rows={[first, selected]} selected={selected} verifiedPreviousId="first"
+      locale="it" onSelect={() => {}} onRetry={() => {}} />);
+    const cells = within(within(screen.getByTestId("practice-comparison"))
+      .getByRole("row", { name: /Prestazione complessiva/ })).getAllByRole("cell");
+    expect(cells.map(cell => cell.textContent)).toEqual(["3,6", "3,1", "-0,5"]);
+  });
   it("describes a single scored take without implying a comparison", () => {
     const selected = row("first", 3, "01");
     render(<PracticeProgress rows={[selected]} selected={selected} locale="en" onSelect={() => {}} onRetry={() => {}} />);
