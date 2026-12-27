@@ -185,8 +185,12 @@ export const createApiClient = (baseUrl?: string) => ({
 
   getDiagnostics: (options?: ClientOptions) =>
     requestJson<DiagnosticsResponse>("/v1/diagnostics", { method: "GET" }, { ...options, baseUrl }),
-  getReadiness: (options?: ClientOptions, feedbackMode: "openrouter" | "chatgpt_handoff" = "openrouter") =>
-    requestJson<ReadinessResponse>(feedbackMode === "chatgpt_handoff" ? "/v1/readiness?feedback_mode=chatgpt_handoff" : "/v1/readiness", { method: "GET" }, { ...options, baseUrl }),
+  getReadiness: (options?: ClientOptions, feedbackMode?: "openrouter" | "chatgpt_handoff") =>
+    requestJson<ReadinessResponse>(
+      feedbackMode === undefined ? "/v1/readiness" : `/v1/readiness?feedback_mode=${feedbackMode}`,
+      { method: "GET" },
+      { ...options, baseUrl },
+    ),
 
   getRuntime: (options?: ClientOptions) =>
     requestJson<RuntimeResponse>("/v1/runtime", { method: "GET" }, { ...options, baseUrl }),

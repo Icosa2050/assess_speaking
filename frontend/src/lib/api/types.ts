@@ -26,6 +26,7 @@ export type FrozenApiRoute =
   | "/v1/health"
   | "/v1/diagnostics"
   | "/v1/readiness"
+  | "/v1/readiness?feedback_mode=openrouter"
   | "/v1/readiness?feedback_mode=chatgpt_handoff"
   | "/v1/runtime"
   | "/v1/runtime/settings"

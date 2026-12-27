@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { readyReadiness } from "../readinessStub";
+import { readyReadiness, tutorReadinessUrl } from "../readinessStub";
 
 test.use({ browserName: "webkit", launchOptions: {} });
 
@@ -9,7 +9,7 @@ test("cloud Tutor uses local Whisper even when Groq speech is saved", async ({ p
   const checks = readyReadiness.checks.map((check) => check.key === "speech_recognition"
     ? { ...check, state: "needs_setup", reason: "model_not_cached", detail_args: { provider: "local", model } }
     : check);
-  await page.route("**/v1/readiness", (route) => route.fulfill({ json: { ready: false, checks } }));
+  await page.route(tutorReadinessUrl, (route) => route.fulfill({ json: { ready: false, checks } }));
   await page.route("**/v1/runtime/settings", (route) => route.fulfill({ json: {
     ui_locale: "en", whisper_model: model, asr_provider: "groq", active_connection_id: "tutor",
     connections: [{ connection_id: "tutor", provider_key: "openrouter", provider_choice: "openrouter",
