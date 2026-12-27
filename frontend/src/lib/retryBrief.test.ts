@@ -22,6 +22,16 @@ const summary = (progress: unknown, eligibility = "assessable", priorities = ["C
 });
 
 describe("follow-up retry brief", () => {
+  it("uses displayed tenths for a verified score change", () => {
+    const progress = { comparison_verified: true, previous_session_id: "first", score_delta: { final: 0.42 } };
+    const result = selectReviewSummary({
+      reportId: "second", band: "", scoreOverall: 3.56, summary: "", transcript: "",
+      payload: { metrics: { duration_sec: 90 }, meta: { practice: { retry_of_session_id: "first" } }, report: {
+        checks, eligibility: { state: "assessable" }, scores: { final: 3.56 }, progress_delta: progress,
+      } },
+    });
+    expect(followUpBrief(result, draft)?.overallChange).toBe(0.5);
+  });
   it("shows a related observation and only a verified parent delta", () => {
     expect(followUpBrief(summary({ comparison_verified: true, previous_session_id: "first", score_delta: { final: 0.5 } }), draft))
       .toMatchObject({ observation: "Connect examples with one transition.", comparable: true, overallChange: 0.5 });

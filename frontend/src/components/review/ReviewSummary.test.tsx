@@ -513,10 +513,26 @@ describe("Review quality safeguards", () => {
   });
 
   it("displays only explicitly verified comparisons", () => {
-    const summary = summarize({ progress_delta: {
+    const summary = summarize({ scores: { final: 3.5 }, progress_delta: {
       comparison_verified: true, previous_session_id: "older", score_delta: { final: 1 },
     } });
     expect(summary.progressItems).toContainEqual({ kind: "delta_final", value: 1 });
+  });
+
+  it("reports score changes from displayed tenths and drops a visually unchanged score", () => {
+    const changed = summarize({ scores: { final: 3.56 }, rubric: { overall: 3.56 }, progress_delta: {
+      comparison_verified: true, previous_session_id: "older", score_delta: { final: 0.42, overall: 0.42 },
+    } });
+    expect(changed.progressItems).toContainEqual({ kind: "delta_final", value: 0.5 });
+    expect(changed.progressItems).toContainEqual({ kind: "delta_overall", value: 0.5 });
+    const view = render(<ReviewSummary summary={changed} translate={createTranslator("en")} />);
+    expect(screen.getByTestId("review-progress")).toHaveTextContent("+0.5");
+    view.rerender(<ReviewSummary summary={changed} translate={createTranslator("it")} />);
+    expect(screen.getByTestId("review-progress")).toHaveTextContent("+0.5");
+    const same = summarize({ scores: { final: 3.14 }, progress_delta: {
+      comparison_verified: true, previous_session_id: "older", score_delta: { final: 0.03 },
+    } });
+    expect(same.progressItems.some(item => item.kind === "delta_final")).toBe(false);
   });
 
   it("withholds even a marked verified legacy comparison when its language gate failed", () => {
@@ -588,7 +604,7 @@ describe("Review quality safeguards", () => {
 
   it.each(["insufficient_speech", "content_unverified", "invalid_content", "assessable"])(
     "does not revive saved language praise or score progress for %s", (state) => {
-      const report = { eligibility: { version: 1, state },
+      const report = { eligibility: { version: 1, state }, scores: { final: 3.5 },
         coaching: { coach_summary: "You spoke in the required language.", strengths: ["Verified Italian"] },
         progress_delta: { comparison_verified: true, previous_session_id: "older", score_delta: { final: 1 } },
       };

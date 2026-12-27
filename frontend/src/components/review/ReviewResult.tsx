@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 
 import { Card, Disclosure } from "@/components/ui/Card";
+import { formatDisplayedScore } from "@/lib/displayScore";
 import type { ReviewDisplaySummary } from "./ReviewSummary";
 
 import styles from "./ReviewResult.module.css";
@@ -9,7 +10,7 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
 
 export function ReviewResult({ summary, translate }: { summary: ReviewDisplaySummary; translate: Translate }) {
   const hasEstimate = summary.scoreOverall !== null;
-  const score = hasEstimate ? summary.scoreOverall!.toFixed(1) : "";
+  const score = hasEstimate ? formatDisplayedScore(summary.scoreOverall!) : "";
   const speechClarity = summary.dimensions.find((item) => item.key === "pronunciation_intelligibility");
   const methodKey = !hasEstimate ? "method_unavailable"
     : summary.mode === "hybrid" ? "method_hybrid"

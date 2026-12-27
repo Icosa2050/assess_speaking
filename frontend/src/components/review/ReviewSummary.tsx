@@ -4,6 +4,7 @@ import type { ReviewState } from "@/lib/state/sessionDraft";
 import { hasModelGeneratedFeedback, hasVisibleModelFeedback } from "@/lib/feedbackProvenance";
 import { RecordingReplay } from "@/components/history/RecordingReplay";
 import { resolvedDurationPass } from "@/lib/recordingPolicy";
+import { displayedChangeFromRaw, formatDisplayedScore } from "@/lib/displayScore";
 import { CompactFixList } from "./CompactFixList";
 import { TranscriptFeedback } from "./TranscriptFeedback";
 
@@ -180,7 +181,7 @@ const namesDoubtfulPhrase = (text: string, terms: string[]): boolean => {
   });
 };
 
-const buildProgressItems = (progressDelta: Record<string, unknown>): ProgressItem[] => {
+const buildProgressItems = (progressDelta: Record<string, unknown>, finalScore: number | null, overallScore: number | null): ProgressItem[] => {
   if (Object.keys(progressDelta).length === 0) {
     return [];
   }
@@ -196,7 +197,9 @@ const buildProgressItems = (progressDelta: Record<string, unknown>): ProgressIte
   }
 
   (["final", "overall", "wpm"] as const).forEach((key) => {
-    const value = scoreDelta[key];
+    const raw = scoreDelta[key];
+    const value = key === "wpm" ? raw : displayedChangeFromRaw(key === "final" ? finalScore : overallScore,
+      typeof raw === "number" ? raw : null);
     if (typeof value === "number" && Number.isFinite(value) && value !== 0) {
       items.push({
         kind: `delta_${key}`,
@@ -377,7 +380,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const fullNextFocus = !compactReport && !notAssessable && Array.from(legacyNextFocus.trim()).length > 160 ? keepText(legacyNextFocus) : "";
   const safeCoachingPriorities = asTextList(coaching.top_3_priorities)
     .map(item => trimReportText(item, 140)).filter(item => !namesDoubtful(item)).slice(0, 3);
-  const safeProgressItems = buildProgressItems(progressDelta).flatMap(item => {
+  const safeProgressItems = buildProgressItems(progressDelta, scoreOverall, asNumberOrNull(rubric.overall)).flatMap(item => {
     if (typeof item.value === "string") return namesDoubtful(item.value) ? [] : [item];
     if (Array.isArray(item.value)) {
       const values = item.value.filter(value => !namesDoubtful(String(value)));
@@ -651,11 +654,11 @@ const progressText = (item: ProgressItem, translate: Translate): string => {
   }
 
   if (item.kind === "delta_final" && typeof item.value === "number") {
-    return translate("review.progress_delta_final", { value: item.value.toFixed(2).replace(/^/, item.value >= 0 ? "+" : "") });
+    return translate("review.progress_delta_final", { value: item.value.toFixed(1).replace(/^/, item.value >= 0 ? "+" : "") });
   }
 
   if (item.kind === "delta_overall" && typeof item.value === "number") {
-    return translate("review.progress_delta_overall", { value: item.value.toFixed(2).replace(/^/, item.value >= 0 ? "+" : "") });
+    return translate("review.progress_delta_overall", { value: item.value.toFixed(1).replace(/^/, item.value >= 0 ? "+" : "") });
   }
 
   if (item.kind === "delta_wpm" && typeof item.value === "number") {
@@ -738,7 +741,7 @@ export const ReviewSummary = ({
         data-semantic-id="review-metrics"
       >
         {[
-          ["review-metric-score-overall", translate("review.result.estimate"), summary.scoreOverall !== null ? `${summary.scoreOverall.toFixed(1)}/5` : translate("review.result.no_estimate")],
+          ["review-metric-score-overall", translate("review.result.estimate"), summary.scoreOverall !== null ? `${formatDisplayedScore(summary.scoreOverall)}/5` : translate("review.result.no_estimate")],
           ["review-metric-band", translate("review.result.practice_band"), summary.band || "-"],
           ["review-metric-deterministic-score", translate("review.metric_deterministic"), summary.deterministicScore !== null ? summary.deterministicScore.toFixed(1) : "-"],
           ["review-metric-llm-score", translate("review.metric_llm"), summary.llmScore !== null ? summary.llmScore.toFixed(1) : "-"],
