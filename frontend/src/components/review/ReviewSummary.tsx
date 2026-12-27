@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import type { ReviewState } from "@/lib/state/sessionDraft";
 import { hasModelGeneratedFeedback, hasVisibleModelFeedback } from "@/lib/feedbackProvenance";
+import { RecordingReplay } from "@/components/history/RecordingReplay";
 import { CompactFixList } from "./CompactFixList";
 import { TranscriptFeedback } from "./TranscriptFeedback";
 
@@ -18,7 +19,8 @@ export type ReviewDisplaySummary = {
   hasAiFeedback: boolean;
   hasAiCoaching: boolean;
   tutorReport: { summary: string; errors: { quote: string; correction: string; rule: string; category: string; certainty: string; asrArtifact: boolean; listenToCheck: boolean }[];
-    priorities: { pattern: string; explanation: string; practice: string[] }[]; retryTask: string; levelComment: string; offline: boolean } | null;
+    checkQuotes: string[]; priorities: { pattern: string; explanation: string; practice: string[] }[];
+    retryTask: string; levelComment: string; offline: boolean } | null;
   tutorAnnotations: { original: string; suggestion: string; explanation: string; listenToCheck?: boolean }[];
   band: string;
   cefrLevel: string;
@@ -27,7 +29,8 @@ export type ReviewDisplaySummary = {
   baseline: Record<string, unknown> | null;
   coachSummary: string;
   legacyFullText: { coachSummary: string; nextFocus: string } | null;
-  compactReport: { summary: string; fixes: { youSaid: string; better: string; why: string }[]; nextStep: string; practiceLanguage: string; feedbackLanguage: string } | null;
+  compactReport: { summary: string; summaryFiltered: boolean; fixes: { youSaid: string; better: string; why: string }[];
+    nextStep: string; nextStepFiltered: boolean; practiceLanguage: string; feedbackLanguage: string } | null;
   deterministicScore: number | null;
   failedGates: string[];
   generalPracticeTips: boolean;
@@ -154,6 +157,27 @@ const humanizeIssueName = (value: string): string => {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 };
 
+const evidenceKey = (value: string): string => value.normalize("NFKC").replaceAll("’", "'")
+  .trim().replace(/\s+/gu, " ").toLocaleLowerCase().replaceAll("ß", "ss");
+const wordChar = (value: string | undefined): boolean => Boolean(value && /[\p{L}\p{N}_]/u.test(value));
+const closingQuote: Record<string, string> = { "\"": "\"", "'": "'", "“": "”", "„": "“", "«": "»", "‘": "'" };
+const namesDoubtfulPhrase = (text: string, terms: string[]): boolean => {
+  const value = evidenceKey(text);
+  return terms.some(term => {
+    const short = /^\p{L}{1,3}$/u.test(term);
+    for (let at = value.indexOf(term); at >= 0; at = value.indexOf(term, at + 1)) {
+      const end = at + term.length;
+      if (wordChar(value[at - 1]) || wordChar(value[end])) continue;
+      if (!short) return true;
+      const before = value.slice(0, at).trimEnd();
+      const after = value.slice(end).trimStart();
+      const open = before.at(-1);
+      if (open && closingQuote[open] === after[0] && !wordChar(before.at(-2)) && !wordChar(after[1])) return true;
+    }
+    return false;
+  });
+};
+
 const buildProgressItems = (progressDelta: Record<string, unknown>): ProgressItem[] => {
   if (Object.keys(progressDelta).length === 0) {
     return [];
@@ -220,6 +244,7 @@ export const reviewEligibilityState = (payload: Record<string, unknown>): string
   const computed = (duration !== null && duration < 30) || checks.min_words_pass === false ||
     warnings.includes("llm_skipped_low_word_count") ? "insufficient_speech"
     : ["language_pass", "topic_pass", "content_validity_pass"].some((key) => checks[key] === false) ? "invalid_content"
+      : warnings.includes("transcript_uncertain") ? "content_unverified"
       : duration === null || ["min_words_pass", "language_pass", "content_validity_pass"].some((key) => checks[key] !== true)
         ? "content_unverified" : "assessable";
   // A stale stored state may only further withhold grades, never revive them.
@@ -241,19 +266,55 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   })).filter(item => item.youSaid && item.better && item.why) : [];
   const rubric = toRecord(report.rubric);
   const tutor = toRecord(report.tutor);
-  const tutorErrors = Array.isArray(tutor.errors) ? tutor.errors.map(toRecord).map(item => ({
+  const rawTutorErrors = Array.isArray(tutor.errors) ? tutor.errors.map(toRecord) : [];
+  const quoteText = (value: unknown) => typeof value === "string" ? value.trim() : "";
+  const correctionKey = (value: string) => evidenceKey(value).replace(/\s*\.$/u, "");
+  const quoteGroups = new Map<string, Record<string, unknown>[]>();
+  rawTutorErrors.forEach(item => {
+    const key = evidenceKey(quoteText(item.quote));
+    if (key) quoteGroups.set(key, [...(quoteGroups.get(key) || []), item]);
+  });
+  const warnings = asTextList(report.warnings);
+  const transcriptUncertain = warnings.includes("transcript_uncertain");
+  const groups = [...quoteGroups.values()];
+  const supportedTutorGroups = groups.filter(group => !transcriptUncertain &&
+    group.every(item => item.certainty === "sure" && item.asr_artifact === false &&
+      item.listen_to_check !== true &&
+      ["correction", "rule", "category"].every(key => typeof item[key] === "string" && String(item[key]).trim())) &&
+    group.every(item => correctionKey(String(item.correction)) === correctionKey(String(group[0].correction))));
+  const supportedTutorErrors = supportedTutorGroups.map(group => group[0]);
+  const doubtfulGroups = groups.filter(group => !supportedTutorErrors.includes(group[0]));
+  const checkQuotes = doubtfulGroups.map(group => quoteText(group[0].quote));
+  const doubtfulTerms = [...new Set(doubtfulGroups.flatMap(group => group.flatMap(item =>
+    [item.quote, item.correction].filter((value): value is string => typeof value === "string")
+      .map(value => evidenceKey(value).replace(/\s*[.!?]+$/u, "")))))].filter(Boolean);
+  const namesDoubtful = (value: string) => namesDoubtfulPhrase(value, doubtfulTerms);
+  const keepText = (value: string) => transcriptUncertain || namesDoubtful(value) ? "" : value;
+  const firstSafeText = (limit: number, ...values: unknown[]) =>
+    values.map(value => keepText(trimReportText(value, limit))).find(Boolean) || "";
+  const hasDoubtfulTutorEvidence = checkQuotes.length > 0;
+  const tutorErrors = supportedTutorErrors.map(item => ({
     quote: String(item.quote || ""), correction: String(item.correction || ""), rule: String(item.rule || ""),
     category: String(item.category || ""), certainty: String(item.certainty || ""),
     asrArtifact: item.asr_artifact === true, listenToCheck: item.listen_to_check === true,
-  })).filter(item => item.quote && item.correction) : [];
+  }));
   const tutorOffline = typeof reportInput.analysis_local === "boolean" ? reportInput.analysis_local
     : ["ollama", "lmstudio"].includes(String(reportInput.provider || ""));
+  const rawTutorPriorities = Array.isArray(tutor.priorities) ? tutor.priorities.map(toRecord).map(item => ({
+    pattern: String(item.pattern || ""), explanation: String(item.explanation || ""),
+    practice: Array.isArray(item.practice) ? item.practice.map(String) : [],
+  })) : [];
+  const safeTutorPriorities = rawTutorPriorities.filter(item => !transcriptUncertain &&
+      !namesDoubtful(item.pattern) && !namesDoubtful(item.explanation))
+    .map(item => ({ ...item, practice: item.practice.filter(line => !namesDoubtful(line)) }))
+    .filter(item => item.practice.length > 0);
   const tutorReport = typeof tutor.summary === "string" && typeof tutor.retry_task === "string" &&
     typeof tutor.level_comment === "string" && Array.isArray(tutor.priorities)
-    ? { summary: tutor.summary, errors: tutorErrors, priorities: tutor.priorities.map(toRecord).map(item => ({
-        pattern: String(item.pattern || ""), explanation: String(item.explanation || ""),
-        practice: Array.isArray(item.practice) ? item.practice.map(String) : [],
-      })), retryTask: tutor.retry_task, levelComment: tutor.level_comment, offline: tutorOffline } : null;
+      ? { summary: keepText(tutor.summary), errors: tutorErrors, checkQuotes,
+        priorities: hasDoubtfulTutorEvidence && safeTutorPriorities.length === 0 ? tutorErrors.slice(0, 3).map(item => ({
+          pattern: item.quote, explanation: "", practice: [item.correction],
+        })) : safeTutorPriorities, retryTask: keepText(tutor.retry_task),
+        levelComment: keepText(tutor.level_comment), offline: tutorOffline } : null;
   const progressDelta = toRecord(report.progress_delta);
   const baseline = toRecord(payload.baseline_comparison);
   const payloadMetrics = toRecord(payload.metrics);
@@ -282,33 +343,50 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const notAssessable = eligibilityState !== "assessable";
   // A rejected rubric has no trustworthy score, but the backend still builds
   // deterministic practice guidance. Keep that guidance visible as a fallback.
-  const showGuidance = !notAssessable ||
-    (asTextList(report.warnings).includes("llm_invalid_schema") && Object.keys(rubric).length === 0);
+  const showGuidance = !transcriptUncertain && (!notAssessable ||
+    (asTextList(report.warnings).includes("llm_invalid_schema") && Object.keys(rubric).length === 0));
+  const compactSummary = firstSafeText(160, coaching.summary, coaching.coach_summary);
+  const compactNextStep = firstSafeText(160, coaching.next_step, coaching.next_focus);
+  const filteredCompactText = (safe: string, ...sources: unknown[]) => Boolean(tutorReport && !safe &&
+    sources.some(source => typeof source === "string" && namesDoubtful(source)));
   const generatedCompact = !notAssessable && typeof coaching.summary === "string" &&
     typeof coaching.next_step === "string" && String(coaching.summary).trim() && String(coaching.next_step).trim() &&
     ["en", "it"].includes(String(coaching.practice_language)) &&
     ["en", "de", "it", "fr", "es"].includes(String(coaching.feedback_language))
-    ? { summary: trimReportText(coaching.summary, 160), fixes: compactFixes,
-        nextStep: trimReportText(coaching.next_step, 160), practiceLanguage: String(coaching.practice_language),
+    ? { summary: compactSummary, summaryFiltered: filteredCompactText(compactSummary, coaching.summary, coaching.coach_summary),
+        fixes: compactFixes.filter(item =>
+          ![item.youSaid, item.better, item.why].some(namesDoubtful)),
+        nextStep: compactNextStep, nextStepFiltered: filteredCompactText(compactNextStep, coaching.next_step, coaching.next_focus),
+        practiceLanguage: String(coaching.practice_language),
         feedbackLanguage: String(coaching.feedback_language) }
     : null;
   const fallbackLanguage = String(reportInput.feedback_language || "");
   const compactReport = generatedCompact || (!notAssessable &&
     ["en", "de", "it", "fr", "es"].includes(fallbackLanguage) &&
     asTextList(report.warnings).some(warning => ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema"].includes(warning))
-    ? { summary: "", fixes: [], nextStep: "", practiceLanguage: String(reportInput.expected_language || "it"),
+    ? { summary: "", summaryFiltered: false, fixes: [], nextStep: "", nextStepFiltered: false,
+        practiceLanguage: String(reportInput.expected_language || "it"),
         feedbackLanguage: fallbackLanguage }
     : null);
   const legacyCoachSummary = typeof coaching.coach_summary === "string" ? coaching.coach_summary : review.summary;
   const legacyNextFocus = typeof coaching.next_focus === "string" ? coaching.next_focus : "";
-  const fullCoachSummary = !compactReport && !notAssessable && Array.from(legacyCoachSummary.trim()).length > 160 ? legacyCoachSummary : "";
-  const fullNextFocus = !compactReport && !notAssessable && Array.from(legacyNextFocus.trim()).length > 160 ? legacyNextFocus : "";
+  const fullCoachSummary = !compactReport && !notAssessable && Array.from(legacyCoachSummary.trim()).length > 160 ? keepText(legacyCoachSummary) : "";
+  const fullNextFocus = !compactReport && !notAssessable && Array.from(legacyNextFocus.trim()).length > 160 ? keepText(legacyNextFocus) : "";
+  const safeCoachingPriorities = asTextList(coaching.top_3_priorities)
+    .map(item => trimReportText(item, 140)).filter(item => !namesDoubtful(item)).slice(0, 3);
+  const safeProgressItems = buildProgressItems(progressDelta).flatMap(item => {
+    if (typeof item.value === "string") return namesDoubtful(item.value) ? [] : [item];
+    if (Array.isArray(item.value)) {
+      const values = item.value.filter(value => !namesDoubtful(String(value)));
+      return values.length ? [{ ...item, value: values }] : [];
+    }
+    return [item];
+  });
   const cefrEstimate = toRecord(scores.cefr_estimate);
   const dimensions = toRecord(scores.dimensions);
   const cefrLevel = String(cefrEstimate.level || "").toUpperCase();
   const dimensionKeys = ["fluency", "pronunciation_intelligibility", "grammar", "lexicon", "coherence", "task_fulfillment"];
   const hasAssessableScore = !notAssessable && scoreOverall !== null;
-  const warnings = asTextList(report.warnings);
   const hasAiFeedback = hasModelGeneratedFeedback(report, "report", review.summary);
   const hasAiCoaching = hasModelGeneratedFeedback(report, "coaching", review.summary);
 
@@ -316,8 +394,11 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     hasAiFeedback,
     hasAiCoaching,
     tutorReport,
-    tutorAnnotations: tutorReport ? tutorErrors.map(item => ({ original: item.quote, suggestion: item.correction,
-      explanation: tutorOffline ? "" : item.rule, listenToCheck: item.listenToCheck })) : [],
+    tutorAnnotations: tutorReport ? supportedTutorGroups.flatMap(group =>
+      [...new Set(group.map(item => String(item.quote)))].map(original => ({
+        original, suggestion: String(group[0].correction),
+        explanation: tutorOffline ? "" : String(group[0].rule), listenToCheck: false,
+      }))) : [],
     eligibilityState,
     band: notAssessable ? "" : review.band || String(scores.band || ""),
     cefrLevel: hasAssessableScore && /^(A1|A2|B1|B2|C1|C2)$/.test(cefrLevel) ? cefrLevel : "",
@@ -329,14 +410,14 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
         : [];
     }),
     baseline: Object.keys(baseline).length > 0 ? baseline : null,
-    coachSummary: !showGuidance ? "" : trimReportText(coaching.summary || coaching.coach_summary || review.summary, 160),
+    coachSummary: !showGuidance ? "" : firstSafeText(160, coaching.summary, coaching.coach_summary, review.summary),
     legacyFullText: fullCoachSummary || fullNextFocus ? { coachSummary: fullCoachSummary, nextFocus: fullNextFocus } : null,
     compactReport,
     deterministicScore: notAssessable ? null : asNumberOrNull(scores.deterministic),
     failedGates,
     generalPracticeTips: showGuidance && asTextList(report.warnings).some((warning) =>
       ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning)),
-    transcriptUncertain: asTextList(report.warnings).includes("transcript_uncertain"),
+    transcriptUncertain,
     targetDurationSec: asNumberOrNull(reportInput.target_duration_sec),
     spokenDurationSec: asNumberOrNull(metrics.duration_sec),
     gates: {
@@ -358,23 +439,28 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
       .toLowerCase(),
     llmScore: notAssessable ? null : asNumberOrNull(scores.llm),
     mode: String(scores.mode || ""),
-    nextExercise: !showGuidance ? "" : trimReportText(coaching.next_exercise, 160),
-    nextAttemptInstruction: !showGuidance ? "" : trimReportText(coaching.next_attempt_instruction, 160),
-    nextFocus: !showGuidance ? "" : trimReportText(coaching.next_step || coaching.next_focus, 160),
+    nextExercise: !showGuidance ? "" : keepText(trimReportText(coaching.next_exercise, 160)),
+    nextAttemptInstruction: !showGuidance ? "" : keepText(trimReportText(coaching.next_attempt_instruction, 160)),
+    nextFocus: !showGuidance ? "" : firstSafeText(160, coaching.next_step, coaching.next_focus),
     notes: String(payload.notes || ""),
     payload,
-    priorities: !showGuidance ? [] : asTextList(coaching.top_3_priorities).slice(0, 3).map(item => trimReportText(item, 140)),
-    progressItems: !notAssessable && progressDelta.comparison_verified === true ? buildProgressItems(progressDelta) : [],
-    recurringCoherence: notAssessable ? [] : recurringCoherence,
-    recurringGrammar: notAssessable ? [] : recurringGrammar,
+    priorities: !showGuidance ? [] : safeCoachingPriorities.length > 0 ? safeCoachingPriorities
+      : hasDoubtfulTutorEvidence ? (safeTutorPriorities.length > 0
+        ? safeTutorPriorities.map(item => item.pattern).slice(0, 3)
+        : tutorErrors.map(item => item.correction).slice(0, 3)) : [],
+    progressItems: !notAssessable && progressDelta.comparison_verified === true ? safeProgressItems : [],
+    recurringCoherence: notAssessable ? [] : recurringCoherence.filter(item => !namesDoubtful(item)),
+    recurringGrammar: notAssessable ? [] : recurringGrammar.filter(item => !namesDoubtful(item)),
     reportId: String(report.session_id || review.reportId || payload.report_path || ""),
     requiresHumanReview: Boolean(report.requires_human_review),
     scoreOverall: notAssessable ? null : scoreOverall,
-    strengths: notAssessable ? [] : asTextList(coaching.strengths).slice(0, 3).map(item => trimReportText(item, 140)),
-    styleSuggestions: !notAssessable && Array.isArray(rubric.style_suggestions) ? rubric.style_suggestions.slice(0, 3)
+    strengths: notAssessable ? [] : asTextList(coaching.strengths)
+      .map(item => trimReportText(item, 140)).filter(item => !namesDoubtful(item)).slice(0, 3),
+    styleSuggestions: !notAssessable && Array.isArray(rubric.style_suggestions) ? rubric.style_suggestions
       .map(toRecord)
       .map((item) => ({ original: String(item.original || ""), suggestion: trimReportText(item.suggestion, 100), explanation: trimReportText(item.explanation, 140) }))
-      .filter((item) => item.original && Array.from(item.original).length <= 100 && item.suggestion && item.explanation) : [],
+      .filter((item) => item.original && Array.from(item.original).length <= 100 && item.suggestion && item.explanation &&
+        ![item.original, item.suggestion, item.explanation].some(namesDoubtful)).slice(0, 3) : [],
     transcript: String(
       review.transcript ||
         payload.transcript_full ||
@@ -693,30 +779,40 @@ export const ReviewSummary = ({
       )}
       {summary.tutorReport && <div data-testid="review-tutor" style={{ display: "grid", gap: "0.875rem" }}>
         <strong>{translate(summary.tutorReport.offline ? "tutor.mode_offline" : "tutor.mode_cloud")}</strong>
-        <p style={{ margin: 0 }}>{summary.tutorReport.summary}</p>
-        <section>
+        {summary.tutorReport.summary && <p style={{ margin: 0 }}>{summary.tutorReport.summary}</p>}
+        {(summary.tutorReport.errors.length > 0 || summary.tutorReport.checkQuotes.length === 0) && <section>
           <h3>{translate("tutor.errors_title")}</h3>
-          {summary.tutorReport.errors.length === 0 ? <p>{translate("tutor.no_errors")}</p> :
+          {summary.tutorReport.errors.length === 0 && summary.tutorReport.checkQuotes.length === 0
+            ? <p>{translate("tutor.no_errors")}</p> : summary.tutorReport.errors.length > 0 ?
             <ol data-testid="review-tutor-errors" style={{ display: "grid", gap: "0.75rem", paddingInlineStart: "1.5rem" }}>
               {summary.tutorReport.errors.map((item, index) => <li key={`${index}-${item.quote}`} data-testid={`review-tutor-error-${index}`}>
                 <q lang={summary.learningLanguage}>{item.quote}</q> → <span lang={summary.learningLanguage}>{item.correction}</span>
                 {!summary.tutorReport?.offline && <p style={{ margin: "0.25rem 0" }}><strong>{translate("tutor.rule_label")}:</strong> {item.rule}</p>}
-                {item.asrArtifact && <p style={{ margin: "0.25rem 0" }}>{translate("tutor.possible_asr")}</p>}
-                {item.listenToCheck && <p style={{ margin: "0.25rem 0" }}>{translate("tutor.listen_to_check")}</p>}
               </li>)}
-            </ol>}
-        </section>
-        <section>
+            </ol> : null}
+        </section>}
+        {summary.tutorReport.checkQuotes.length > 0 && <section data-testid="review-tutor-listen-check">
+          <h3>{translate("tutor.listen_and_check_title")}</h3>
+          <p>{translate("tutor.listen_and_check_reason")}</p>
+          {summary.reportId && <RecordingReplay sessionId={summary.reportId}
+            label={translate("tutor.listen_and_check_title")} unavailable={translate("practice.audio_unavailable")}
+            durationSeconds={summary.spokenDurationSec} />}
+          <ul>{summary.tutorReport.checkQuotes.map(quote => <li key={quote}><q lang={summary.learningLanguage}>{quote}</q></li>)}</ul>
+        </section>}
+        {summary.tutorReport.priorities.length > 0 && <section data-testid="review-tutor-drills">
           <h3>{translate("tutor.priorities_title")}</h3>
           <ol style={{ display: "grid", gap: "0.75rem", paddingInlineStart: "1.5rem" }}>
             {summary.tutorReport.priorities.map((item, index) => <li key={`${index}-${item.pattern}`}>
-              <strong>{item.pattern}</strong>{!summary.tutorReport?.offline && <> — {item.explanation}</>}
+              <strong>{item.pattern}</strong>{!summary.tutorReport?.offline && item.explanation && <> — {item.explanation}</>}
               <ul>{item.practice.map((sentence, drillIndex) => <li key={drillIndex} lang={summary.learningLanguage}>{sentence}</li>)}</ul>
             </li>)}
           </ol>
-        </section>
-        <p style={{ margin: 0 }}><strong>{translate("tutor.retry_title")}:</strong> {summary.tutorReport.retryTask}</p>
-        {summary.eligibilityState === "assessable" && <p style={{ margin: 0 }}><strong>{translate("tutor.level_title")}:</strong> {summary.tutorReport.levelComment}</p>}
+        </section>}
+        {(summary.tutorReport.retryTask || (summary.tutorReport.checkQuotes.length > 0 &&
+          summary.tutorReport.errors.length > 0 && !summary.transcriptUncertain)) &&
+          <p style={{ margin: 0 }}><strong>{translate("tutor.retry_title")}:</strong> {summary.tutorReport.retryTask || translate("tutor.retry_supported")}</p>}
+        {summary.eligibilityState === "assessable" && summary.tutorReport.levelComment &&
+          <p style={{ margin: 0 }}><strong>{translate("tutor.level_title")}:</strong> {summary.tutorReport.levelComment}</p>}
       </div>}
       {!summary.tutorReport && <>
       {summary.generalPracticeTips && (
@@ -726,14 +822,14 @@ export const ReviewSummary = ({
         </p>
       )}
       {summary.compactReport && !hideCoachSummary && <>
-        <p lang={summary.compactReport.summary ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)", lineHeight: 1.6 }}>
+        {!summary.compactReport.summaryFiltered && <p lang={summary.compactReport.summary ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)", lineHeight: 1.6 }}>
           {summary.compactReport.summary || translate("review.compact_unavailable_summary")}
-        </p>
+        </p>}
         <CompactFixList fixes={summary.compactReport.fixes}
           practiceLanguage={summary.compactReport.practiceLanguage}
           feedbackLanguage={summary.compactReport.feedbackLanguage}
           translate={translate} testId="history-compact-fixes" />
-        {!hideNextStep && <div style={{ display: "grid", gap: "var(--space-2)" }}>
+        {!hideNextStep && !summary.compactReport.nextStepFiltered && <div style={{ display: "grid", gap: "var(--space-2)" }}>
           <h3 style={{ margin: 0, color: "var(--color-text)" }}>{translate("review.compact_next_step")}</h3>
           <p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)" }}>
             {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")

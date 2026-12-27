@@ -270,6 +270,19 @@ def test_italian_repeat_normalises_case_spaces_and_apostrophes_once(
         f"{quotes[0]} → {corrections[0]}"]
 
 
+def test_italian_repeat_with_optional_final_correction_period_keeps_one_quote():
+    value = payload()
+    value["errors"] = [
+        {"quote": quote, "correction": correction, "rule": "Use essere.",
+         "category": "auxiliary_choice", "certainty": "sure", "asr_artifact": False}
+        for quote, correction in (("Ho andato", "Sono andato"), ("ho andato", "sono andato."))
+    ]
+    tutor = TutorFeedback.from_dict(value, "Ho andato a Roma. Poi ho andato a Milano.")
+    report = {"tutor": tutor.to_dict()}
+    assert [item["quote"] for item in supported_tutor_errors(report)] == ["Ho andato"]
+    assert tutor.to_rubric().evidence_quotes == ["Ho andato"]
+
+
 def test_recent_errors_reload_filters_rows_and_promotes_older_safe_rows(tmp_path):
     history = tmp_path / "history.csv"
     rows = []

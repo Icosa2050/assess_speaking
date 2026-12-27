@@ -13,6 +13,10 @@ def _evidence_key(value: str) -> str:
     return " ".join(normalize("NFKC", value).replace("’", "'").split()).casefold()
 
 
+def _correction_key(value: str) -> str:
+    return _evidence_key(value).removesuffix(".").rstrip()
+
+
 def supported_tutor_errors(report: dict[str, Any]) -> list[dict[str, Any]]:
     if "transcript_uncertain" in (report.get("warnings") or []):
         return []
@@ -36,7 +40,7 @@ def supported_tutor_errors(report: dict[str, Any]) -> list[dict[str, Any]]:
         if not all(all(isinstance(item.get(key), str) and item[key].strip()
                        for key in ("correction", "rule", "category")) for item in group):
             continue
-        if len({_evidence_key(item["correction"]) for item in group}) != 1:
+        if len({_correction_key(item["correction"]) for item in group}) != 1:
             continue
         projected = dict(first)
         projected["categories"] = tuple(dict.fromkeys(item["category"].strip() for item in group))
