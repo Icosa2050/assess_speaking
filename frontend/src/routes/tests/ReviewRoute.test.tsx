@@ -132,6 +132,27 @@ const expectDecorativeIcon = (element: HTMLElement) => {
 };
 
 describe("Review route", () => {
+  it.each(["en", "it"] as const)("keeps mixed Tutor fixes without a false unavailable summary in %s", async locale => {
+    const tutor = { summary: "The ghost phrase needs work.", retry_task: "Repeat the ghost phrase.", level_comment: "Clear effort.",
+      priorities: [], errors: [
+        { quote: "I go", correction: "I went", rule: "Use past tense.", category: "tense_aspect", certainty: "sure", asr_artifact: false, listen_to_check: false },
+        { quote: "ghost phrase", correction: "invented", rule: "Check the audio.", category: "word_order", certainty: "possible_asr_artifact", asr_artifact: false, listen_to_check: true },
+      ] };
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report, tutor, coaching: {
+      summary: tutor.summary, next_step: tutor.retry_task, practice_language: "en", feedback_language: locale,
+      fixes: [{ you_said: "I go", better: "I went", why: "Use past tense." }],
+    } } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: { ...validDraftState,
+      review: { reportId: "mixed", transcript: "I go", scoreOverall: 3.5, band: "4", summary: "", payload },
+    } });
+    const card = await screen.findByTestId("review-next-step-card");
+    expect(within(card).getByTestId("review-compact-fixes")).toHaveTextContent("I go");
+    expect(within(card).queryByTestId("review-coach-takeaway")).not.toBeInTheDocument();
+    expect(within(card).queryByRole("heading", { name: createTranslator(locale)("review.summary_title") })).not.toBeInTheDocument();
+    expect(within(card).queryByTestId("review-compact-next-step")).not.toBeInTheDocument();
+    expect(card).not.toHaveTextContent(createTranslator(locale)("review.compact_unavailable_summary"));
+    expect(screen.getByTestId("review-tutor-errors")).toHaveTextContent("I went");
+  });
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();

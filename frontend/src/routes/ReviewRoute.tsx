@@ -253,6 +253,7 @@ export const ReviewRoute = () => {
     ? translate("review.coaching_unavailable_completed") : summary.compactReport
     ? summary.compactReport.summary || translate("review.compact_unavailable_summary")
     : summary.coachSummary || translate("review.coach_takeaway_placeholder");
+  const showCoachTakeaway = !summary.compactReport?.summaryFiltered;
 
   const handleResume = (consentConfirmed = false) => {
     const route = sharingQuery.data;
@@ -419,7 +420,7 @@ export const ReviewRoute = () => {
           <p style={{ margin: 0, fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
         <div className={styles.coachCardGrid}>
           <div className={styles.coachMain}>
-            <p
+            {showCoachTakeaway && <><p
               style={{
                 margin: 0,
                 fontSize: "0.875rem",
@@ -439,11 +440,11 @@ export const ReviewRoute = () => {
               data-semantic-id="review-coach-takeaway"
             >
               {coachTakeaway}
-            </p>
+            </p></>}
             {summary.compactReport && <CompactFixList fixes={summary.compactReport.fixes}
               practiceLanguage={summary.compactReport.practiceLanguage}
               feedbackLanguage={summary.compactReport.feedbackLanguage} translate={translate} />}
-            {summary.compactReport && <div className={styles.compactNext} data-testid="review-compact-next-step">
+            {summary.compactReport && !summary.compactReport.nextStepFiltered && <div className={styles.compactNext} data-testid="review-compact-next-step">
               <h3>{translate("review.compact_next_step")}</h3><p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined}>
                 {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")
                   ? translate("review.compact_context_too_long_step")

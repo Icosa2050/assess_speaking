@@ -16,6 +16,7 @@
     { "name": "short recording", "metrics": { "duration_sec": 29 }, "expected": "insufficient_speech" },
     { "name": "minimum words failed", "checks": { "min_words_pass": false }, "expected": "insufficient_speech" },
     { "name": "low word warning", "warnings": ["llm_skipped_low_word_count"], "expected": "insufficient_speech" },
+    { "name": "uncertain transcript", "warnings": ["transcript_uncertain"], "expected": "content_unverified" },
     { "name": "language failed", "checks": { "language_pass": false }, "expected": "invalid_content" },
     { "name": "topic failed", "checks": { "topic_pass": false }, "expected": "invalid_content" },
     { "name": "content failed", "checks": { "content_validity_pass": false }, "expected": "invalid_content" },

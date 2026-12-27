@@ -198,6 +198,25 @@ const detailPayload = (sessionId: string, options: { review?: boolean; topicPass
 });
 
 describe("History route", () => {
+  it.each(["en", "it"] as const)("keeps mixed Tutor fixes in saved detail without a false unavailable summary in %s", async locale => {
+    const saved = detailPayload("s4");
+    const tutor = { summary: "The ghost phrase needs work.", retry_task: "Repeat the ghost phrase.", level_comment: "Clear effort.",
+      priorities: [], errors: [
+        { quote: "I go", correction: "I went", rule: "Use past tense.", category: "tense_aspect", certainty: "sure", asr_artifact: false, listen_to_check: false },
+        { quote: "ghost phrase", correction: "invented", rule: "Check the audio.", category: "word_order", certainty: "possible_asr_artifact", asr_artifact: false, listen_to_check: true },
+      ] };
+    mockedGetHistory.mockResolvedValue({ items: [historyRows[3]] });
+    mockedGetHistoryDetail.mockResolvedValue({ payload: { ...saved, report: { ...saved.report, tutor,
+      coaching: { summary: tutor.summary, next_step: tutor.retry_task, practice_language: "it", feedback_language: locale,
+        fixes: [{ you_said: "I go", better: "I went", why: "Use past tense." }] },
+    } } });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/history"], locale, appState: validDraftState });
+    expect(await screen.findByTestId("history-detail-panel")).toBeVisible();
+    expect(screen.queryByTestId("history-detail-digest-coach-summary")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("history-detail-full-report-summary"));
+    expect(screen.getByTestId("review-tutor-errors")).toHaveTextContent("I went");
+    expect(screen.getByTestId("history-detail-panel")).not.toHaveTextContent(createTranslator(locale)("review.compact_unavailable_summary"));
+  });
   it("starts another learner's retry without restoring the active learner's take", async () => {
     const alex = savedDraftFixture("Alex");
     const adapter = draftAdapterFixture([alex]);
