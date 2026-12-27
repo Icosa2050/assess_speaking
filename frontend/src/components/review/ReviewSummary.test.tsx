@@ -66,6 +66,7 @@ describe("Tutor evidence in results", () => {
     expect(screen.getByTestId("review-tutor")).not.toHaveTextContent("Say the ghost phrase");
     expect(screen.getByTestId("review-tutor")).not.toHaveTextContent("Repeat the ghost phrase");
     expect(screen.getByTestId("review-tutor")).not.toHaveTextContent("Two mistakes");
+    expect(screen.getByTestId("review-tutor-drills")).not.toHaveTextContent(/I go\s*—/);
     expect(screen.queryByTestId("review-strengths")).not.toBeInTheDocument();
   });
 
@@ -171,6 +172,16 @@ describe("Tutor evidence in results", () => {
     expect(summary.tutorAnnotations).toEqual([]);
     fireEvent.click(screen.getByTestId("review-evidence-toggle"));
     expect(screen.queryByTestId("transcript-feedback")).not.toBeInTheDocument();
+  });
+
+  it.each(["?", "!"])("filters a doubtful phrase ending in %s", punctuation => {
+    const tutor = doubtfulTutor();
+    tutor.errors[1].quote = `ghost phrase${punctuation}`;
+    const summary = summarize({ scores: { final: 3.5 }, tutor,
+      coaching: { summary: tutor.summary, next_step: tutor.retry_task,
+        practice_language: "en", feedback_language: "en" } });
+    expect(summary.tutorReport?.summary).toBe("");
+    expect(summary.compactReport?.summary).toBe("");
   });
 
   it.each([

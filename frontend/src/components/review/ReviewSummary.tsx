@@ -29,7 +29,8 @@ export type ReviewDisplaySummary = {
   baseline: Record<string, unknown> | null;
   coachSummary: string;
   legacyFullText: { coachSummary: string; nextFocus: string } | null;
-  compactReport: { summary: string; fixes: { youSaid: string; better: string; why: string }[]; nextStep: string; practiceLanguage: string; feedbackLanguage: string } | null;
+  compactReport: { summary: string; summaryFiltered: boolean; fixes: { youSaid: string; better: string; why: string }[];
+    nextStep: string; nextStepFiltered: boolean; practiceLanguage: string; feedbackLanguage: string } | null;
   deterministicScore: number | null;
   failedGates: string[];
   generalPracticeTips: boolean;
@@ -286,7 +287,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const checkQuotes = doubtfulGroups.map(group => quoteText(group[0].quote));
   const doubtfulTerms = [...new Set(doubtfulGroups.flatMap(group => group.flatMap(item =>
     [item.quote, item.correction].filter((value): value is string => typeof value === "string")
-      .map(value => evidenceKey(value).replace(/\s*\.$/u, "")))))].filter(Boolean);
+      .map(value => evidenceKey(value).replace(/\s*[.!?]+$/u, "")))))].filter(Boolean);
   const namesDoubtful = (value: string) => namesDoubtfulPhrase(value, doubtfulTerms);
   const keepText = (value: string) => transcriptUncertain || namesDoubtful(value) ? "" : value;
   const firstSafeText = (limit: number, ...values: unknown[]) =>
@@ -344,20 +345,27 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   // deterministic practice guidance. Keep that guidance visible as a fallback.
   const showGuidance = !transcriptUncertain && (!notAssessable ||
     (asTextList(report.warnings).includes("llm_invalid_schema") && Object.keys(rubric).length === 0));
+  const compactSummary = firstSafeText(160, coaching.summary, coaching.coach_summary);
+  const compactNextStep = firstSafeText(160, coaching.next_step, coaching.next_focus);
+  const filteredCompactText = (safe: string, ...sources: unknown[]) => Boolean(tutorReport && !safe &&
+    sources.some(source => typeof source === "string" && namesDoubtful(source)));
   const generatedCompact = !notAssessable && typeof coaching.summary === "string" &&
     typeof coaching.next_step === "string" && String(coaching.summary).trim() && String(coaching.next_step).trim() &&
     ["en", "it"].includes(String(coaching.practice_language)) &&
     ["en", "de", "it", "fr", "es"].includes(String(coaching.feedback_language))
-    ? { summary: firstSafeText(160, coaching.summary, coaching.coach_summary), fixes: compactFixes.filter(item =>
+    ? { summary: compactSummary, summaryFiltered: filteredCompactText(compactSummary, coaching.summary, coaching.coach_summary),
+        fixes: compactFixes.filter(item =>
           ![item.youSaid, item.better, item.why].some(namesDoubtful)),
-        nextStep: firstSafeText(160, coaching.next_step, coaching.next_focus), practiceLanguage: String(coaching.practice_language),
+        nextStep: compactNextStep, nextStepFiltered: filteredCompactText(compactNextStep, coaching.next_step, coaching.next_focus),
+        practiceLanguage: String(coaching.practice_language),
         feedbackLanguage: String(coaching.feedback_language) }
     : null;
   const fallbackLanguage = String(reportInput.feedback_language || "");
   const compactReport = generatedCompact || (!notAssessable &&
     ["en", "de", "it", "fr", "es"].includes(fallbackLanguage) &&
     asTextList(report.warnings).some(warning => ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema"].includes(warning))
-    ? { summary: "", fixes: [], nextStep: "", practiceLanguage: String(reportInput.expected_language || "it"),
+    ? { summary: "", summaryFiltered: false, fixes: [], nextStep: "", nextStepFiltered: false,
+        practiceLanguage: String(reportInput.expected_language || "it"),
         feedbackLanguage: fallbackLanguage }
     : null);
   const legacyCoachSummary = typeof coaching.coach_summary === "string" ? coaching.coach_summary : review.summary;
@@ -795,7 +803,7 @@ export const ReviewSummary = ({
           <h3>{translate("tutor.priorities_title")}</h3>
           <ol style={{ display: "grid", gap: "0.75rem", paddingInlineStart: "1.5rem" }}>
             {summary.tutorReport.priorities.map((item, index) => <li key={`${index}-${item.pattern}`}>
-              <strong>{item.pattern}</strong>{!summary.tutorReport?.offline && <> — {item.explanation}</>}
+              <strong>{item.pattern}</strong>{!summary.tutorReport?.offline && item.explanation && <> — {item.explanation}</>}
               <ul>{item.practice.map((sentence, drillIndex) => <li key={drillIndex} lang={summary.learningLanguage}>{sentence}</li>)}</ul>
             </li>)}
           </ol>
@@ -814,14 +822,14 @@ export const ReviewSummary = ({
         </p>
       )}
       {summary.compactReport && !hideCoachSummary && <>
-        <p lang={summary.compactReport.summary ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)", lineHeight: 1.6 }}>
+        {!summary.compactReport.summaryFiltered && <p lang={summary.compactReport.summary ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)", lineHeight: 1.6 }}>
           {summary.compactReport.summary || translate("review.compact_unavailable_summary")}
-        </p>
+        </p>}
         <CompactFixList fixes={summary.compactReport.fixes}
           practiceLanguage={summary.compactReport.practiceLanguage}
           feedbackLanguage={summary.compactReport.feedbackLanguage}
           translate={translate} testId="history-compact-fixes" />
-        {!hideNextStep && <div style={{ display: "grid", gap: "var(--space-2)" }}>
+        {!hideNextStep && !summary.compactReport.nextStepFiltered && <div style={{ display: "grid", gap: "var(--space-2)" }}>
           <h3 style={{ margin: 0, color: "var(--color-text)" }}>{translate("review.compact_next_step")}</h3>
           <p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)" }}>
             {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")
