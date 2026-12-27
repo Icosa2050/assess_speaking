@@ -157,6 +157,16 @@ def load_history(history_path: Path) -> List[Record]:
             except Exception as exc:  # pragma: no cover - defensive
                 raise ValueError(f"Invalid timestamp '{row.get('timestamp')}'") from exc
             report_path = row.get("report_path", "")
+            payload = _report_payload(report_path)
+            report = payload.get("report", payload)
+            tutor = report.get("tutor") if isinstance(report, dict) else None
+            if isinstance(tutor, dict):
+                from assessment_runtime.evidence import supported_tutor_errors
+                grammar_categories = tuple(dict.fromkeys(
+                    item["category"] for item in supported_tutor_errors(report)
+                ))
+            else:
+                grammar_categories = parse_pipe_list(row.get("grammar_error_categories", ""))
             rows.append(
                 Record(
                     timestamp=ts,
@@ -190,10 +200,10 @@ def load_history(history_path: Path) -> List[Record]:
                         )
                         if item
                     ),
-                    grammar_error_categories=parse_pipe_list(row.get("grammar_error_categories", "")),
+                    grammar_error_categories=grammar_categories,
                     coherence_issue_categories=parse_pipe_list(row.get("coherence_issue_categories", "")),
                     report_path=report_path,
-                    eligibility_state=_payload_eligibility(_report_payload(report_path))["state"],
+                    eligibility_state=_payload_eligibility(payload)["state"],
                 )
             )
     return sorted(rows, key=lambda r: r.timestamp)

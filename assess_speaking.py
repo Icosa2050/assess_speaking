@@ -296,10 +296,9 @@ def _report_grammar_categories(report: dict) -> str:
         return ""
     tutor = report.get("tutor")
     if isinstance(tutor, dict) and isinstance(tutor.get("errors"), list):
+        from assessment_runtime.evidence import supported_tutor_errors
         return "|".join(dict.fromkeys(
-            str(item["category"]) for item in tutor["errors"]
-            if isinstance(item, dict) and isinstance(item.get("category"), str)
-            and item["category"] and item.get("certainty") == "sure" and not item.get("asr_artifact")
+            str(item["category"]) for item in supported_tutor_errors(report)
         ))
     return _extract_issue_categories(report.get("rubric"), "recurring_grammar_errors")
 
