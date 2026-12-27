@@ -248,6 +248,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const quoteText = (value: unknown) => typeof value === "string" ? value.trim() : "";
   const evidenceKey = (value: string) => value.normalize("NFKC").replaceAll("’", "'")
     .trim().replace(/\s+/gu, " ").toLocaleLowerCase().replaceAll("ß", "ss");
+  const correctionKey = (value: string) => evidenceKey(value).replace(/\s*\.$/u, "");
   const quoteGroups = new Map<string, Record<string, unknown>[]>();
   rawTutorErrors.forEach(item => {
     const key = evidenceKey(quoteText(item.quote));
@@ -259,7 +260,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     group.every(item => item.certainty === "sure" && item.asr_artifact === false &&
       item.listen_to_check !== true &&
       ["correction", "rule", "category"].every(key => typeof item[key] === "string" && String(item[key]).trim())) &&
-    group.every(item => evidenceKey(String(item.correction)) === evidenceKey(String(group[0].correction))))
+    group.every(item => correctionKey(String(item.correction)) === correctionKey(String(group[0].correction))))
     .map(group => group[0]);
   const checkQuotes = groups.filter(group => !supportedTutorErrors.includes(group[0]))
     .map(group => quoteText(group[0].quote));

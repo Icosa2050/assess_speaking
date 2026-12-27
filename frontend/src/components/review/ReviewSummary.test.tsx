@@ -126,6 +126,21 @@ describe("Tutor evidence in results", () => {
     expect(screen.queryByTestId("review-tutor-listen-check")).not.toBeInTheDocument();
   });
 
+  it("keeps a sure Italian correction with an optional final period in the confirmed list", () => {
+    const error = { quote: "Ho andato", correction: "Sono andato", rule: "Usa essere.",
+      category: "auxiliary_choice", certainty: "sure", asr_artifact: false, listen_to_check: false };
+    const tutor = { summary: "Correzione confermata.", errors: [error, { ...error,
+      quote: "ho andato", correction: "sono andato.", category: "number_agreement" }],
+      priorities: [], retry_task: "Racconta di nuovo il viaggio.", level_comment: "Stima B1." };
+    const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor }, { duration_sec: 120 },
+      "Ho andato a Roma. Poi ho andato a Milano.");
+    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator("it")} /></MemoryRouter>);
+    expect(screen.getByTestId("review-summary")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(1);
+    expect(summary.tutorReport?.errors[0]).toMatchObject({ quote: "Ho andato", correction: "Sono andato" });
+    expect(screen.queryByTestId("review-tutor-listen-check")).not.toBeInTheDocument();
+  });
+
   it("keeps a saved-history score while excluding doubtful words from its digest", () => {
     const tutor = doubtfulTutor();
     const payload = { metrics: { duration_sec: 120 }, report: { session_id: "saved", checks: eligibleChecks,
