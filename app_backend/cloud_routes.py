@@ -1,4 +1,5 @@
 """Local cloud preferences and browser authorization management."""
+from dataclasses import replace
 from typing import Literal
 from pydantic import BaseModel, Field
 
@@ -8,6 +9,7 @@ from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedge
 from app_core.openrouter_auth import OpenRouterAuth
 from app_core.openrouter_cloud import OpenRouterError, paid_key_limit_status, free_tutor_model_available, gate_passed_free_tutor_models
 from app_core.diagnostics import collect_readiness
+from app_core.runtime_connections import apply_connection_test
 from app_core.preference_lock import synchronized_preferences
 from app_core.secret_store import delete_secret
 from app_core.services import save_provider_connection, set_default_provider_connection
@@ -16,7 +18,7 @@ from app_core.runtime_resolver import active_connection, resolve_connection_runt
 from app_core.runtime_providers import requires_api_key
 from app_core.state import ProviderConnection
 from uuid import uuid4
-from assessment_runtime.theme_library import restore_workspace_prefs, workspace_prefs_path
+from assessment_runtime.theme_library import load_workspace_prefs, restore_workspace_prefs, save_workspace_prefs, workspace_prefs_path
 
 
 class SpendingReconciliation(BaseModel):
@@ -72,7 +74,30 @@ def install_cloud_routes(app, config, load_state):
             fallback = connections.get(fallback_id)
             if not fallback or fallback.provider_kind != 'openrouter':
                 raise HTTPException(400, detail='Select a saved OpenRouter fallback connection.')
+        previous = read_settings(root)
+        prefs_dir = config.app_data.reports_dir
+        prefs = load_workspace_prefs(prefs_dir)
+        changed = False
+        for record in prefs.get("connections") or []:
+            identity = str(record.get("connection_id") or "").strip() if isinstance(record, dict) else None
+            connection = connections.get(identity)
+            if (connection and connection.provider_kind == "openrouter"
+                    and previous.openrouter_modes.get(identity) != settings.openrouter_modes.get(identity)):
+                apply_connection_test(connection, connection, mode_changed=True)
+                record.update(last_test_status=connection.last_test_status, last_tested_at=connection.last_tested_at)
+                changed = True
+        path = workspace_prefs_path(prefs_dir)
+        before = path.read_bytes() if changed else None
         write_settings(root, settings)
+        if changed:
+            try:
+                save_workspace_prefs(prefs_dir, prefs)
+            except Exception:  # quality: allow[broad-except] restore the previous access modes and their test evidence
+                try:
+                    write_settings(root, previous)
+                finally:
+                    restore_workspace_prefs(prefs_dir, before)
+                raise
         return {'settings': settings.model_dump(), 'spending': SpendingLedger(root).summary()}
 
     @synchronized_preferences
@@ -85,6 +110,7 @@ def install_cloud_routes(app, config, load_state):
         connection = ProviderConnection(connection_id=identity, provider_kind='openrouter', label='OpenRouter',
             base_url='https://openrouter.ai/api/v1', default_model='', auth_mode='bearer', secret_ref='cloud-' + identity,
             provider_metadata={'auth': 'openrouter-pkce', 'requires_model_selection': True})
+        apply_connection_test(None, connection, credential_changed=True)
         try:
             save_provider_connection(state, connection, api_key=key, persist_draft=False)
             if preserve_previous:
@@ -158,18 +184,16 @@ def install_cloud_routes(app, config, load_state):
                 free_tutor_model_available()
             except OpenRouterError:
                 raise HTTPException(503, detail='Could not confirm that free feedback is available. Try again later.') from None
-        previous_model = connection.default_model
-        previous_test_status = connection.last_test_status
-        previous_tested_at = connection.last_tested_at
+        previous_connections = state.prefs.connections
         previous_active = state.prefs.active_connection_id
         previous_settings = read_settings(root)
         prefs_dir = resolve_log_dir(state.prefs.log_dir)
         prefs_path = workspace_prefs_path(prefs_dir)
         previous_prefs = prefs_path.read_bytes() if prefs_path.exists() else None
-        connection.default_model = choice.model
-        if previous_model != choice.model or previous_settings.openrouter_modes.get(connection_id) != choice.mode:
-            connection.last_test_status = ''
-            connection.last_tested_at = ''
+        updated = replace(connection, default_model=choice.model)
+        apply_connection_test(connection, updated,
+                              mode_changed=previous_settings.openrouter_modes.get(connection_id) != choice.mode)
+        state.prefs.connections = [updated if c is connection else replace(c) for c in previous_connections]
         settings = previous_settings.model_copy(deep=True)
         settings.openrouter_modes[connection_id] = choice.mode
         settings.monthly_budget_usd = choice.monthly_budget_usd
@@ -178,9 +202,7 @@ def install_cloud_routes(app, config, load_state):
             if not set_default_provider_connection(state, connection_id, persist_draft=False):
                 raise ValueError('This connection is missing. Sign in again.')
         except Exception:  # quality: allow[broad-except] restore the prior access choice on any save failure
-            connection.default_model = previous_model
-            connection.last_test_status = previous_test_status
-            connection.last_tested_at = previous_tested_at
+            state.prefs.connections = previous_connections
             state.prefs.active_connection_id = previous_active
             try:
                 write_settings(root, previous_settings)

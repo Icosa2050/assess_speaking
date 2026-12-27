@@ -5,8 +5,27 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from app_core.state import DEFAULT_MODEL, ProviderConnection
-from app_core.runtime_providers import connection_secret_ref, default_base_url, default_connection_label, normalize_provider, SUPPORTED_PROVIDERS
+from app_core.runtime_providers import connection_secret_ref, default_base_url, default_connection_label, normalize_provider, runtime_base_url, SUPPORTED_PROVIDERS
 from app_core.tutor_capabilities import is_local_tutor_endpoint
+
+
+def apply_connection_test(
+    previous: ProviderConnection | None, updated: ProviderConnection, *,
+    credential_changed: bool = False, mode_changed: bool = False,
+    status: str | None = None, tested_at: str | None = None,
+) -> None:
+    """Keep evidence only for the settings tested. Never compare or record key material."""
+    def identity(item: ProviderConnection):
+        endpoint = item.base_url.rstrip("/")
+        if item.provider_kind in {"ollama", "lmstudio"}:
+            endpoint = runtime_base_url(item.provider_kind, endpoint)
+        return (item.connection_id, item.provider_kind, item.default_model, endpoint,
+                item.is_local, item.auth_mode, item.secret_ref)
+
+    if status is None and previous and not (credential_changed or mode_changed) and identity(previous) == identity(updated):
+        status, tested_at = previous.last_test_status, previous.last_tested_at
+    updated.last_test_status = status or ""
+    updated.last_tested_at = (tested_at or "").strip() if status else ""
 
 
 def _is_local_url(url: str) -> bool:

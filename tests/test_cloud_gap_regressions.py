@@ -642,3 +642,35 @@ def test_restart_fallback_checks_free_again_and_reuses_paid_reply(tmp_path, monk
     assert restarted.handle(message)['cache_reused']
     assert dispatched==['vendor/free:free','vendor/paid','vendor/free:free']
     assert SpendingLedger(tmp_path).summary()['spent_usd']==.01
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_cloud_save_invalidates_only_changed_modes(tmp_path, monkeypatch, fail):
+    from app_backend.app import create_app
+    from app_backend.config import build_backend_runtime_config
+    from app_core.runtime_connections import serialize_connections
+    from assessment_runtime.theme_library import save_workspace_prefs
+    from fastapi.testclient import TestClient
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path, port=8765)
+    accounts = [ProviderConnection(connection_id=name, provider_kind="openrouter", default_model="vendor/model:free",
+                                   last_test_status=status, last_tested_at="yesterday")
+                for name, status in [("changed", "failed"), ("removed", "passed"), ("same", "failed")]]
+    save_workspace_prefs(config.app_data.reports_dir, {"connections": serialize_connections(accounts)})
+    old = CloudSettings(openrouter_modes={c.connection_id: "free" for c in accounts})
+    write_settings(config.app_data.root, old)
+
+    def fail_after_save(*args):
+        save_workspace_prefs(*args)
+        raise OSError("fixture")
+
+    if fail:
+        monkeypatch.setattr("app_backend.cloud_routes.save_workspace_prefs", fail_after_save, raising=False)
+    with TestClient(create_app(config), base_url="http://127.0.0.1:8765", raise_server_exceptions=False) as api:
+        new = CloudSettings(openrouter_modes={"changed": "paid", "same": "free"})
+        response = api.put("/v1/runtime/cloud", json=new.model_dump(), headers={"X-Vostavo-Client": "desktop"})
+        assert response.status_code == (500 if fail else 200)
+        assert read_settings(config.app_data.root) == (old if fail else new)
+        saved = api.get("/v1/runtime/settings").json()["connections"]
+        assert [(c["last_test_status"], c["last_tested_at"]) for c in saved] == [
+            (c.last_test_status, "yesterday") if fail or c.connection_id == "same" else ("", "") for c in accounts]

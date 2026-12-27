@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 
 class ErrorCode(str, Enum):
@@ -121,6 +121,27 @@ class DiagnosticsResponse(BaseModel):
     items: list[DiagnosticItem]
 
 
+class TutorStatus(BaseModel):
+    """First unmet Tutor prerequisite for this saved selection."""
+
+    reason: Literal[
+        "ready", "practice_only", "route_disabled", "connection_missing", "credential_missing",
+        "access_missing", "model_not_selected", "model_unavailable", "test_failed",
+        "local_service_not_running", "local_service_timeout", "local_service_http_error",
+        "local_service_unexpected_answer",
+    ]
+    action: Literal[
+        "review_send", "use_tutor", "keep_practising", "sign_in", "edit_connection",
+        "choose_access", "check_again", "test_connection",
+    ]
+    revision: int = Field(default=0, ge=0)
+
+    @computed_field
+    @property
+    def can_request(self) -> bool:
+        return self.reason == "ready"
+
+
 class ReadinessCheck(BaseModel):
     """Stable display contract; detail arguments contain no credentials or errors."""
 
@@ -128,7 +149,7 @@ class ReadinessCheck(BaseModel):
     state: Literal["available", "needs_setup", "unavailable"]
     blocking: bool
     reason: Literal[
-        "available", "not_configured", "credential_missing", "local_service_unreachable",
+        "available", "practice_only", "test_failed", "not_configured", "credential_missing", "local_service_unreachable",
         "local_service_not_running", "local_service_timeout", "local_service_http_error",
         "local_service_unexpected_answer", "model_not_selected", "model_not_cached",
         "model_unavailable", "media_decoder_missing", "storage_not_writable",
@@ -139,6 +160,7 @@ class ReadinessCheck(BaseModel):
 class ReadinessResponse(BaseModel):
     """Saved backend prerequisites only; microphone permission stays client-side."""
 
+    tutor: TutorStatus
     checks: list[ReadinessCheck]
     ready: bool
 
