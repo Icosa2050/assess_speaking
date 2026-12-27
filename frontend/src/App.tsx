@@ -183,7 +183,9 @@ export const AppFrame = () => {
     <LocalDraftConfirmation locale={locale} />
     {localTutorNotice ? <div role="status" style={{ padding: "0.75rem 1rem" }}>
       {translate("primary_setup.local_tutor_migrated")}{" "}
-      {mayUseAccountRoutes(readAgeBand()) ? <button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-connection")}>
+      {mayUseAccountRoutes(readAgeBand()) ? <button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-connection", {
+        state: location.pathname === "/runtime-setup" ? location.state : undefined,
+      })}>
         {translate("primary_setup.cloud_tutor_option")}</button> : null}
       {" "}<button type="button" onClick={() => setLocalTutorNotice(false)}>{translate("primary_setup.dismiss_notice")}</button>
     </div> : null}

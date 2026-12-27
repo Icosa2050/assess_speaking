@@ -51,6 +51,7 @@ export const LocalDraftConfirmation = ({ locale }: { locale: UiLocale }) => {
     if (settling.current) return;
     settling.current = true;
     const current = queue.current.shift();
+    if (accepted && current?.options?.restoreFocusOnAccept === false) restoreFocus.current = null;
     current?.resolve(accepted);
     setRequest(queue.current[0] ?? null);
   };
@@ -81,8 +82,8 @@ export const LocalDraftConfirmation = ({ locale }: { locale: UiLocale }) => {
       <p id="local-draft-confirm-message">{request.message}</p>
     </div>
     <div className={styles.actions}>
-      <Button type="button" variant="secondary" onClick={() => finish(false)} data-testid="local-confirm-cancel">{translate("common.cancel")}</Button>
-      <Button type="button" variant="danger" onClick={() => finish(true)} data-testid="local-confirm-accept">{translate("common.confirm")}</Button>
+      <Button type="button" variant="secondary" onClick={() => finish(false)} data-testid="local-confirm-cancel">{request.options?.cancel ?? translate("common.cancel")}</Button>
+      <Button type="button" variant="danger" onClick={() => finish(true)} data-testid="local-confirm-accept">{request.options?.accept ?? translate("common.confirm")}</Button>
     </div>
   </dialog>;
 };

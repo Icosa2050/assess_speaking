@@ -152,7 +152,7 @@ export const SettingsRoute = () => {
     // Setup has already classified the save and its readiness check. Keep that
     // result when returning here, including an unverified saved connection.
     const returned = location.state as SettingsLocationState | null;
-    if (returned?.fromSetup) {
+    if (returned?.fromSetup && preferences.feedbackMode !== "chatgpt_handoff") {
       if (!readinessQuery.data) return;
       const active = runtimeSettingsQuery.data?.connections.find(c => c.connection_id === runtimeSettingsQuery.data.active_connection_id);
       const savedVerification = returned.focusConnectionId === active?.connection_id ? returned.saveVerified : undefined;

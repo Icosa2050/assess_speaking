@@ -101,6 +101,18 @@ export const AppShell = ({
   const primaryGroups = navGroups.filter((group) => group.id !== "preferences" && group.id !== "context");
   const contextGroups = navGroups.filter((group) => group.id === "context");
   const footerGroups = navGroups.filter((group) => group.id === "preferences");
+  const navigationState = (href: string) => {
+    if (href === "/runtime-setup" && location.pathname === href) return location.state;
+    if (href.startsWith("/settings")) {
+      if (location.pathname === "/settings") return location.state;
+      const source = location.state;
+      if (location.pathname === "/runtime-setup" && source?.returnTo === "/settings") {
+        return { from: source.settingsFrom, focusConnectionId: source.connectionId, fromSetup: href === "/settings" };
+      }
+      return { from: location.pathname.slice(1) || "home" };
+    }
+    if (href === "/" || href === "/guide") return { from: location.pathname };
+  };
   const renderRouteLink = (route: RouteItem) => route.disabled ? (
     <span key={route.href} className={styles.navDisabledItem}>
       <a
@@ -123,13 +135,7 @@ export const AppShell = ({
     <NavLink
       key={route.href}
       to={route.href}
-      state={route.href.startsWith("/settings")
-        ? location.pathname === "/settings"
-          ? location.state
-          : { from: location.pathname.slice(1) || "home" }
-        : route.href === "/" || route.href === "/guide"
-          ? { from: location.pathname }
-        : undefined}
+      state={navigationState(route.href)}
       className={({ isActive }) => `${styles.navLink} ${isActive && (route.href !== "/settings" || !dataHash) && (route.href !== "/settings#your-data" || dataHash) ? styles.navLinkActive : ""} ${route.href === "/" && location.pathname !== "/" && isPracticePath(location.pathname) ? styles.navLinkSectionActive : ""}`}
       aria-current={route.href === "/settings" ? (dataHash ? false : "page") : route.href === "/settings#your-data" ? (dataHash ? "page" : false) : undefined}
       {...routeSemanticAttributes(route.href)}
