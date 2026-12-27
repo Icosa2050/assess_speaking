@@ -103,6 +103,20 @@ describe("Tutor evidence in results", () => {
     expect(screen.getByTestId("review-tutor-listen-check")).not.toHaveTextContent("invented fix");
   });
 
+  it("shows one Italian correction when sure duplicate categories agree", () => {
+    const error = { quote: "abbiamo andato", correction: "siamo andati", rule: "Usa essere.",
+      category: "auxiliary_choice", certainty: "sure", asr_artifact: false, listen_to_check: false };
+    const tutor = { summary: "Un errore da correggere.", errors: [error, { ...error, category: "number_agreement" }],
+      priorities: [], retry_task: "Racconta di nuovo il viaggio.", level_comment: "Stima B1." };
+    const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor });
+    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator("it")} /></MemoryRouter>);
+    expect(screen.getByTestId("review-summary")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(1);
+    expect(screen.getByTestId("review-tutor-errors")).toHaveTextContent("abbiamo andato → siamo andati");
+    expect(summary.tutorAnnotations).toHaveLength(1);
+    expect(screen.queryByTestId("review-tutor-listen-check")).not.toBeInTheDocument();
+  });
+
   it("keeps a saved-history score while excluding doubtful words from its digest", () => {
     const tutor = doubtfulTutor();
     const payload = { metrics: { duration_sec: 120 }, report: { session_id: "saved", checks: eligibleChecks,

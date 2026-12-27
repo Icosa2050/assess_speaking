@@ -247,21 +247,20 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const rawTutorErrors = Array.isArray(tutor.errors) ? tutor.errors.map(toRecord) : [];
   const quoteText = (value: unknown) => typeof value === "string" ? value.trim() : "";
   const quoteKey = (value: string) => value.normalize("NFKC").toLocaleLowerCase().replaceAll("ß", "ss");
-  const quoteCounts = new Map<string, number>();
+  const quoteGroups = new Map<string, Record<string, unknown>[]>();
   rawTutorErrors.forEach(item => {
     const key = quoteKey(quoteText(item.quote));
-    if (key) quoteCounts.set(key, (quoteCounts.get(key) || 0) + 1);
+    if (key) quoteGroups.set(key, [...(quoteGroups.get(key) || []), item]);
   });
   const warnings = asTextList(report.warnings);
-  const supportedTutorErrors = rawTutorErrors.filter(item => {
-    const quote = quoteText(item.quote);
-    return quote && quoteCounts.get(quoteKey(quote)) === 1 &&
-      !warnings.includes("transcript_uncertain") && item.certainty === "sure" && item.asr_artifact === false &&
-      item.listen_to_check !== true && ["correction", "rule", "category"].every(key =>
-        typeof item[key] === "string" && String(item[key]).trim());
-  });
-  const checkQuotes = [...new Map(rawTutorErrors.filter(item => !supportedTutorErrors.includes(item))
-    .map(item => quoteText(item.quote)).filter(Boolean).map(quote => [quoteKey(quote), quote] as const)).values()];
+  const groups = [...quoteGroups.values()];
+  const supportedTutorErrors = groups.filter(group => !warnings.includes("transcript_uncertain") &&
+    group.every(item => item.certainty === "sure" && item.asr_artifact === false &&
+      item.listen_to_check !== true && item.correction === group[0].correction &&
+      ["correction", "rule", "category"].every(key => typeof item[key] === "string" && String(item[key]).trim())))
+    .map(group => group[0]);
+  const checkQuotes = groups.filter(group => !supportedTutorErrors.includes(group[0]))
+    .map(group => quoteText(group[0].quote));
   const hasDoubtfulTutorEvidence = checkQuotes.length > 0;
   const tutorErrors = supportedTutorErrors.map(item => ({
     quote: String(item.quote || ""), correction: String(item.correction || ""), rule: String(item.rule || ""),
