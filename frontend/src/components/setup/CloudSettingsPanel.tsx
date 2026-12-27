@@ -112,6 +112,8 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
     return next;
   });
   const missingAccount = settings && [settings.asr_provider === "groq" ? settings.asr_connection_id : "", settings.fallback_connection_id, ...Object.keys(settings.openrouter_modes)].filter(Boolean).some(id => !connections.some(c => c.connection_id === id));
+  const restingBackup = settings?.paid_fallback_enabled && connections.find(c =>
+    c.is_default && c.provider_key === "openrouter" && c.connection_id === settings.fallback_connection_id);
   const validBudget = Boolean(settings && Number.isFinite(settings.monthly_budget_usd) &&
     settings.monthly_budget_usd >= 0.01 && settings.monthly_budget_usd <= 1000);
   const chooseAccess = (connectionId: string, mode: "paid" | "free", model: string) => void act(async () => {
@@ -174,7 +176,13 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
       {settings.asr_provider==="groq"&&<><label>{t[4]} <select value={settings.asr_connection_id} onChange={e=>update({asr_connection_id:e.target.value})}><option value="">{t[20]}</option>{connections.filter(c=>c.provider_key==="groq").map(c=><option key={c.connection_id} value={c.connection_id}>{c.label}</option>)}</select></label><label>{t[5]} <select value={settings.asr_model} onChange={e=>update({asr_model:e.target.value})}><option>whisper-large-v3</option><option>whisper-large-v3-turbo</option></select></label></>}
       {connections.filter(c=>c.provider_key==="openrouter").map(c=><label key={c.connection_id}>{t[6]}: {c.label} <select value={settings.openrouter_modes[c.connection_id]||""} onChange={e=>{const modes={...settings.openrouter_modes};if(e.target.value)modes[c.connection_id]=e.target.value;else delete modes[c.connection_id];setAccessResult(current=>current?.id===c.connection_id?null:current);update({openrouter_modes:modes});}}><option value="">{t[7]}</option><option value="free" disabled={c.provider_metadata.auth === "openrouter-pkce" && !HAS_GATED_FREE_TUTOR}>{t[8]}</option><option value="paid">{t[9]}</option></select></label>)}
       <label>{t[12]} <input type="number" min="0.01" max="1000" step="0.01" value={settings.monthly_budget_usd} onChange={e=>update({monthly_budget_usd:Number(e.target.value)})}/></label>
-      <label>{t[11]} <select value={settings.fallback_connection_id} onChange={e=>update({fallback_connection_id:e.target.value,paid_fallback_enabled:false})}><option value="">{t[20]}</option>{connections.filter(c=>c.provider_key==="openrouter"&&!c.is_default).map(c=><option key={c.connection_id} value={c.connection_id}>{c.label} — {c.model}</option>)}</select></label>
+      <label>{t[11]} <select value={settings.fallback_connection_id} onChange={e=>update({fallback_connection_id:e.target.value,paid_fallback_enabled:false})}>
+        <option value="">{t[20]}</option>
+        {connections.filter(c => c.provider_key === "openrouter" &&
+          (!c.is_default || c.connection_id === settings.fallback_connection_id)).map(c =>
+          <option key={c.connection_id} value={c.connection_id}>{c.label} — {c.model}</option>)}
+      </select></label>
+      {restingBackup && <p role="status">{translate("tutor_access.resting_backup", { label: restingBackup.label })}</p>}
       <label><input type="checkbox" checked={settings.paid_fallback_enabled} disabled={!settings.fallback_connection_id} onChange={e=>update({paid_fallback_enabled:e.target.checked,openrouter_modes:e.target.checked?{...settings.openrouter_modes,[settings.fallback_connection_id]:"paid"}:settings.openrouter_modes})}/>{t[10]}</label>
       <Button variant="primary" type="button" onClick={()=>void act(async()=>{
         const latest = await cloudRequest<CloudResponse>();

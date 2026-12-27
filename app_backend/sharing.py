@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from urllib.parse import urlsplit
+from app_core.cloud_policy import usable_fallback_id
 from app_core.runtime_resolver import active_connection
 from app_core.runtime_providers import normalize_provider, runtime_base_url, SUPPORTED_PROVIDERS, SETUP_PROVIDER_CHOICES, provider_kind_from_choice
 from app_core.state import DEFAULT_WHISPER_MODEL
@@ -75,8 +76,8 @@ def assessment_route(state, settings, selection):
         route['analysis'], endpoints['analysis'] = destination(provider, model, selected.connection_id if selected else '', base, settings.openrouter_modes.get(selected.connection_id, '') if selected else '')
         if (is_local_tutor_connection(selected) or route['analysis']['local']) and not local_tutor_enabled():
             raise ValueError('Local Tutor is unavailable in this release.')
-        if settings.paid_fallback_enabled:
-            alternate = next((c for c in state.prefs.connections if c.connection_id == settings.fallback_connection_id and c.provider_kind == 'openrouter'), None)
+        if fallback_id := usable_fallback_id(settings, selected.connection_id if selected else ''):
+            alternate = next((c for c in state.prefs.connections if c.connection_id == fallback_id and c.provider_kind == 'openrouter'), None)
             if not alternate or not alternate.secret_ref:
                 raise ValueError('The enabled fallback account is unavailable.')
             route['fallback'], endpoints['fallback'] = destination(alternate.provider_kind, alternate.default_model, alternate.connection_id, alternate.base_url, settings.openrouter_modes.get(alternate.connection_id, ''))

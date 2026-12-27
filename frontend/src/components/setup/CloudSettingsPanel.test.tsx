@@ -360,3 +360,36 @@ for(const [locale,title,session] of [
   fireEvent.click(await screen.findByRole("button",{name:removeLabels[locale]}));
   await waitFor(()=>expect(screen.queryByRole("button",{name:removeLabels[locale]})).not.toBeInTheDocument());
 });
+
+for (const locale of ["en", "it"] as const) {
+  it(`keeps the paid backup selected while it is the main account (${locale})`, async () => {
+    const backup = { ...record("Bravo", "openrouter"), is_default: true };
+    const other = record("Alpha", "openrouter");
+    const server = { ...settings, fallback_connection_id: "Bravo", paid_fallback_enabled: true,
+      openrouter_modes: { Bravo: "paid" } };
+    const saved: CloudSettings[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") saved.push(JSON.parse(String(init.body)));
+      return Response.json({ settings: server, spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } });
+    }));
+    const view = renderWithProviders(<CloudSettingsPanel locale={locale} connections={[other, backup]} />);
+    const notice = locale === "en" ? /Bravo is your main account/ : /Bravo è il tuo account principale/;
+    expect(await screen.findByText(notice)).toBeVisible();
+    const selector = screen.getAllByRole("combobox").at(-1)!;
+    expect(selector).toHaveValue("Bravo");
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.queryByText(notice)).toBeNull();
+    expect(selector).toHaveValue("Bravo");
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.getByText(notice)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: locale === "en" ? "Save cloud settings" : "Salva impostazioni cloud" }));
+    await waitFor(() => expect(saved).toEqual([server]));
+    view.rerender(<CloudSettingsPanel locale={locale}
+      connections={[{ ...other, is_default: true }, { ...backup, is_default: false }]} />);
+    expect(screen.queryByText(notice)).toBeNull();
+    expect(selector).toHaveValue("Bravo");
+    expect(within(selector).queryByRole("option", { name: /Alpha/ })).toBeNull();
+    expect(screen.getByRole("checkbox")).toBeChecked();
+  });
+}

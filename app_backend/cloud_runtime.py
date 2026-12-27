@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 
-from app_core.cloud_policy import CloudPolicyError, locked_file, read_settings
+from app_core.cloud_policy import CloudPolicyError, locked_file, read_settings, usable_fallback_id
 from app_core.runtime_resolver import active_connection
 
 
@@ -58,7 +58,8 @@ class CloudRuntime:
             raise CloudPolicyError('Unsupported cloud operation or missing saved connection.')
         if message['provider'] != self.primary.provider_kind or message['model'] != self.primary.default_model:
             raise CloudPolicyError('The assessment provider snapshot does not match its saved connection.')
-        primary = self.connections.get(self.settings.fallback_connection_id) if self.fallback else self.primary
+        fallback_id = usable_fallback_id(self.settings, self.primary.connection_id)
+        primary = self.connections.get(fallback_id) if self.fallback else self.primary
         message = {**message, 'timeout': min(float(message.get('timeout', 120)), 120)}
         try:
             return self._cached_complete(primary, message)
@@ -68,10 +69,10 @@ class CloudRuntime:
             # Do not replay ambiguous paid requests, auth failures, schema failures or unknown timeouts.
             status = getattr(exc, 'status', None)
             eligible = (isinstance(exc, OpenRouterError) and status in {429, 503} and self.settings.openrouter_modes.get(primary.connection_id) == 'free') or (isinstance(exc, ResponsesError) and status == 429 and primary.provider_kind in {'groq', 'chatgpt'})
-            if not eligible or not self.settings.paid_fallback_enabled or self.fallback or self.cancelled():
+            if not eligible or not fallback_id or self.fallback or self.cancelled():
                 raise
-            alternate = self.connections.get(self.settings.fallback_connection_id)
-            if not alternate or alternate.provider_kind != 'openrouter' or alternate.connection_id == primary.connection_id:
+            alternate = self.connections.get(fallback_id)
+            if not alternate or alternate.provider_kind != 'openrouter':
                 raise CloudPolicyError('The authorized paid fallback connection is unavailable.') from None
             self.fallback = True
             result = self._cached_complete(alternate, message)

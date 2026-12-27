@@ -23,6 +23,7 @@
     "paid_explain": "Usa Gemini 4 Hydrogen per il feedback del Tutor. Ogni feedback può avere un costo. Vostavo limita questa connessione a {budget} USD al mese; anche la chiave dell’account deve avere un limite di spesa.",
     "estimated_price": "Circa {cents} centesimi per feedback nelle prove misurate in inglese e italiano. Il costo effettivo può variare.",
     "use_paid": "Usa il feedback del Tutor a pagamento",
+    "resting_backup": "{label} è il tuo account principale al momento, quindi non viene usato come riserva.",
     "free_unavailable": "Nessun modello Tutor gratuito ha ancora superato il controllo di qualità.",
     "free_explain": "Usa {model} per il feedback gratuito del Tutor. La disponibilità viene verificata prima dell’uso.",
     "use_free": "Usa il feedback gratuito del Tutor",

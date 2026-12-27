@@ -382,6 +382,11 @@ describe("Settings route", () => {
       const label = await screen.findByTestId("runtime_connection.connection_label");
       expect(label).not.toHaveValue(active.label);
       const draftName = adding ? "New account" : secondary.label;
+      if (entry === "secondary") {
+        mockedPostRuntimeSettingsTestConnection.mockRejectedValueOnce(new Error("Secondary unavailable"));
+        fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+        await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveAttribute("role", "alert"));
+      }
       if (entry.startsWith("edited")) {
         fireEvent.change(label, { target: { value: draftName + " draft" } });
       }
@@ -409,6 +414,7 @@ describe("Settings route", () => {
       }
       const target = await screen.findByDisplayValue(active.label);
       expect(target).toBeVisible();
+      expect(screen.queryByTestId("runtime_connection.form_status")).toBeNull();
       await new Promise(requestAnimationFrame);
       expect(document.getElementById("runtime-setup-connection-heading")).toHaveFocus();
       expect(screen.getByTestId("runtime_connection.api_key")).toHaveValue("");

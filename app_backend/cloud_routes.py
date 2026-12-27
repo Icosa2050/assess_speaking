@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, read_settings, write_settings
+from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, read_settings, usable_fallback_id, write_settings
 from app_core.openrouter_auth import OpenRouterAuth
 from app_core.openrouter_cloud import OpenRouterError, paid_key_limit_status, free_tutor_model_available, gate_passed_free_tutor_models
 from app_core.diagnostics import collect_readiness
@@ -67,12 +67,11 @@ def install_cloud_routes(app, config, load_state):
                 raise HTTPException(400, detail='Choose a saved OpenRouter connection.')
             if mode == 'free' and (not connection.default_model.endswith(':free') or connection.default_model.startswith('openrouter/')):
                 raise HTTPException(400, detail='Free-only access needs an explicitly selected :free model.')
-        if settings.paid_fallback_enabled:
-            from app_core.runtime_resolver import active_connection
-            active = active_connection(state.prefs)
-            fallback = connections.get(settings.fallback_connection_id)
-            if not fallback or fallback.provider_kind != 'openrouter' or active and active.connection_id == fallback.connection_id:
-                raise HTTPException(400, detail='Select a distinct saved OpenRouter fallback connection.')
+        # Validate the saved selection independently of which account is active today.
+        if fallback_id := usable_fallback_id(settings):
+            fallback = connections.get(fallback_id)
+            if not fallback or fallback.provider_kind != 'openrouter':
+                raise HTTPException(400, detail='Select a saved OpenRouter fallback connection.')
         write_settings(root, settings)
         return {'settings': settings.model_dump(), 'spending': SpendingLedger(root).summary()}
 
