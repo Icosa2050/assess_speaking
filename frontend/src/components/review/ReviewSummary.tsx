@@ -31,8 +31,10 @@ export type ReviewDisplaySummary = {
   baseline: Record<string, unknown> | null;
   coachSummary: string;
   legacyFullText: { coachSummary: string; nextFocus: string } | null;
-  compactReport: { summary: string; summaryFiltered: boolean; fixes: { youSaid: string; better: string; why: string }[];
-    nextStep: string; nextStepFiltered: boolean; practiceLanguage: string; feedbackLanguage: string } | null;
+  compactReport: { summary: string; summaryFull: string; summaryFiltered: boolean;
+    fixes: { youSaid: string; better: string; why: string }[];
+    nextStep: string; nextStepFull: string; nextStepFiltered: boolean;
+    practiceLanguage: string; feedbackLanguage: string } | null;
   deterministicScore: number | null;
   failedGates: string[];
   generalPracticeTips: boolean;
@@ -294,8 +296,10 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
       .map(value => evidenceKey(value).replace(/\s*[.!?]+$/u, "")))))].filter(Boolean);
   const namesDoubtful = (value: string) => namesDoubtfulPhrase(value, doubtfulTerms);
   const keepText = (value: string) => transcriptUncertain || namesDoubtful(value) ? "" : value;
-  const firstSafeText = (limit: number, ...values: unknown[]) =>
-    values.map(value => keepText(trimReportText(value, limit))).find(Boolean) || "";
+  const firstSafeFullText = (...values: unknown[]) =>
+    values.map(value => typeof value === "string" ? keepText(value.trim().replace(/\s+/g, " ")) : "")
+      .find(Boolean) || "";
+  const firstSafeText = (limit: number, ...values: unknown[]) => trimReportText(firstSafeFullText(...values), limit);
   const hasDoubtfulTutorEvidence = checkQuotes.length > 0;
   const tutorErrors = supportedTutorErrors.map(item => ({
     quote: String(item.quote || ""), correction: String(item.correction || ""), rule: String(item.rule || ""),
@@ -351,18 +355,22 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   // deterministic practice guidance. Keep that guidance visible as a fallback.
   const showGuidance = !transcriptUncertain && (!notAssessable ||
     (asTextList(report.warnings).includes("llm_invalid_schema") && Object.keys(rubric).length === 0));
-  const compactSummary = firstSafeText(160, coaching.summary, coaching.coach_summary);
-  const compactNextStep = firstSafeText(160, coaching.next_step, coaching.next_focus);
+  const compactSummaryFull = firstSafeFullText(coaching.summary, coaching.coach_summary);
+  const compactNextStepFull = firstSafeFullText(coaching.next_step, coaching.next_focus);
+  const compactSummary = trimReportText(compactSummaryFull, 160);
+  const compactNextStep = trimReportText(compactNextStepFull, 160);
   const filteredCompactText = (safe: string, ...sources: unknown[]) => Boolean(tutorReport && !safe &&
     sources.some(source => typeof source === "string" && namesDoubtful(source)));
   const generatedCompact = !notAssessable && typeof coaching.summary === "string" &&
     typeof coaching.next_step === "string" && String(coaching.summary).trim() && String(coaching.next_step).trim() &&
     ["en", "it"].includes(String(coaching.practice_language)) &&
     ["en", "de", "it", "fr", "es"].includes(String(coaching.feedback_language))
-    ? { summary: compactSummary, summaryFiltered: filteredCompactText(compactSummary, coaching.summary, coaching.coach_summary),
+    ? { summary: compactSummary, summaryFull: compactSummaryFull,
+        summaryFiltered: filteredCompactText(compactSummary, coaching.summary, coaching.coach_summary),
         fixes: compactFixes.filter(item =>
           ![item.youSaid, item.better, item.why].some(namesDoubtful)),
-        nextStep: compactNextStep, nextStepFiltered: filteredCompactText(compactNextStep, coaching.next_step, coaching.next_focus),
+        nextStep: compactNextStep, nextStepFull: compactNextStepFull,
+        nextStepFiltered: filteredCompactText(compactNextStep, coaching.next_step, coaching.next_focus),
         practiceLanguage: String(coaching.practice_language),
         feedbackLanguage: String(coaching.feedback_language) }
     : null;
@@ -370,7 +378,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const compactReport = generatedCompact || (!notAssessable &&
     ["en", "de", "it", "fr", "es"].includes(fallbackLanguage) &&
     asTextList(report.warnings).some(warning => ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema"].includes(warning))
-    ? { summary: "", summaryFiltered: false, fixes: [], nextStep: "", nextStepFiltered: false,
+    ? { summary: "", summaryFull: "", summaryFiltered: false, fixes: [], nextStep: "", nextStepFull: "", nextStepFiltered: false,
         practiceLanguage: String(reportInput.expected_language || "it"),
         feedbackLanguage: fallbackLanguage }
     : null);

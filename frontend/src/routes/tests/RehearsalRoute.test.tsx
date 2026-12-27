@@ -69,6 +69,100 @@ beforeEach(() => {
   vi.mocked(getRehearsal).mockResolvedValue(session);
 });
 
+const savedTutor = {
+  summary: "A clear story.", retry_task: "Retell the trip.", level_comment: "A clear answer.", priorities: [],
+  errors: [
+    { quote: "I go", correction: "I went", rule: "Use the past tense.", category: "tense_aspect",
+      certainty: "sure", asr_artifact: false, listen_to_check: false },
+    { quote: "ghost phrase", correction: "invented correction", rule: "Uncertain recognition.", category: "word_order",
+      certainty: "possible_asr_artifact", asr_artifact: false, listen_to_check: true },
+  ],
+};
+
+const openSavedTutorPart = async (locale: "en" | "it", coaching: Record<string, unknown>, reportId: string) => {
+  const session = createRehearsal("en", "B1", "Alex", {
+    provider: "ollama_local", model: "test", baseUrl: "http://localhost:11434", whisper: "small", feedbackLanguage: locale,
+  });
+  session.phase = "review";
+  session.parts[0] = { ...session.parts[0], recorded: true, reportId };
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(loadPartRecording).mockResolvedValue(undefined);
+  vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({ payload: { report: {
+    session_id: reportId, metrics: { duration_sec: 90 }, scores: { final: 3.5, llm: 3.5 },
+    checks: assessableChecks, eligibility: { state: "assessable" }, rubric: {}, warnings: [],
+    tutor: savedTutor, coaching,
+  } } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  return screen.findByTestId("rehearsal-result-0");
+};
+
+it.each(["en", "it"] as const)("keeps only confirmed saved Tutor coaching in rehearsal (%s)", async locale => {
+  const safeSummary = "Your story has a clear sequence. ".repeat(8).trim();
+  const unsafeStep = `${"Add one clear detail. ".repeat(9)}Then repeat ghost phrase.`;
+  const result = await openSavedTutorPart(locale, {
+    summary: safeSummary, next_step: unsafeStep, feedback_language: locale, practice_language: "en",
+    fixes: [
+      { you_said: "I go", better: "I went", why: "Use the past tense." },
+      { you_said: "ghost phrase", better: "invented correction", why: "Uncertain recognition." },
+    ],
+  }, `mixed-${locale}`);
+  expect(await screen.findByTestId("rehearsal-coaching-summary-0")).toHaveTextContent("Your story has a clear sequence.");
+  expect(result).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+  expect(screen.getByTestId("rehearsal-compact-fixes-0")).toHaveTextContent("I went");
+  expect(screen.getByTestId("rehearsal-compact-fixes-0")).not.toHaveTextContent("ghost phrase");
+  expect(screen.queryByTestId("rehearsal-next-step-0")).not.toBeInTheDocument();
+  const full = screen.getByTestId("rehearsal-full-feedback-0");
+  fireEvent.click(full.querySelector("summary")!);
+  expect(full).toHaveTextContent(safeSummary);
+  expect(full).not.toHaveTextContent("ghost phrase");
+  expect(result).not.toHaveTextContent("invented correction");
+});
+
+it.each(["en", "it"] as const)("omits wholly filtered saved Tutor coaching without a false failure (%s)", async locale => {
+  const result = await openSavedTutorPart(locale, {
+    summary: "Repeat ghost phrase.", next_step: "Use invented correction.",
+    feedback_language: locale, practice_language: "en",
+    fixes: [{ you_said: "ghost phrase", better: "invented correction", why: "Uncertain recognition." }],
+  }, `filtered-${locale}`);
+  expect(result).toHaveTextContent(createTranslator(locale)("rehearsal.score"));
+  expect(screen.queryByTestId("rehearsal-coaching-summary-0")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("rehearsal-next-step-0")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("rehearsal-compact-fixes-0")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("rehearsal-full-feedback-0")).not.toBeInTheDocument();
+  expect(result).not.toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+  expect(result).not.toHaveTextContent(createTranslator(locale)("rehearsal.report_missing"));
+  expect(result).not.toHaveTextContent(createTranslator(locale)("review.compact_unavailable_summary"));
+});
+
+it.each(["en", "it"] as const)("labels a confirmed fix when other saved Tutor text is filtered (%s)", async locale => {
+  const result = await openSavedTutorPart(locale, {
+    summary: "Repeat ghost phrase.", next_step: "Use invented correction.",
+    feedback_language: locale, practice_language: "en",
+    fixes: [{ you_said: "I go", better: "I went", why: "Use the past tense." }],
+  }, `fix-only-${locale}`);
+  expect(result).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+  expect(screen.queryByTestId("rehearsal-coaching-summary-0")).not.toBeInTheDocument();
+  expect(screen.getByTestId("rehearsal-compact-fixes-0")).toHaveTextContent("I went");
+  expect(result).not.toHaveTextContent("ghost phrase");
+  expect(result).not.toHaveTextContent("invented correction");
+});
+
+it.each(["en", "it"] as const)("filters full legacy text in an older saved rehearsal report (%s)", async locale => {
+  const safeSummary = "This older report describes a clear story. ".repeat(7).trim();
+  const unsafeFocus = `${"Connect examples to the main idea. ".repeat(7)}Avoid ghost phrase.`;
+  const result = await openSavedTutorPart(locale, { coach_summary: safeSummary, next_focus: unsafeFocus }, `legacy-${locale}`);
+  expect(await screen.findByTestId("rehearsal-coaching-summary-0")).toHaveTextContent("This older report describes a clear story.");
+  expect(result).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+  expect(screen.queryByTestId("rehearsal-next-step-0")).not.toBeInTheDocument();
+  const full = screen.getByTestId("rehearsal-full-feedback-0");
+  fireEvent.click(full.querySelector("summary")!);
+  expect(full).toHaveTextContent(safeSummary);
+  expect(full).not.toHaveTextContent("ghost phrase");
+});
+
 it.each([
   ["under_16", "Vostavo is for adults. You must be 18 or older to use this app."],
   ["16_17", "Vostavo is for adults. You must be 18 or older to use this app."],
