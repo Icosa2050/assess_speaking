@@ -1232,7 +1232,8 @@ class BackendApiTests(unittest.TestCase):
 
                 self.assertEqual(created.status_code, 200)
                 submitted = mock_submit.call_args.args[0]
-                self.assertEqual(submitted.llm_api_key, "saved-key")
+                self.assertFalse(submitted.llm_api_key)
+                self.assertTrue(mock_submit.call_args.kwargs["direct_key_reader"]() == "saved-key")
                 self.assertEqual(submitted.openrouter_http_referer, "https://example.test/app")
                 self.assertEqual(submitted.openrouter_app_title, "Vostavo Desktop")
 

@@ -357,7 +357,14 @@ def test_external_analysis_requires_current_consent_and_saved_account(tmp_path, 
             assert submitted['cloud_runtime'].primary.connection_id == route['analysis']['connection_id']
         else:
             assert submitted['llm_connection_id'] == route['analysis']['connection_id']
-            assert submitted['tutor_revision'] == route['tutor']['revision']
+            assert callable(submitted['direct_key_reader'])
+            if provider == 'openai_compatible':
+                from app_core.cloud_policy import CloudPolicyError
+                account.auth_mode = 'none'
+                save_workspace_prefs(config.app_data.reports_dir, {
+                    'active_connection_id': 'primary', 'connections': serialize_connections([account])})
+                with pytest.raises(CloudPolicyError, match='changed'):
+                    submitted['direct_key_reader']()
 
 
 @pytest.mark.parametrize('stage', ['audio', 'text', 'backup', 'preflight', 'chatgpt', 'groq', 'xai', 'openai_compatible'])
@@ -419,28 +426,3 @@ def test_change_after_publication_stops_dispatch(tmp_path, monkeypatch, stage):
         runtime.handle({'operation': 'asr' if stage == 'audio' else 'completion',
                         'provider': primary.provider_kind, 'model': primary.default_model, 'prompt': 'fixture'})
     assert not SpendingLedger(config.app_data.root).summary()['unresolved_requests']
-
-
-def test_direct_worker_rechecks_consent_before_each_completion(tmp_path, monkeypatch):
-    from app_backend.jobs import _job_worker, _read_json, _write_json
-    from assessment_runtime.llm_client import _chat_completion
-
-    def send():
-        return _chat_completion('openai_compatible', 'model', 'fixture', 5, None, base_url='https://models.example.test/v1')
-
-    def execute(*args, **kwargs):
-        assert send() == 'fixture'
-        save_workspace_prefs(tmp_path, {'tutor_revision': 4, 'tutor_intent': 'local'})
-        send()
-
-    save_workspace_prefs(tmp_path, {'tutor_revision': 3, 'tutor_intent': 'tutor'})
-    job = tmp_path / 'job.json'
-    _write_json(job, {'status': 'queued'})
-    monkeypatch.setattr('app_backend.jobs.validate_audio_duration', lambda *args, **kwargs: 90)
-    monkeypatch.setattr('app_backend.jobs.execute_assessment_run', execute)
-    with patch('assessment_runtime.llm_client.request.urlopen') as post:
-        post.return_value.__enter__.return_value.read.return_value = b'{"choices":[{"message":{"content":"fixture"}}]}'
-        _job_worker(str(job), {**assessment_body(), 'provider': 'openai_compatible', 'log_dir': str(tmp_path),
-                               'tutor_revision': 3}, str(tmp_path / 'audio.wav'))
-        post.assert_called_once()
-    assert _read_json(job)['error']['code'] == 'sharing_changed'

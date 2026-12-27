@@ -12,6 +12,10 @@ from app_core.tutor_status import resolve_tutor_status
 from app_core.tutor_capabilities import is_local_tutor_connection, is_local_tutor_endpoint, local_tutor_enabled
 
 
+def _fingerprint(canonical):
+    return hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
+
+
 def destination(provider, model, connection_id='', base_url='', mode=''):
     if provider not in SUPPORTED_PROVIDERS and provider not in SETUP_PROVIDER_CHOICES:
         raise ValueError("Unknown provider")
@@ -39,7 +43,7 @@ def assessment_route(state, settings, selection):
         analysis = {'provider': 'chatgpt_handoff', 'model': '', 'connection_id': '', 'host': '', 'local': True, 'mode': ''}
         canonical = {'version': 1, 'audio': audio, 'analysis': analysis, 'fallback': None, 'endpoints': {}}
         return {**canonical, 'available': True,
-                'fingerprint': hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()}
+                'fingerprint': _fingerprint(canonical)}
     selected = active_connection(state.prefs)
     raw_provider = selection.get('provider') or (selected.provider_kind if selected else state.prefs.provider)
     provider = provider_kind_from_choice(raw_provider)
@@ -91,8 +95,11 @@ def assessment_route(state, settings, selection):
             route['fallback'], endpoints['fallback'] = destination(alternate.provider_kind, alternate.default_model, alternate.connection_id, alternate.base_url, settings.openrouter_modes.get(alternate.connection_id, ''))
         canonical = {key: route[key] for key in ('version', 'audio', 'analysis', 'fallback')}
         canonical['endpoints'] = endpoints
+        canonical['auth_mode'] = selected.auth_mode
+        # Running jobs follow the same destination across key rotations.
+        route['destination_fingerprint'] = _fingerprint(canonical)
         canonical['tutor_revision'] = tutor.revision
-        route['fingerprint'] = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
+        route['fingerprint'] = _fingerprint(canonical)
         route['available'] = True
     except (ValueError, TypeError):
         # Return partial known destinations without reflecting secret endpoint text.

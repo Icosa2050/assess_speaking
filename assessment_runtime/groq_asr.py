@@ -46,7 +46,7 @@ def normalize(result: dict, offset: float = 0, keep_start: float = 0, keep_end: 
             'diagnostic_policy': 'groq_uncalibrated_v2'}
 
 
-def transcribe(path: Path, *, api_key: str, model: str, language: str | None = None, timeout_sec: float = 120, cached=None, cancelled=lambda: False, verify_route=lambda: None) -> dict:
+def transcribe(path: Path, *, api_key: str, model: str, language: str | None = None, timeout_sec: float = 120, cached=None, cancelled=lambda: False, read_key=None) -> dict:
     if model not in MODELS or not api_key:
         raise GroqASRError('Select a saved Groq key and supported speech model.')
     deadline = time.monotonic() + 600
@@ -85,9 +85,9 @@ def transcribe(path: Path, *, api_key: str, model: str, language: str | None = N
                     # All multipart fields use files tuples so duplicate keys are preserved.
                     fields = [(key, (None, value)) for key, value in data]
                     with target.open('rb') as handle:
-                        verify_route()
+                        current_key = read_key() if read_key else api_key
                         response = client.post('https://api.groq.com/openai/v1/audio/transcriptions',
-                                               headers={'Authorization': 'Bearer ' + api_key}, files=fields + [('file', (target.name, handle, 'audio/flac'))],
+                                               headers={'Authorization': 'Bearer ' + current_key}, files=fields + [('file', (target.name, handle, 'audio/flac'))],
                                                timeout=min(timeout_sec, max(1, deadline - time.monotonic())))
                     if response.status_code == 429:
                         raise GroqASRError('Groq transcription quota exhausted. Your recording and completed chunks are retained.')

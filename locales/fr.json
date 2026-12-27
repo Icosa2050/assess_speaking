@@ -109,6 +109,7 @@
     "consent_body": "Vos paroles transcrites, l’exercice, la langue et le niveau visés ainsi que les erreurs récurrentes récentes vont à {provider} ({host}), qui les transmet à {recipient} pour le retour. Des frais peuvent s’appliquer.",
     "consent_body_free": "Vos paroles transcrites, l’exercice, la langue et le niveau visés ainsi que les erreurs récurrentes récentes vont à {provider} ({host}), qui les transmet à {recipient} pour un retour gratuit.",
     "consent_body_direct": "Vos paroles transcrites, l’exercice, la langue et le niveau visés ainsi que les erreurs récurrentes récentes vont à {recipient} sur {host} pour le retour. Des frais peuvent s’appliquer.",
+    "consent_key_change": "Si vous changez de clé, nous vous redemandons votre accord, car la nouvelle clé pourrait appartenir à un autre compte.",
     "consent_audio_local": "Votre enregistrement et l’audio restent sur ce Mac. La reconnaissance vocale se fait ici.",
     "consent_audio_groq": "Votre audio va à {provider} pour la reconnaissance vocale.",
     "consent_text_local": "Vos paroles transcrites et l’exercice restent sur ce Mac pour un retour local.",

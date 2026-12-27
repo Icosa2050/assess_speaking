@@ -149,7 +149,7 @@ def paid_key_limit_status(api_key: str) -> str:
 
 
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
-             json_object: bool = False, tutor_temperature: float | None = None, verify_route=lambda: None) -> dict:
+             json_object: bool = False, tutor_temperature: float | None = None, read_key=None) -> dict:
     model = connection.default_model
     free_model = bool(model and model.endswith(':free'))
     if connection.provider_metadata.get('auth') == 'openrouter-pkce' and mode == 'free' and ungated_primary_tutor_model(model):
@@ -183,8 +183,19 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             payload['response_format'] = {'type': 'json_object'}
         reservation = None
         ledger = SpendingLedger(root)
+        # Bind the provider limit to the key used for this send, even if it
+        # rotates during the catalog lookup or the first limit check.
+        if mode == 'free' and read_key:
+            api_key = read_key()
         if mode == 'paid':
-            limit = request_json(client, 'GET', BASE + '/key', headers={'Authorization': 'Bearer ' + api_key}, timeout=min(timeout, 20)).get('data', {})
+            for _ in range(2):
+                limit = request_json(client, 'GET', BASE + '/key', headers={'Authorization': 'Bearer ' + api_key}, timeout=min(timeout, 20)).get('data', {})
+                current = read_key() if read_key else api_key
+                if current == api_key:
+                    break
+                api_key = current
+            else:
+                raise OpenRouterError('The account key keeps changing. Check the account and try again.')
             if limit.get('limit') is None or limit.get('limit_remaining') is None or money(limit['limit']) <= 0:
                 raise OpenRouterError('Set a provider-side spending limit on this key before enabling managed paid requests.')
             # UTF-8 bytes conservatively bound token count without a provider-specific tokenizer.
@@ -194,9 +205,6 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 raise OpenRouterError('This paid model has additional pricing that is not supported by the budget estimator.')
             if money(limit['limit_remaining']) < estimate:
                 raise OpenRouterError('Provider-side remaining key budget is insufficient.')
-        # A slow catalog or key-limit lookup may outlive the accepted account.
-        verify_route()
-        if mode == 'paid':
             reservation = ledger.reserve(estimate, settings.monthly_budget_usd, connection.connection_id)
         try:
             result = request_json(client, 'POST', BASE + '/chat/completions', private_model=model if mode == 'paid' and not free_model else None,

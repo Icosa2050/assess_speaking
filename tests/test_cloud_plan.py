@@ -169,9 +169,14 @@ def test_free_route_has_output_and_price_caps_and_never_reads_paid_key_limit(tmp
 
 
 def test_paid_route_enforces_private_provider_policy_with_price_caps(tmp_path, monkeypatch):
+    import secrets
+    first, replacement = secrets.token_hex(), secrets.token_hex()
+    sent = []
     def handler(request):
         if request.url.path.endswith('/models'):
             return httpx.Response(200, json=catalog('vendor/model', '.000001', '.000002'))
+        expected = replacement if sent else first
+        sent.append(request.headers['authorization'] == 'Bearer ' + expected)
         if request.url.path.endswith('/key'):
             return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
         body = json.loads(request.content)
@@ -182,9 +187,9 @@ def test_paid_route_enforces_private_provider_policy_with_price_caps(tmp_path, m
         }
         return httpx.Response(200, json={'usage': {'cost': .001}, 'choices': [{'message': {'content': '{}'}}]})
     transport(monkeypatch, handler)
-    result = complete(root=tmp_path, connection=connection('vendor/model'), api_key='fixture-key', mode='paid',
+    result = complete(root=tmp_path, connection=connection('vendor/model'), api_key=first, mode='paid', read_key=lambda: replacement,
                       settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2)
-    assert result['text'] == '{}'
+    assert result['text'] == '{}' and sent == [True, True, True]
 
 
 def test_paid_access_with_free_model_keeps_private_policy_unset(tmp_path, monkeypatch):
@@ -585,9 +590,11 @@ def test_groq_encodes_with_packaged_pyav_and_reuses_verified_chunks(tmp_path, mo
     with wave.open(str(source), 'wb') as audio:
         audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(16000)
         audio.writeframes(np.zeros(32000, dtype='<i2').tobytes())
+    import secrets
+    replacement = secrets.token_hex()
     calls = []
     def handler(request):
-        calls.append(request)
+        calls.append(request.headers['authorization'] == 'Bearer ' + replacement)
         body = request.read()
         start = body.index(b'fLaC')
         payload = body[start:body.index(b'\r\n--', start)]
@@ -599,12 +606,12 @@ def test_groq_encodes_with_packaged_pyav_and_reuses_verified_chunks(tmp_path, mo
     transport(monkeypatch, handler)
     monkeypatch.setenv('PATH', '')
     cache = StageCache(tmp_path / 'chunks')
-    args = dict(api_key='fixture-key', model='whisper-large-v3', cached=cache.run)
+    args = dict(api_key='fixture-key', model='whisper-large-v3', cached=cache.run, read_key=lambda: replacement)
     first = transcribe(source, **args)
     assert transcribe(source, **args) == first and len(calls) == 1
     assert first['text'] == 'I I think' and len(first['words']) == 3
     transcribe(source, **{**args, 'model':'whisper-large-v3-turbo'})
-    assert len(calls) == 2
+    assert calls == [True, True]
 
 
 def test_reconciliation_preserves_audit_and_rejects_duplicate_or_unknown(tmp_path):

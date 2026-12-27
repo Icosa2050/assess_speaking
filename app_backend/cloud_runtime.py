@@ -56,7 +56,7 @@ class CloudRuntime:
                 with locked_file(cache.root / (name + '.lock')):
                     return cache.run(name, identity, produce)
             return transcribe(Path(self.audio_path), api_key=self._key(connection), model=self.settings.asr_model,
-                              language=message.get('language'), verify_route=self.verify_route,
+                              language=message.get('language'), read_key=lambda: self._key(connection),
                               cached=cached_chunk if cache else None, cancelled=self.cancelled)
         if message['operation'] != 'completion' or not self.primary:
             raise CloudPolicyError('Unsupported cloud operation or missing saved connection.')
@@ -161,7 +161,7 @@ class CloudRuntime:
             effective_settings = self.settings.model_copy(update={
                 'max_output_tokens': max(self.settings.max_output_tokens, int(message.get('max_output_tokens') or 0))
             })
-            return complete(root=self.root, connection=connection, api_key=key, verify_route=self.verify_route,
+            return complete(root=self.root, connection=connection, api_key=key, read_key=lambda: self._key(connection),
                             mode=self.settings.openrouter_modes.get(connection.connection_id, 'free'), settings=effective_settings,
                             prompt=message['prompt'], schema=message.get('schema'), timeout=message['timeout'],
                             json_object=bool(message.get('json_object')),

@@ -109,6 +109,7 @@
     "consent_body": "Your spoken words, practice task, target language and level, and recent recurring errors go to {provider} ({host}), which sends them to {recipient} for feedback. This may incur a charge.",
     "consent_body_free": "Your spoken words, practice task, target language and level, and recent recurring errors go to {provider} ({host}), which sends them to {recipient} for free feedback.",
     "consent_body_direct": "Your spoken words, practice task, target language and level, and recent recurring errors go to {recipient} at {host} for feedback. This may incur a charge.",
+    "consent_key_change": "We ask again when you change the key because the new key may belong to another account.",
     "consent_audio_local": "Your recording and audio stay on this Mac. Speech recognition runs here.",
     "consent_audio_groq": "Your audio goes to {provider} for speech recognition.",
     "consent_text_local": "Your spoken words and practice task stay on this Mac for local feedback.",
