@@ -1,7 +1,7 @@
 import { lazy, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { applyAppearance, systemPrefersDark } from "@/lib/state/appearance";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 
 import { SavedLocale } from "@/components/shell/SavedLocale";
 import { AppShell } from "@/components/shell/AppShell";
@@ -81,6 +81,10 @@ export const AppFrame = () => {
   const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
   const [localTutorNotice, setLocalTutorNotice] = useState(false);
   const runtimeSettings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings(), enabled: !LOCAL_TUTOR_ENABLED });
+  const cleanup = useMutation({
+    mutationFn: () => apiClient.retryKeyCleanup(),
+    onSuccess: async () => { await runtimeSettings.refetch(); },
+  });
   useEffect(() => {
     const settings = runtimeSettings.data;
     if (!settings || LOCAL_TUTOR_ENABLED) return;
@@ -181,6 +185,12 @@ export const AppFrame = () => {
   return (
     <>
     <LocalDraftConfirmation locale={locale} />
+    {runtimeSettings.data?.key_cleanup_pending ? <div role="alert" style={{ padding: "0.75rem 1rem" }}>
+      {translate("settings.key_cleanup_pending")}{" "}
+      <button type="button" disabled={cleanup.isPending} onClick={() => cleanup.mutate()}>
+        {translate("settings.retry_key_cleanup")}
+      </button>
+    </div> : null}
     {localTutorNotice ? <div role="status" style={{ padding: "0.75rem 1rem" }}>
       {translate("primary_setup.local_tutor_migrated")}{" "}
       {mayUseAccountRoutes(readAgeBand()) ? <button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-connection", {

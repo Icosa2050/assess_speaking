@@ -18,6 +18,7 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
     getResumeSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
     createSupportBundle: vi.fn(),
     deleteRuntimeSettingsConnection: vi.fn(),
+    retryKeyCleanup: vi.fn(),
     downloadSupportBundle: vi.fn(),
     getDiagnostics: vi.fn(),
     getReadiness: vi.fn().mockResolvedValue({ ready: true, checks: [
@@ -50,7 +51,7 @@ vi.mock("@/lib/rehearsal/storage", async importOriginal => ({
   listArchivedRehearsals: vi.fn().mockResolvedValue([]),
 }));
 
-import { apiClient } from "@/lib/api/client";
+import { apiClient, ApiClientError } from "@/lib/api/client";
 import { AppFrame } from "@/App";
 import type {
   RuntimeSettingsConnection,
@@ -339,6 +340,43 @@ describe("Settings route", () => {
     }, spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } })));
     return account;
   }
+
+  it.each([
+    ["en", true, "Your old key still works. Unlock your keychain and try again."],
+    ["it", true, "La chiave precedente funziona ancora. Sblocca il portachiavi e riprova."],
+    ["en", false, "Your key wasn’t saved. Unlock your keychain and try again."],
+    ["it", false, "La chiave non è stata salvata. Sblocca il portachiavi e riprova."],
+  ] as const)("explains a failed key save in the form (%s, existing key %s)", async (locale, existing, message) => {
+    const account = existing ? bravoConnection : { ...bravoConnection, has_api_key: false, secret_state: "missing" as const };
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: locale, connections: [account] }));
+    mockedPutRuntimeSettings.mockRejectedValueOnce(new ApiClientError(400, {
+      code: "storage_error", detail: "Could not prepare secure storage.",
+    }));
+    renderWithProviders(<AppFrame />, { locale, initialEntries: ["/settings"] });
+    fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+    fireEvent.change(await screen.findByTestId("runtime_connection.api_key"), { target: { value: "fixture" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent(message));
+  });
+
+  it.each(["en", "it"] as const)("retries removal of an old key after account deletion (%s)", async locale => {
+    const t = createTranslator(locale);
+    const empty = runtimeSettings({ ui_locale: locale, connections: [], active_connection_id: "" });
+    const pending = { ...empty, key_cleanup_pending: true };
+    mockedGetRuntimeSettings.mockResolvedValue(pending);
+    const retry = vi.mocked(apiClient.retryKeyCleanup).mockResolvedValueOnce(pending).mockResolvedValueOnce(empty);
+    renderWithProviders(<AppFrame />, { locale, initialEntries: ["/settings"] });
+    expect(await screen.findByText(t("settings.key_cleanup_pending"))).toBeVisible();
+    const button = screen.getByRole("button", { name: t("settings.retry_key_cleanup") });
+    fireEvent.click(button);
+    await waitFor(() => expect(retry).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button).toBeEnabled());
+    mockedGetRuntimeSettings.mockResolvedValue(empty);
+    fireEvent.click(button);
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    expect(retry).toHaveBeenCalledTimes(2);
+  });
 
   it.each([
     ["en", "signed-in"], ["en", "typed-key"], ["it", "signed-in"], ["it", "typed-key"],
