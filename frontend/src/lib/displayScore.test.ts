@@ -19,6 +19,12 @@ describe("displayed score changes", () => {
     expect(displayedChange(3.25, 3.15)).toBe(0.1);
   });
 
+  it.each([
+    ["en", "0.5"], ["de", "0,5"], ["it", "0,5"], ["fr", "0,5"], ["es", "0,5"],
+  ] as const)("formats score changes in the %s interface locale", (locale, expected) => {
+    expect(formatDisplayedScore(0.5, locale)).toBe(expected);
+  });
+
   it("agrees with displayed scores for every hundredth from 1.00 to 5.00", () => {
     const formatter = new Intl.NumberFormat("en", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     for (let currentHundredths = 100; currentHundredths <= 500; currentHundredths += 1) {

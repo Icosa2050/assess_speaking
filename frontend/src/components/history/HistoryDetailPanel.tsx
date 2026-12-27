@@ -241,6 +241,7 @@ export const HistoryDetailPanel = ({
         </summary>
         <div style={detailsContentStyle}>
           <ReviewSummary
+            locale={locale}
             summary={summary}
             translate={translate}
           />

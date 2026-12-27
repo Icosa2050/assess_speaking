@@ -153,6 +153,25 @@ describe("Review route", () => {
     expect(card).not.toHaveTextContent(createTranslator(locale)("review.compact_unavailable_summary"));
     expect(screen.getByTestId("review-tutor-errors")).toHaveTextContent("I went");
   });
+
+  it.each(["en", "it"] as const)("labels visible compact fixes in the Coach card of an older %s report", async locale => {
+    const tutor = { summary: "Repeat ghost phrase.", level_comment: "Clear effort.", priorities: [], errors: [
+      { quote: "I go", correction: "I went", rule: "Use past tense.", category: "tense_aspect",
+        certainty: "sure", asr_artifact: false, listen_to_check: false },
+      { quote: "ghost phrase", correction: "invented", rule: "Check the audio.", category: "word_order",
+        certainty: "possible_asr_artifact", asr_artifact: false, listen_to_check: true },
+    ] };
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report, warnings: [], tutor,
+      coaching: { summary: tutor.summary, next_step: "Use invented next time.", practice_language: "en",
+        feedback_language: locale, fixes: [{ you_said: "I go", better: "I went", why: "Use past tense." }] },
+    } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: { ...validDraftState,
+      review: { reportId: "saved-fixes", transcript: "I go", scoreOverall: 3.5, band: "4", summary: "", payload },
+    } });
+    const card = await screen.findByTestId("review-next-step-card");
+    expect(within(card).getByTestId("review-compact-fixes")).toHaveTextContent("I went");
+    expect(within(card).getByText(createTranslator(locale)("age_gate.ai_label"))).toBeVisible();
+  });
   afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();
@@ -643,6 +662,43 @@ describe("Review route", () => {
     const coachCard = await screen.findByTestId("review-next-step-card");
     expect(within(coachCard).getByTestId("review-retry-follow-up")).toHaveTextContent("Add one concrete detail");
     expect(within(coachCard).getByTestId(testId)).toHaveTextContent(message);
+  });
+
+  it.each([
+    ["en", "No visible overall score change."],
+    ["it", "Nessuna variazione visibile del punteggio complessivo."],
+  ] as const)("shows a truthful zero-change note for a comparable retry in %s", async (locale, message) => {
+    const payload = { ...reviewPayload,
+      meta: { ...reviewPayload.meta, practice: { retry_of_session_id: "first" } },
+      report: { ...reviewPayload.report, session_id: "second", warnings: [],
+        scores: { ...reviewPayload.report.scores, final: 3.14 },
+        progress_delta: { comparison_verified: true, previous_session_id: "first", score_delta: { final: 0.03 } },
+      },
+    };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState,
+      draft: { ...validDraftState.draft, retryOfSessionId: "first", coachingGoal: "Add one concrete detail", retryGoalEligible: true },
+      review: { reportId: "second", transcript: "A complete synthetic answer", scoreOverall: 3.14, payload },
+    } });
+    const coachCard = await screen.findByTestId("review-next-step-card");
+    expect(within(coachCard).getByTestId("review-retry-no-visible-change")).toHaveTextContent(message);
+    expect(within(coachCard).queryByTestId("review-retry-no-numeric-change")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["en", "+0.5"], ["de", "+0,5"], ["it", "+0,5"], ["fr", "+0,5"], ["es", "+0,5"],
+  ] as const)("formats visible Review score changes for %s", async (locale, change) => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report, warnings: [],
+      scores: { ...reviewPayload.report.scores, final: 3.56 },
+      rubric: { ...reviewPayload.report.rubric, overall: 3.56 },
+      progress_delta: { comparison_verified: true, previous_session_id: "first",
+        score_delta: { final: 0.42, overall: 0.42 } },
+    } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState,
+      review: { reportId: "second", transcript: "A complete synthetic answer", scoreOverall: 3.56, payload },
+    } });
+    expect(await screen.findByTestId("review-progress")).toHaveTextContent(change);
   });
 
   it("allows a learner-written goal on Review when an assessable report has no suggestions", async () => {

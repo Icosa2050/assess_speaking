@@ -656,17 +656,17 @@ const baselineCaption = (summary: ReviewDisplaySummary, translate: Translate): s
   return translate("review.baseline_level_caption_no_comment", { level });
 };
 
-const progressText = (item: ProgressItem, translate: Translate): string => {
+const progressText = (item: ProgressItem, translate: Translate, locale: string): string => {
   if (item.kind === "previous_session" && item.value) {
     return translate("review.progress_previous_session", { value: String(item.value) });
   }
 
   if (item.kind === "delta_final" && typeof item.value === "number") {
-    return translate("review.progress_delta_final", { value: item.value.toFixed(1).replace(/^/, item.value >= 0 ? "+" : "") });
+    return translate("review.progress_delta_final", { value: `${item.value >= 0 ? "+" : ""}${formatDisplayedScore(item.value, locale)}` });
   }
 
   if (item.kind === "delta_overall" && typeof item.value === "number") {
-    return translate("review.progress_delta_overall", { value: item.value.toFixed(1).replace(/^/, item.value >= 0 ? "+" : "") });
+    return translate("review.progress_delta_overall", { value: `${item.value >= 0 ? "+" : ""}${formatDisplayedScore(item.value, locale)}` });
   }
 
   if (item.kind === "delta_wpm" && typeof item.value === "number") {
@@ -695,12 +695,14 @@ const progressText = (item: ProgressItem, translate: Translate): string => {
 export const ReviewSummary = ({
   hideCoachSummary = false,
   hideNextStep = false,
+  locale = "en",
   summary,
   translate,
   warningsSlot,
 }: {
   hideCoachSummary?: boolean;
   hideNextStep?: boolean;
+  locale?: string;
   summary: ReviewDisplaySummary;
   translate: Translate;
   warningsSlot?: ReactNode;
@@ -954,7 +956,7 @@ export const ReviewSummary = ({
         {summary.progressItems.length > 0 ? (
           <ul style={{ margin: "0.625rem 0 0", paddingInlineStart: "1.25rem", lineHeight: 1.55 }}>
             {summary.progressItems
-              .map((item) => progressText(item, translate))
+              .map((item) => progressText(item, translate, locale))
               .filter((item) => item.length > 0)
               .map((item, index) => (
                 <li key={`${item}-${index}`} data-testid={`review-progress-item-${index}`} data-semantic-id={`review-progress-item-${index}`}>

@@ -569,8 +569,8 @@ describe("Review quality safeguards", () => {
     expect(changed.progressItems).toContainEqual({ kind: "delta_overall", value: 0.5 });
     const view = render(<ReviewSummary summary={changed} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-progress")).toHaveTextContent("+0.5");
-    view.rerender(<ReviewSummary summary={changed} translate={createTranslator("it")} />);
-    expect(screen.getByTestId("review-progress")).toHaveTextContent("+0.5");
+    view.rerender(<ReviewSummary locale="it" summary={changed} translate={createTranslator("it")} />);
+    expect(screen.getByTestId("review-progress")).toHaveTextContent("+0,5");
     const same = summarize({ scores: { final: 3.14 }, progress_delta: {
       comparison_verified: true, previous_session_id: "older", score_delta: { final: 0.03 },
     } });

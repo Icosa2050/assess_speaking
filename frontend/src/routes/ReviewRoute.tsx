@@ -416,7 +416,7 @@ export const ReviewRoute = () => {
         data-testid="review-next-step-card"
         data-semantic-id="review-next-step-card"
       >
-        {summary.hasAiCoaching && (summary.tutorReport || summary.compactReport?.summary || summary.coachSummary) &&
+        {summary.hasAiCoaching && (summary.tutorReport || summary.compactReport?.summary || summary.compactReport?.fixes.length || summary.coachSummary) &&
           <p style={{ margin: 0, fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
         <div className={styles.coachCardGrid}>
           <div className={styles.coachMain}>
@@ -460,6 +460,8 @@ export const ReviewRoute = () => {
                 <span data-testid="review-retry-incompatible">{translate("retry.incompatible")}</span>}
               {summary.eligibilityState === "assessable" && followUp.comparable && followUp.overallChange === null &&
                 <span data-testid="review-retry-no-numeric-change">{translate("retry.no_numeric_change")}</span>}
+              {summary.eligibilityState === "assessable" && followUp.comparable && followUp.overallChange === 0 &&
+                <span data-testid="review-retry-no-visible-change">{translate("retry.no_visible_change")}</span>}
             </p>}
             {!summary.compactReport && <p className={styles.coachHelper}>
               {translate("review.coach_takeaway_body")}
@@ -568,6 +570,7 @@ export const ReviewRoute = () => {
       <ReviewSummary
         hideCoachSummary
         hideNextStep
+        locale={locale}
         summary={summary}
         translate={translate}
         warningsSlot={
