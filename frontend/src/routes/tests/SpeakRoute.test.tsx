@@ -2104,7 +2104,7 @@ describe("Speak route", () => {
     // The timer measures the take against the minimum and the 120 s goal.
     expect(within(recorder).getByRole("timer", { name: "Recording time" })).toHaveTextContent("0:00");
     expect(within(recorder).getByTestId("speak.recording_timer")).toHaveTextContent("/ 2:00");
-    expect(within(recorder).getByTestId("speak.recording_timer_caption")).toHaveTextContent("Minimum 30 s · goal 120 s");
+    expect(within(recorder).getByTestId("speak.recording_timer_caption")).toHaveTextContent("At least 30 s · aim for 120 s");
     const recordModeButton = screen.getByRole("button", { name: "Record" });
     const uploadModeButton = screen.getByRole("button", { name: "Upload" });
     const startButton = screen.getByRole("button", { name: "Start recording" });

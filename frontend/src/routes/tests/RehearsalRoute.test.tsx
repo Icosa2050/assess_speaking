@@ -358,6 +358,27 @@ it("withholds retained compact corrections when a rehearsal part is ineligible",
   expect(result.querySelectorAll("dd")[2]).toHaveTextContent("—");
 });
 
+it.each(["en", "it"] as const)("keeps a saved rehearsal take assessable despite its retired duration flag (%s)", async locale => {
+  const session = createRehearsal("en", "B1", "Alex", {
+    provider: "ollama_local", model: "test", baseUrl: "http://localhost:11434", whisper: "small", feedbackLanguage: locale,
+  });
+  session.phase = "review";
+  session.parts[0] = { ...session.parts[0], recorded: true, reportId: `legacy-duration-${locale}` };
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(loadPartRecording).mockResolvedValue(undefined);
+  vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({ payload: { report: {
+    session_id: `legacy-duration-${locale}`, metrics: { duration_sec: 31.4 }, scores: { final: 3.5 },
+    checks: { ...assessableChecks, duration_pass: false }, eligibility: { state: "assessable" },
+    rubric: {}, warnings: [], coaching: { coach_summary: "Saved practice guidance." },
+  } } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  expect(await screen.findByTestId("rehearsal-coaching-summary-0")).toHaveTextContent("Saved practice guidance.");
+  expect(screen.queryByTestId("rehearsal-ineligible-0")).not.toBeInTheDocument();
+});
+
 it("shows unavailable feedback only after a saved report fetch fails", async () => {
   const session = createRehearsal("en", "B1", "Alex", {
     provider: "ollama_local", model: "test", baseUrl: "http://localhost:11434", whisper: "small", feedbackLanguage: "en",

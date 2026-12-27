@@ -40,6 +40,7 @@ interface PracticeBriefTemplateGroup {
   free_monologue: string;
   picture_description: string;
   default_duration_minutes: string;
+  default_duration_one_minute?: string;
   default_duration_seconds: string;
   success_focus: string[];
 }
@@ -226,7 +227,8 @@ export const buildPracticeBrief = (input: {
   const minutes = Math.round((Number(input.targetDurationSec) / 60) * 10) / 10;
   const promptTemplate = templates[input.taskFamily] ?? templates.free_monologue;
   const durationTemplate =
-    minutes >= 1 ? templates.default_duration_minutes : templates.default_duration_seconds;
+    minutes === 1 && templates.default_duration_one_minute ? templates.default_duration_one_minute
+      : minutes >= 1 ? templates.default_duration_minutes : templates.default_duration_seconds;
 
   return {
     prompt: promptTemplate.replaceAll("{theme}", input.theme.trim()),

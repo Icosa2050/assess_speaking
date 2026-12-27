@@ -1180,16 +1180,16 @@ it("shows no goal timer or hint unless the route asks for them", () => {
   expect(screen.queryByTestId("speak.minimum_duration")).not.toBeInTheDocument();
 });
 it.each([
-  [null, "0:00", "target", "Minimum 30 s · goal 90 s"],
-  [29.6, "0:29", "target", "Minimum 30 s · goal 90 s"],
+  [null, "0:00", "target", "At least 30 s · aim for 90 s"],
+  [29.6, "0:29", "target", "At least 30 s · aim for 90 s"],
   // A take stopped as the live caption flips at 0:31 decodes to about 30 s; it is submittable.
-  [30.4, "0:30", "minimum", "Minimum reached. Keep going towards 90 s."],
-  [31, "0:31", "minimum", "Minimum reached. Keep going towards 90 s."],
-  [88.9, "1:28", "minimum", "Minimum reached. Keep going towards 90 s."],
-  // A take stopped on "Goal reached" at 1:30 decodes to about 89 s and keeps that state.
-  [89.2, "1:29", "goal", "Goal reached. Finish your thought, then stop."],
-  [90, "1:30", "goal", "Goal reached. Finish your thought, then stop."],
-])("measures an attached %s s take against the 30 s minimum and the 90 s goal", (take, clock, state, caption) => {
+  [30.4, "0:30", "minimum", "At least 30 s recorded. Aim for 90 s if you can."],
+  [31, "0:31", "minimum", "At least 30 s recorded. Aim for 90 s if you can."],
+  [88.9, "1:28", "minimum", "At least 30 s recorded. Aim for 90 s if you can."],
+  [89.2, "1:29", "goal", "That’s long enough. Finish your thought when ready."],
+  [90, "1:30", "goal", "That’s long enough. Finish your thought when ready."],
+  [180, "3:00", "goal", "That’s long enough. Finish your thought when ready."],
+])("measures an attached %s s take against the 30 s minimum and the 90 s aim", (take, clock, state, caption) => {
   render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} takeSeconds={take}
     previewUrl={take === null ? "" : "blob:take"} hint={en("speak.recording_hint", { minimum: 30 })} />);
   const timer = screen.getByTestId("speak.recording_timer");
@@ -1198,6 +1198,19 @@ it.each([
   expect(timer).toHaveTextContent("/ 1:30");
   expect(screen.getByTestId("speak.recording_timer_caption")).toHaveTextContent(caption);
   expect(screen.getByTestId("speak.minimum_duration")).toHaveTextContent("You need at least 30 s for feedback.");
+});
+it("phrases the recording aim naturally in Italian", () => {
+  render(<RecorderPanel {...props} translate={createTranslator("it")} onFileSelected={vi.fn()}
+    goalSeconds={90} takeSeconds={60} previewUrl="blob:take" />);
+  expect(screen.getByTestId("speak.recording_timer_caption")).toHaveTextContent(
+    "Almeno 30 s registrati. Se puoi, punta a 90 s.");
+});
+it.each([90, 180])("keeps the Italian aim caption accurate for a %s-second take", take => {
+  render(<RecorderPanel {...props} translate={createTranslator("it")} onFileSelected={vi.fn()}
+    goalSeconds={90} takeSeconds={take} previewUrl="blob:take" />);
+  expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-timer-state", "goal");
+  expect(screen.getByTestId("speak.recording_timer_caption")).toHaveTextContent(
+    "La durata è sufficiente. Concludi il pensiero quando vuoi.");
 });
 it("runs the goal timer live while recording and hides it for uploads", async () => {
   const now = vi.spyOn(Date, "now").mockReturnValue(100_000);

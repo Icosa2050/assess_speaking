@@ -109,13 +109,13 @@ const RecordingTimer = ({ elapsedSeconds, goalSeconds, recording, translate }: {
   // take. While recording, require that margin so a take stopped the moment the
   // caption changes still decodes to the minimum. An attached take is already
   // its decoded length: judge it like the submit check, with the same margin
-  // at the goal so a take stopped on "Goal reached" keeps that state.
+  // at the aim so a take stopped when the caption changes keeps that state.
   const margin = MIN_CAPTURE_SECONDS - MIN_REVIEW_SECONDS;
   const minimumAt = recording ? MIN_CAPTURE_SECONDS : MIN_REVIEW_SECONDS;
   const goalAt = recording ? scale : scale - margin;
   const state = elapsedSeconds >= goalAt ? "goal" : elapsedSeconds >= minimumAt ? "minimum" : "target";
-  const caption = state === "goal" ? translate("speak.timer_goal_reached")
-    : state === "minimum" ? translate("speak.timer_minimum_reached", { goal: goalSeconds })
+  const caption = state === "goal" ? translate("speak.timer_aim_met")
+    : state === "minimum" ? translate("speak.timer_minimum_reached", { minimum: MIN_REVIEW_SECONDS, goal: goalSeconds })
       : translate("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: goalSeconds });
   return (
     <div className={styles.timer} data-testid="speak.recording_timer" data-timer-state={state} data-recording={recording || undefined}>

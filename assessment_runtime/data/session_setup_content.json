@@ -90,6 +90,7 @@
       "free_monologue": "Parla in italiano del tema '{theme}' con una struttura semplice ma chiara.",
       "picture_description": "Descrivi il tema '{theme}', interpreta il contesto e ipotizza cosa succede dopo.",
       "default_duration_minutes": "Punta a parlare per circa {minutes} minuti.",
+      "default_duration_one_minute": "Punta a parlare per circa 1 minuto.",
       "default_duration_seconds": "Punta a parlare per circa {seconds} secondi.",
       "success_focus": [
         "Usa connettivi chiari tra le idee.",
@@ -103,6 +104,7 @@
       "free_monologue": "Speak in English about '{theme}' with a simple but clear structure.",
       "picture_description": "Describe '{theme}', explain the context, and suggest what could happen next.",
       "default_duration_minutes": "Aim to speak for about {minutes} minutes.",
+      "default_duration_one_minute": "Aim to speak for about 1 minute.",
       "default_duration_seconds": "Aim to speak for about {seconds} seconds.",
       "success_focus": [
         "Link ideas with clear connectors.",
@@ -116,6 +118,7 @@
       "free_monologue": "Sprich auf Deutsch über '{theme}' mit einer einfachen, klaren Struktur.",
       "picture_description": "Beschreibe das Bild zum Thema '{theme}', erläutere die Situation und überlege, was als Nächstes passieren könnte.",
       "default_duration_minutes": "Sprich etwa {minutes} Minuten.",
+      "default_duration_one_minute": "Sprich etwa 1 Minute.",
       "default_duration_seconds": "Sprich etwa {seconds} Sekunden.",
       "success_focus": [
         "Verbinde deine Ideen mit klaren Übergängen.",

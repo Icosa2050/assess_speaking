@@ -13,6 +13,7 @@ import { hasFirstTakeMilestone } from "@/lib/history/firstTakeMilestone";
 import layoutStyles from "@/components/ui/layout.module.css";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
+import { resolvedDurationPass } from "@/lib/recordingPolicy";
 import { withJournalLock } from "@/lib/rehearsal/storage";
 import { journalRequest } from "@/lib/rehearsal/maintenance";
 import { queryKeys } from "@/lib/query/queryClient";
@@ -199,7 +200,7 @@ export const normalizeHistoryRecord = (
     coherenceIssueCategories: Array.isArray(row.coherence_issue_categories)
       ? row.coherence_issue_categories.map(String).filter(Boolean)
       : [],
-    durationPass: safeBool(row.duration_pass),
+    durationPass: resolvedDurationPass(safeFloat(row.duration_sec), safeBool(row.duration_pass)),
     finalScore,
     feedbackMode: String(row.feedback_mode || ""),
     grammarErrorCategories: Array.isArray(row.grammar_error_categories)
