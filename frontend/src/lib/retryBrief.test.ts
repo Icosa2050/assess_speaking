@@ -39,4 +39,20 @@ describe("follow-up retry brief", () => {
     const inflectedGoal = buildSessionDraft({ retryOfSessionId: "first", coachingGoal: "Add concrete details", retryGoalEligible: true });
     expect(followUpBrief(summary(null, "assessable", ["Add one concrete detail"]), inflectedGoal)?.observation).toBe("");
   });
+
+  it("keeps a verified score comparison without reusing a doubtful Tutor phrase as a retry observation", () => {
+    const result = selectReviewSummary({
+      reportId: "second", band: "3", scoreOverall: 3.5, summary: "", transcript: "ghost phrase",
+      payload: { metrics: { duration_sec: 90 }, meta: { practice: { retry_of_session_id: "first" } },
+        report: { session_id: "second", checks, scores: { final: 3.5 },
+          tutor: { summary: "Fix ghost phrase", retry_task: "Repeat ghost phrase", level_comment: "B1",
+            priorities: [{ pattern: "ghost phrase", explanation: "Ghost phrase", practice: ["ghost phrase"] }],
+            errors: [{ quote: "ghost phrase", correction: "ghost phrase correction", rule: "rule",
+              category: "word_order", certainty: "possible_asr_artifact", asr_artifact: false, listen_to_check: true }] },
+          coaching: { top_3_priorities: ["Connect your examples with ghost phrase"] },
+          progress_delta: { comparison_verified: true, previous_session_id: "first", score_delta: { final: 0.5 } } } },
+    });
+    expect(result.priorities).toEqual([]);
+    expect(followUpBrief(result, draft)).toMatchObject({ observation: "", comparable: true, overallChange: 0.5 });
+  });
 });

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { createTranslator } from "@/lib/i18n";
@@ -7,12 +7,126 @@ import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
 import reviewEligibilityMatrix from "@/test/reviewEligibilityMatrix.json";
 import { ReviewSummary, reviewEligibilityState, selectReviewSummary } from "./ReviewSummary";
 import { ReviewResult } from "./ReviewResult";
+import { HistoryDetailPanel } from "@/components/history/HistoryDetailPanel";
 
 const eligibleChecks = { language_pass: true, topic_pass: true, content_validity_pass: true,
   duration_pass: true, min_words_pass: true };
 const summarize = (report: Record<string, unknown>, metrics: Record<string, unknown> = { duration_sec: 120 }) => selectReviewSummary({
   band: "3", reportId: "saved", scoreOverall: null, summary: "", transcript: "Actual words",
   payload: { metrics, report: { checks: eligibleChecks, ...report } },
+});
+
+const doubtfulTutor = (allDoubtful = false) => ({
+  summary: "Two mistakes: ghost phrase and I go.",
+  errors: [
+    { quote: "I go", correction: "I went", rule: "Past tense rule.", category: "tense_aspect",
+      certainty: allDoubtful ? "possible_asr_artifact" : "sure", asr_artifact: false, listen_to_check: allDoubtful },
+    { quote: "ghost phrase", correction: "invented correction", rule: "Invented rule.", category: "word_order",
+      certainty: "possible_asr_artifact", asr_artifact: false, listen_to_check: true },
+  ],
+  priorities: [{ pattern: "Ghost phrase", explanation: "Practise the ghost phrase.", practice: ["Say the ghost phrase."] }],
+  retry_task: "Repeat the ghost phrase.", level_comment: "The ghost phrase affects your level.",
+});
+
+describe("Tutor evidence in results", () => {
+  it.each(["en", "it"] as const)("keeps a mixed take's estimate and isolates doubtful words in %s", locale => {
+    const tutor = doubtfulTutor();
+    const summary = summarize({ session_id: "saved", scores: { final: 3.5, band: "3" }, tutor,
+      coaching: { summary: tutor.summary, top_3_priorities: ["Practise the ghost phrase."],
+        next_step: tutor.retry_task, strengths: ["Ghost phrase strength."] },
+      rubric: { recurring_grammar_errors: [{ category: "ghost phrase" }],
+        coherence_issues: [{ category: "ghost phrase" }],
+        style_suggestions: [{ original: "ghost phrase", suggestion: "invented correction", explanation: "Invented rule." }] },
+      progress_delta: { comparison_verified: true, previous_session_id: "prior",
+        score_delta: { final: 0.5 }, new_priorities: ["ghost phrase"] } });
+    const translate = createTranslator(locale);
+    render(<MemoryRouter><ReviewResult summary={summary} translate={translate} /><ReviewSummary summary={summary} translate={translate} /></MemoryRouter>);
+    expect(screen.getByTestId("review-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("review-estimate-text")).toHaveTextContent("3.5/5");
+    expect(screen.getByTestId("review-tutor-errors")).toHaveTextContent("I go");
+    expect(screen.getByTestId("review-tutor-errors")).not.toHaveTextContent("ghost phrase");
+    const check = screen.getByTestId("review-tutor-listen-check");
+    expect(check).toHaveTextContent(locale === "en" ? "Listen and check" : "Ascolta e verifica");
+    expect(check).toHaveTextContent("ghost phrase");
+    expect(check).not.toHaveTextContent("invented correction");
+    expect(within(check).getByLabelText(locale === "en" ? "Listen and check" : "Ascolta e verifica")).toHaveAttribute("src", expect.stringContaining("/v1/history/saved/audio"));
+    expect(summary.priorities).toEqual(["I went"]);
+    expect(summary.tutorAnnotations.map(item => item.original)).toEqual(["I go"]);
+    expect(summary.coachSummary).toBe("");
+    expect(summary.nextFocus).toBe("");
+    expect(summary.strengths).toEqual([]);
+    expect(summary.recurringGrammar).toEqual([]);
+    expect(summary.recurringCoherence).toEqual([]);
+    expect(summary.styleSuggestions).toEqual([]);
+    expect(summary.progressItems).toContainEqual({ kind: "delta_final", value: 0.5 });
+    expect(summary.progressItems.some(item => item.kind === "new_priorities")).toBe(false);
+    expect(screen.getByTestId("review-tutor")).not.toHaveTextContent("Say the ghost phrase");
+    expect(screen.getByTestId("review-tutor")).not.toHaveTextContent("Repeat the ghost phrase");
+    expect(screen.getByTestId("review-tutor")).not.toHaveTextContent("Two mistakes");
+    expect(screen.queryByTestId("review-strengths")).not.toBeInTheDocument();
+  });
+
+  it.each([["de", "Anhören und prüfen"], ["fr", "Écouter et vérifier"],
+    ["es", "Escucha y comprueba"]] as const)("shows the check group in %s", (locale, title) => {
+    const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor: doubtfulTutor(true) });
+    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    expect(screen.getByTestId("review-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("review-tutor-listen-check")).toHaveTextContent(title);
+  });
+
+  it.each(["en", "it"] as const)("shows replay but no drill or false clean message when all items are doubtful in %s", locale => {
+    const tutor = doubtfulTutor(true);
+    const summary = summarize({ session_id: "saved", scores: { final: 3.5, band: "3" }, tutor });
+    render(<MemoryRouter><ReviewResult summary={summary} translate={createTranslator(locale)} />
+      <ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    expect(screen.getByTestId("review-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("review-estimate-text")).toHaveTextContent("3.5/5");
+    expect(screen.queryByTestId("review-tutor-errors")).not.toBeInTheDocument();
+    expect(screen.getByTestId("review-tutor-listen-check")).toHaveTextContent("ghost phrase");
+    expect(screen.queryByText(createTranslator(locale)("tutor.no_errors"))).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-tutor-drills")).not.toBeInTheDocument();
+  });
+
+  it("keeps duplicate and conflicting quotes out of corrections and drills", () => {
+    const tutor = doubtfulTutor();
+    tutor.errors = [
+      { quote: "Ghost phrase", correction: "First invented fix", rule: "Rule", category: "word_order",
+        certainty: "sure", asr_artifact: false, listen_to_check: false },
+      { quote: "ghost phrase", correction: "Second invented fix", rule: "Rule", category: "word_order",
+        certainty: "possible_asr_artifact", asr_artifact: true, listen_to_check: true },
+    ];
+    const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor });
+    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
+    expect(screen.getByTestId("review-summary")).toBeInTheDocument();
+    expect(screen.queryByTestId("review-tutor-errors")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-tutor-drills")).not.toBeInTheDocument();
+    expect(screen.getByTestId("review-tutor-listen-check")).not.toHaveTextContent("invented fix");
+  });
+
+  it("keeps a saved-history score while excluding doubtful words from its digest", () => {
+    const tutor = doubtfulTutor();
+    const payload = { metrics: { duration_sec: 120 }, report: { session_id: "saved", checks: eligibleChecks,
+      scores: { final: 3.5 }, tutor, coaching: { coach_summary: "Fix ghost phrase",
+        top_3_priorities: ["Practise ghost phrase"], next_focus: "Repeat ghost phrase" } } };
+    render(<MemoryRouter><HistoryDetailPanel payload={payload} record={{ sessionId: "saved", scoreValue: 3.5,
+      bandLabel: "3", languageLabel: "English", theme: "Travel" }} locale="en"
+      error={null} isLoading={false} translate={createTranslator("en")} /></MemoryRouter>);
+    expect(screen.getByTestId("history-detail-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("history-detail-digest-score")).toHaveTextContent("3.5");
+    expect(screen.getByTestId("history-detail-digest-priority")).toHaveTextContent("I went");
+    expect(screen.getByTestId("history-detail-digest-priority")).not.toHaveTextContent("ghost phrase");
+    expect(screen.getByTestId("history-detail-digest-next-focus")).not.toHaveTextContent("ghost phrase");
+    expect(screen.getByTestId("review-tutor-listen-check")).toHaveTextContent("ghost phrase");
+  });
+
+  it.each(["en", "it"] as const)("withholds the estimate when the whole transcript is unreliable in %s", locale => {
+    const summary = summarize({ scores: { final: 3.5, band: "3" }, tutor: doubtfulTutor(),
+      warnings: ["transcript_uncertain"] });
+    render(<MemoryRouter><ReviewResult summary={summary} translate={createTranslator(locale)} />
+      <ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    expect(screen.getByTestId("review-summary")).toBeInTheDocument();
+    expect(screen.queryByTestId("review-estimate-text")).not.toBeInTheDocument();
+  });
 });
 
 it("shows every Tutor correction and hides model-written rules only in offline mode", () => {
@@ -42,7 +156,9 @@ it("shows every Tutor correction and hides model-written rules only in offline m
   view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openrouter" }, tutor,
     warnings: ["transcript_uncertain"] })} translate={createTranslator("en")} />);
   expect(screen.getByTestId("review-transcript-uncertain")).toHaveTextContent("Listen to the recording");
-  expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(4);
+  expect(screen.queryAllByTestId(/review-tutor-error-\d+/)).toHaveLength(0);
+  expect(screen.getByTestId("review-tutor-listen-check")).toHaveTextContent("go");
+  expect(screen.getByTestId("review-metric-score-overall")).toHaveTextContent("No estimate");
   view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openai_compatible", analysis_local: true }, tutor })}
     translate={createTranslator("en")} />);
   expect(screen.getByText(/Offline corrections/)).toBeVisible();
@@ -322,16 +438,16 @@ describe("Review quality safeguards", () => {
     },
   );
 
-  it("labels fallback coaching and uncertain transcription at the coaching section", () => {
+  it("withholds fallback coaching for a wholly uncertain transcript", () => {
     const summary = summarize({ warnings: ["coaching_unavailable", "transcript_uncertain"],
       coaching: { coach_summary: "General tips", next_exercise: "Try a 30-second drill",
         next_attempt_instruction: "Repeat the full task for 90 seconds" },
     });
     render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
-    expect(screen.getByTestId("review-general-practice-tips")).toHaveTextContent("General practice tips");
+    expect(screen.queryByTestId("review-general-practice-tips")).not.toBeInTheDocument();
     expect(screen.getByTestId("review-transcript-uncertain")).toHaveTextContent("Listen to the recording");
-    expect(screen.getByTestId("review-next-attempt-instruction")).toHaveTextContent("90 seconds");
-    expect(screen.getByTestId("review-next-exercise")).toHaveTextContent("30-second drill");
+    expect(screen.queryByTestId("review-next-attempt-instruction")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-next-exercise")).not.toBeInTheDocument();
   });
 
   it("shows deterministic guidance when AI rubric validation fails without inventing a grade", () => {
