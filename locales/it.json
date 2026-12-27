@@ -109,7 +109,7 @@
     "consent_body": "Le parole trascritte, l’esercizio, la lingua e il livello scelti e gli errori ricorrenti recenti vengono inviati a {provider} ({host}), che li inoltra a {recipient} per il feedback. Potrebbero esserci costi.",
     "consent_body_free": "Le parole trascritte, l’esercizio, la lingua e il livello scelti e gli errori ricorrenti recenti vengono inviati a {provider} ({host}), che li inoltra a {recipient} per il feedback gratuito.",
     "consent_body_direct": "Le parole trascritte, l’esercizio, la lingua e il livello scelti e gli errori ricorrenti recenti vengono inviati a {recipient} su {host} per il feedback. Potrebbero esserci costi.",
-    "consent_key_change": "Se cambi la chiave, ti chiediamo di nuovo il consenso perché la nuova chiave potrebbe appartenere a un altro account.",
+    "consent_key_change": "Se colleghi un altro account o un'altra chiave, te lo chiederemo di nuovo.",
     "consent_audio_local": "La registrazione e l’audio restano su questo Mac. Il riconoscimento vocale avviene qui.",
     "consent_audio_groq": "L’audio viene inviato a {provider} per il riconoscimento vocale.",
     "consent_text_local": "Le parole trascritte e l’esercizio restano su questo Mac per il feedback locale.",

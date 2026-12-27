@@ -1,5 +1,5 @@
 import { contrastRatio, paletteIds, showPalette } from "../contrast";
-import { stubReadyReadiness } from "../readinessStub";
+import { stubLocalTutor, stubReadyReadiness } from "../readinessStub";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -275,17 +275,7 @@ const installVisualBackend = async (page: Page, locale = "en") => {
   };
 
   await page.route("**/v1/diagnostics", (route) => fulfillJson(route, { items: [] }));
-  await page.route("**/v1/runtime", (route) =>
-    fulfillJson(route, {
-      configured: true,
-      provider: "ollama",
-      model: "llama3.2:3b",
-      base_url: "http://127.0.0.1:11434/v1",
-      requires_api_key: false,
-      has_api_key: false,
-    }),
-  );
-  await page.route("**/v1/runtime/settings", (route) => fulfillJson(route, { ...runtimeSettings, ui_locale: locale }));
+  await stubLocalTutor(page, { ...runtimeSettings, ui_locale: locale });
   await page.route("**/v1/uploads", (route) =>
     fulfillJson(route, {
       audio_id: "visual-audio",

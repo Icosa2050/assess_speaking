@@ -109,7 +109,7 @@
     "consent_body": "Tus palabras, tarea, idioma y nivel objetivo y errores recurrentes recientes se envían a {provider} ({host}), que los remite a {recipient} para recibir comentarios. Puede haber cargos.",
     "consent_body_free": "Tus palabras, tarea, idioma y nivel objetivo y errores recurrentes recientes se envían a {provider} ({host}), que los remite a {recipient} para recibir comentarios gratuitos.",
     "consent_body_direct": "Tus palabras, tarea, idioma y nivel objetivo y errores recurrentes recientes se envían a {recipient} en {host} para recibir comentarios. Puede haber cargos.",
-    "consent_key_change": "Si cambias la clave, volvemos a pedirte permiso porque la nueva clave podría pertenecer a otra cuenta.",
+    "consent_key_change": "Si conectas otra cuenta o usas otra clave, volveremos a pedirte permiso.",
     "consent_audio_local": "Tu grabación y el audio permanecen en este Mac. El reconocimiento de voz ocurre aquí.",
     "consent_audio_groq": "El audio se envía a {provider} para el reconocimiento de voz.",
     "consent_text_local": "Tus palabras y tarea permanecen en este Mac para recibir comentarios locales.",

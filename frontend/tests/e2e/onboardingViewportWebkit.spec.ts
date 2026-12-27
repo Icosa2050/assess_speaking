@@ -93,7 +93,13 @@ test("a saved local Tutor becomes practice only with a one-time notice", async (
   await page.getByRole("button", { name: "See cloud Tutor options" }).click();
   await expect(page).toHaveURL(/\/runtime-setup/);
   await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
+  await page.goto("/settings");
+  const save = page.getByTestId("settings.save_preferences");
+  await expect(save).toBeEnabled();
+  const settingsLoaded = page.waitForResponse("**/v1/runtime/settings");
   await page.reload();
+  await settingsLoaded;
+  await expect(save).toBeEnabled();
   await expect(page.getByText("Local Tutor feedback is not available")).toHaveCount(0);
 
   connectionKind = "openai_compatible";

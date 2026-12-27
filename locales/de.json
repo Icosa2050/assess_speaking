@@ -109,7 +109,7 @@
     "consent_body": "Deine gesprochenen Wörter, Übung, Zielsprache und Niveau sowie jüngste wiederkehrende Fehler gehen an {provider} ({host}), das sie für Feedback an {recipient} weiterleitet. Dabei können Kosten entstehen.",
     "consent_body_free": "Deine gesprochenen Wörter, Übung, Zielsprache und Niveau sowie jüngste wiederkehrende Fehler gehen an {provider} ({host}), das sie für kostenloses Feedback an {recipient} weiterleitet.",
     "consent_body_direct": "Deine gesprochenen Wörter, Übung, Zielsprache und Niveau sowie jüngste wiederkehrende Fehler gehen für Feedback an {recipient} bei {host}. Dabei können Kosten entstehen.",
-    "consent_key_change": "Wenn du den Schlüssel änderst, fragen wir erneut nach, weil der neue Schlüssel zu einem anderen Konto gehören könnte.",
+    "consent_key_change": "Wenn du ein anderes Konto oder einen anderen Schlüssel verwendest, fragen wir dich erneut.",
     "consent_audio_local": "Deine Aufnahme und Audiodaten bleiben auf diesem Mac. Die Spracherkennung läuft hier.",
     "consent_audio_groq": "Dein Audio geht zur Spracherkennung an {provider}.",
     "consent_text_local": "Deine gesprochenen Wörter und die Übung bleiben für lokales Feedback auf diesem Mac.",

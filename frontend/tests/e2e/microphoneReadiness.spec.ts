@@ -1,5 +1,5 @@
 import { contrastRatio, paletteIds, showPalette } from "../contrast";
-import { stubReadyReadiness } from "../readinessStub";
+import { stubLocalTutor, stubReadyReadiness } from "../readinessStub";
 import { expect, test } from "../fixtures";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,13 +24,7 @@ test.use({ launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-
 
 test.beforeEach(async ({ page }) => {
   await stubReadyReadiness(page);
-  await page.route("**/v1/runtime", route => route.fulfill({ json: {
-    configured: true, provider: "ollama", model: "microphone-fixture",
-    base_url: "http://127.0.0.1:11434/v1", requires_api_key: false, has_api_key: false,
-  } }));
-  await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
-    ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
-  } }));
+  await stubLocalTutor(page, "microphone-fixture");
   await page.route("**/v1/runtime/whisper/**", route => route.fulfill({ json: { cached: true, model: "small" } }));
   await page.route("**/v1/runtime/cloud", route => route.fulfill({ json: {
     settings: { version: 1, asr_provider: "local", asr_connection_id: "", asr_model: "", openrouter_modes: {}, fallback_connection_id: "", paid_fallback_enabled: false, monthly_budget_usd: 0, max_output_tokens: 1000 },

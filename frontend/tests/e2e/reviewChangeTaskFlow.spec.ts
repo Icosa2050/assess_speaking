@@ -1,4 +1,4 @@
-import { stubReadyReadiness } from "../readinessStub";
+import { stubLocalTutor, stubReadyReadiness } from "../readinessStub";
 import { expect, test, type Page, type Route } from "../fixtures";
 import { testWav } from "../testAudio";
 
@@ -83,17 +83,7 @@ const fulfillJson = (route: Route, json: unknown) =>
 const installReviewBackend = async (page: Page) => {
   await stubReadyReadiness(page);
   await page.route("**/v1/diagnostics", (route) => fulfillJson(route, { items: [] }));
-  await page.route("**/v1/runtime", (route) =>
-    fulfillJson(route, {
-      configured: true,
-      provider: "ollama",
-      model: "llama3.2:3b",
-      base_url: "http://127.0.0.1:11434/v1",
-      requires_api_key: false,
-      has_api_key: false,
-    }),
-  );
-  await page.route("**/v1/runtime/settings", (route) => fulfillJson(route, runtimeSettings));
+  await stubLocalTutor(page, runtimeSettings);
   await page.route("**/v1/history", (route) => fulfillJson(route, { items: [] }));
   await page.route("**/v1/uploads", (route) =>
     fulfillJson(route, {
