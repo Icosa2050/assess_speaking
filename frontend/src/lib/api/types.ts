@@ -32,6 +32,7 @@ export type FrozenApiRoute =
   | "/v1/runtime/settings"
   | "/v1/runtime/preferences"
   | "/v1/runtime/settings/test-connection"
+  | "/v1/runtime/settings/retry-key-cleanup"
   | `/v1/runtime/settings/connections/${string}`
   | `/v1/runtime/settings/connections/${string}/default`
   | `/v1/runtime/whisper-models/${string}`
@@ -121,6 +122,7 @@ export interface RuntimeSettingsConnection {
 }
 
 export interface RuntimeSettingsResponse {
+  key_cleanup_pending?: boolean;
   asr_provider?: string;
   asr_model?: string;
   ui_locale: string;

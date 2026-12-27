@@ -82,10 +82,12 @@ from app_core.runtime_providers import (
     normalize_setup_provider_choice,
     provider_kind_from_choice,
     requires_api_key,
+    runtime_base_url,
 )
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
-from app_core.runtime_connections import apply_connection_test, connection_needs_no_secret
+from app_core.runtime_connections import apply_connection_test, connection_needs_no_secret, deserialize_connections
 from app_core.services import (
+    KeyStorageError,
     build_provider_connection,
     delete_provider_connection,
     download_whisper_model,
@@ -94,6 +96,7 @@ from app_core.services import (
     hydrate_state_from_storage,
     load_report_payload,
     provider_choice_for_connection,
+    retry_key_cleanup,
     save_provider_connection,
     save_state_preferences,
     advance_tutor_revision,
@@ -233,6 +236,7 @@ def _check_tutor_revision(expected: int | None, revision: int) -> None:
 
 def _build_runtime_settings_response(state) -> RuntimeSettingsResponse:
     return RuntimeSettingsResponse(
+        key_cleanup_pending=bool(load_workspace_prefs(state.prefs.log_dir).get("pending_key_cleanup")),
         tutor_intent=state.prefs.tutor_intent,
         tutor_revision=state.prefs.tutor_revision,
         ui_locale=str(state.prefs.ui_locale or ""),
@@ -337,16 +341,7 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         draft_identity = _runtime_settings_provider_identity(provider_choice, str(draft.base_url or ""))
         preserve_existing_secret = existing_identity == draft_identity
 
-    existing_secret_ref = str(getattr(existing_connection, "secret_ref", "") or "").strip()
-    should_drop_existing_secret = (
-        bool(existing_secret_ref)
-        and existing_connection is not None
-        and not connection_needs_no_secret(existing_connection)
-        and (request.clear_saved_secret or (not api_key and not preserve_existing_secret))
-    )
-    if should_drop_existing_secret:
-        delete_secret(existing_secret_ref)
-    elif preserve_existing_secret and existing_connection is not None:
+    if preserve_existing_secret and existing_connection is not None:
         api_key = _saved_connection_api_key(existing_connection)
 
     connection = build_provider_connection(
@@ -359,7 +354,7 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         openrouter_app_title=str(draft.openrouter_app_title or "").strip(),
         existing_connection=replace(existing_connection) if existing_connection else None,
     )
-    credential_changed = bool(draft.api_key.strip() or request.clear_saved_secret)
+    credential_changed = not preserve_existing_secret
     apply_connection_test(existing_connection, connection, credential_changed=credential_changed,
                           status=request.last_test_status, tested_at=request.last_tested_at)
     save_provider_connection(
@@ -387,7 +382,6 @@ def _assessment_request_with_saved_runtime_secret(
             raise ChatGPTAuthError("Choose an available ChatGPT model in settings.")
         return request.model_copy(update={"llm_api_key": access_token(connection.secret_ref), "llm_base_url": "https://api.openai.com/v1"})
     if request.provider in {"xai", "groq"}:
-        from app_core.runtime_providers import runtime_base_url
         runtime_base_url(request.provider, request.llm_base_url)
     if str(request.llm_api_key or "").strip():
         return request
@@ -609,6 +603,12 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         cloud = read_settings(runtime_config.app_data.root)
         return _build_runtime_settings_response(state).model_copy(update={"asr_provider": cloud.asr_provider, "asr_model": cloud.asr_model})
 
+    @app.post("/v1/runtime/settings/retry-key-cleanup", response_model=RuntimeSettingsResponse, tags=[LOCAL_RUNTIME_TAG])
+    @synchronized_preferences
+    def retry_cleanup() -> RuntimeSettingsResponse:
+        retry_key_cleanup(runtime_config.app_data.reports_dir)
+        return _build_runtime_settings_response(_load_persisted_state(runtime_config))
+
     @app.put("/v1/runtime/settings", response_model=RuntimeSettingsResponse, tags=[LOCAL_RUNTIME_TAG])
     @synchronized_preferences
     def save_runtime_settings(request: RuntimeSettingsSaveRequest) -> RuntimeSettingsResponse:
@@ -620,6 +620,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise _http_error(400, ErrorCode.CONFIG, "Select an explicit :free model or change this connection's access policy first.")
         try:
             _save_runtime_settings(state, request)
+        except KeyStorageError as exc:
+            raise _http_error(400, ErrorCode.STORAGE, str(exc)) from exc
         except ValueError as exc:
             raise _http_error(400, ErrorCode.VALIDATION, str(exc)) from exc
         return _build_runtime_settings_response(state)
@@ -869,6 +871,19 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             finally:
                 upload_slots.release()
 
+    @synchronized_preferences
+    def committed_account_key(snapshot):
+        # A running job keeps its destination, but a key replacement rotates the slot.
+        from app_core.cloud_policy import CloudPolicyError
+        prefs = load_workspace_prefs(runtime_config.app_data.reports_dir)
+        accounts = deserialize_connections(prefs.get("connections"))
+        current = next((item for item in accounts if item.connection_id == snapshot.connection_id), None)
+        provider = snapshot.provider_kind
+        if (not current or current.provider_kind != provider
+                or runtime_base_url(provider, current.base_url) != runtime_base_url(provider, snapshot.base_url)):
+            raise CloudPolicyError("The selected account changed. Review the sharing route and try again.")
+        return _saved_connection_api_key(current)
+
     @app.post("/v1/assessment-route", tags=[PRODUCT_API_TAG])
     def sharing_route(selection: dict):
         from app_backend.sharing import assessment_route
@@ -950,7 +965,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                         raise ValueError("Select the saved analysis connection and model before starting.")
                     if request.provider == "chatgpt" and any(p["status"] in {"waiting", "processing"} for p in app.state.chatgpt_auth.pending.values()):
                         raise ChatGPTAuthError("Finish or cancel ChatGPT sign-in first.")
-                    return app.state.job_manager.submit(request.model_copy(update={"llm_api_key": ""}), cloud_runtime=CloudRuntime(runtime_config.app_data.root, state, _saved_connection_api_key, settings=cloud))
+                    return app.state.job_manager.submit(request.model_copy(update={"llm_api_key": ""}), cloud_runtime=CloudRuntime(runtime_config.app_data.root, state, committed_account_key, settings=cloud))
                 selected = active_connection(state.prefs)
                 connection_id = selected.connection_id if selected and normalize_provider(selected.provider_kind) == normalize_provider(request.provider) else ""
                 return app.state.job_manager.submit(_assessment_request_with_saved_runtime_secret(state, request), llm_connection_id=connection_id)
