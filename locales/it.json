@@ -741,7 +741,7 @@
     "timer_label": "Tempo di registrazione",
     "timer_target": "Almeno {minimum} s · punta a {goal} s",
     "timer_minimum_reached": "Almeno {minimum} s registrati. Se puoi, punta a {goal} s.",
-    "timer_aim_met": "Circa {goal} s registrati. Concludi il pensiero quando vuoi.",
+    "timer_aim_met": "La durata è sufficiente. Concludi il pensiero quando vuoi.",
     "microphone_setup_required": "Completa il test del microfono nelle impostazioni e conferma una riproduzione chiara prima di registrare. Cambiare microfono o elaborazione richiede un nuovo test.",
     "upload": "Oppure carica un file audio",
     "upload_choose": "Scegli file audio",

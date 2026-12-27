@@ -741,7 +741,7 @@
     "timer_label": "Aufnahmezeit",
     "timer_target": "Mindestens {minimum} s · strebe {goal} s an",
     "timer_minimum_reached": "Mindestens {minimum} s aufgenommen. Wenn möglich, peile {goal} s an.",
-    "timer_aim_met": "Etwa {goal} s aufgenommen. Beende deinen Gedanken, wenn du so weit bist.",
+    "timer_aim_met": "Das ist lang genug. Beende deinen Gedanken, wenn du so weit bist.",
     "microphone_setup_required": "Führe vor der Aufnahme den Mikrofontest in der Einrichtung durch und bestätige die klare Wiedergabe. Nach Änderungen am Mikrofon oder der Verarbeitung ist ein neuer Test nötig.",
     "upload": "Oder eine Audiodatei hochladen",
     "upload_choose": "Audiodatei auswählen",

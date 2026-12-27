@@ -114,7 +114,7 @@ const RecordingTimer = ({ elapsedSeconds, goalSeconds, recording, translate }: {
   const minimumAt = recording ? MIN_CAPTURE_SECONDS : MIN_REVIEW_SECONDS;
   const goalAt = recording ? scale : scale - margin;
   const state = elapsedSeconds >= goalAt ? "goal" : elapsedSeconds >= minimumAt ? "minimum" : "target";
-  const caption = state === "goal" ? translate("speak.timer_aim_met", { goal: goalSeconds })
+  const caption = state === "goal" ? translate("speak.timer_aim_met")
     : state === "minimum" ? translate("speak.timer_minimum_reached", { minimum: MIN_REVIEW_SECONDS, goal: goalSeconds })
       : translate("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: goalSeconds });
   return (

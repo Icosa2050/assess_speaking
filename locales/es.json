@@ -741,7 +741,7 @@
     "timer_label": "Tiempo de grabación",
     "timer_target": "Al menos {minimum} s · intenta llegar a {goal} s",
     "timer_minimum_reached": "Al menos {minimum} s grabados. Si puedes, apunta a {goal} s.",
-    "timer_aim_met": "Unos {goal} s grabados. Termina tu idea cuando quieras.",
+    "timer_aim_met": "La duración es suficiente. Termina tu idea cuando quieras.",
     "microphone_setup_required": "Completa la prueba del micrófono en la configuración y confirma una reproducción clara antes de grabar. Cambiar el micrófono o el procesamiento requiere otra prueba.",
     "upload": "O sube un archivo de audio",
     "upload_choose": "Elegir archivo de audio",

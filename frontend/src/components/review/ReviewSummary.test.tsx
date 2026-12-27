@@ -38,7 +38,8 @@ describe("Tutor evidence in results", () => {
         coherence_issues: [{ category: "ghost phrase" }],
         style_suggestions: [{ original: "ghost phrase", suggestion: "invented correction", explanation: "Invented rule." }] },
       progress_delta: { comparison_verified: true, previous_session_id: "prior",
-        score_delta: { final: 0.5 }, new_priorities: ["ghost phrase"] } });
+        score_delta: { final: 0.5 }, new_priorities: ["ghost phrase"] } },
+    { duration_sec: 94, speaking_time_sec: 54 });
     const translate = createTranslator(locale);
     render(<MemoryRouter><ReviewResult summary={summary} translate={translate} /><ReviewSummary summary={summary} translate={translate} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
@@ -50,6 +51,9 @@ describe("Tutor evidence in results", () => {
     expect(check).toHaveTextContent("ghost phrase");
     expect(check).not.toHaveTextContent("invented correction");
     expect(within(check).getByLabelText(locale === "en" ? "Listen and check" : "Ascolta e verifica")).toHaveAttribute("src", expect.stringContaining("/v1/history/saved/audio"));
+    expect(check).toHaveTextContent("94 s");
+    expect(check).not.toHaveTextContent("54 s");
+    expect(screen.getByTestId("review-duration-explanation")).toHaveTextContent("54");
     expect(summary.priorities).toEqual(["I went"]);
     expect(summary.tutorAnnotations.map(item => item.original)).toEqual(["I go"]);
     expect(summary.coachSummary).toBe("");

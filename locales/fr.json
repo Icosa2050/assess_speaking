@@ -741,7 +741,7 @@
     "timer_label": "Durée d’enregistrement",
     "timer_target": "Au moins {minimum} s · vise {goal} s",
     "timer_minimum_reached": "Au moins {minimum} s enregistrées. Vise {goal} s si possible.",
-    "timer_aim_met": "Environ {goal} s enregistrées. Termine ton idée quand tu veux.",
+    "timer_aim_met": "La durée est suffisante. Termine ton idée quand tu veux.",
     "microphone_setup_required": "Termine le test du microphone dans la configuration et confirme une lecture claire avant d’enregistrer. Un changement de microphone ou de traitement exige un nouveau test.",
     "upload": "Ou importer un fichier audio",
     "upload_choose": "Choisir un fichier audio",

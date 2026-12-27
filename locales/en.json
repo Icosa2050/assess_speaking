@@ -741,7 +741,7 @@
     "timer_label": "Recording time",
     "timer_target": "At least {minimum} s · aim for {goal} s",
     "timer_minimum_reached": "At least {minimum} s recorded. Aim for {goal} s if you can.",
-    "timer_aim_met": "About {goal} s recorded. Finish your thought when ready.",
+    "timer_aim_met": "That’s long enough. Finish your thought when ready.",
     "microphone_setup_required": "Complete the microphone test and confirm clear playback in Setup before recording. Changing microphone or processing settings requires another test.",
     "upload": "Or upload an audio file",
     "upload_choose": "Choose audio file",

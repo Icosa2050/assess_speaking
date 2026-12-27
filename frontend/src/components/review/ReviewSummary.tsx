@@ -800,7 +800,7 @@ export const ReviewSummary = ({
           <p>{translate("tutor.listen_and_check_reason")}</p>
           {summary.reportId && <RecordingReplay sessionId={summary.reportId}
             label={translate("tutor.listen_and_check_title")} unavailable={translate("practice.audio_unavailable")}
-            durationSeconds={summary.spokenDurationSec} />}
+            durationSeconds={summary.recordedDurationSec} />}
           <ul>{summary.tutorReport.checkQuotes.map(quote => <li key={quote}><q lang={summary.learningLanguage}>{quote}</q></li>)}</ul>
         </section>}
         {summary.tutorReport.priorities.length > 0 && <section data-testid="review-tutor-drills">

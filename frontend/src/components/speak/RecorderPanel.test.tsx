@@ -1186,8 +1186,9 @@ it.each([
   [30.4, "0:30", "minimum", "At least 30 s recorded. Aim for 90 s if you can."],
   [31, "0:31", "minimum", "At least 30 s recorded. Aim for 90 s if you can."],
   [88.9, "1:28", "minimum", "At least 30 s recorded. Aim for 90 s if you can."],
-  [89.2, "1:29", "goal", "About 90 s recorded. Finish your thought when ready."],
-  [90, "1:30", "goal", "About 90 s recorded. Finish your thought when ready."],
+  [89.2, "1:29", "goal", "That’s long enough. Finish your thought when ready."],
+  [90, "1:30", "goal", "That’s long enough. Finish your thought when ready."],
+  [180, "3:00", "goal", "That’s long enough. Finish your thought when ready."],
 ])("measures an attached %s s take against the 30 s minimum and the 90 s aim", (take, clock, state, caption) => {
   render(<RecorderPanel {...props} translate={en} onFileSelected={vi.fn()} goalSeconds={90} takeSeconds={take}
     previewUrl={take === null ? "" : "blob:take"} hint={en("speak.recording_hint", { minimum: 30 })} />);
@@ -1203,6 +1204,13 @@ it("phrases the recording aim naturally in Italian", () => {
     goalSeconds={90} takeSeconds={60} previewUrl="blob:take" />);
   expect(screen.getByTestId("speak.recording_timer_caption")).toHaveTextContent(
     "Almeno 30 s registrati. Se puoi, punta a 90 s.");
+});
+it.each([90, 180])("keeps the Italian aim caption accurate for a %s-second take", take => {
+  render(<RecorderPanel {...props} translate={createTranslator("it")} onFileSelected={vi.fn()}
+    goalSeconds={90} takeSeconds={take} previewUrl="blob:take" />);
+  expect(screen.getByTestId("speak.recording_timer")).toHaveAttribute("data-timer-state", "goal");
+  expect(screen.getByTestId("speak.recording_timer_caption")).toHaveTextContent(
+    "La durata è sufficiente. Concludi il pensiero quando vuoi.");
 });
 it("runs the goal timer live while recording and hides it for uploads", async () => {
   const now = vi.spyOn(Date, "now").mockReturnValue(100_000);
