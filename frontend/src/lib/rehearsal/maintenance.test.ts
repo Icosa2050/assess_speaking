@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { commitLearnerRestore, exportJournalDiagnostics, JournalHttpError, reconcileFreshJournal, journalRecoveryStatus, recoverLearnerJournal, previewLearnerRestore, startFreshJournal } from "./maintenance";
-import { clearRehearsalMaintenance, commitRehearsals, rehearsalMaintenance, stageRehearsals } from "./storage";
+import { commitLearnerRestore, createLearnerBackup, exportJournalDiagnostics, JournalHttpError, reconcileFreshJournal, journalRecoveryStatus, recoverLearnerJournal, previewLearnerRestore, startFreshJournal } from "./maintenance";
+import { clearRehearsalMaintenance, commitRehearsals, rehearsalMaintenance, snapshotRehearsals, stageRehearsals } from "./storage";
+import { createRehearsal } from "./session";
 import { buildSessionDraft } from "@/lib/state/sessionDraft";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 
@@ -30,6 +31,24 @@ describe("damaged journal browser coordination", () => {
     // No rollback flag: already committed sessions and audio must be retained.
     expect(clearRehearsalMaintenance).toHaveBeenCalledExactlyOnceWith({});
     expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it("backs up a refused recording without exporting its local assessment or upload IDs", async () => {
+    const session = createRehearsal("en", "B1", "Alex", {
+      provider: "openrouter", model: "test", baseUrl: "", whisper: "small", feedbackLanguage: "en",
+    });
+    const part = { ...session.parts[0], recorded: true };
+    session.parts = [{ ...part, audioId: "upload", resumeAssessmentId: "refused" }];
+    const key = `${session.id}:0`;
+    vi.mocked(snapshotRehearsals).mockResolvedValueOnce({ sessions: [session],
+      recordings: [{ key, blob: new Blob(["take"], { type: "audio/wav" }) }] });
+    fetchMock.mockResolvedValueOnce(reply({ id: "backup" })).mockResolvedValueOnce(reply({ file: "media/take.wav" }))
+      .mockResolvedValueOnce(reply({ id: "backup" })).mockResolvedValueOnce(reply({}));
+    await createLearnerBackup(false, vi.fn(), new AbortController().signal);
+    const exported = fetchMock.mock.calls.find(([url]) => url.endsWith("/backup/export"))!;
+    expect(JSON.parse(exported[1].body).browser).toEqual({ sessions: [{ ...session, parts: [part] }],
+      recordings: [{ key, file: "media/take.wav", type: "audio/wav" }] });
+    expect(session.parts[0].resumeAssessmentId).toBe("refused");
   });
 
   it("keeps a saved retry after an additive learner restore", async () => {
