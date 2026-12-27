@@ -55,7 +55,8 @@ def test_failed_account_write_preserves_key(accounts, monkeypatch, change):
 
 
 @pytest.mark.parametrize("after_commit", [False, True])
-def test_interrupted_replacement_uses_committed_slot(accounts, monkeypatch, after_commit):
+@pytest.mark.parametrize("delete_now", [False, True])
+def test_interrupted_replacement_uses_committed_slot(accounts, monkeypatch, after_commit, delete_now):
     from app_backend.app import _save_runtime_settings
     from app_backend.contracts import RuntimeSettingsSaveRequest
     from assessment_runtime import theme_library
@@ -83,8 +84,9 @@ def test_interrupted_replacement_uses_committed_slot(accounts, monkeypatch, afte
     assert uses(config, new if after_commit else old)
     slots = set(ring._secrets)
     assert len(slots) == 2 and (SERVICE_NAME, original) in slots
-    assert save(api, secrets.token_hex(), identity).status_code == 200
-    assert set(ring._secrets) < slots
+    if not delete_now:
+        assert save(api, secrets.token_hex(), identity).status_code == 200
+        assert set(ring._secrets) < slots
     assert api.delete(f"{PATH}/connections/{identity}").status_code == 200
     assert not ring._secrets
 
@@ -116,3 +118,81 @@ def test_cleanup_retry_is_private_and_account_scoped(accounts, monkeypatch, capl
     assert bool(second in ring._secrets.values())
     output = caplog.text + response.text + result.text + (config.app_data.reports_dir / "workspace_prefs.json").read_text()
     assert all(key[:10] not in output and key[-10:] not in output for key in (first, second, replacement))
+
+
+@pytest.mark.parametrize("failure", ["denied", "dropped"])
+def test_failed_slot_write_does_not_replace_old_key(accounts, monkeypatch, caplog, failure):
+    config, api, ring = accounts
+    old, new = secrets.token_hex(), secrets.token_hex()
+    saved = save(api, old).json()
+    before = dict(ring._secrets)
+    setter = Mock(side_effect=RuntimeError(new)) if failure == "denied" else Mock(return_value=None)
+    monkeypatch.setattr(ring, "set_password", setter)
+    result = save(api, new, saved["active_connection_id"])
+    assert result.status_code == 400
+    assert uses(config, old)
+    assert bool(ring._secrets == before)
+    assert api.get(PATH).json()["tutor_revision"] == saved["tutor_revision"]
+    assert bool(new[:10] not in result.text + caplog.text)
+
+
+def test_legacy_reference_remains_in_place_and_environment_fallback_stays_scoped(accounts, monkeypatch):
+    from app_core.state import ProviderConnection
+    from assessment_runtime.theme_library import save_workspace_prefs
+
+    config, api, ring = accounts
+    reference = "cloud-older-account"
+    value = secrets.token_hex()
+    ring.set_password(SERVICE_NAME, reference, value)
+    get = Mock(wraps=ring.get_password)
+    monkeypatch.setattr(ring, "get_password", get)
+    save_workspace_prefs(config.app_data.reports_dir, {"connections": [{
+        "connection_id": "older", "provider_kind": "openrouter", "secret_ref": reference,
+        "default_model": "vendor/one", "auth_mode": "bearer"}]})
+    assert api.get(PATH).json()["connections"][0]["has_api_key"]
+    assert uses(config, value)
+    assert {call.args[1] for call in get.call_args_list} == {reference}
+    assert set(ring._secrets) == {(SERVICE_NAME, reference)}
+    fallback = secrets.token_hex()
+    monkeypatch.setenv("LLM_API_KEY", fallback)
+    local = ProviderConnection(provider_kind="lmstudio", is_local=True, auth_mode="bearer", secret_ref="fixture")
+    assert bool(resolve_connection_runtime(local).api_key == fallback)
+    assert uses(config, value)
+
+
+def test_retry_skips_a_slot_reused_by_a_later_commit(accounts, monkeypatch):
+    config, api, ring = accounts
+    identity = save(api, secrets.token_hex()).json()["active_connection_id"]
+    original = selected(config).secret_ref
+    with monkeypatch.context() as patch:
+        patch.setattr(ring, "delete_password", Mock(side_effect=RuntimeError("locked")))
+        assert save(api, secrets.token_hex(), identity).json()["key_cleanup_pending"]
+    current = secrets.token_hex()
+    assert save(api, current, identity).status_code == 200
+    assert selected(config).secret_ref == original
+    assert not api.post(f"{PATH}/retry-key-cleanup").json()["key_cleanup_pending"]
+    assert uses(config, current)
+
+
+def test_deleting_secondary_does_not_rewrite_active_key(accounts, monkeypatch):
+    config, api, ring = accounts
+    secondary = save(api, secrets.token_hex()).json()["active_connection_id"]
+    active_key = secrets.token_hex()
+    save(api, active_key)
+    setter = Mock(wraps=ring.set_password)
+    monkeypatch.setattr(ring, "set_password", setter)
+    assert api.delete(f"{PATH}/connections/{secondary}").status_code == 200
+    assert setter.call_count == 0
+    assert uses(config, active_key)
+
+
+def test_removing_disabled_record_does_not_clear_empty_reference(accounts, monkeypatch):
+    from assessment_runtime.theme_library import save_workspace_prefs
+
+    config, api, _ = accounts
+    save_workspace_prefs(config.app_data.reports_dir, {"connections": [
+        {"connection_id": "disabled", "provider_kind": "unknown-provider"}]})
+    clear = Mock(return_value=True)
+    monkeypatch.setattr("app_core.services.clear_key_slot", clear)
+    assert api.delete(f"{PATH}/connections/disabled").status_code == 200
+    clear.assert_not_called()

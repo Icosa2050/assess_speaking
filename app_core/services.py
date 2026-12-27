@@ -251,14 +251,15 @@ def save_provider_connection(
     existing = list(getattr(state.prefs, "connections", []) or [])
     retire = []
     previous = next((c for c in existing if c.connection_id == connection.connection_id), None)
-    if previous and credential_changed and connection.provider_kind != "chatgpt":
+    if (previous and previous.secret_ref and credential_changed and connection.provider_kind != "chatgpt"
+            and (provided_api_key or not connection_needs_no_secret(previous))):
         reference = other_key_slot(previous.secret_ref)
         if any(c.connection_id != connection.connection_id and reference == c.secret_ref for c in existing):
             raise ValueError("This account needs a separate key. Add it as a new account.")
         if not clear_key_slot(reference):
             raise ValueError("Could not prepare secure storage. Check your keychain and try again.")
-        connection.secret_ref = reference
         retire.append(previous.secret_ref)
+        connection.secret_ref = reference
     updated: list[ProviderConnection] = []
     replaced = False
     for item in existing:
@@ -283,12 +284,23 @@ def save_provider_connection(
             secret_status = secret_store_status()
             if previous and "persistent" in previous.provider_metadata:
                 connection.provider_metadata.setdefault("persistent", previous.provider_metadata["persistent"])
+        elif retire:
+            # A session-only fallback cannot replace a key that has to survive a restart.
+            secret_status = secret_store_status()
+            if provided_api_key:
+                secret_status = set_secret(connection.secret_ref, provided_api_key)
+                if not secret_status.persistent or get_secret(connection.secret_ref) != provided_api_key:
+                    raise ValueError("Could not save your new key. Unlock your keychain and try again.")
+                if connection.provider_kind in {"openrouter", "groq", "xai"}:
+                    connection.provider_metadata["persistent"] = True
         else:
             secret_status = _persist_connection_secret(connection, provided_api_key)
         save_state_preferences(state, persist_draft=persist_draft, tutor_changed=credential_changed, retire=retire)
     except Exception:  # quality: allow[broad-except] discard uncommitted credentials, preserving the original slot
         if retire or not previous and connection.provider_kind != "chatgpt":
-            clear_key_slot(connection.secret_ref)
+            saved = load_workspace_prefs(state.prefs.log_dir)
+            if not any(item.secret_ref == connection.secret_ref for item in deserialize_connections(saved.get("connections"))):
+                clear_key_slot(connection.secret_ref)
         raise
     return secret_status
 
@@ -335,7 +347,9 @@ def delete_provider_connection(
     if removed is None:
         return False
 
-    retire = [] if removed.provider_kind == "chatgpt" else [removed.secret_ref, other_key_slot(removed.secret_ref)]
+    retire = []
+    if removed.provider_kind != "chatgpt" and removed.secret_ref:
+        retire = [removed.secret_ref, other_key_slot(removed.secret_ref)]
 
     next_active_id = state.prefs.active_connection_id
     if next_active_id == connection_id:
@@ -347,12 +361,10 @@ def delete_provider_connection(
     )
     state.prefs.setup_complete = bool(state.prefs.connections)
 
-    if state.prefs.connections and active_connection(state.prefs) is not None:
-        sync_runtime_fields(state.prefs)
-    else:
+    if active_connection(state.prefs) is None:
         state.prefs.active_connection_id = "__missing__" if remaining else ""
-        state.prefs.llm_api_key = ""
-
+    # Removing a different account must never write the active account's resolved key.
+    state.prefs.llm_api_key = ""
     save_state_preferences(state, persist_draft=persist_draft, retire=retire)
     return True
 

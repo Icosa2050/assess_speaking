@@ -59,7 +59,7 @@ class KeyringSecretStore:
         try:
             return str(self._keyring.get_password(service, account) or "")
         except Exception:  # quality: allow[broad-except] platform keyring read failures are logged and treated as absent
-            logger.warning("Could not read secret %s from service %s.", account, service, exc_info=True)
+            logger.warning("Could not read secret from service %s.", service)
             return ""
 
     def set_secret(self, service: str, account: str, value: str) -> None:
@@ -77,7 +77,7 @@ class KeyringSecretStore:
             if (isinstance(missing_error, type) and isinstance(exc, missing_error)
                     and ("not found" in str(exc).lower() or "-25300" in str(exc))):
                 return
-            logger.warning("Could not delete secret %s from service %s.", account, service, exc_info=True)
+            logger.warning("Could not delete secret from service %s.", service)
 
     def is_persistent_supported(self) -> bool:
         return self.status.persistent
@@ -148,7 +148,7 @@ def _copy_secret_to_primary(account: str, value: str) -> None:
     try:
         store.set_secret(SERVICE_NAME, account, value)
     except Exception:  # quality: allow[broad-except] optional legacy migration must preserve access to the old secret
-        logger.warning("Could not copy legacy secret %s to primary service.", account, exc_info=True)
+        logger.warning("Could not copy legacy secret to primary service.")
         return
 
 
@@ -178,8 +178,8 @@ def set_secret(account: str, value: str, *, service: str = SERVICE_NAME, env_var
         if legacy_present:
             store.set_secret(LEGACY_SERVICE_NAME, account, value)
         return status
-    except Exception as exc:  # quality: allow[broad-except] platform write errors become an explicit nonpersistent status
-        return SecretStoreStatus(persistent=False, backend_name=status.backend_name, detail=str(exc))
+    except Exception:  # quality: allow[broad-except] platform write errors become an explicit nonpersistent status
+        return SecretStoreStatus(persistent=False, backend_name=status.backend_name, detail="Could not save the key.")
 
 
 def other_key_slot(reference: str) -> str:
@@ -213,17 +213,12 @@ def delete_secret(account: str, *, service: str = SERVICE_NAME, env_var_names: t
     try:
         keyring_store.delete_secret(service, account)
     except Exception:  # quality: allow[broad-except] log backend failure and still attempt legacy cleanup
-        logger.warning("Could not clear stored secret %s from service %s.", account, service, exc_info=True)
+        logger.warning("Could not clear stored secret from service %s.", service)
     if _should_use_legacy_fallback(service):
         try:
             keyring_store.delete_secret(LEGACY_SERVICE_NAME, account)
         except Exception:  # quality: allow[broad-except] legacy backend failure must not prevent session cleanup
-            logger.warning(
-                "Could not clear stored secret %s from legacy service %s.",
-                account,
-                LEGACY_SERVICE_NAME,
-                exc_info=True,
-            )
+            logger.warning("Could not clear stored secret from legacy service %s.", LEGACY_SERVICE_NAME)
     SessionSecretStore().delete_secret(service, account)
     if _should_use_legacy_fallback(service):
         SessionSecretStore().delete_secret(LEGACY_SERVICE_NAME, account)
