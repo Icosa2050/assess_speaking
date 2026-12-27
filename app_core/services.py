@@ -394,7 +394,8 @@ def build_practice_brief(
     localized = prompts.get(language_code, prompts["en"])
     prompt_template = str(localized.get(task_family) or localized["free_monologue"])
     default_duration_key = "default_duration_minutes" if minutes >= 1 else "default_duration_seconds"
-    default_duration = str(localized[default_duration_key]).format(minutes=minutes, seconds=target_duration_sec)
+    duration_template = (localized.get("default_duration_one_minute") if minutes == 1 else None) or localized[default_duration_key]
+    default_duration = str(duration_template).format(minutes=minutes, seconds=target_duration_sec)
     return {
         "prompt": prompt_template.format(theme=theme),
         "success_focus": [default_duration, *localized["success_focus"]],

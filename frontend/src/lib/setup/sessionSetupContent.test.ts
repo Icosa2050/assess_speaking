@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createThemeLibraryRepository, isValidTaskFamily, languageCodes, normalizeThemeLibrary, parseSessionSetupContent } from "./sessionSetupContent";
+import { buildPracticeBrief, createThemeLibraryRepository, isValidTaskFamily, languageCodes, normalizeThemeLibrary, parseSessionSetupContent } from "./sessionSetupContent";
 
 describe("session setup content", () => {
   const validEnglishTemplates = {
@@ -44,6 +44,13 @@ describe("session setup content", () => {
   it("guards task families before assigning them", () => {
     expect(isValidTaskFamily("opinion_monologue")).toBe(true);
     expect(isValidTaskFamily("made_up_family")).toBe(false);
+  });
+
+  it("uses singular minute wording for a 60-second English or Italian aim", () => {
+    expect(buildPracticeBrief({ taskFamily: "free_monologue", theme: "Travel",
+      targetDurationSec: 60, languageCode: "it" }).successFocus[0]).toBe("Punta a parlare per circa 1 minuto.");
+    expect(buildPracticeBrief({ taskFamily: "free_monologue", theme: "Travel",
+      targetDurationSec: 60, languageCode: "en" }).successFocus[0]).toBe("Aim to speak for about 1 minute.");
   });
 
   it("normalizes invalid theme task families to free monologue", () => {

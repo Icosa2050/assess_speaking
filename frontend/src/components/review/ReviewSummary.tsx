@@ -37,6 +37,7 @@ export type ReviewDisplaySummary = {
   transcriptUncertain: boolean;
   targetDurationSec: number | null;
   spokenDurationSec: number | null;
+  recordedDurationSec: number | null;
   gates: Record<GateKey, boolean | null>;
   label: string;
   learningLanguage: string;
@@ -419,7 +420,8 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
       ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning)),
     transcriptUncertain,
     targetDurationSec: asNumberOrNull(reportInput.target_duration_sec),
-    spokenDurationSec: asNumberOrNull(metrics.duration_sec),
+    spokenDurationSec: asNumberOrNull(metrics.speaking_time_sec),
+    recordedDurationSec: asNumberOrNull(metrics.duration_sec),
     gates: {
       language_pass: gateValue(checks.language_pass),
       topic_pass: gateValue(checks.topic_pass),
@@ -536,12 +538,12 @@ const gateItems = (summary: ReviewDisplaySummary, translate: Translate) =>
     ["review-gate-min-words", translate("review.gate_words"), summary.gates.min_words_pass],
   ] as const;
 
-/** Plain-language duration context for a failed Duration check. */
+/** Observed speech time, separate from the learner's optional duration aim. */
 const durationExplanation = (summary: ReviewDisplaySummary, translate: Translate): string =>
-  summary.gates.duration_pass === false && summary.spokenDurationSec !== null && summary.targetDurationSec !== null
+  summary.spokenDurationSec !== null && summary.recordedDurationSec !== null
     ? translate("review.duration_spoken", {
         spoken: Math.round(summary.spokenDurationSec),
-        goal: Math.round(summary.targetDurationSec),
+        recorded: Math.round(summary.recordedDurationSec),
       })
     : "";
 

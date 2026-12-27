@@ -13,6 +13,7 @@ import { hasFirstTakeMilestone } from "@/lib/history/firstTakeMilestone";
 import layoutStyles from "@/components/ui/layout.module.css";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
+import { MIN_REVIEW_SECONDS } from "@/lib/recordingPolicy";
 import { withJournalLock } from "@/lib/rehearsal/storage";
 import { journalRequest } from "@/lib/rehearsal/maintenance";
 import { queryKeys } from "@/lib/query/queryClient";
@@ -78,7 +79,7 @@ type HistoryViewRecord = {
   bandLabel: string;
   bandValue: number | null;
   coherenceIssueCategories: string[];
-  durationPass: boolean | null;
+  durationSec: number | null;
   finalScore: number | null;
   feedbackMode: string;
   grammarErrorCategories: string[];
@@ -147,10 +148,10 @@ const formatTimestamp = (value: string, locale: string): string => {
 };
 
 const statusShortLabel = (
-  record: Pick<HistoryViewRecord, "durationPass" | "languagePass" | "minWordsPass" | "requiresHumanReview" | "topicPass">,
+  record: Pick<HistoryViewRecord, "durationSec" | "languagePass" | "minWordsPass" | "requiresHumanReview" | "topicPass">,
   translate: ReturnType<typeof createTranslator>,
 ): string => {
-  const failedGates = [record.languagePass, record.topicPass, record.durationPass, record.minWordsPass].filter(
+  const failedGates = [record.languagePass, record.topicPass, record.minWordsPass].filter(
     (value) => value === false,
   ).length;
 
@@ -158,7 +159,7 @@ const statusShortLabel = (
     return translate("review.status_short_review");
   }
 
-  if (failedGates > 0) {
+  if (failedGates > 0 || (record.durationSec !== null && record.durationSec < MIN_REVIEW_SECONDS)) {
     return translate("review.status_short_unstable");
   }
 
@@ -199,7 +200,7 @@ export const normalizeHistoryRecord = (
     coherenceIssueCategories: Array.isArray(row.coherence_issue_categories)
       ? row.coherence_issue_categories.map(String).filter(Boolean)
       : [],
-    durationPass: safeBool(row.duration_pass),
+    durationSec: safeFloat(row.duration_sec),
     finalScore,
     feedbackMode: String(row.feedback_mode || ""),
     grammarErrorCategories: Array.isArray(row.grammar_error_categories)

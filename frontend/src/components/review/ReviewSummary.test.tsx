@@ -676,17 +676,26 @@ describe("Quality check duration context", () => {
 
   it("reads the spoken duration from report metrics when payload metrics are absent", () => {
     const summary = selectReviewSummary({ band: "", reportId: "r", scoreOverall: null, summary: "", transcript: "",
-      payload: { report: { checks: eligibleChecks, metrics: { duration_sec: 44 } } } });
-    expect(summary.spokenDurationSec).toBe(44);
+      payload: { report: { checks: eligibleChecks, metrics: { duration_sec: 94, speaking_time_sec: 54 } } } });
+    expect(summary.spokenDurationSec).toBe(54);
+    expect(summary.recordedDurationSec).toBe(94);
   });
 
-  it("rounds the spoken and goal durations beside a failed Duration check", () => {
-    render(<ReviewSummary summary={shortTake({ duration_sec: 31.6 }, { target_duration_sec: 90 })} translate={translate} />);
-    expect(screen.getByTestId("review-duration-explanation")).toHaveTextContent("You spoke for 32 s of a 90 s goal.");
+  it.each(["en", "it"] as const)("shows spoken time out of recorded time in %s without a target failure", locale => {
+    const summary = selectReviewSummary({ band: "3", reportId: "r", scoreOverall: 3.5, summary: "", transcript: "",
+      payload: { metrics: { duration_sec: 94, speaking_time_sec: 54 }, report: {
+        checks: eligibleChecks, input: { target_duration_sec: 90 }, scores: { final: 3.5 },
+      } } });
+    render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+    expect(screen.getByTestId("review-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("review-gate-duration")).toHaveAttribute("data-gate-state", "pass");
+    expect(screen.getByTestId("review-duration-explanation")).toHaveTextContent(locale === "en"
+      ? "You spoke for 54 of 94 seconds." : "Hai parlato per 54 dei 94 secondi registrati.");
+    expect(screen.getByTestId("review-duration-explanation")).not.toHaveTextContent("90");
   });
 
-  it("omits the sentence when either duration is unknown", () => {
-    render(<ReviewSummary summary={shortTake({ duration_sec: 31 }, {})} translate={translate} />);
+  it("omits the sentence when spoken time is unknown", () => {
+    render(<ReviewSummary summary={shortTake({ duration_sec: 29 }, {})} translate={translate} />);
     expect(screen.getByTestId("review-gate-duration")).toHaveTextContent("Duration: Failed");
     expect(screen.queryByTestId("review-duration-explanation")).not.toBeInTheDocument();
   });

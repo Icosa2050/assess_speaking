@@ -923,7 +923,7 @@ describe("Review route", () => {
           summary: "Focus on connectors.",
           payload: {
             ...reviewPayload,
-            metrics: { duration_sec: 31.4 },
+            metrics: { duration_sec: 31.4, speaking_time_sec: 15 },
             baseline_comparison: { level: "B1", targets: {
               wpm: { expected: "≥80", actual: 32.9, status: "not_assessed" },
               fillers: { expected: "≤6", actual: 0, status: "not_assessed" },
@@ -944,9 +944,9 @@ describe("Review route", () => {
     const durationCheck = await screen.findByTestId("review-gate-duration");
     expect(durationCheck).toHaveAttribute("data-gate-state", "fail");
     expect(within(durationCheck).getByTestId("review-duration-explanation")).toHaveTextContent(
-      "You spoke for 31 s of a 90 s goal.",
+      "You spoke for 15 of 31 seconds.",
     );
-    expect(screen.getAllByText("You spoke for 31 s of a 90 s goal.")).toHaveLength(1);
+    expect(screen.getAllByText("You spoke for 15 of 31 seconds.")).toHaveLength(1);
     expect(screen.getByTestId("review-quality-summary")).toHaveTextContent("4 of 5 checks passed");
     // The failed check is not repeated as a second list in the warnings box.
     expect(screen.queryByTestId("review-warnings")).not.toBeInTheDocument();

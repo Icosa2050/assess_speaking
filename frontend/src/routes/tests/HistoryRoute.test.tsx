@@ -145,6 +145,13 @@ it("marks a locally transcribed handoff take without claiming its answer is stor
   expect(review.statusLabel).toContain(createTranslator("en")("review.status_short_review"));
 });
 
+it.each(["en", "it"] as const)("does not label a saved %s take unstable for the retired speaking ratio", locale => {
+  const record = normalizeHistoryRecord({ ...historyRows[0], duration_pass: false }, locale, createTranslator(locale));
+  expect(record.statusLabel).toBe(createTranslator(locale)("review.status_short_done"));
+  const short = normalizeHistoryRecord({ ...historyRows[0], duration_sec: 29, duration_pass: false }, locale, createTranslator(locale));
+  expect(short.statusLabel).toBe(createTranslator(locale)("review.status_short_unstable"));
+});
+
 const detailPayload = (sessionId: string, options: { review?: boolean; topicPass?: boolean } = {}) => ({
   meta: {
     label: `Label ${sessionId}`,

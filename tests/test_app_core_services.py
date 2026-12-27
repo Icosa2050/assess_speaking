@@ -9,6 +9,7 @@ from unittest import mock
 from app_core.services import (
     NEW_LANGUAGE_OPTION,
     build_provider_connection,
+    build_practice_brief,
     build_client_snapshot,
     build_support_bundle_request,
     create_assessment_request,
@@ -56,6 +57,14 @@ class _ReadOnlyUpload:
 
 
 class AppShellServiceTests(unittest.TestCase):
+    def test_practice_brief_uses_singular_minute_for_italian_and_english(self):
+        for language, expected in (("it", "Punta a parlare per circa 1 minuto."),
+                                   ("en", "Aim to speak for about 1 minute.")):
+            with self.subTest(language=language):
+                brief = build_practice_brief(task_family="free_monologue", theme="Travel",
+                                              target_duration_sec=60, language_code=language)
+                self.assertEqual(brief["success_focus"][0], expected)
+
     def test_saved_practice_goal_takes_precedence_over_estimated_level(self):
         from app_core.services import _history_draft_preferences
         with mock.patch("app_core.services.load_report_payload", return_value={
