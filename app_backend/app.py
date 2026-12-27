@@ -359,8 +359,8 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         openrouter_app_title=str(draft.openrouter_app_title or "").strip(),
         existing_connection=replace(existing_connection) if existing_connection else None,
     )
-    apply_connection_test(existing_connection, connection,
-                          credential_changed=bool(draft.api_key.strip() or request.clear_saved_secret),
+    credential_changed = bool(draft.api_key.strip() or request.clear_saved_secret)
+    apply_connection_test(existing_connection, connection, credential_changed=credential_changed,
                           status=request.last_test_status, tested_at=request.last_tested_at)
     save_provider_connection(
         state,
@@ -368,7 +368,7 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         api_key=api_key,
         persist_draft=False,
         keep_active=request.keep_active,
-        credential_changed=bool(draft.api_key.strip() or request.clear_saved_secret),
+        credential_changed=credential_changed,
     )
     return connection
 

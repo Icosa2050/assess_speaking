@@ -362,7 +362,9 @@ def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = Fal
             reason="available" if storage.status == "ok" else "storage_not_writable",
         ),
     ]
-    return ReadinessResponse(tutor=tutor, checks=checks, ready=all(c.state == "available" for c in checks if c.blocking))
+    tutor.revision = state.prefs.tutor_revision
+    return ReadinessResponse(tutor=tutor, tutor_intent=state.prefs.tutor_intent, checks=checks,
+                             ready=all(c.state == "available" for c in checks if c.blocking))
 
 
 def _iter_files(root: Path) -> list[Path]:

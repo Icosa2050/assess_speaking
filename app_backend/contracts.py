@@ -163,6 +163,7 @@ class ReadinessResponse(BaseModel):
     """Saved backend prerequisites only; microphone permission stays client-side."""
 
     tutor: TutorStatus
+    tutor_intent: TutorIntent
     checks: list[ReadinessCheck]
     ready: bool
 

@@ -178,7 +178,8 @@ def test_readiness_acceptance(readiness_env, monkeypatch, scenario, overrides):
     response = client.get("/v1/readiness?whisper_model=tiny&asr_provider=local")
     assert response.status_code == 200
     payload = response.json()
-    assert set(payload) == {"checks", "ready", "tutor"}
+    assert set(payload) == {"checks", "ready", "tutor", "tutor_intent"}
+    assert payload["tutor_intent"] == "unset"
     assert payload["tutor"]["can_request"] is ("ai_tutor" not in overrides)
     assert payload["tutor"]["can_request"] == (payload["tutor"]["reason"] == "ready")
     assert [check["key"] for check in payload["checks"]] == ["ai_tutor", "speech_recognition", "media_decoder", "storage"]
@@ -510,10 +511,15 @@ def test_saved_practice_intent_and_tutor_preview_are_independent(readiness_env):
     assert client.patch("/v1/runtime/preferences", json={"tutor_intent": "local"}).status_code == 200
     local = client.get("/v1/readiness").json()
     assert local["checks"][0]["blocking"] is False
+    assert local["tutor"]["revision"] == 1
+    assert local["tutor"]["reason"] == "practice_only"
     preview = client.get("/v1/readiness?feedback_mode=openrouter").json()
     assert preview["checks"][0]["state"] == "available"
+    assert (preview["tutor_intent"], preview["tutor"]["revision"]) == ("local", 1)
     assert client.get("/v1/readiness").json() == local
     assert client.patch("/v1/runtime/preferences", json={"tutor_intent": "tutor"}).status_code == 200
-    assert client.get("/v1/readiness").json()["checks"][0]["state"] == "available"
+    current = client.get("/v1/readiness").json()
+    assert current["checks"][0]["state"] == "available"
+    assert (current["tutor_intent"], current["tutor"]["revision"]) == ("tutor", 2)
     assert client.get("/v1/readiness?feedback_mode=chatgpt_handoff").json()["checks"][0]["blocking"] is False
     health.assert_not_called()
