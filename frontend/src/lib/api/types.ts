@@ -78,7 +78,7 @@ export interface ReadinessCheck {
   key: "ai_tutor" | "speech_recognition" | "media_decoder" | "storage";
   state: "available" | "needs_setup" | "unavailable";
   blocking: boolean;
-  reason: "available" | "not_configured" | "credential_missing" | "local_service_unreachable" |
+  reason: "available" | "practice_only" | "test_failed" | "not_configured" | "credential_missing" | "local_service_unreachable" |
     "local_service_not_running" | "local_service_timeout" | "local_service_http_error" |
     "local_service_unexpected_answer" | "model_not_selected" | "model_not_cached" |
     "model_unavailable" | "media_decoder_missing" | "storage_not_writable";

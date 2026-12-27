@@ -316,6 +316,36 @@ describe("Home and Runtime Setup routes", () => {
     });
   });
 
+  it.each([["en", "Test connection", "Save and use connection"], ["it", "Verifica connessione", "Salva e usa la connessione"]] as const)(
+    "opens the form for a failed local test in %s", async (locale, test, save) => {
+      const response = readinessWith("ai_tutor", "test_failed");
+      response.checks[1].detail_args = { provider: "ollama", connection_scope: "local" };
+      mockedGetReadiness.mockResolvedValue(response);
+      const settings = { ui_locale: locale, whisper_model: "large-v3-turbo", active_connection_id: "local", connections: [{
+        connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local", provider_label: "Ollama local",
+        label: "Local", model: "local-model", base_url: "http://localhost:11434", is_default: true, is_local: true,
+        requires_api_key: false, has_api_key: false, secret_state: "absent" as const, last_test_status: "failed",
+        last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {},
+      }] };
+      mockedGetRuntimeSettings.mockResolvedValue(settings);
+      mockedPutRuntimeSettings.mockResolvedValue(settings);
+      renderWithProviders(<AppFrame />, { locale, initialEntries: ["/runtime-setup"] });
+      const row = await screen.findByTestId("runtime_setup.setup_guide.ai_tutor");
+      expect(await within(row).findByText(test + " → " + save)).toBeVisible();
+      fireEvent.click(within(row).getByRole("button"));
+      expect(await screen.findByTestId("runtime_connection.test_connection")).toHaveTextContent(test);
+      const submit = screen.getByTestId("runtime_connection.save_connection");
+      expect(submit).toHaveTextContent(save);
+      fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+      await waitFor(() => expect(mockedPostRuntimeSettingsTestConnection).toHaveBeenCalled());
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+      await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+        connection: expect.objectContaining({ connection_id: "local" }), last_test_status: "passed",
+      })));
+    },
+  );
+
   it("keeps configured Home focused on the next speaking action", async () => {
     mockedGetRuntime.mockResolvedValue({
       configured: true,

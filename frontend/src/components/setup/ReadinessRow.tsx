@@ -67,7 +67,7 @@ export const ReadinessRow = ({
       <p className={styles.rowDetail}>{readinessRowDetail(row, translate)}</p>
       {row.rescueKey ? (
         <p className={styles.rowRescue}>
-          {translate(row.rescueKey ?? `first_run.rescue_${row.key}`)}
+          {translate(row.rescueKey)}{row.reason === "test_failed" ? ` → ${translate("runtime_setup.save_connection")}` : ""}
         </p>
       ) : null}
       {row.localProvider ? <LocalProviderRecovery row={row} translate={translate} /> : null}

@@ -152,7 +152,8 @@ for (const language of ["en", "it"] as const) {
       await review(page, language);
       const secondStatus = await (await request.get(`${backend}/v1/assessments/${second.id}`)).json();
       const secondSession = secondStatus.payload.report.session_id;
-      expect(secondStatus.payload.report.checks.duration_pass).toBe(false);
+      expect(secondStatus.payload.report.checks.duration_pass).toBe(true);
+      expect(secondStatus.payload.report.checks.speaking_time_ratio_pass).toBe(false);
       const duration = secondStatus.payload.report.metrics.duration_sec;
       expect(duration).toBeGreaterThan(1);
       expect(duration).toBeGreaterThanOrEqual(30);

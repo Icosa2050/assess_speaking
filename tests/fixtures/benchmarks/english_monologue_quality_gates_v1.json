@@ -68,7 +68,7 @@
           "grammar": [3.85, 4.05],
           "lexicon": [4.0, 4.2],
           "coherence": [1.75, 2.0],
-          "task_fulfillment": [2.9, 3.1]
+          "task_fulfillment": [2.23, 2.43]
         }
       }
     },
@@ -180,7 +180,7 @@
           "grammar": [1.75, 1.95],
           "lexicon": [1.95, 2.1],
           "coherence": [1.85, 2.05],
-          "task_fulfillment": [3.65, 3.85]
+          "task_fulfillment": [4.07, 4.27]
         }
       }
     }
