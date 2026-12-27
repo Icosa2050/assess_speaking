@@ -9,6 +9,7 @@ from unittest import mock
 from app_core.services import (
     NEW_LANGUAGE_OPTION,
     build_provider_connection,
+    build_practice_brief,
     build_client_snapshot,
     build_support_bundle_request,
     create_assessment_request,
@@ -56,6 +57,14 @@ class _ReadOnlyUpload:
 
 
 class AppShellServiceTests(unittest.TestCase):
+    def test_practice_brief_uses_singular_minute_for_italian_and_english(self):
+        for language, expected in (("it", "Punta a parlare per circa 1 minuto."),
+                                   ("en", "Aim to speak for about 1 minute.")):
+            with self.subTest(language=language):
+                brief = build_practice_brief(task_family="free_monologue", theme="Travel",
+                                              target_duration_sec=60, language_code=language)
+                self.assertEqual(brief["success_focus"][0], expected)
+
     def test_saved_practice_goal_takes_precedence_over_estimated_level(self):
         from app_core.services import _history_draft_preferences
         with mock.patch("app_core.services.load_report_payload", return_value={
@@ -1452,6 +1461,29 @@ class AppShellServiceTests(unittest.TestCase):
         self.assertIsNone(summary["baseline"])
         self.assertEqual(summary["failed_gates"], ["topic_pass", "content_validity_pass"])
         self.assertEqual(summary["progress_items"], [])
+
+    def test_review_summary_resolves_saved_duration_gate_from_recording(self):
+        for duration, saved, passed in ((31.4, False, True), (29, True, False), (None, False, False), (None, True, True)):
+            with self.subTest(duration=duration, saved=saved):
+                metrics = {"duration_sec": duration} if duration is not None else {}
+                summary = review_summary({
+                    "metrics": metrics,
+                    "report": {"metrics": metrics, "checks": {
+                        "language_pass": True, "topic_pass": True, "content_validity_pass": True,
+                        "duration_pass": saved, "min_words_pass": True,
+                    }, "scores": {"final": 3.5}},
+                })
+                self.assertIs(summary["gates"]["duration_pass"], passed)
+                self.assertEqual(summary["failed_gates"], [] if passed else ["duration_pass"])
+        partial = review_summary({
+            "metrics": {"wpm": 75},
+            "report": {"metrics": {"duration_sec": 31.4}, "checks": {
+                "language_pass": True, "topic_pass": True, "content_validity_pass": True,
+                "duration_pass": False, "min_words_pass": True,
+            }, "scores": {"final": 3.5}},
+        })
+        self.assertIs(partial["gates"]["duration_pass"], True)
+        self.assertEqual(partial["eligibility"]["state"], "assessable")
 
     def test_load_report_payload_reads_saved_json(self):
         with tempfile.TemporaryDirectory() as tmpdir:

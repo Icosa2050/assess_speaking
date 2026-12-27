@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { ReviewState } from "@/lib/state/sessionDraft";
 import { hasModelGeneratedFeedback, hasVisibleModelFeedback } from "@/lib/feedbackProvenance";
 import { RecordingReplay } from "@/components/history/RecordingReplay";
+import { resolvedDurationPass } from "@/lib/recordingPolicy";
 import { CompactFixList } from "./CompactFixList";
 import { TranscriptFeedback } from "./TranscriptFeedback";
 
@@ -37,6 +38,7 @@ export type ReviewDisplaySummary = {
   transcriptUncertain: boolean;
   targetDurationSec: number | null;
   spokenDurationSec: number | null;
+  recordedDurationSec: number | null;
   gates: Record<GateKey, boolean | null>;
   label: string;
   learningLanguage: string;
@@ -237,8 +239,7 @@ export const reviewEligibilityState = (payload: Record<string, unknown>): string
   const checks = toRecord(report.checks);
   const stored = toRecord(report.eligibility);
   const metrics = toRecord(payload.metrics);
-  const selectedMetrics = Object.keys(metrics).length > 0 ? metrics : toRecord(report.metrics);
-  const duration = asNumberOrNull(selectedMetrics.duration_sec);
+  const duration = asNumberOrNull(metrics.duration_sec) ?? asNumberOrNull(toRecord(report.metrics).duration_sec);
   const warnings = asTextList(report.warnings);
   // Match assessment_runtime/eligibility.py, including its gate precedence.
   const computed = (duration !== null && duration < 30) || checks.min_words_pass === false ||
@@ -319,6 +320,8 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const baseline = toRecord(payload.baseline_comparison);
   const payloadMetrics = toRecord(payload.metrics);
   const metrics = Object.keys(payloadMetrics).length > 0 ? payloadMetrics : toRecord(report.metrics);
+  const recordedDurationSec = asNumberOrNull(payloadMetrics.duration_sec) ?? asNumberOrNull(toRecord(report.metrics).duration_sec);
+  const durationPass = resolvedDurationPass(recordedDurationSec, gateValue(checks.duration_pass));
 
   const recurringGrammar = Array.isArray(rubric.recurring_grammar_errors)
     ? rubric.recurring_grammar_errors
@@ -335,7 +338,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     : [];
 
   const failedGates = (["language_pass", "topic_pass", "content_validity_pass", "duration_pass", "min_words_pass"] as const).filter(
-    (gateKey) => checks[gateKey] === false,
+    (gateKey) => gateKey === "duration_pass" ? durationPass === false : checks[gateKey] === false,
   );
 
   const scoreOverall = review.scoreOverall ?? asNumberOrNull(scores.final);
@@ -419,12 +422,13 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
       ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning)),
     transcriptUncertain,
     targetDurationSec: asNumberOrNull(reportInput.target_duration_sec),
-    spokenDurationSec: asNumberOrNull(metrics.duration_sec),
+    spokenDurationSec: asNumberOrNull(metrics.speaking_time_sec),
+    recordedDurationSec,
     gates: {
       language_pass: gateValue(checks.language_pass),
       topic_pass: gateValue(checks.topic_pass),
       content_validity_pass: gateValue(checks.content_validity_pass),
-      duration_pass: gateValue(checks.duration_pass),
+      duration_pass: durationPass,
       min_words_pass: gateValue(checks.min_words_pass),
     },
     label: String(meta.label || payload.label || ""),
@@ -536,12 +540,12 @@ const gateItems = (summary: ReviewDisplaySummary, translate: Translate) =>
     ["review-gate-min-words", translate("review.gate_words"), summary.gates.min_words_pass],
   ] as const;
 
-/** Plain-language duration context for a failed Duration check. */
+/** Observed speech time, separate from the learner's optional duration aim. */
 const durationExplanation = (summary: ReviewDisplaySummary, translate: Translate): string =>
-  summary.gates.duration_pass === false && summary.spokenDurationSec !== null && summary.targetDurationSec !== null
+  summary.spokenDurationSec !== null && summary.recordedDurationSec !== null
     ? translate("review.duration_spoken", {
         spoken: Math.round(summary.spokenDurationSec),
-        goal: Math.round(summary.targetDurationSec),
+        recorded: Math.round(summary.recordedDurationSec),
       })
     : "";
 
@@ -780,7 +784,7 @@ export const ReviewSummary = ({
       {summary.tutorReport && <div data-testid="review-tutor" style={{ display: "grid", gap: "0.875rem" }}>
         <strong>{translate(summary.tutorReport.offline ? "tutor.mode_offline" : "tutor.mode_cloud")}</strong>
         {summary.tutorReport.summary && <p style={{ margin: 0 }}>{summary.tutorReport.summary}</p>}
-        {(summary.tutorReport.errors.length > 0 || summary.tutorReport.checkQuotes.length === 0) && <section>
+        {(summary.tutorReport.errors.length > 0 || (summary.tutorReport.checkQuotes.length === 0 && !summary.transcriptUncertain)) && <section>
           <h3>{translate("tutor.errors_title")}</h3>
           {summary.tutorReport.errors.length === 0 && summary.tutorReport.checkQuotes.length === 0
             ? <p>{translate("tutor.no_errors")}</p> : summary.tutorReport.errors.length > 0 ?
@@ -796,7 +800,7 @@ export const ReviewSummary = ({
           <p>{translate("tutor.listen_and_check_reason")}</p>
           {summary.reportId && <RecordingReplay sessionId={summary.reportId}
             label={translate("tutor.listen_and_check_title")} unavailable={translate("practice.audio_unavailable")}
-            durationSeconds={summary.spokenDurationSec} />}
+            durationSeconds={summary.recordedDurationSec} />}
           <ul>{summary.tutorReport.checkQuotes.map(quote => <li key={quote}><q lang={summary.learningLanguage}>{quote}</q></li>)}</ul>
         </section>}
         {summary.tutorReport.priorities.length > 0 && <section data-testid="review-tutor-drills">

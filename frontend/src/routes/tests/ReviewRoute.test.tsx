@@ -909,7 +909,7 @@ describe("Review route", () => {
     expect(screen.getByDisplayValue("Full transcript text")).toBeVisible();
   });
 
-  it("explains a failed duration check once, beside the check, with friendly metric names", async () => {
+  it("reconciles an old duration check once, beside the check, with friendly metric names", async () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/review"],
       locale: "en",
@@ -923,7 +923,7 @@ describe("Review route", () => {
           summary: "Focus on connectors.",
           payload: {
             ...reviewPayload,
-            metrics: { duration_sec: 31.4 },
+            metrics: { duration_sec: 31.4, speaking_time_sec: 15 },
             baseline_comparison: { level: "B1", targets: {
               wpm: { expected: "≥80", actual: 32.9, status: "not_assessed" },
               fillers: { expected: "≤6", actual: 0, status: "not_assessed" },
@@ -942,16 +942,16 @@ describe("Review route", () => {
     });
 
     const durationCheck = await screen.findByTestId("review-gate-duration");
-    expect(durationCheck).toHaveAttribute("data-gate-state", "fail");
+    expect(durationCheck).toHaveAttribute("data-gate-state", "pass");
     expect(within(durationCheck).getByTestId("review-duration-explanation")).toHaveTextContent(
-      "You spoke for 31 s of a 90 s goal.",
+      "You spoke for 15 of 31 seconds.",
     );
-    expect(screen.getAllByText("You spoke for 31 s of a 90 s goal.")).toHaveLength(1);
-    expect(screen.getByTestId("review-quality-summary")).toHaveTextContent("4 of 5 checks passed");
-    // The failed check is not repeated as a second list in the warnings box.
+    expect(screen.getAllByText("You spoke for 15 of 31 seconds.")).toHaveLength(1);
+    expect(screen.getByTestId("review-quality-summary")).toHaveTextContent("5 of 5 checks passed");
+    // The retired duration flag does not create a warning beside the corrected check.
     expect(screen.queryByTestId("review-warnings")).not.toBeInTheDocument();
     expect(screen.queryByTestId("review-failed-gates")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Duration: Failed")).toHaveLength(1);
+    expect(screen.getAllByText("Duration: Pass")).toHaveLength(1);
     expect(screen.getByTestId("review-baseline-metric-wpm")).toHaveTextContent("Speaking pace (words per minute)");
     expect(screen.getByTestId("review-baseline-metric-fillers")).toHaveTextContent("Filler words");
     expect(screen.getByTestId("review-baseline-metric-complexity_index")).toHaveTextContent("Sentence variety");

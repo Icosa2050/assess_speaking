@@ -38,7 +38,8 @@ describe("Tutor evidence in results", () => {
         coherence_issues: [{ category: "ghost phrase" }],
         style_suggestions: [{ original: "ghost phrase", suggestion: "invented correction", explanation: "Invented rule." }] },
       progress_delta: { comparison_verified: true, previous_session_id: "prior",
-        score_delta: { final: 0.5 }, new_priorities: ["ghost phrase"] } });
+        score_delta: { final: 0.5 }, new_priorities: ["ghost phrase"] } },
+    { duration_sec: 94, speaking_time_sec: 54 });
     const translate = createTranslator(locale);
     render(<MemoryRouter><ReviewResult summary={summary} translate={translate} /><ReviewSummary summary={summary} translate={translate} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
@@ -50,6 +51,9 @@ describe("Tutor evidence in results", () => {
     expect(check).toHaveTextContent("ghost phrase");
     expect(check).not.toHaveTextContent("invented correction");
     expect(within(check).getByLabelText(locale === "en" ? "Listen and check" : "Ascolta e verifica")).toHaveAttribute("src", expect.stringContaining("/v1/history/saved/audio"));
+    expect(check).toHaveTextContent("94 s");
+    expect(check).not.toHaveTextContent("54 s");
+    expect(screen.getByTestId("review-duration-explanation")).toHaveTextContent("54");
     expect(summary.priorities).toEqual(["I went"]);
     expect(summary.tutorAnnotations.map(item => item.original)).toEqual(["I go"]);
     expect(summary.coachSummary).toBe("");
@@ -261,6 +265,14 @@ describe("Tutor evidence in results", () => {
     expect(summary.tutorReport?.levelComment).toBe("");
     expect(screen.queryByTestId("review-tutor-drills")).not.toBeInTheDocument();
   });
+
+  it.each(["en", "it"] as const)("does not claim no errors when an unreliable transcript has no Tutor items in %s", locale => {
+    const tutor = { ...doubtfulTutor(), errors: [], priorities: [] };
+    const summary = summarize({ scores: { final: 3.5 }, tutor, warnings: ["transcript_uncertain"] });
+    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    expect(screen.getByTestId("review-transcript-uncertain")).toBeVisible();
+    expect(screen.queryByText(createTranslator(locale)("tutor.no_errors"))).not.toBeInTheDocument();
+  });
 });
 
 it("shows every Tutor correction and hides model-written rules only in offline mode", () => {
@@ -467,7 +479,6 @@ describe("Review quality safeguards", () => {
   });
 
   it.each([
-    { ...eligibleChecks, duration_pass: false },
     { ...eligibleChecks, content_validity_pass: false },
     { ...eligibleChecks, content_validity_pass: null },
     { ...eligibleChecks, language_pass: null },
@@ -475,6 +486,15 @@ describe("Review quality safeguards", () => {
     render(<ReviewSummary summary={baselineSummary(checks)} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-baseline")).not.toHaveTextContent("Pass");
     expect(screen.getAllByText("Not assessed")).toHaveLength(2);
+  });
+
+  it("keeps a historically invalid baseline unassessed while correcting the saved duration gate", () => {
+    const summary = baselineSummary({ ...eligibleChecks, duration_pass: false },
+      { ...legacyBaseline, valid: false, passed: false });
+    expect(summary.gates.duration_pass).toBe(true);
+    render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
+    expect(screen.getByTestId("review-baseline-unassessed")).toBeInTheDocument();
+    expect(screen.getByTestId("review-baseline")).not.toHaveTextContent("Pass");
   });
 
   it("retains judgments for eligible speech and distinguishes targets from measurements", () => {
@@ -676,17 +696,51 @@ describe("Quality check duration context", () => {
 
   it("reads the spoken duration from report metrics when payload metrics are absent", () => {
     const summary = selectReviewSummary({ band: "", reportId: "r", scoreOverall: null, summary: "", transcript: "",
-      payload: { report: { checks: eligibleChecks, metrics: { duration_sec: 44 } } } });
-    expect(summary.spokenDurationSec).toBe(44);
+      payload: { report: { checks: eligibleChecks, metrics: { duration_sec: 94, speaking_time_sec: 54 } } } });
+    expect(summary.spokenDurationSec).toBe(54);
+    expect(summary.recordedDurationSec).toBe(94);
   });
 
-  it("rounds the spoken and goal durations beside a failed Duration check", () => {
-    render(<ReviewSummary summary={shortTake({ duration_sec: 31.6 }, { target_duration_sec: 90 })} translate={translate} />);
-    expect(screen.getByTestId("review-duration-explanation")).toHaveTextContent("You spoke for 32 s of a 90 s goal.");
+  it.each(["en", "it"] as const)("uses recorded length for old saved duration checks in %s", locale => {
+    const translate = createTranslator(locale);
+    for (const [duration, saved, passed] of [
+      [31.4, false, true], [29, true, false], [null, false, false], [null, true, true],
+    ] as const) {
+      const summary = selectReviewSummary({ band: "3", reportId: "saved", scoreOverall: 3.5, summary: "", transcript: "",
+        payload: { metrics: duration === null ? {} : { duration_sec: duration }, report: {
+          checks: { ...eligibleChecks, duration_pass: saved }, scores: { final: 3.5 },
+        } } });
+      expect(summary.gates.duration_pass).toBe(passed);
+      expect(summary.failedGates).toEqual(passed ? [] : ["duration_pass"]);
+      const view = render(<ReviewSummary summary={summary} translate={translate} />);
+      expect(screen.getByTestId("review-gate-duration")).toHaveAttribute("data-gate-state", passed ? "pass" : "fail");
+      expect(screen.getByTestId("review-quality-summary")).toHaveTextContent(
+        translate("review.quality_summary", { passed: passed ? 5 : 4, total: 5 }));
+      view.unmount();
+    }
+    const partial = selectReviewSummary({ band: "3", reportId: "saved", scoreOverall: 3.5, summary: "", transcript: "",
+      payload: { metrics: { wpm: 75 }, report: { metrics: { duration_sec: 31.4 },
+        checks: { ...eligibleChecks, duration_pass: false }, scores: { final: 3.5 } } } });
+    expect(partial.recordedDurationSec).toBe(31.4);
+    expect(partial.gates.duration_pass).toBe(true);
+    expect(partial.eligibilityState).toBe("assessable");
   });
 
-  it("omits the sentence when either duration is unknown", () => {
-    render(<ReviewSummary summary={shortTake({ duration_sec: 31 }, {})} translate={translate} />);
+  it.each(["en", "it"] as const)("shows spoken time out of recorded time in %s without a target failure", locale => {
+    const summary = selectReviewSummary({ band: "3", reportId: "r", scoreOverall: 3.5, summary: "", transcript: "",
+      payload: { metrics: { duration_sec: 94, speaking_time_sec: 54 }, report: {
+        checks: eligibleChecks, input: { target_duration_sec: 90 }, scores: { final: 3.5 },
+      } } });
+    render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+    expect(screen.getByTestId("review-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("review-gate-duration")).toHaveAttribute("data-gate-state", "pass");
+    expect(screen.getByTestId("review-duration-explanation")).toHaveTextContent(locale === "en"
+      ? "You spoke for 54 of 94 seconds." : "Hai parlato per 54 dei 94 secondi registrati.");
+    expect(screen.getByTestId("review-duration-explanation")).not.toHaveTextContent("90");
+  });
+
+  it("omits the sentence when spoken time is unknown", () => {
+    render(<ReviewSummary summary={shortTake({ duration_sec: 29 }, {})} translate={translate} />);
     expect(screen.getByTestId("review-gate-duration")).toHaveTextContent("Duration: Failed");
     expect(screen.queryByTestId("review-duration-explanation")).not.toBeInTheDocument();
   });
