@@ -8,6 +8,8 @@ from __future__ import annotations
 import copy
 import math
 
+from assessment_runtime.recording_policy import MIN_REVIEW_SECONDS
+
 
 def eligibility(report: dict, metrics: dict | None = None) -> dict:
     checks=report.get('checks') or {}
@@ -15,8 +17,8 @@ def eligibility(report: dict, metrics: dict | None = None) -> dict:
     duration=metrics.get('duration_sec')
     duration_known=isinstance(duration,(int,float)) and not isinstance(duration,bool) and math.isfinite(duration)
     reasons=[]
-    if (duration_known and duration<30) or checks.get('min_words_pass') is False or 'llm_skipped_low_word_count' in (report.get('warnings') or []):
-        state='insufficient_speech';reasons.append('recording_too_short' if duration_known and duration<30 else 'minimum_words')
+    if (duration_known and duration<MIN_REVIEW_SECONDS) or checks.get('min_words_pass') is False or 'llm_skipped_low_word_count' in (report.get('warnings') or []):
+        state='insufficient_speech';reasons.append('recording_too_short' if duration_known and duration<MIN_REVIEW_SECONDS else 'minimum_words')
     elif any(checks.get(key) is False for key in ('language_pass','topic_pass','content_validity_pass')):
         state='invalid_content';reasons.extend(key for key in ('language_pass','topic_pass','content_validity_pass') if checks.get(key) is False)
     elif 'transcript_uncertain' in (report.get('warnings') or []):
@@ -26,8 +28,11 @@ def eligibility(report: dict, metrics: dict | None = None) -> dict:
         if not duration_known: reasons.append('duration_unknown')
         reasons.extend(key for key in ('min_words_pass','language_pass','content_validity_pass') if checks.get(key) is not True)
     else: state='assessable'
+    task_gates = ('topic_pass', 'language_pass', 'min_words_pass')
+    task_complete = (duration >= MIN_REVIEW_SECONDS and all(checks.get(key) is True for key in task_gates)
+                     if duration_known and all(checks.get(key) is not None for key in task_gates) else None)
     return {'version':1,'state':state,'reasons':reasons,'metrics_reliable':state=='assessable',
-            'task_complete': all(checks.get(key) is True for key in ('duration_pass','topic_pass','language_pass','min_words_pass')) if all(checks.get(key) is not None for key in ('duration_pass','topic_pass','language_pass','min_words_pass')) else None}
+            'task_complete': task_complete}
 
 
 def annotate_report(report: dict, metrics: dict | None = None) -> dict:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from assess_core.schemas import RubricResult
+from assessment_runtime.recording_policy import MIN_REVIEW_SECONDS
 
 SCORE_MIN = 1.0
 SCORE_MAX = 5.0
@@ -77,7 +78,9 @@ def compute_checks(
 ) -> dict:
     speaking_time = float(metrics.get("speaking_time_sec", 0))
     word_count = int(metrics.get("word_count", 0))
-    duration_pass = speaking_time >= (target_duration_sec * duration_pass_ratio)
+    duration_pass = float(metrics.get("duration_sec", 0)) >= MIN_REVIEW_SECONDS
+    # Retain the former speech/target comparison for server diagnostics only.
+    speaking_time_ratio_pass = speaking_time >= (target_duration_sec * duration_pass_ratio)
     min_words_pass = word_count >= min_word_count
     topic_pass = rubric.on_topic if rubric is not None else None
     if language_pass is False:
@@ -92,6 +95,7 @@ def compute_checks(
         )
     return {
         "duration_pass": duration_pass,
+        "speaking_time_ratio_pass": speaking_time_ratio_pass,
         "topic_pass": topic_pass,
         "min_words_pass": min_words_pass,
         "language_pass": language_pass,

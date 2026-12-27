@@ -201,6 +201,32 @@ def test_saved_runner_comparisons_match_history_provenance(tmp_path):
     assert json.loads(first.report_path.read_text())["report"]["session_id"] == "parent"
 
 
+def test_new_scoring_rule_starts_a_fresh_comparison_series(tmp_path):
+    from assessment_runtime.runner import AssessmentRunRequest, execute_assessment_run
+    old = current_report()
+    old["session_id"] = "old-rule"
+    old["input"]["scoring_model_version"] = "hybrid_language_profile_v1"
+    old["input"]["whisper_model"] = "large-v3-turbo"
+    newer = deepcopy(old)
+    newer["session_id"] = "new-rule"
+    newer["input"]["scoring_model_version"] = assess_speaking.SCORING_MODEL_VERSION
+    assert newer["input"]["scoring_model_version"] != old["input"]["scoring_model_version"]
+    request = AssessmentRunRequest(audio=tmp_path / "audio.wav", log_dir=tmp_path,
+        expected_language="it", speaker_id="bern", task_family="travel_narrative",
+        target_cefr="B1", prompt_text="Describe your city", target_duration_sec=90,
+        provider="openrouter", llm_model="small")
+    def result(report):
+        return dict(report=report, metrics=report["metrics"], transcript_full="ciao mondo",
+                    transcript_preview="ciao mondo", llm_rubric=json.dumps(report["rubric"]))
+    with mock.patch.object(assess_speaking, "run_assessment", return_value=result(old)):
+        execute_assessment_run(request)
+    with mock.patch.object(assess_speaking, "run_assessment", return_value=result(newer)):
+        first_new = execute_assessment_run(request)
+    assert first_new.report["eligibility"]["state"] == "assessable"
+    assert first_new.report.get("progress_delta") is None
+    assert first_new.output.get("progress_delta") is None
+
+
 def test_empty_silence_segments_do_not_gate_usable_transcript():
     segment = SimpleNamespace(text="   ", words=[], avg_logprob=-5., no_speech_prob=.99)
     result = _build_transcription_result([segment], {}, compute_type_used="int8", compute_fallback_used=False)

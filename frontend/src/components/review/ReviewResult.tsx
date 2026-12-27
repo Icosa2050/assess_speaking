@@ -21,6 +21,7 @@ export function ReviewResult({ summary, translate }: { summary: ReviewDisplaySum
     rubric_plus_support_v1: "dimension_method_lexicon",
     rubric_plus_discourse_v1: "dimension_method_coherence",
     task_checks_plus_topic_v1: "dimension_method_task",
+    task_checks_plus_topic_v2: "dimension_method_task",
   };
 
   return <Card as="section" className={styles.result} data-testid="review-result-estimate" data-semantic-id="review-result-estimate">

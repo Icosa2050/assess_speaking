@@ -543,6 +543,21 @@ describe("Review quality safeguards", () => {
     expect(screen.getByText(expected)).toBeVisible();
   });
 
+  it.each((["en", "it"] as const).flatMap(locale =>
+    (["task_checks_plus_topic_v1", "task_checks_plus_topic_v2"] as const).map(method => ({ locale, method }))))(
+    "explains saved and current task scoring methods in $locale ($method)", ({ locale, method }) => {
+      const translate = createTranslator(locale);
+      const summary = summarize({ scores: { final: 4.1, mode: "hybrid", dimensions: {
+        task_fulfillment: { score: 3.7, confidence: "low", method },
+      } } });
+      render(<MemoryRouter><ReviewResult summary={summary} translate={translate} /></MemoryRouter>);
+      fireEvent.click(screen.getByText(translate("review.result.how_calculated")));
+      expect(screen.getByText(translate("review.result.dimension_method_task"))).toBeVisible();
+      expect(screen.queryByText(translate("review.result.dimension_method_unknown"))).not.toBeInTheDocument();
+      expect(translate("review.result.dimension_method_task").toLowerCase()).not.toMatch(/duration|durata/);
+    },
+  );
+
   it("does not infer a rules-only method from an unrecognized mode with a rubric score", () => {
     const summary = summarize({ scores: { final: 4.1, llm: 4.2, mode: "legacy_v0" } });
     render(<MemoryRouter><ReviewResult summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
