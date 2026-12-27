@@ -1,6 +1,7 @@
 """The single-call Tutor contract and its assessment integration."""
 
 import json
+import hashlib
 from copy import deepcopy
 from pathlib import Path
 from unittest import mock
@@ -11,6 +12,7 @@ import assess_speaking
 from assess_core.schemas import SchemaValidationError
 from assessment_runtime import llm_client
 from assessment_runtime.tutor import CATEGORIES, TutorFeedback, recent_recurring_errors, tutor_json_schema, tutor_prompt
+from assessment_runtime.evidence import supported_tutor_errors
 
 
 TRANSCRIPT = "Last summer I go to Brighton. There was many people. My sister buyed cake. We was happy."
@@ -210,6 +212,111 @@ def test_uncertain_transcript_errors_do_not_enter_recurring_history(tmp_path):
     assert recent_recurring_errors(history, speaker_id="learner", language="en") == []
 
 
+def test_supported_errors_exclude_doubtful_conflicting_and_duplicate_quotes():
+    value = payload()
+    sure, doubtful = value["errors"][:2]
+    doubtful["certainty"] = "possible_asr_artifact"
+    repeated = dict(sure)
+    conflicting = dict(sure, correction="I had gone")
+    report = {"tutor": {"errors": [sure, doubtful, repeated, conflicting, value["errors"][2]]}}
+    assert [item["quote"] for item in supported_tutor_errors(report)] == ["buyed cake"]
+    report["warnings"] = ["transcript_uncertain"]
+    assert supported_tutor_errors(report) == []
+    report.pop("warnings")
+    report["tutor"]["errors"] = [sure, dict(sure)]
+    assert [item["quote"] for item in supported_tutor_errors(report)] == [sure["quote"]]
+    report["tutor"]["errors"] = [sure, dict(sure, certainty="possible_asr_artifact")]
+    assert supported_tutor_errors(report) == []
+
+
+def test_same_italian_correction_keeps_one_quote_and_both_categories(tmp_path):
+    error = {"quote": "abbiamo andato", "correction": "siamo andati", "rule": "Use essere.",
+             "category": "auxiliary_choice", "certainty": "sure", "asr_artifact": False}
+    report = {"tutor": {"errors": [error, dict(error, category="number_agreement"), dict(error)]}}
+    supported = supported_tutor_errors(report)
+    assert [(item["quote"], item["correction"]) for item in supported] == [
+        ("abbiamo andato", "siamo andati")]
+    assert supported[0]["categories"] == ("auxiliary_choice", "number_agreement")
+    assert assess_speaking._report_grammar_categories(report) == "auxiliary_choice|number_agreement"
+    (tmp_path / "prior.json").write_text(json.dumps({"report": report}), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text("session_id,speaker_id,learning_language,report_path\nprior,learner,it,prior.json\n", encoding="utf-8")
+    assert recent_recurring_errors(history, speaker_id="learner", language="it") == [
+        "abbiamo andato → siamo andati"]
+
+
+@pytest.mark.parametrize("transcript,quotes,corrections", [
+    ("Ho andato a Roma. Poi ho andato a Milano.",
+     ("Ho andato", "ho andato"), ("Sono andato", "sono andato")),
+    ("L’ho  visto. Poi l'ho visto.",
+     ("L’ho  visto", "l'ho visto"), ("L’ho  visto bene", "l'ho visto bene")),
+])
+def test_italian_repeat_normalises_case_spaces_and_apostrophes_once(
+        tmp_path, transcript, quotes, corrections):
+    value = payload()
+    value["errors"] = [
+        {"quote": quote, "correction": correction, "rule": "Use the corrected form.",
+         "category": "auxiliary_choice", "certainty": "sure", "asr_artifact": False}
+        for quote, correction in zip(quotes, corrections)
+    ]
+    tutor = TutorFeedback.from_dict(value, transcript)
+    report = {"tutor": tutor.to_dict()}
+    assert [item["quote"] for item in supported_tutor_errors(report)] == [quotes[0]]
+    assert tutor.to_rubric().evidence_quotes == [quotes[0]]
+    (tmp_path / "prior.json").write_text(json.dumps({"report": report}), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text("session_id,speaker_id,learning_language,report_path\nprior,learner,it,prior.json\n", encoding="utf-8")
+    assert recent_recurring_errors(history, speaker_id="learner", language="it") == [
+        f"{quotes[0]} → {corrections[0]}"]
+
+
+def test_recent_errors_reload_filters_rows_and_promotes_older_safe_rows(tmp_path):
+    history = tmp_path / "history.csv"
+    rows = []
+    for index in range(7):
+        value = payload()
+        value["errors"] = [dict(value["errors"][0], quote="I go", correction=f"I went {index}")]
+        if index in (5, 6):
+            value["errors"][0]["certainty"] = "possible_asr_artifact"
+        (tmp_path / f"prior{index}.json").write_text(json.dumps({"report": {"tutor": value}}), encoding="utf-8")
+        rows.append(f"s{index},learner,en,prior{index}.json")
+    history.write_text("session_id,speaker_id,learning_language,report_path\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    assert recent_recurring_errors(history, speaker_id="learner", language="en") == [
+        f"I go → I went {index}" for index in (4, 3, 2, 1, 0)]
+
+
+def test_filtered_history_uses_exact_no_history_tutor_request(tmp_path):
+    report = {"tutor": {"errors": [dict(payload()["errors"][0], certainty="possible_asr_artifact")]}}
+    (tmp_path / "prior.json").write_text(json.dumps({"report": report}), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text("session_id,speaker_id,learning_language,report_path\nprior,learner,en,prior.json\n", encoding="utf-8")
+    filtered = recent_recurring_errors(history, speaker_id="learner", language="en")
+    kwargs = dict(language="en", feedback_language="en", target_cefr="B1", theme="A trip", target_duration_sec=90)
+    assert filtered == []
+    assert tutor_prompt(TRANSCRIPT, recent_errors=filtered, **kwargs) == tutor_prompt(TRANSCRIPT, **kwargs)
+    assert tutor_prompt(TRANSCRIPT, recent_errors=["I go → I went"], **kwargs) != tutor_prompt(TRANSCRIPT, **kwargs)
+
+
+def test_synthetic_quality_gate_requests_remain_byte_identical():
+    from benchmarks.feedback_quality.harness import tutor_case_prompt
+    cases = json.loads((Path(__file__).resolve().parents[1] / "benchmarks/feedback_quality/corpus_synthetic.json").read_text())
+    expected = {
+        "kit-en": "4dd314a26a180d2b8b493494cb187e78569d47fec895834a9dc4ca36e75752da",
+        "kit-it": "e36b26b9124473a55cade6b7b7659244770289d67350c0ec81e6b9fff3c4aa12",
+        "heldout-en": "9eda03f2334a5a4af4c80db298753ba1ee62790bcb47e88f48e05e99615f6bee",
+        "heldout-it": "311cc711a2ce5aa02132397f0e2ddd9fb70c02755fcafda2bbcb1800441192d3",
+        "heldout-en-categories": "db8eb3c0471ca49e6d17179b1eb2d6617ef486d4cda8c09cd87a0bfc64897681",
+        "heldout-it-categories": "5e6b3c6598024aff863923a32a161d6c17546a24b8566a99e4594783a2db9c1f",
+        "en45-asr": "eec2000092105547e54a2e869e74d81c2b48f6cb27e091fe688e8600bf6ccfa0",
+        "it45-asr": "7f9b0783c9965813200a8883a616f5e5b979427d977d5131cea6638092417228",
+        "it-video": "749f30145a35fa89f1ff79f7e39b11e3ce2fbe9258be209d468c6406635d5db1",
+        "it-control": "641f2125c63892311c48a77b6fa16188a7a22f9c5e7f91e971b2de29d332cbc6",
+        "en-mp4": "78098d06cb54b7ebdc575cd95a02fb96c2f661d809d77bf67dd0ea31c899e7ed",
+        "en-m4a": "78098d06cb54b7ebdc575cd95a02fb96c2f661d809d77bf67dd0ea31c899e7ed",
+    }
+    assert {case["id"]: hashlib.sha256(tutor_case_prompt(case).encode()).hexdigest() for case in cases} == expected
+
+
 def test_low_confidence_quote_is_flagged_instead_of_rejected():
     words = [{"text": word, "probability": 0.49 if word == "was" else 0.99}
              for word in TRANSCRIPT.split()]
@@ -373,3 +480,30 @@ def test_stage_cache_freezes_history_context_across_resume(tmp_path):
         assert recent_recurring_errors(history, speaker_id="learner", language="en")
         assess_speaking.run_assessment(source, **args)
     complete.assert_called_once()
+
+
+def test_unfinished_job_reuses_frozen_reply_after_saved_history_becomes_doubtful(tmp_path):
+    source = tmp_path / "synthetic.wav"
+    source.write_bytes(b"synthetic audio")
+    report = {"tutor": {"errors": [payload()["errors"][0]]}}
+    prior = tmp_path / "prior.json"
+    prior.write_text(json.dumps({"report": report}), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text("session_id,speaker_id,learning_language,report_path\nprior,learner,en,prior.json\n", encoding="utf-8")
+    asr = {"text": TRANSCRIPT, "words": [{"text": word, "probability": 0.99}
+        for word in TRANSCRIPT.split()], "detected_language": "en", "language_probability": 0.99}
+    with mock.patch.object(assess_speaking, "transcribe", return_value=asr), \
+         mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 90.0, "pauses": []}), \
+         mock.patch.object(assess_speaking, "generate_tutor", return_value=(
+             TutorFeedback.from_dict(payload(), TRANSCRIPT), json.dumps(payload()))) as complete:
+        args = dict(provider="openrouter", llm_model="google/gemini-3.8-flash",
+            expected_language="en", speaker_id="learner", min_word_count=1,
+            stage_cache_dir=tmp_path / "stages", history_path=history)
+        first = assess_speaking.run_assessment(source, **args)["report"]
+        assert "I go → I went" in complete.call_args.kwargs["prompt"]
+        report["tutor"]["errors"][0]["listen_to_check"] = True
+        prior.write_text(json.dumps({"report": report}), encoding="utf-8")
+        assert recent_recurring_errors(history, speaker_id="learner", language="en") == []
+        resumed = assess_speaking.run_assessment(source, **args)["report"]
+    assert complete.call_count == 1
+    assert resumed["tutor"] == first["tutor"]
