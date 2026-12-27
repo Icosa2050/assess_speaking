@@ -246,18 +246,20 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const tutor = toRecord(report.tutor);
   const rawTutorErrors = Array.isArray(tutor.errors) ? tutor.errors.map(toRecord) : [];
   const quoteText = (value: unknown) => typeof value === "string" ? value.trim() : "";
-  const quoteKey = (value: string) => value.normalize("NFKC").toLocaleLowerCase().replaceAll("ß", "ss");
+  const evidenceKey = (value: string) => value.normalize("NFKC").replaceAll("’", "'")
+    .trim().replace(/\s+/gu, " ").toLocaleLowerCase().replaceAll("ß", "ss");
   const quoteGroups = new Map<string, Record<string, unknown>[]>();
   rawTutorErrors.forEach(item => {
-    const key = quoteKey(quoteText(item.quote));
+    const key = evidenceKey(quoteText(item.quote));
     if (key) quoteGroups.set(key, [...(quoteGroups.get(key) || []), item]);
   });
   const warnings = asTextList(report.warnings);
   const groups = [...quoteGroups.values()];
   const supportedTutorErrors = groups.filter(group => !warnings.includes("transcript_uncertain") &&
     group.every(item => item.certainty === "sure" && item.asr_artifact === false &&
-      item.listen_to_check !== true && item.correction === group[0].correction &&
-      ["correction", "rule", "category"].every(key => typeof item[key] === "string" && String(item[key]).trim())))
+      item.listen_to_check !== true &&
+      ["correction", "rule", "category"].every(key => typeof item[key] === "string" && String(item[key]).trim())) &&
+    group.every(item => evidenceKey(String(item.correction)) === evidenceKey(String(group[0].correction))))
     .map(group => group[0]);
   const checkQuotes = groups.filter(group => !supportedTutorErrors.includes(group[0]))
     .map(group => quoteText(group[0].quote));

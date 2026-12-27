@@ -11,8 +11,8 @@ import { HistoryDetailPanel } from "@/components/history/HistoryDetailPanel";
 
 const eligibleChecks = { language_pass: true, topic_pass: true, content_validity_pass: true,
   duration_pass: true, min_words_pass: true };
-const summarize = (report: Record<string, unknown>, metrics: Record<string, unknown> = { duration_sec: 120 }) => selectReviewSummary({
-  band: "3", reportId: "saved", scoreOverall: null, summary: "", transcript: "Actual words",
+const summarize = (report: Record<string, unknown>, metrics: Record<string, unknown> = { duration_sec: 120 }, transcript = "Actual words") => selectReviewSummary({
+  band: "3", reportId: "saved", scoreOverall: null, summary: "", transcript,
   payload: { metrics, report: { checks: eligibleChecks, ...report } },
 });
 
@@ -103,16 +103,25 @@ describe("Tutor evidence in results", () => {
     expect(screen.getByTestId("review-tutor-listen-check")).not.toHaveTextContent("invented fix");
   });
 
-  it("shows one Italian correction when sure duplicate categories agree", () => {
-    const error = { quote: "abbiamo andato", correction: "siamo andati", rule: "Usa essere.",
+  it.each([
+    { transcript: "abbiamo andato. Poi abbiamo andato.", quotes: ["abbiamo andato", "abbiamo andato"],
+      corrections: ["siamo andati", "siamo andati"] },
+    { transcript: "Ho andato a Roma. Poi ho andato a Milano.", quotes: ["Ho andato", "ho andato"],
+      corrections: ["Sono andato", "sono andato"] },
+    { transcript: "L’ho  visto. Poi l'ho visto.", quotes: ["L’ho  visto", "l'ho visto"],
+      corrections: ["L’ho  visto bene", "l'ho visto bene"] },
+  ])("shows one Italian correction for matching variants in $transcript", ({ transcript, quotes, corrections }) => {
+    const error = { quote: quotes[0], correction: corrections[0], rule: "Usa essere.",
       category: "auxiliary_choice", certainty: "sure", asr_artifact: false, listen_to_check: false };
-    const tutor = { summary: "Un errore da correggere.", errors: [error, { ...error, category: "number_agreement" }],
+    const tutor = { summary: "Un errore da correggere.", errors: [error, { ...error,
+      quote: quotes[1], correction: corrections[1], category: "number_agreement" }],
       priorities: [], retry_task: "Racconta di nuovo il viaggio.", level_comment: "Stima B1." };
-    const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor });
+    const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor }, { duration_sec: 120 }, transcript);
     render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator("it")} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(1);
-    expect(screen.getByTestId("review-tutor-errors")).toHaveTextContent("abbiamo andato → siamo andati");
+    expect(summary.tutorReport?.errors[0]).toMatchObject({ quote: quotes[0], correction: corrections[0] });
+    expect(screen.getByTestId("review-tutor-errors").textContent).toContain(`${quotes[0]} → ${corrections[0]}`);
     expect(summary.tutorAnnotations).toHaveLength(1);
     expect(screen.queryByTestId("review-tutor-listen-check")).not.toBeInTheDocument();
   });
