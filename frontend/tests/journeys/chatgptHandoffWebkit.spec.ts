@@ -31,6 +31,8 @@ test("WebKit lets an adult choose local practice without account or copy and pas
   await page.getByText("Other ways", { exact: true }).click();
   await expect(page.getByTestId("chatgpt-handoff-choose")).toHaveCount(0);
   await primary.click();
+  await expect(page.getByRole("button", { name: "Practise without feedback" })).toBeVisible();
+  await page.getByRole("button", { name: "Practise without feedback" }).click();
   await expect(page).toHaveURL(/\/session-setup$/);
   expect(connectionTests).toBe(0);
 
@@ -48,7 +50,8 @@ test("WebKit lets an adult choose local practice without account or copy and pas
   expect(response.ok()).toBeTruthy();
   expect(response.request().postDataJSON()).toMatchObject({ provider: "chatgpt_handoff", llm_model: "", cloud_feedback_consent: false });
   await expect(page).toHaveURL(/\/review$/, { timeout: 45_000 });
-  await expect(page.getByText(/Your practice is saved here/)).toBeVisible();
+  await expect(page.getByText(/You chose to practise without Tutor feedback/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Set up Tutor feedback" })).toBeVisible();
   await expect(page.getByTestId("chatgpt-request-preview")).toHaveCount(0);
   await expect(page.getByTestId("chatgpt-copy-open")).toHaveCount(0);
   await page.getByTestId("review-action-view-history").click({ timeout: 5_000 });

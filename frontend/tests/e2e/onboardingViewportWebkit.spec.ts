@@ -34,6 +34,8 @@ test("adult first-run can choose practice without an untested Tutor", async ({ p
   await expect(page.getByTestId("runtime_connection.model")).not.toBeVisible();
   await page.screenshot({ path: "/tmp/asp88-adult.png", fullPage: false });
   await page.getByTestId("primary_setup.continue").click();
+  await expect(page.getByRole("button", { name: "Practise without feedback" })).toBeVisible();
+  await page.getByRole("button", { name: "Practise without feedback" }).click();
   await expect(page).toHaveURL(/\/session-setup$/);
   expect(signIns).toBe(0);
 });

@@ -11,6 +11,36 @@
     "correct_answer": "Ich habe die falsche Antwort gewählt",
     "ai_label": "KI-generiertes Feedback. Es kann falsch sein."
   },
+  "tutor_access": {
+    "choice_title": "Übung auswählen",
+    "choice_body": "Tutor-Feedback ist noch nicht bereit. Wähle den nächsten Schritt.",
+    "setup_feedback": "Tutor-Feedback einrichten",
+    "practice_only": "Ohne Feedback üben",
+    "return_review": "Zu dieser Auswertung zurückkehren",
+    "access_title": "Tutor für {label} einrichten",
+    "missing_choice": "Du bist angemeldet, musst für diese Verbindung aber noch den Tutor-Zugriff wählen.",
+    "missing_model": "Für diese Verbindung fehlt noch ein Tutor-Modell. Wähle unten kostenpflichtiges Tutor-Feedback, um die Einrichtung abzuschließen.",
+    "paid_explain": "Gemini 4 Hydrogen für Tutor-Feedback verwenden. Für jedes Feedback können Kosten entstehen. Vostavo begrenzt diese Verbindung auf {budget} USD pro Monat; der Kontoschlüssel braucht ebenfalls ein Ausgabenlimit.",
+    "estimated_price": "Etwa {cents} Cent pro Feedback in den gemessenen englischen und italienischen Durchläufen. Die tatsächlichen Kosten können abweichen.",
+    "use_paid": "Kostenpflichtiges Tutor-Feedback nutzen",
+    "free_unavailable": "Noch kein kostenloses Tutor-Modell hat die Qualitätsprüfung bestanden.",
+    "free_explain": "{model} für kostenloses Tutor-Feedback verwenden. Die Verfügbarkeit wird vor der Nutzung geprüft.",
+    "use_free": "Kostenloses Tutor-Feedback nutzen",
+    "ready": "Tutor-Feedback ist bereit.",
+    "start_practising": "Übung starten",
+    "not_ready": "Die Auswahl wurde gespeichert, aber der Tutor ist noch nicht bereit. Prüfe die Einrichtungsübersicht.",
+    "signed_in": "Angemeldet. Wähle unten den Tutor-Zugriff, um die Einrichtung abzuschließen.",
+    "save_missing": "Wähle vor dem Speichern den Tutor-Zugriff für die aktive Verbindung.",
+    "review_practice": "Du hast Üben ohne Tutor-Feedback gewählt. Deine Aufnahme und das Transkript sind hier.",
+    "review_missing": "Das Tutor-Feedback für diese Aufnahme ist unvollständig. Aufnahme, Transkript und verfügbare Ergebnisse findest du hier. Setze die Analyse oben fort, falls möglich, oder wähle unten Erneut versuchen.",
+    "review_setup": "Tutor-Feedback einrichten",
+    "check_setup": "Tutor-Einrichtung prüfen",
+    "missing_key": "Für diese Verbindung musst du dich anmelden. Verbinde dein Konto in der Einrichtung und versuche es erneut.",
+    "missing_key_recovery": "Diese Verbindung braucht einen OpenRouter-Schlüssel. Gib ihn in der Einrichtung ein oder verbinde dein Konto erneut. Versuche es dann noch einmal.",
+    "missing_manual_key": "Für diese Verbindung fehlt ein OpenRouter-Schlüssel.",
+    "manual_key_action": "Schlüssel in den Verbindungsdetails eingeben",
+    "invalid_budget": "Gib ein Monatslimit zwischen 0,01 und 1000 USD ein."
+  },
   "nav": {
     "main_navigation": "Hauptnavigation",
     "skip_to_content": "Zum Inhalt springen",
@@ -461,7 +491,7 @@
       },
       "openrouter": {
         "label": "OpenRouter",
-        "hint": "Gib eine über OpenRouter verfügbare Modell-ID ein, zum Beispiel google/gemini-3.1-pro-preview."
+        "hint": "Wähle unten das geprüfte Tutor-Modell. Andere Modell-IDs sind für die erweiterte Nutzung und liefern möglicherweise kein Tutor-Feedback."
       },
       "openai_compatible": {
         "label": "OpenAI-kompatibel",
@@ -552,6 +582,7 @@
     "model_required": "Gib vor dem Speichern einen Modellnamen ein.",
     "local_endpoint_unavailable": "Ein Tutor auf diesem Mac ist in dieser Version nicht verfügbar. Wähle einen Cloud-Anbieter oder einen entfernten Endpunkt oder kehre zu Nur Üben zurück.",
     "save_untested": "Gespeichert, funktioniert aber noch nicht. Teste die Verbindung, um den KI-Tutor fertig einzurichten.",
+    "save_readiness_unavailable": "Verbindung gespeichert, aber die Tutor-Bereitschaft konnte nicht geprüft werden. Öffne die Einrichtung und wähle Erneut prüfen.",
     "connection_errors": {
       "local_not_running": "{app} läuft nicht. Öffne die App {app} und versuche es erneut.",
       "lmstudio_not_running": "Der LM-Studio-Server läuft nicht. Öffne LM Studio, starte den lokalen Server und versuche es erneut.",

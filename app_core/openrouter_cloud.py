@@ -14,6 +14,7 @@ BASE = 'https://openrouter.ai/api/v1'
 FREE_TUTOR_MODELS_PATH = Path(__file__).with_name('free_tutor_models.json')
 PRIVATE_PROVIDER_POLICY = {'zdr': True, 'data_collection': 'deny'}
 GUARDRAIL_URL = 'https://openrouter.ai/workspaces/default/guardrails'
+HYDROGEN_TUTOR_TEMPERATURE = 0.2
 
 
 class OpenRouterError(CloudPolicyError):
@@ -23,7 +24,7 @@ class OpenRouterError(CloudPolicyError):
         self.retry_after = retry_after
 
 
-def _free_tutor_config() -> tuple[str, set[str]]:
+def _free_tutor_config() -> tuple[str, list[str]]:
     """Only Tutor-gate results may enable the managed free route.
 
     Muse Ember is a test candidate in the allowlist, not a released Tutor.
@@ -38,13 +39,13 @@ def _free_tutor_config() -> tuple[str, set[str]]:
                 or not all(isinstance(item, str) and item.endswith(':free') and not item.startswith('openrouter/') for item in allowed)
                 or not isinstance(gate_passed, list) or not all(isinstance(item, str) and item in allowed for item in gate_passed)):
             raise ValueError('Invalid free Tutor model list')
-        return model, set(gate_passed)
+        return model, gate_passed
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise OpenRouterError('Free feedback is unavailable. Try again later or choose Other ways.') from exc
 
 
 def gate_passed_free_tutor_models() -> set[str]:
-    return _free_tutor_config()[1]
+    return set(_free_tutor_config()[1])
 
 
 def ungated_primary_tutor_model(model: str) -> bool:
@@ -54,10 +55,10 @@ def ungated_primary_tutor_model(model: str) -> bool:
 
 def free_tutor_model() -> str:
     """Return a validated first-run model; never promote an allowlist candidate."""
-    model, gate_passed = _free_tutor_config()
-    if model not in gate_passed:
+    _, gate_passed = _free_tutor_config()
+    if not gate_passed:
         raise OpenRouterError('No free Tutor model has passed the quality check yet. Choose Other ways.')
-    return model
+    return gate_passed[0]
 
 
 def free_tutor_model_available() -> str:
@@ -148,7 +149,7 @@ def paid_key_limit_status(api_key: str) -> str:
 
 
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
-             json_object: bool = False) -> dict:
+             json_object: bool = False, tutor_temperature: float | None = None) -> dict:
     model = connection.default_model
     free_model = bool(model and model.endswith(':free'))
     if connection.provider_metadata.get('auth') == 'openrouter-pkce' and mode == 'free' and ungated_primary_tutor_model(model):
@@ -169,6 +170,8 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             raise OpenRouterError('The selected model does not advertise structured-output support.')
         payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': settings.max_output_tokens,
                    'provider': {'allow_fallbacks': False, 'require_parameters': True}, 'usage': {'include': True}}
+        if model == 'google/gemini-4-hydrogen' and tutor_temperature is not None and 'temperature' in item.get('supported_parameters', []):
+            payload['temperature'] = tutor_temperature
         if mode == 'paid' and not free_model:
             payload['provider'].update(PRIVATE_PROVIDER_POLICY)
         payload['provider']['max_price'] = {'prompt': float(money(prices['prompt']) * 1_000_000),

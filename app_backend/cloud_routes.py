@@ -6,19 +6,31 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, read_settings, write_settings
 from app_core.openrouter_auth import OpenRouterAuth
-from app_core.openrouter_cloud import OpenRouterError, paid_key_limit_status, free_tutor_model_available
+from app_core.openrouter_cloud import OpenRouterError, paid_key_limit_status, free_tutor_model_available, gate_passed_free_tutor_models
+from app_core.diagnostics import collect_readiness
 from app_core.preference_lock import synchronized_preferences
 from app_core.secret_store import delete_secret
 from app_core.services import save_provider_connection, set_default_provider_connection
+from app_core.services import resolve_log_dir
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
 from app_core.runtime_providers import requires_api_key
 from app_core.state import ProviderConnection
 from uuid import uuid4
+from assessment_runtime.theme_library import restore_workspace_prefs, workspace_prefs_path
 
 
 class SpendingReconciliation(BaseModel):
     actual_cost_usd: float = Field(ge=0, allow_inf_nan=False)
     provider_cost_confirmed: Literal[True]
+
+
+class OpenRouterAccessChoice(BaseModel):
+    mode: Literal['free', 'paid']
+    model: str
+    monthly_budget_usd: float = Field(gt=0, le=1000, allow_inf_nan=False)
+
+
+PAID_TUTOR_MODEL = 'google/gemini-4-hydrogen'
 
 
 def install_cloud_routes(app, config, load_state):
@@ -115,6 +127,71 @@ def install_cloud_routes(app, config, load_state):
             return {'status': paid_key_limit_status(api_key)}
         except (OpenRouterError, CloudPolicyError):
             raise HTTPException(503, detail='Could not check the OpenRouter key limit. Try again.') from None
+
+    @router.post('/openrouter/connections/{connection_id}/access')
+    @synchronized_preferences
+    def choose_access(connection_id: str, choice: OpenRouterAccessChoice):
+        state = load_state(config)
+        connection = next((item for item in state.prefs.connections if item.connection_id == connection_id
+                           and item.provider_kind == 'openrouter'), None)
+        if connection is None:
+            raise HTTPException(404, detail='This connection is missing. Sign in again.')
+        if connection.provider_metadata.get('auth') != 'openrouter-pkce':
+            raise HTTPException(400, detail='Edit this connection in Setup to keep or change its saved model.')
+        key = resolve_connection_runtime(connection).api_key
+        if not key:
+            raise HTTPException(400, detail='This connection needs a key. Sign in again.')
+        if choice.mode == 'paid':
+            if choice.model != PAID_TUTOR_MODEL:
+                raise HTTPException(400, detail='Choose the tested Tutor model.')
+            try:
+                limit_status = paid_key_limit_status(key)
+            except (OpenRouterError, CloudPolicyError):
+                raise HTTPException(503, detail='Could not check the spending limit. Try again.') from None
+            if limit_status == 'limit_exhausted':
+                raise HTTPException(400, detail="This key's spending limit is used up. Raise its limit or wait for its reset, then check again.")
+            if limit_status != 'ready':
+                raise HTTPException(400, detail='Set a spending limit on this account key before using paid Tutor feedback.')
+        else:
+            if choice.model not in gate_passed_free_tutor_models():
+                raise HTTPException(400, detail='No free Tutor model has passed the quality check yet.')
+            try:
+                free_tutor_model_available()
+            except OpenRouterError:
+                raise HTTPException(503, detail='Could not confirm that free feedback is available. Try again later.') from None
+        previous_model = connection.default_model
+        previous_test_status = connection.last_test_status
+        previous_tested_at = connection.last_tested_at
+        previous_active = state.prefs.active_connection_id
+        previous_settings = read_settings(root)
+        prefs_dir = resolve_log_dir(state.prefs.log_dir)
+        prefs_path = workspace_prefs_path(prefs_dir)
+        previous_prefs = prefs_path.read_bytes() if prefs_path.exists() else None
+        connection.default_model = choice.model
+        if previous_model != choice.model or previous_settings.openrouter_modes.get(connection_id) != choice.mode:
+            connection.last_test_status = ''
+            connection.last_tested_at = ''
+        settings = previous_settings.model_copy(deep=True)
+        settings.openrouter_modes[connection_id] = choice.mode
+        settings.monthly_budget_usd = choice.monthly_budget_usd
+        try:
+            write_settings(root, settings)
+            if not set_default_provider_connection(state, connection_id, persist_draft=False):
+                raise ValueError('This connection is missing. Sign in again.')
+        except Exception:  # quality: allow[broad-except] restore the prior access choice on any save failure
+            connection.default_model = previous_model
+            connection.last_test_status = previous_test_status
+            connection.last_tested_at = previous_tested_at
+            state.prefs.active_connection_id = previous_active
+            try:
+                write_settings(root, previous_settings)
+            finally:
+                restore_workspace_prefs(prefs_dir, previous_prefs)
+            raise
+        check = next(item for item in collect_readiness(load_state(config), config.app_data).checks
+                     if item.key == 'ai_tutor')
+        return {'ready': check.state == 'available', 'reason': check.reason,
+                'connection_id': connection_id, 'model': choice.model, 'mode': choice.mode}
 
     @router.post('/openrouter/attempts/{attempt_id}/open-browser')
     def open_browser(attempt_id: str):

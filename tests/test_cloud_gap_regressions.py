@@ -24,7 +24,7 @@ import numpy as np
 
 import pytest
 
-from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, write_settings
+from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, read_settings, write_settings
 
 from app_core.state import AppPreferences, ProviderConnection
 
@@ -293,6 +293,160 @@ def test_actual_pkce_routes_publish_saved_model_less_connection(tmp_path,monkeyp
                 assert not restarted.get('/v1/runtime/settings').json()['connections'][0]['has_api_key']
         for path in config.app_data.root.rglob('*.json'):
             assert 'fixture-pkce-key' not in path.read_text()
+
+
+def test_existing_signed_in_connection_needs_explicit_access_before_tutor_is_ready(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app, _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_core.services import save_provider_connection
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8861)
+    state = _load_persisted_state(config)
+    connection = ProviderConnection(connection_id='signed-in', provider_kind='openrouter', label='OpenRouter',
+        default_model='', base_url='https://openrouter.ai/api/v1', auth_mode='bearer',
+        secret_ref='cloud-signed-in', provider_metadata={'auth': 'openrouter-pkce'})
+    save_provider_connection(state, connection, api_key='fixture-key')
+    monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'ready')
+    headers = {'X-Vostavo-Client': 'desktop'}
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8861') as api:
+        before = api.get('/v1/readiness?feedback_mode=openrouter').json()
+        assert next(check for check in before['checks'] if check['key'] == 'ai_tutor')['state'] == 'needs_setup'
+        assert read_settings(config.app_data.root).openrouter_modes == {}
+        chosen = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access', headers=headers,
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
+        assert chosen.status_code == 200
+        assert chosen.json()['ready'] is True
+        assert read_settings(config.app_data.root).openrouter_modes == {'signed-in': 'paid'}
+        assert read_settings(config.app_data.root).monthly_budget_usd == 1
+        invalid = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access', headers=headers,
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 0})
+        assert invalid.status_code == 422
+        assert read_settings(config.app_data.root).monthly_budget_usd == 1
+        monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'limit_exhausted')
+        exhausted = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access', headers=headers,
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
+        assert exhausted.status_code == 400
+        assert 'Raise its limit or wait for its reset' in exhausted.json()['detail']
+        saved = api.get('/v1/runtime/settings').json()
+        assert saved['connections'][0]['model'] == 'google/gemini-4-hydrogen'
+        after = api.get('/v1/readiness?feedback_mode=openrouter').json()
+        assert next(check for check in after['checks'] if check['key'] == 'ai_tutor')['state'] == 'available'
+
+
+@pytest.mark.parametrize(('previous_model', 'previous_mode', 'test_status', 'expected_status'), [
+    ('vendor/old-model', 'paid', 'failed', ''),
+    ('vendor/old-model', 'paid', 'passed', ''),
+    ('google/gemini-4-hydrogen', 'free', 'passed', ''),
+    ('google/gemini-4-hydrogen', 'paid', 'passed', 'passed'),
+])
+def test_access_change_discards_only_stale_connection_test(tmp_path, monkeypatch, previous_model, previous_mode,
+                                                             test_status, expected_status):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app, _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_core.services import save_provider_connection
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8861)
+    state = _load_persisted_state(config)
+    connection = ProviderConnection(connection_id='signed-in', provider_kind='openrouter', label='OpenRouter',
+        default_model=previous_model, base_url='https://openrouter.ai/api/v1', auth_mode='bearer',
+        secret_ref='cloud-signed-in', provider_metadata={'auth': 'openrouter-pkce'},
+        last_test_status=test_status, last_tested_at='2026-12-26T12:00:00Z')
+    save_provider_connection(state, connection, api_key='fixture-key')
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={'signed-in': previous_mode}))
+    monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'ready')
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8861') as api:
+        chosen = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access',
+            headers={'X-Vostavo-Client': 'desktop'},
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
+        assert chosen.status_code == 200
+        assert chosen.json()['ready'] is True
+        saved = api.get('/v1/runtime/settings').json()['connections'][0]
+        assert saved['model'] == 'google/gemini-4-hydrogen'
+        assert saved['last_test_status'] == expected_status
+        assert saved['last_tested_at'] == ('2026-12-26T12:00:00Z' if expected_status else '')
+
+
+@pytest.mark.parametrize('auth', ['signed-in', 'typed-key'])
+@pytest.mark.parametrize('mode', ['none', 'free', 'paid'])
+@pytest.mark.parametrize('model', ['', 'google/gemini-4-hydrogen', 'vendor/older-model', 'vendor/older-model:free'])
+def test_openrouter_readiness_matrix_never_calls_an_invalid_free_route_ready(tmp_path, auth, mode, model):
+    from app_backend.app import _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_core.diagnostics import collect_readiness
+    from app_core.services import save_provider_connection
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8861)
+    state = _load_persisted_state(config)
+    connection = ProviderConnection(connection_id='matrix', provider_kind='openrouter', label='Matrix',
+        default_model=model, base_url='https://openrouter.ai/api/v1', auth_mode='bearer',
+        secret_ref='matrix-key', provider_metadata={'auth': 'openrouter-pkce'} if auth == 'signed-in' else {})
+    save_provider_connection(state, connection, api_key='fixture-key')
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={} if mode == 'none' else {'matrix': mode}))
+    tutor = next(check for check in collect_readiness(_load_persisted_state(config), config.app_data).checks
+                 if check.key == 'ai_tutor')
+    ready = bool(model) and (auth == 'typed-key' or mode == 'paid') and (
+        mode != 'free' or auth == 'typed-key' and model.endswith(':free'))
+    assert (tutor.state == 'available') is ready
+
+
+def test_typed_key_connection_does_not_replace_its_saved_model_from_sign_in_choice(tmp_path):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app, _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_core.services import save_provider_connection
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8861)
+    state = _load_persisted_state(config)
+    connection = ProviderConnection(connection_id='typed-key', provider_kind='openrouter', label='Saved model',
+        default_model='vendor/previously-saved-model', base_url='https://openrouter.ai/api/v1',
+        auth_mode='bearer', secret_ref='cloud-typed-key')
+    save_provider_connection(state, connection, api_key='fixture-key')
+    headers = {'X-Vostavo-Client': 'desktop'}
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8861') as api:
+        before = api.get('/v1/readiness?feedback_mode=openrouter').json()
+        assert next(check for check in before['checks'] if check['key'] == 'ai_tutor')['state'] == 'available'
+        chosen = api.post('/v1/runtime/cloud/openrouter/connections/typed-key/access', headers=headers,
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
+        assert chosen.status_code == 400
+        saved = api.get('/v1/runtime/settings').json()
+        assert saved['connections'][0]['model'] == 'vendor/previously-saved-model'
+        assert read_settings(config.app_data.root).openrouter_modes == {}
+
+
+def test_access_failure_restores_persisted_preferences_and_budget(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app, _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_core.services import save_provider_connection, set_default_provider_connection
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8861)
+    state = _load_persisted_state(config)
+    connection = ProviderConnection(connection_id='signed-in', provider_kind='openrouter', label='OpenRouter',
+        default_model='vendor/old-model', base_url='https://openrouter.ai/api/v1', auth_mode='bearer',
+        secret_ref='cloud-signed-in', provider_metadata={'auth': 'openrouter-pkce'},
+        last_test_status='failed', last_tested_at='2026-12-26T12:00:00Z')
+    save_provider_connection(state, connection, api_key='fixture-key')
+    monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'ready')
+
+    def fail_after_preferences_are_saved(current_state, connection_id, *, persist_draft):
+        set_default_provider_connection(current_state, connection_id, persist_draft=persist_draft)
+        raise OSError('later save failure')
+
+    monkeypatch.setattr('app_backend.cloud_routes.set_default_provider_connection', fail_after_preferences_are_saved)
+    headers = {'X-Vostavo-Client': 'desktop'}
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8861', raise_server_exceptions=False) as api:
+        path = config.app_data.reports_dir/'workspace_prefs.json'
+        before = path.read_bytes()
+        response = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access', headers=headers,
+            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
+        assert response.status_code == 500
+        assert path.read_bytes() == before
+        assert read_settings(config.app_data.root).model_dump() == CloudSettings().model_dump()
+        restored = api.get('/v1/runtime/settings').json()['connections'][0]
+        assert (restored['model'], restored['last_test_status'], restored['last_tested_at']) == (
+            'vendor/old-model', 'failed', '2026-12-26T12:00:00Z')
 
 
 @pytest.mark.parametrize('terminal', ['expired', 'replacement'])

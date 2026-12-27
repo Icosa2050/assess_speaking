@@ -219,6 +219,129 @@ describe("Settings route", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Set up a provider" })).toHaveFocus());
   });
 
+  it.each([
+    ["available", "", undefined, true],
+    ["not_configured", "", undefined, false],
+    ["available", "failed", undefined, false],
+    ["available", "", false, false],
+  ] as const)("rebuilds signed-in completion after a Settings reload: %s readiness, %s test, %s save", async (reason, testStatus, saveVerified, complete) => {
+    const signedIn = {...bravoConnection, last_test_status:testStatus,
+      provider_metadata:{auth:"openrouter-pkce"}};
+    mockedGetRuntime.mockResolvedValue({configured:true, provider:"openrouter", model:signedIn.model,
+      base_url:signedIn.base_url, requires_api_key:true, has_api_key:true});
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[signedIn]}));
+    mockedGetReadiness.mockResolvedValue(reason === "available" ? readyReadiness : readinessWith("ai_tutor", reason));
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+      state:{fromSetup:true, focusConnectionId:"conn-bravo", saveVerified}}], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:false}}});
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(complete));
+  });
+
+  it("keeps a verified typed-key save complete without a test marker", async () => {
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[bravoConnection]}));
+    mockedGetReadiness.mockResolvedValue(readyReadiness);
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+      state:{fromSetup:true, focusConnectionId:"conn-bravo", saveVerified:true}}], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:false}}});
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+  });
+
+  it("keeps a ready ChatGPT sign-in complete through an unchanged Settings save", async () => {
+    const account = {...bravoConnection, connection_id:"chatgpt-account", provider_key:"chatgpt",
+      provider_choice:"chatgpt", provider_label:"ChatGPT", label:"Connected account", model:"gpt-5.2",
+      base_url:"https://chatgpt.com", last_test_status:"", last_tested_at:"",
+      openrouter_http_referer:"", openrouter_app_title:"",
+      provider_metadata:{auth:"chatgpt-plan", persistent:true,
+        models:[{slug:"gpt-5.2", display_name:"GPT 5.2"}]}} as RuntimeSettingsConnection;
+    const settings = runtimeSettings({active_connection_id:"chatgpt-account", connections:[account]});
+    mockedGetRuntime.mockResolvedValue({configured:true, provider:"chatgpt", model:"gpt-5.2",
+      base_url:"https://chatgpt.com", requires_api_key:true, has_api_key:true});
+    mockedGetRuntimeSettings.mockResolvedValue(settings);
+    mockedPutRuntimeSettings.mockResolvedValue(settings);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}")));
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+      state:{fromSetup:true, focusConnectionId:"chatgpt-account"}}], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:true}}});
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+    fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+    const panel = await screen.findByRole("region", {name:"ChatGPT"});
+    fireEvent.click(within(panel).getByRole("button", {name:"Save settings"}));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
+    expect(mockedPutRuntimeSettings.mock.calls[0][0]).not.toHaveProperty("last_test_status");
+    await waitFor(() => expect(screen.getByRole("heading", {name:"Saved connections"})).toBeVisible());
+    expect(store.getState().preferences.setupComplete).toBe(true);
+    expect(screen.queryByText(/Saved, but not working yet/)).not.toBeInTheDocument();
+  });
+
+  it("keeps ready typed-key completion after cancelling an untested edit", async () => {
+    const typed = {...bravoConnection, last_test_status:"", last_tested_at:"", provider_metadata:{}};
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[typed]}));
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/settings"], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:true}}});
+    fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+    fireEvent.click(await screen.findByTestId("runtime_setup.back_home"));
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+  });
+
+  it("rebuilds a different active signed-in Tutor after a secondary save", async () => {
+    const active = {...bravoConnection, last_test_status:"", provider_metadata:{auth:"openrouter-pkce"}};
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[active]}));
+    mockedGetReadiness.mockResolvedValue(readyReadiness);
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+      state:{fromSetup:true, focusConnectionId:"conn-old", saveVerified:false}}], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:false}}});
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+  });
+
+  it("does not apply an old failed save to a newly active connection", async () => {
+    const old = {...bravoConnection, connection_id:"conn-old", label:"Old Tutor", is_default:true};
+    const next = {...bravoConnection, is_default:false};
+    const initial = runtimeSettings({active_connection_id:"conn-old", connections:[old,next]});
+    const updated = runtimeSettings({active_connection_id:"conn-bravo", connections:[{...old,is_default:false},{...next,is_default:true}]});
+    let activeChanged = false;
+    mockedGetRuntimeSettings.mockImplementation(async () => activeChanged ? updated : initial);
+    mockedGetReadiness.mockResolvedValue(readyReadiness);
+    mockedPostRuntimeSettingsSetDefault.mockImplementation(async () => { activeChanged = true; return updated; });
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+      state:{fromSetup:true, focusConnectionId:"conn-old", saveVerified:false}}], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", setupComplete:false}}});
+    await screen.findByRole("heading", {name:"Saved connections"});
+    await waitFor(() => expect(screen.getByTestId("settings.connection_id").querySelectorAll("option")).toHaveLength(2));
+    fireEvent.change(screen.getByTestId("settings.connection_id"), {target:{value:"conn-bravo"}});
+    expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-bravo");
+    fireEvent.click(screen.getByTestId("settings.connection_row_set_default"));
+    await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("conn-bravo"));
+    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+  });
+
+  it("opens signed-in connection repair from Settings with the cloud controls visible", async () => {
+    const signedIn = {...bravoConnection, model:"", last_test_status:"",
+      provider_metadata:{auth:"openrouter-pkce"}};
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[signedIn]}));
+    renderWithProviders(<AppFrame />, {initialEntries:["/settings"], locale:"en"});
+    fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+    expect(await screen.findByRole("region", {name:"Cloud services"})).toBeVisible();
+    const cloud = document.getElementById("runtime-setup-cloud");
+    expect(cloud).toHaveFocus();
+    expect(cloud?.closest("details")).toHaveAttribute("open");
+  });
+
+  it("returns to Settings after explicitly choosing an already ready Tutor", async () => {
+    const signedIn = {...bravoConnection, provider_metadata:{auth:"openrouter-pkce"}};
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[signedIn]}));
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/settings"], locale:"en",
+      appState:{preferences:{feedbackMode:"chatgpt_handoff"}}});
+    fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+    fireEvent.click(await screen.findByRole("button", {name:"Use my Tutor"}));
+    expect(await screen.findByRole("heading", {name:"Saved connections"})).toBeVisible();
+    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+  });
+
   it("shows Whisper download progress, a localized failure, and a working retry", async () => {
     let attempt = 0;
     let server: "idle" | "running" | "failed" | "done" = "idle";
@@ -491,7 +614,7 @@ describe("Settings route", () => {
     mockedPutRuntimeSettings.mockResolvedValue(saved);
     renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     fireEvent.click((await screen.findAllByTestId("settings.connection_row_edit"))[1]);
-    fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "google/gemini-3.8-flash" } });
+    fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "google/gemini-4-hydrogen" } });
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
       last_test_status: "", last_tested_at: "",
@@ -518,6 +641,9 @@ describe("Settings route", () => {
   });
 
   it("shows a session-only warning after returning from Setup", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      openrouter_modes: { "conn-bravo": "paid" }, paid_fallback_enabled: false,
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
     const sessionOnly = runtimeSettings({ connections: [alphaConnection, { ...bravoConnection, provider_metadata: { persistent: false } }] });
     mockedGetRuntimeSettings.mockResolvedValueOnce(runtimeSettings()).mockResolvedValue(sessionOnly);
     mockedPutRuntimeSettings.mockResolvedValue(sessionOnly);

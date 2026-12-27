@@ -4,6 +4,7 @@ import type { SharingDestination, SharingRoute, SharingSelection } from "@/lib/a
 import { routeUsesCloud } from "@/lib/setup/assessmentAgePolicy";
 import { createTranslator } from "@/lib/i18n";
 import type { UiLocale } from "@/lib/state/sessionDraft";
+import { HYDROGEN_ESTIMATED_COST_CENTS, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
 
 export function useSharingRoute(selection?: SharingSelection, enabled = true) {
   return useQuery({ queryKey: ["runtime", "sharing", selection ?? null], queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
@@ -49,6 +50,9 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
       <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor.consent_fallback_charge")}</p>}
     {openrouterModes.has("free") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_free")}</p>}
     {openrouterModes.has("paid") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_paid")}</p>}
+    {route.analysis.provider === "openrouter" && route.analysis.model === PAID_TUTOR_MODEL &&
+      route.analysis.host === "openrouter.ai" && openrouterDisclosureMode(route.analysis) === "paid" &&
+      <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor_access.estimated_price", { cents: HYDROGEN_ESTIMATED_COST_CENTS })}</p>}
   </>;
 }
 export function SharingSummary({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {

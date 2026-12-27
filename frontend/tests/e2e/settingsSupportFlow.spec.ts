@@ -108,7 +108,8 @@ test.describe("settings support flow", () => {
     });
 
     await page.getByTestId("settings.open_setup").click();
-    await expect(page).toHaveURL(/\/runtime-setup$/);
+    await expect(page).toHaveURL(/\/runtime-setup#runtime-setup-connection$/);
+    await expect(page.getByTestId("runtime_connection.provider")).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => window.history.state?.usr?.from ?? null))
       .toBe("home");

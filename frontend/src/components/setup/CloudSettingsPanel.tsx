@@ -5,6 +5,8 @@ import { buildApiUrl, desktopSessionHeaders } from "@/lib/runtime/environment";
 import { queryKeys } from "@/lib/query/queryClient";
 import type { RuntimeSettingsConnection } from "@/lib/api/types";
 import type { UiLocale } from "@/lib/state/sessionDraft";
+import { createTranslator } from "@/lib/i18n";
+import { FREE_TUTOR_MODELS, GATED_FREE_TUTOR_MODEL, HAS_GATED_FREE_TUTOR, HYDROGEN_ESTIMATED_COST_CENTS, HYDROGEN_GLOBAL_BASE_URL, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 
@@ -40,15 +42,23 @@ const recoveryCopy = {
   fr: ["Réessayer le chargement", "Chargement des paramètres…", "Cette connexion est disponible uniquement pour cette session. Reconnectez-la après le redémarrage.", "Un compte sélectionné est indisponible. Choisissez un compte enregistré avant de sauvegarder."],
 };
 const removeAccountLabels: Record<UiLocale, string> = {en:"Remove unavailable accounts", it:"Rimuovi account non disponibili", de:"Nicht verfügbare Konten entfernen", es:"Eliminar cuentas no disponibles", fr:"Retirer les comptes indisponibles"};
-export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; connections: RuntimeSettingsConnection[]}) {
+export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessReady, onNextStep, nextStep = "practice"}: {
+  locale: UiLocale; connections: RuntimeSettingsConnection[];
+  onSignedIn?: (id: string) => void; onAccessReady?: (id: string) => void;
+  onNextStep?: () => void; nextStep?: "practice" | "review";
+}) {
   const t = words[locale]; const recovery = recoveryCopy[locale]; const client = useQueryClient();
+  const translate = createTranslator(locale);
   const query = useQuery({queryKey:["runtime","cloud"], queryFn: () => cloudRequest<CloudResponse>(), retry:false});
   const [settings, setSettings] = useState<CloudSettings | null>(null);
   const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
+  const [accessResult, setAccessResult] = useState<{id:string; ready:boolean} | null>(null);
   const [costs, setCosts] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [attempt, setAttempt] = useState(""); const [url, setUrl] = useState("");
   const initialized = useRef(false);
+  const signedInCallback = useRef(onSignedIn);
+  signedInCallback.current = onSignedIn;
   const modeEdits = useRef(new Set<string>());
   const fallbackEdited = useRef(false);
   useEffect(() => {
@@ -70,11 +80,12 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
   }, [query.data]);
   useEffect(() => {
     if (!attempt) return; let stopped=false; let timer: ReturnType<typeof setTimeout>;
-    const poll=async()=>{ try {
-      const result=await cloudRequest<{status:string;detail?:string}>(`/openrouter/attempts/${attempt}`);
+      const poll=async()=>{ try {
+        const result=await cloudRequest<{status:string;detail?:string;connection_id?:string}>(`/openrouter/attempts/${attempt}`);
       if(stopped)return;
       if(["waiting","processing"].includes(result.status)) {timer=setTimeout(()=>void poll(),1500);return;}
-      setAttempt("");setUrl("");setMessage(result.status==="connected"?t[21]:result.detail||result.status);
+        setAttempt("");setUrl("");setMessage(result.status==="connected"?translate("tutor_access.signed_in"):result.detail||result.status);
+        if (result.status === "connected" && result.connection_id) signedInCallback.current?.(result.connection_id);
       await Promise.all([
         client.invalidateQueries({queryKey:["runtime"]}),
         client.invalidateQueries({queryKey:queryKeys.diagnostics}),
@@ -82,7 +93,7 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
       ]);
     } catch(error) {if(!stopped){setMessage(String(error));setAttempt("");}}}; void poll();
     return()=>{stopped=true;clearTimeout(timer);};
-  },[attempt, client, locale]);
+    },[attempt, client, locale]);
   const act=async(action:()=>Promise<void>)=>{setBusy(true);setMessage("");try{await action();}catch(error){setMessage(error instanceof Error?error.message:String(error));}finally{setBusy(false);}};
   const update = (patch: Partial<CloudSettings>) => setSettings(current => {
     if (!current) return current;
@@ -101,6 +112,22 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
     return next;
   });
   const missingAccount = settings && [settings.asr_provider === "groq" ? settings.asr_connection_id : "", settings.fallback_connection_id, ...Object.keys(settings.openrouter_modes)].filter(Boolean).some(id => !connections.some(c => c.connection_id === id));
+  const validBudget = Boolean(settings && Number.isFinite(settings.monthly_budget_usd) &&
+    settings.monthly_budget_usd >= 0.01 && settings.monthly_budget_usd <= 1000);
+  const chooseAccess = (connectionId: string, mode: "paid" | "free", model: string) => void act(async () => {
+    if (!settings || !validBudget) return;
+    const result = await cloudRequest<{ready:boolean;reason:string}>(`/openrouter/connections/${connectionId}/access`, "POST", {mode, model, monthly_budget_usd: settings.monthly_budget_usd});
+    modeEdits.current.delete(connectionId);
+    setSettings(current => current && {...current, openrouter_modes:{...current.openrouter_modes, [connectionId]:mode}});
+    await Promise.all([
+      client.invalidateQueries({queryKey:["runtime"]}),
+      client.invalidateQueries({queryKey:["runtime", "cloud"]}),
+      client.invalidateQueries({queryKey:queryKeys.diagnostics}),
+      client.invalidateQueries({queryKey:queryKeys.readiness}),
+    ]);
+    setAccessResult({id:connectionId, ready:result.ready});
+    if (result.ready) onAccessReady?.(connectionId);
+  });
   return <Card as="section" aria-label={t[0]} className={styles.panel}>
     {query.isPending && <p role="status">{recovery[1]}</p>}
     {query.isError && <Button type="button" onClick={()=>void query.refetch()}>{recovery[0]}</Button>}
@@ -120,10 +147,32 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
     <Button type="button" disabled={busy||Boolean(attempt)} onClick={()=>void act(async()=>{const result=await cloudRequest<{attempt_id:string;authorization_url:string}>("/openrouter/sign-in","POST");setAttempt(result.attempt_id);setUrl(result.authorization_url);await cloudRequest(`/openrouter/attempts/${result.attempt_id}/open-browser`,"POST");})}>{t[15]}</Button>
     {url&&<a href={url} target="_blank" rel="noopener noreferrer">{t[16]}</a>}
     {attempt&&<Button type="button" onClick={()=>void act(async()=>{await cloudRequest("/openrouter/cancel","POST");setAttempt("");setUrl("");})}>{t[17]}</Button>}
+      {settings && connections.filter(c => c.provider_key === "openrouter" && c.provider_metadata.auth === "openrouter-pkce" &&
+        (accessResult?.id === c.connection_id || !c.model || !query.data?.settings.openrouter_modes[c.connection_id] || query.data.settings.openrouter_modes[c.connection_id] === "free" &&
+          !(FREE_TUTOR_MODELS.gate_passed as string[]).includes(c.model))).map(c =>
+        <section key={c.connection_id} aria-label={translate("tutor_access.access_title", {label:c.label})}>
+          <h3>{translate("tutor_access.access_title", {label:c.label})}</h3>
+          {accessResult?.id === c.connection_id ? <>
+            <p role="status">{translate(accessResult.ready ? "tutor_access.ready" : "tutor_access.not_ready")}</p>
+            {accessResult.ready && onNextStep ? <Button type="button" variant="primary" onClick={onNextStep}>
+              {translate(nextStep === "review" ? "tutor_access.return_review" : "tutor_access.start_practising")}</Button> : null}
+          </> : <>
+            <p>{translate(c.model && query.data?.settings.openrouter_modes[c.connection_id] === "free" ? "tutor_access.free_unavailable" :
+              !c.model && query.data?.settings.openrouter_modes[c.connection_id] ? "tutor_access.missing_model" : "tutor_access.missing_choice")}</p>
+            <p>{translate("tutor_access.paid_explain", {budget:settings.monthly_budget_usd.toFixed(2)})}</p>
+            {!validBudget && <p role="alert">{translate("tutor_access.invalid_budget")}</p>}
+            {c.base_url === HYDROGEN_GLOBAL_BASE_URL ? <p>{translate("tutor_access.estimated_price", {cents:HYDROGEN_ESTIMATED_COST_CENTS})}</p> : null}
+            <Button type="button" disabled={busy || !c.has_api_key || !validBudget} onClick={() => chooseAccess(c.connection_id, "paid", PAID_TUTOR_MODEL)}>
+              {translate("tutor_access.use_paid")}</Button>
+            {HAS_GATED_FREE_TUTOR ? <><p>{translate("tutor_access.free_explain", {model:GATED_FREE_TUTOR_MODEL})}</p>
+              <Button type="button" disabled={busy || !c.has_api_key || !validBudget} onClick={() => chooseAccess(c.connection_id, "free", GATED_FREE_TUTOR_MODEL)}>
+                {translate("tutor_access.use_free")}</Button></> : settings.openrouter_modes[c.connection_id] === "free" ? null : <p>{translate("tutor_access.free_unavailable")}</p>}
+          </>}
+        </section>)}
     {settings&&<fieldset disabled={busy} style={{display:"grid",gap:".8rem",border:0,padding:0}}>
       <label>{t[1]} <select value={settings.asr_provider} onChange={e=>update({asr_provider:e.target.value})}><option value="local">{t[2]}</option><option value="groq">{t[3]}</option></select></label>
       {settings.asr_provider==="groq"&&<><label>{t[4]} <select value={settings.asr_connection_id} onChange={e=>update({asr_connection_id:e.target.value})}><option value="">{t[20]}</option>{connections.filter(c=>c.provider_key==="groq").map(c=><option key={c.connection_id} value={c.connection_id}>{c.label}</option>)}</select></label><label>{t[5]} <select value={settings.asr_model} onChange={e=>update({asr_model:e.target.value})}><option>whisper-large-v3</option><option>whisper-large-v3-turbo</option></select></label></>}
-      {connections.filter(c=>c.provider_key==="openrouter").map(c=><label key={c.connection_id}>{t[6]}: {c.label} <select value={settings.openrouter_modes[c.connection_id]||""} onChange={e=>{const modes={...settings.openrouter_modes};if(e.target.value)modes[c.connection_id]=e.target.value;else delete modes[c.connection_id];update({openrouter_modes:modes});}}><option value="">{t[7]}</option><option value="free">{t[8]}</option><option value="paid">{t[9]}</option></select></label>)}
+      {connections.filter(c=>c.provider_key==="openrouter").map(c=><label key={c.connection_id}>{t[6]}: {c.label} <select value={settings.openrouter_modes[c.connection_id]||""} onChange={e=>{const modes={...settings.openrouter_modes};if(e.target.value)modes[c.connection_id]=e.target.value;else delete modes[c.connection_id];setAccessResult(current=>current?.id===c.connection_id?null:current);update({openrouter_modes:modes});}}><option value="">{t[7]}</option><option value="free" disabled={c.provider_metadata.auth === "openrouter-pkce" && !HAS_GATED_FREE_TUTOR}>{t[8]}</option><option value="paid">{t[9]}</option></select></label>)}
       <label>{t[12]} <input type="number" min="0.01" max="1000" step="0.01" value={settings.monthly_budget_usd} onChange={e=>update({monthly_budget_usd:Number(e.target.value)})}/></label>
       <label>{t[11]} <select value={settings.fallback_connection_id} onChange={e=>update({fallback_connection_id:e.target.value,paid_fallback_enabled:false})}><option value="">{t[20]}</option>{connections.filter(c=>c.provider_key==="openrouter"&&!c.is_default).map(c=><option key={c.connection_id} value={c.connection_id}>{c.label} — {c.model}</option>)}</select></label>
       <label><input type="checkbox" checked={settings.paid_fallback_enabled} disabled={!settings.fallback_connection_id} onChange={e=>update({paid_fallback_enabled:e.target.checked,openrouter_modes:e.target.checked?{...settings.openrouter_modes,[settings.fallback_connection_id]:"paid"}:settings.openrouter_modes})}/>{t[10]}</label>
@@ -137,6 +186,8 @@ export function CloudSettingsPanel({locale, connections}: {locale: UiLocale; con
         const proposed = { ...settings, openrouter_modes: modes,
           fallback_connection_id: fallbackEdited.current ? settings.fallback_connection_id : latest.settings.fallback_connection_id,
           paid_fallback_enabled: fallbackEdited.current ? settings.paid_fallback_enabled : latest.settings.paid_fallback_enabled };
+          if (connections.some(c => c.is_default && c.provider_key === "openrouter" && c.provider_metadata.auth === "openrouter-pkce" && c.has_api_key &&
+              (!proposed.openrouter_modes[c.connection_id] || !c.model))) throw new Error(translate("tutor_access.save_missing"));
         setSettings(proposed);
         const saved = await cloudRequest<CloudResponse>("", "PUT", proposed);
         modeEdits.current.clear();

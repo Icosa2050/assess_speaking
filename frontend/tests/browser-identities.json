@@ -534,6 +534,36 @@
       "e2e/cloudConnections.spec.ts",
       "",
       "Session-only provider save returns to Settings with a credential warning"
+    ],
+    [
+      "e2e/signinTutorJourney.spec.ts",
+      "",
+      "practice without feedback",
+      "requires an explicit choice and explains the recorded take"
+    ],
+    [
+      "e2e/signinTutorJourney.spec.ts",
+      "",
+      "practice without feedback in Italian",
+      "repairs a practice-only take and uses Tutor feedback next"
+    ],
+    [
+      "e2e/signinTutorJourney.spec.ts",
+      "",
+      "en",
+      "first launch signs in, chooses paid Tutor, records and receives feedback (en)"
+    ],
+    [
+      "e2e/signinTutorJourney.spec.ts",
+      "",
+      "it",
+      "first launch signs in, chooses paid Tutor, records and receives feedback (it)"
+    ],
+    [
+      "e2e/signinTutorJourney.spec.ts",
+      "",
+      "existing sign-in",
+      "shows the missing access choice and repairs it without guessing"
     ]
   ],
   "journeys": [

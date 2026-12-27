@@ -58,7 +58,7 @@ def install_transport(root):
                 phase = 'tutor'
             else:
                 phase = 'coaching' if 'coaching' in schema.get('name', '').lower() else 'rubric'
-        route = 'paid' if body and body.get('model') == 'vendor/paid' else 'free'
+        route = 'paid' if body and body.get('model') in {'vendor/paid', 'google/gemini-4-hydrogen'} else 'free'
         entry = {'phase': phase, 'route': route, 'path': path, 'pid': os.getpid()}
         if route == 'paid' and phase in ('rubric', 'coaching', 'tutor'):
             assert SpendingLedger(root / 'app').summary()['reserved_usd'] > 0
@@ -72,7 +72,7 @@ def install_transport(root):
             assert parse_qs(request.content.decode())['refresh_token'] == ['fixture-refresh']
             return httpx.Response(200, json={'access_token': 'fixture-renewed', 'refresh_token': 'fixture-refresh-next', 'expires_in': 3600})
         if path.endswith('/models'):
-            return httpx.Response(200, json={'data': [{'id': model, 'pricing': {'prompt': price, 'completion': price}, 'supported_parameters': ['response_format']} for model, price in [('vendor/free:free', '0'), ('vendor/paid', '.000001')]]})
+            return httpx.Response(200, json={'data': [{'id': model, 'pricing': {'prompt': price, 'completion': price}, 'supported_parameters': ['response_format']} for model, price in [('vendor/free:free', '0'), ('vendor/paid', '.000001'), ('google/gemini-4-hydrogen', '.000001')]]})
         if path.endswith('/key'):
             return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
         if phase == 'asr':
@@ -163,6 +163,8 @@ def install_transport(root):
 
 def main():
     import uvicorn
+    from app_core import diagnostics as startup_diagnostics
+    import app_backend.app as backend_app
     from app_backend.app import create_app, _load_persisted_state
     from app_backend.config import build_backend_runtime_config
     from app_core.secret_store import set_secret, SessionSecretStore, SERVICE_NAME
@@ -176,6 +178,8 @@ def main():
     assert os.environ.get('VOSTAVO_FIXTURE_GUARD_LOG')
     config = build_backend_runtime_config(app_data_dir=args.root / 'app', cache_dir=args.root / 'cache', port=args.port)
     install_transport(args.root)
+    startup_diagnostics.describe_model_availability = lambda model: {'cached': True, 'cached_path': f'cloud-fixture:{model}'}
+    backend_app.whisper_model_status = lambda model: {'cached': True, 'model': model, 'download': None}
     app = create_app(config)
     state = _load_persisted_state(config)
     for conn in state.prefs.connections:

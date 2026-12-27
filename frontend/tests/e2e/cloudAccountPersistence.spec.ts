@@ -26,7 +26,7 @@ test("real backend persists cloud settings and a usable PKCE account after reloa
   callback.searchParams.set("code","fixture-code");
   const connected=await request.get(callback.toString());
   expect(connected.status()).toBe(200);
-  await expect(panel.getByRole("status").filter({ hasText: "Choose an OpenRouter model" })).toContainText("Choose an OpenRouter model");
+  await expect(panel.getByRole("status").filter({ hasText: "Choose Tutor access" })).toContainText("Choose Tutor access");
   const stored=await (await request.get(base+"/v1/runtime/settings",{headers})).json();
   const account=stored.connections.find((c:any)=>c.provider_metadata.auth==="openrouter-pkce");
   expect(account).toMatchObject({has_api_key:true,model:""});

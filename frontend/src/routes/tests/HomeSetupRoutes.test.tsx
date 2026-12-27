@@ -32,6 +32,7 @@ vi.mock("@/lib/api/client", () => ({
     getOllamaModelPullStatus: vi.fn().mockResolvedValue({ model: "qwen3.5:4b", download: null }),
     postOllamaModelPull: vi.fn(),
     postRuntimeSettingsTestConnection: vi.fn(),
+    postRuntimeSettingsSetDefault: vi.fn(),
     putRuntimeSettings: vi.fn(),
   },
 }));
@@ -54,6 +55,7 @@ const mockedGetRuntimeSettings = vi.mocked(apiClient.getRuntimeSettings);
 const mockedGetWhisperModelStatus = vi.mocked(apiClient.getWhisperModelStatus);
 const mockedPostWhisperModelDownload = vi.mocked(apiClient.postWhisperModelDownload);
 const mockedPostRuntimeSettingsTestConnection = vi.mocked(apiClient.postRuntimeSettingsTestConnection);
+const mockedPostRuntimeSettingsSetDefault = vi.mocked(apiClient.postRuntimeSettingsSetDefault);
 const mockedPutRuntimeSettings = vi.mocked(apiClient.putRuntimeSettings);
 
 // The download route starts a background job; the status route later reports it finished.
@@ -82,6 +84,73 @@ const optionalTutorReadiness = () => {
 };
 
 describe("Home and Runtime Setup routes", () => {
+  it("keeps a direct practice-only exit when Tutor is ready", async () => {
+    mockedGetRuntime.mockResolvedValue({configured:true, provider:"openrouter", model:"google/gemini-4-hydrogen",
+      base_url:"https://openrouter.ai/api/v1", requires_api_key:true, has_api_key:true});
+    mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo",
+      active_connection_id:"paid", asr_provider:"local", connections:[{
+        connection_id:"paid", provider_key:"openrouter", provider_choice:"openrouter", provider_label:"OpenRouter",
+        label:"Tutor", model:"google/gemini-4-hydrogen", base_url:"https://openrouter.ai/api/v1",
+        is_default:true, is_local:false, requires_api_key:true, has_api_key:true, secret_state:"present",
+        last_test_status:"passed", last_tested_at:"2026-12-26", openrouter_http_referer:"",
+        openrouter_app_title:"", provider_metadata:{auth:"openrouter-pkce"},
+      }]});
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({settings:{
+      version:1, asr_provider:"local", asr_connection_id:"", asr_model:"whisper-large-v3",
+      openrouter_modes:{paid:"paid"}, fallback_connection_id:"", paid_fallback_enabled:false,
+      monthly_budget_usd:5, max_output_tokens:4096,
+    }, spending:{spent_usd:0, reserved_usd:0, unresolved_requests:[]}}))));
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup"], locale:"en",
+      appState:{preferences:{feedbackMode:"openrouter", activeConnectionId:"paid", setupComplete:true}}});
+    fireEvent.click(await screen.findByRole("button", {name:"Practise without feedback"}));
+    expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+  });
+  it("focuses and scrolls to the feedback choice revealed by Continue", async () => {
+    mockedGetRuntime.mockResolvedValue({configured:false, provider:"", model:"", base_url:"",
+      requires_api_key:false, has_api_key:false});
+    mockedGetReadiness.mockResolvedValue(optionalTutorReadiness());
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({settings:{
+      version:1, asr_provider:"local", asr_connection_id:"", asr_model:"whisper-large-v3",
+      openrouter_modes:{}, fallback_connection_id:"", paid_fallback_enabled:false,
+      monthly_budget_usd:5, max_output_tokens:4096,
+    }, spending:{spent_usd:0, reserved_usd:0, unresolved_requests:[]}}))));
+    const scroll = vi.fn();
+    const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {configurable:true, value:scroll});
+    try {
+      renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup"], locale:"en"});
+      const continueButton = await screen.findByTestId("primary_setup.continue");
+      await waitFor(() => expect(continueButton).toBeEnabled());
+      fireEvent.click(continueButton);
+      const choice = await screen.findByRole("region", {name:"Choose how to practise"});
+      await waitFor(() => expect(choice).toHaveFocus());
+      expect(scroll).toHaveBeenCalledWith({block:"start", behavior:"smooth"});
+    } finally {
+      if (previous) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", previous);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    }
+  });
+  it.each(["none", "free", "paid"] as const)("keeps model and key repair visible for a typed-key connection with %s mode", async mode => {
+    mockedGetRuntime.mockResolvedValue({configured:false, provider:"openrouter", model:"",
+      base_url:"https://openrouter.ai/api/v1", requires_api_key:true, has_api_key:false});
+    mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo",
+      active_connection_id:"typed-key", connections:[{connection_id:"typed-key", provider_key:"openrouter",
+        provider_choice:"openrouter", provider_label:"OpenRouter", label:"Typed key", model:"",
+        base_url:"https://openrouter.ai/api/v1", is_default:true, is_local:false,
+        requires_api_key:true, has_api_key:false, secret_state:"missing", last_test_status:"", last_tested_at:"",
+        openrouter_http_referer:"", openrouter_app_title:"", provider_metadata:{}}]});
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({settings:{
+      version:1, asr_provider:"local", asr_connection_id:"", asr_model:"whisper-large-v3",
+      openrouter_modes:mode === "none" ? {} : {"typed-key":mode}, fallback_connection_id:"",
+      paid_fallback_enabled:false, monthly_budget_usd:5, max_output_tokens:4096,
+    }, spending:{spent_usd:0, reserved_usd:0, unresolved_requests:[]}}))));
+    renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup#runtime-setup-connection"], locale:"en"});
+    await openOtherWays();
+    expect(await screen.findByTestId("runtime_connection.model")).toBeVisible();
+    expect(screen.getByTestId("runtime_connection.api_key")).toBeVisible();
+  });
   it("keeps copy and paste out of Other ways after the app gate", async () => {
     mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en" });
@@ -116,7 +185,7 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.click(screen.getByTestId("primary_setup.continue"));
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
     expect(store.getState().preferences.activeConnectionId).toBe("chatgpt-account");
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(store.getState().preferences.feedbackMode).toBe(savedMode === "chatgpt_handoff" ? "chatgpt_handoff" : "openrouter");
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
   });
   it("waits for cloud settings before an adult can use primary Continue", async () => {
@@ -950,8 +1019,8 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByRole("button", { name: "Refresh setup status" })).not.toBeInTheDocument();
     expect(screen.getByTestId("runtime_connection.form")).toBeVisible();
     expect(screen.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
-    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("__custom__");
-    expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue("meta/muse-ember-1.1:free");
+    expect(screen.getByTestId("runtime_connection.model")).toHaveValue("");
+    expect(screen.queryByTestId("runtime_connection.custom_model")).not.toBeInTheDocument();
   });
 
   it("offers browser login when a saved Tutor model has no available credential", async () => {
@@ -2212,6 +2281,13 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("lets a failed test of the active cloud connection beat its ready readiness check", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ settings: {
+      version: 1, asr_provider: "local", asr_connection_id: "", asr_model: "whisper-large-v3",
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+      monthly_budget_usd: 5, max_output_tokens: 4096,
+    }, spending: {
+      spent_usd: 0, reserved_usd: 0, unresolved_requests: [],
+    } }), { status: 200, headers: { "Content-Type": "application/json" } })));
     let savedCloud = {
       connection_id: "conn-cloud", provider_key: "openrouter", provider_choice: "openrouter", provider_label: "OpenRouter",
       label: "Cloud tutor", model: "google/gemini-3.1-pro-preview", base_url: "https://openrouter.ai/api/v1",
@@ -2272,6 +2348,75 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(3));
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
     expect(reopened.store.getState().preferences.setupComplete).toBe(false);
+  });
+
+  it.each(["cloud", "readiness"] as const)("keeps a saved connection and returns to Settings when the %s check fails", async failure => {
+    const saved = {
+      ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "signed-in", connections: [{
+        connection_id: "signed-in", provider_key: "openrouter", provider_choice: "openrouter",
+        provider_label: "OpenRouter", label: "OpenRouter", model: "google/gemini-4-hydrogen",
+        base_url: "https://openrouter.ai/api/v1", is_default: true, is_local: false,
+        requires_api_key: true, has_api_key: true, secret_state: "present" as const,
+        last_test_status: "passed", last_tested_at: "2026-12-26", openrouter_http_referer: "",
+        openrouter_app_title: "", provider_metadata: {auth:"openrouter-pkce", persistent:true},
+      }],
+    };
+    let afterSave = false;
+    mockedGetRuntime.mockResolvedValue({ configured:true, provider:"openrouter", model:"google/gemini-4-hydrogen",
+      base_url:"https://openrouter.ai/api/v1", requires_api_key:true, has_api_key:true });
+    mockedGetRuntimeSettings.mockResolvedValue(saved);
+    mockedPutRuntimeSettings.mockImplementation(async () => { afterSave = true; return saved; });
+    mockedGetReadiness.mockImplementation(async () => {
+      if (afterSave && failure === "readiness") throw new Error("readiness offline");
+      return readyReadiness;
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (afterSave && failure === "cloud") throw new Error("cloud settings offline");
+      return new Response(JSON.stringify({ settings: {
+        version:1, asr_provider:"local", asr_connection_id:"", asr_model:"whisper-large-v3",
+        openrouter_modes:{"signed-in":"paid"}, fallback_connection_id:"", paid_fallback_enabled:false,
+        monthly_budget_usd:5, max_output_tokens:4096,
+      }, spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]} }));
+    }));
+    const {store} = renderWithProviders(<AppFrame />, {
+      initialEntries: [{pathname:"/runtime-setup", state:{returnTo:"/settings", connectionId:"signed-in"}}],
+      locale:"en", appState:{preferences:{activeConnectionId:"signed-in", setupComplete:true}},
+    });
+    fireEvent.click(await screen.findByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
+    expect(await screen.findByRole("heading", {name:"Saved connections"}, {timeout: 5000})).toBeVisible();
+    expect(screen.getByText("Connection saved, but Tutor readiness could not be checked. Open Setup and choose Check again.")).toBeVisible();
+    expect(screen.queryByText("Connection could not be saved.")).not.toBeInTheDocument();
+    expect(store.getState().preferences.setupComplete).toBe(false);
+  });
+
+  it("keeps a tested non-default connection verified after restoring the active connection", async () => {
+    const active = {connection_id:"active", provider_key:"openrouter", provider_choice:"openrouter", provider_label:"OpenRouter",
+      label:"Active", model:"vendor/active:free", base_url:"https://openrouter.ai/api/v1", is_default:true, is_local:false,
+      requires_api_key:true, has_api_key:true, secret_state:"present" as const, last_test_status:"", last_tested_at:"",
+      openrouter_http_referer:"", openrouter_app_title:"", provider_metadata:{}};
+    const edited = {...active, connection_id:"edited", label:"Edited", model:"vendor/edited:free", is_default:false};
+    const original = {ui_locale:"en", whisper_model:"large-v3-turbo", active_connection_id:"active", connections:[active,edited]};
+    mockedGetRuntime.mockResolvedValue({configured:true, provider:"openrouter", model:active.model, base_url:active.base_url,
+      requires_api_key:true, has_api_key:true});
+    mockedGetRuntimeSettings.mockResolvedValue(original);
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "not_configured"));
+    mockedPostRuntimeSettingsTestConnection.mockResolvedValue({provider:"openrouter", base_url:edited.base_url,
+      service_base_url:"https://openrouter.ai/api", health_endpoint:"https://openrouter.ai/api/v1/models",
+      discovered_models:[edited.model], tested_at:"2026-12-26T12:00:00Z", content_preview:"ok"});
+    mockedPutRuntimeSettings.mockResolvedValue({...original, active_connection_id:"edited"});
+    mockedPostRuntimeSettingsSetDefault.mockResolvedValue(original);
+    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/runtime-setup",
+      state:{returnTo:"/settings", connectionId:"edited"}}], locale:"en",
+      appState:{preferences:{activeConnectionId:"active", setupComplete:true}}});
+    fireEvent.click(await screen.findByTestId("runtime_connection.test_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent("succeeded"));
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("active"));
+    expect(await screen.findByRole("heading", {name:"Saved connections"}, {timeout:5000})).toBeVisible();
+    expect(screen.queryByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Tutor readiness could not be checked/)).not.toBeInTheDocument();
+    expect(store.getState().preferences.setupComplete).toBe(false);
   });
 });
 

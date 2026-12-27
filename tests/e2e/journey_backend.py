@@ -5,10 +5,15 @@ Spawned workers re-import this test launcher. Production never imports it.
 from pathlib import Path
 import json
 import sys
+import os
+import webbrowser
 import time
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+if (not os.environ.get('VOSTAVO_FIXTURE_GUARD_LOG') or
+        not getattr(webbrowser.open, '__vostavo_fixture_guard__', False)):
+    raise RuntimeError('Fixture isolation is missing; journey backend was not started')
 sys.path.insert(0, str(ROOT))
 import assess_speaking
 from app_core import diagnostics as startup_diagnostics

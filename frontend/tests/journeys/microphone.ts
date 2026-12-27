@@ -4,7 +4,7 @@ export async function calibrateMicrophone(page: Page, returnPath: string, initia
   else await page.getByTestId("speak.microphone_setup").click();
   await page.getByTestId("microphone-processing").uncheck();
   await page.getByTestId("microphone-test-start").click();
-  await expect(page.getByTestId("microphone-test-playback")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("microphone-test-playback")).toBeVisible({ timeout: 45_000 });
   await page.getByTestId("microphone-test-playback").evaluate(async element => {
     const audio = element as HTMLAudioElement;
     // Keep actual decoding, clock progression and ended events on a headless

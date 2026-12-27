@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 from copy import deepcopy
 from pathlib import Path
 
@@ -144,8 +146,29 @@ def load_workspace_prefs(log_dir: Path) -> dict:
 
 def save_workspace_prefs(log_dir: Path, prefs: dict) -> None:
     path = workspace_prefs_path(log_dir)
+    _write_workspace_prefs_bytes(path, json.dumps(prefs, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+def restore_workspace_prefs(log_dir: Path, previous: bytes | None) -> None:
+    path = workspace_prefs_path(log_dir)
+    if previous is None:
+        path.unlink(missing_ok=True)
+    else:
+        _write_workspace_prefs_bytes(path, previous)
+
+
+def _write_workspace_prefs_bytes(path: Path, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(prefs, ensure_ascii=False, indent=2), encoding="utf-8")
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def language_options(library: dict) -> list[str]:

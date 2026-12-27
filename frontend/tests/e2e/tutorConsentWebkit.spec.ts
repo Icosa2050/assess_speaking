@@ -46,8 +46,9 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
   await page.getByText("Other ways", { exact: true }).click();
   await expect(page.getByTestId("runtime_connection.provider")).toHaveValue("openrouter");
   const model = page.getByTestId("runtime_connection.model");
-  await expect(model).toHaveValue("google/gemini-3.8-flash");
-  await expect(model.locator('option[value="anthropic/claude-sonnet-5.5"]')).toHaveCount(1);
+  await expect(model).toHaveValue("__custom__");
+  await expect(page.getByTestId("runtime_connection.custom_model")).toHaveValue("google/gemini-3.8-flash");
+  await expect(model.locator('option[value="anthropic/claude-sonnet-5.5"]')).toHaveCount(0);
 
   await page.goto("/session-setup");
   await page.getByTestId("setup.speaker_id").fill("Synthetic learner");

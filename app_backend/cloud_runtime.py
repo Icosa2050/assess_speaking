@@ -80,6 +80,10 @@ class CloudRuntime:
     def _cached_complete(self, connection, message):
         schema = message.get('schema')
         if (connection is not None and connection.provider_kind == 'openrouter'
+                and connection.default_model == 'google/gemini-4-hydrogen' and message.get('tutor_request')):
+            from app_core.openrouter_cloud import HYDROGEN_TUTOR_TEMPERATURE
+            message = {**message, 'tutor_temperature': HYDROGEN_TUTOR_TEMPERATURE}
+        if (connection is not None and connection.provider_kind == 'openrouter'
                 and isinstance(schema, dict)
                 and schema.get('name') in {'assess_speaking_tutor', 'assess_speaking_coaching'}):
             # OpenRouter Tutor and retained coaching use JSON mode regardless of
@@ -94,6 +98,8 @@ class CloudRuntime:
                     'prompt': message['prompt'], 'schema': message.get('schema'),
                     'max_output_tokens': max(self.settings.max_output_tokens, int(message.get('max_output_tokens') or 0)),
                     'json_object': bool(message.get('json_object')), 'version': 1}
+        if message.get('tutor_temperature') is not None:
+            identity['tutor_temperature'] = message['tutor_temperature']
         if connection.provider_kind == 'ollama':
             from assessment_runtime.llm_client import OLLAMA_INFERENCE_PROFILE, ollama_inference_profile
             if ollama_inference_profile(connection.base_url) == OLLAMA_INFERENCE_PROFILE:
@@ -152,7 +158,8 @@ class CloudRuntime:
             return complete(root=self.root, connection=connection, api_key=key,
                             mode=self.settings.openrouter_modes.get(connection.connection_id, 'free'), settings=effective_settings,
                             prompt=message['prompt'], schema=message.get('schema'), timeout=message['timeout'],
-                            json_object=bool(message.get('json_object')))
+                            json_object=bool(message.get('json_object')),
+                            tutor_temperature=message.get('tutor_temperature'))
         from assessment_runtime.responses_client import complete
         return {'text': complete(provider=connection.provider_kind, model=connection.default_model, prompt=message['prompt'],
                                  api_key=key, timeout_sec=message['timeout'], schema=message.get('schema')),

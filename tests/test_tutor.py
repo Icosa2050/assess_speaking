@@ -270,6 +270,7 @@ def test_cloud_tutor_uses_one_validated_completion_without_grammar_regexes():
     assert len(result.errors) == 4
     complete.assert_called_once()
     assert complete.call_args.kwargs["extra_payload"] == {"max_tokens": 8192}
+    assert complete.call_args.kwargs["tutor_request"] is True
 
 
 def test_truncated_cloud_tutor_retries_the_same_single_stage_response():

@@ -19,7 +19,7 @@ export type SetupContinueInput = {
 };
 
 export type SetupContinueDecision = {
-  action: "wait" | "age_required" | "other_ways" | "sign_in" | "navigate";
+  action: "wait" | "age_required" | "other_ways" | "sign_in" | "choose_feedback" | "navigate";
   feedbackMode: FeedbackMode | null;
   route: string | null;
   signIn: boolean;
@@ -35,7 +35,7 @@ const navigate = (route: string, feedbackMode: FeedbackMode | null): SetupContin
 
 export const decideSetupContinue = (input: SetupContinueInput): SetupContinueDecision => {
   if (input.ageBand !== "18_plus") return stay("age_required");
-  if (!LOCAL_TUTOR_ENABLED && input.activeConnectionIsLocal) return navigate(input.target, "chatgpt_handoff");
+  if (!LOCAL_TUTOR_ENABLED && input.activeConnectionIsLocal && input.savedFeedbackMode !== "chatgpt_handoff") return stay("choose_feedback");
 
   // A saved practice-only preference cannot establish whether a configured Tutor works.
   const needsNormalProbe = input.savedFeedbackMode === "chatgpt_handoff";
@@ -45,7 +45,7 @@ export const decideSetupContinue = (input: SetupContinueInput): SetupContinueDec
   // Navigation-only actions keep an adult's saved practice-only choice.
   if (!input.connectIfNeeded) return navigate(input.target, null);
   if (input.cloudSettingsPending || tutorPending) return stay("wait");
+  if (input.savedFeedbackMode === "chatgpt_handoff") return navigate(input.target, "chatgpt_handoff");
   if (tutorReady || input.primaryConnected) return navigate(input.target, "openrouter");
-  if (!input.hasGatedFreeTutor) return navigate(input.target, "chatgpt_handoff");
-  return stay("sign_in");
+  return stay("choose_feedback");
 };

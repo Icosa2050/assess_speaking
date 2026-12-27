@@ -33,7 +33,7 @@ class Backend:
             port = sock.getsockname()[1]
         env = {key: value for key, value in os.environ.items() if not ('PROXY' in key.upper() or any(part in key.upper() for part in ('API_KEY', 'ACCESS_TOKEN', 'REFRESH_TOKEN', 'SESSION_TOKEN', 'MEDIA_TOKEN')))}
         env.pop('VOSTAVO_SKIP_BOOTSTRAP', None)
-        env.update(PYTHON_KEYRING_BACKEND='scripts.journey_keyring.MemoryKeyring', VOSTAVO_HOME=str(self.root / 'app'), HF_HUB_OFFLINE='1', PYTHONPATH=os.pathsep.join([str(ROOT / 'tests/helpers/cloud_guard'), str(ROOT)]), VOSTAVO_FIXTURE_GUARD_LOG=str(self.root / 'guards.jsonl'), VOSTAVO_CLOUD_FIXTURE_ROOT=str(self.root))
+        env.update(PYTHON_KEYRING_BACKEND='scripts.journey_keyring.MemoryKeyring', VOSTAVO_HOME=str(self.root / 'app'), HF_HUB_OFFLINE='1', BROWSER='/usr/bin/false', PYTHONPATH=os.pathsep.join([str(ROOT / 'tests/helpers/cloud_guard'), str(ROOT)]), VOSTAVO_FIXTURE_GUARD_LOG=str(self.root / 'guards.jsonl'), VOSTAVO_CLOUD_FIXTURE_ROOT=str(self.root))
         self.log = (self.root / 'backend.log').open('a')
         self.process = subprocess.Popen([sys.executable, str(ROOT / 'tests/helpers/cloud_backend.py'), '--root', str(self.root), '--port', str(port)], cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
         self.api = httpx.Client(base_url=f'http://127.0.0.1:{port}', timeout=5, trust_env=False, headers={'X-Vostavo-Client': 'desktop'})

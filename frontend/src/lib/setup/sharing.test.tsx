@@ -7,6 +7,18 @@ import { CloudConsentDetails, SharingSummary, cloudConsentKey, requiresCloudCons
 import type { SharingRoute } from "@/lib/api/types";
 
 describe("cloud consent route", () => {
+  it.each(["en", "it"] as const)("shows the measured Hydrogen estimate only on its global paid route (%s)", locale => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "google/gemini-4-hydrogen", connection_id: "account", host: "openrouter.ai", local: false, mode: "paid" },
+      fallback: null };
+    const { rerender } = render(<CloudConsentDetails route={route} locale={locale} />);
+    expect(screen.getByText(locale === "en" ? /About 4–5 cents per feedback/ : /Circa 4–5 centesimi per feedback/)).toBeVisible();
+    rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, model: "vendor/old-model" } }} locale={locale} />);
+    expect(screen.queryByText(/4–5/)).not.toBeInTheDocument();
+    rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, host: "eu.openrouter.ai" } }} locale={locale} />);
+    expect(screen.queryByText(/4–5/)).not.toBeInTheDocument();
+  });
   it("describes practice-only sharing without an empty model label", () => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
