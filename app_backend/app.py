@@ -569,12 +569,14 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         return response
 
     @app.get("/v1/readiness", response_model=ReadinessResponse, tags=[PRODUCT_API_TAG])
-    @synchronized_preferences
     def readiness(feedback_mode: str | None = None) -> ReadinessResponse:
-        state = _load_persisted_state(runtime_config)
+        from app_core.cloud_policy import read_settings
+        with PREFERENCES_LOCK:
+            state = _load_persisted_state(runtime_config)
+            settings = read_settings(runtime_config.app_data.root)
         # A caller can preview either mode without changing the saved choice.
         local = state.prefs.tutor_intent == "local" if feedback_mode is None else feedback_mode == "chatgpt_handoff"
-        response = collect_readiness(state, runtime_config.app_data, chatgpt_handoff=local)
+        response = collect_readiness(state, runtime_config.app_data, chatgpt_handoff=local, settings=settings)
         if _whisper_download_active():
             for check in response.checks:
                 if check.key == "speech_recognition" and check.detail_args.get("provider") == "local":

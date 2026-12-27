@@ -1004,7 +1004,7 @@ def test_stale_validation_rejection_cannot_discard_a_replacement_reply(tmp_path)
     assert cache.run(name, {'prompt':'same'}, lambda: pytest.fail('New valid result must remain published'))['text'] == 'new valid result'
 
 
-@pytest.mark.parametrize('scenario', ['access', 'default', 'save', 'delete', 'rollback'])
+@pytest.mark.parametrize('scenario', ['access', 'default', 'save', 'delete', 'rollback', 'slow_access'])
 def test_saved_backup_survives_account_changes(tmp_path, monkeypatch, scenario):
     from fastapi.testclient import TestClient
     from app_backend.app import create_app, _load_persisted_state
@@ -1039,6 +1039,25 @@ def test_saved_backup_survives_account_changes(tmp_path, monkeypatch, scenario):
     app = create_app(config)
     with TestClient(app, base_url='http://127.0.0.1:8861', raise_server_exceptions=False) as api:
         connections = '/v1/runtime/settings/connections/'
+        if scenario == 'slow_access':
+            from concurrent.futures import ThreadPoolExecutor
+
+            def blocked_check(_):
+                # Another window must be able to read and change preferences before this check returns.
+                saved = window.submit(api.get, '/v1/runtime/settings').result(timeout=2).json()
+                ready = window.submit(api.get, '/v1/readiness').result(timeout=2).json()
+                assert saved['tutor_revision'] == ready['tutor']['revision']
+                change = window.submit(api.patch, '/v1/runtime/preferences', json={'tutor_intent': 'local'})
+                assert change.result(timeout=2).is_success
+                return 'ready'
+
+            with ThreadPoolExecutor(1) as window:
+                limit.side_effect = blocked_check
+                assert api.post(access, headers=headers, json=choice).status_code == 409
+            assert read_settings(config.app_data.root) == settings
+            saved = api.get('/v1/runtime/settings').json()
+            assert (saved['active_connection_id'], saved['tutor_intent']) == ('active', 'local')
+            return
         if scenario == 'rollback':
             monkeypatch.setattr('app_backend.cloud_routes.set_default_provider_connection', fail_after_save)
             assert api.post(access, headers=headers, json=choice).status_code == 500

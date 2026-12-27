@@ -151,9 +151,8 @@ def install_cloud_routes(app, config, load_state):
         except (OpenRouterError, CloudPolicyError):
             raise HTTPException(503, detail='Could not check the OpenRouter key limit. Try again.') from None
 
-    @router.post('/openrouter/connections/{connection_id}/access')
     @synchronized_preferences
-    def choose_access(connection_id: str, choice: OpenRouterAccessChoice):
+    def access_account(connection_id):
         state = load_state(config)
         connection = next((item for item in state.prefs.connections if item.connection_id == connection_id
                            and item.provider_kind == 'openrouter'), None)
@@ -164,6 +163,11 @@ def install_cloud_routes(app, config, load_state):
         key = resolve_connection_runtime(connection).api_key
         if not key:
             raise HTTPException(400, detail='This connection needs a key. Sign in again.')
+        return state, connection, key
+
+    @router.post('/openrouter/connections/{connection_id}/access')
+    def choose_access(connection_id: str, choice: OpenRouterAccessChoice):
+        state, _, key = access_account(connection_id)
         if choice.mode == 'paid':
             if choice.model != PAID_TUTOR_MODEL:
                 raise HTTPException(400, detail='Choose the tested Tutor model.')
@@ -182,6 +186,13 @@ def install_cloud_routes(app, config, load_state):
                 free_tutor_model_available()
             except OpenRouterError:
                 raise HTTPException(503, detail='Could not confirm that free feedback is available. Try again later.') from None
+        return commit_access(connection_id, choice, state.prefs.tutor_revision, key)
+
+    @synchronized_preferences
+    def commit_access(connection_id, choice, revision, checked_key):
+        state, connection, key = access_account(connection_id)
+        if state.prefs.tutor_revision != revision or key != checked_key:
+            raise HTTPException(409, detail='Tutor settings changed. Check again before saving.')
         previous_connections = state.prefs.connections
         previous_active = state.prefs.active_connection_id
         previous_settings = read_settings(root)
