@@ -50,15 +50,16 @@ def readiness_env(tmp_path, monkeypatch):
 
 
 def save_selection(config, *, provider="ollama", model="tutor-model", asr="local", asr_connection="speech", metadata=None,
-                   openrouter_mode="paid"):
+                   openrouter_mode="paid", test_status="", secondary_status=""):
     connections = [ProviderConnection(
         connection_id="tutor", provider_kind=provider, default_model=model,
         base_url="http://localhost:11434/v1" if provider in {"ollama", "lmstudio"} else "https://example.test/v1",
         is_default=True, is_local=provider in {"ollama", "lmstudio"}, secret_ref="ai-secret",
-        provider_metadata=metadata or {},
+        provider_metadata=metadata or {}, last_test_status=test_status, last_tested_at="2026-12-25" if test_status else "",
     )] if provider else []
     connections.append(ProviderConnection(
         connection_id="speech", provider_kind="groq", default_model="unused-chat-model", secret_ref="asr-secret",
+        last_test_status=secondary_status,
     ))
     if not provider:
         connections = []
@@ -81,7 +82,9 @@ def test_release_saved_local_connection_uses_practice_only(readiness_env, monkey
     assert response.status_code == 200
     tutor = next(check for check in response.json()["checks"] if check["key"] == "ai_tutor")
     assert tutor == {"key": "ai_tutor", "state": "needs_setup", "blocking": False,
-                     "reason": "not_configured", "detail_args": {"provider": "chatgpt_handoff"}}
+                     "reason": "practice_only", "detail_args": {"provider": "chatgpt_handoff"}}
+    assert response.json()["tutor"]["reason"] == "route_disabled"
+    assert response.json()["tutor"]["action"] == "keep_practising"
     assert health.call_count == 0
     assert client.get("/v1/runtime/sharing").json()["available"] is False
 
@@ -175,7 +178,9 @@ def test_readiness_acceptance(readiness_env, monkeypatch, scenario, overrides):
     response = client.get("/v1/readiness?whisper_model=tiny&asr_provider=local")
     assert response.status_code == 200
     payload = response.json()
-    assert set(payload) == {"checks", "ready"}
+    assert set(payload) == {"checks", "ready", "tutor"}
+    assert payload["tutor"]["can_request"] is ("ai_tutor" not in overrides)
+    assert payload["tutor"]["can_request"] == (payload["tutor"]["reason"] == "ready")
     assert [check["key"] for check in payload["checks"]] == ["ai_tutor", "speech_recognition", "media_decoder", "storage"]
     for check in payload["checks"]:
         assert (check["state"], check["reason"]) == overrides.get(check["key"], ("available", "available"))
@@ -208,7 +213,7 @@ def test_readiness_is_typed_and_advertised(readiness_env):
     check = schema["components"]["schemas"]["ReadinessCheck"]["properties"]
     assert set(check["state"]["enum"]) == {"available", "needs_setup", "unavailable"}
     assert set(check["key"]["enum"]) == {"ai_tutor", "speech_recognition", "media_decoder", "storage"}
-    assert set(check["reason"]["enum"]) == {"available", "not_configured", "credential_missing", "local_service_unreachable", "local_service_not_running", "local_service_timeout", "local_service_http_error", "local_service_unexpected_answer", "model_not_selected", "model_not_cached", "model_unavailable", "media_decoder_missing", "storage_not_writable"}
+    assert set(check["reason"]["enum"]) == {"available", "practice_only", "test_failed", "not_configured", "credential_missing", "local_service_unreachable", "local_service_not_running", "local_service_timeout", "local_service_http_error", "local_service_unexpected_answer", "model_not_selected", "model_not_cached", "model_unavailable", "media_decoder_missing", "storage_not_writable"}
     assert "/v1/readiness" in client.get("/v1/contract").json()["product_routes"]
 
 
@@ -217,8 +222,36 @@ def test_handoff_readiness_allows_practice_without_claiming_a_tutor(readiness_en
     response = client.get('/v1/readiness?feedback_mode=chatgpt_handoff').json()
     tutor = next(check for check in response['checks'] if check['key'] == 'ai_tutor')
     assert tutor == {'key': 'ai_tutor', 'state': 'needs_setup', 'blocking': False,
-                     'reason': 'not_configured', 'detail_args': {'provider': 'chatgpt_handoff'}}
+                     'reason': 'practice_only', 'detail_args': {'provider': 'chatgpt_handoff'}}
+    assert response['tutor']['reason'] == 'practice_only'
+    assert response['tutor']['action'] == 'use_tutor'
     assert response['ready'] is True
+
+
+@pytest.mark.parametrize("signed,key,mode,failed,reason,action", [
+    (True, False, "", True, "credential_missing", "sign_in"),
+    (False, False, "", True, "credential_missing", "edit_connection"),
+    (True, True, "", True, "access_missing", "choose_access"),
+    (True, True, "free", True, "model_unavailable", "choose_access"),
+    (False, True, "free", True, "model_unavailable", "edit_connection"),
+    (True, True, "paid", True, "test_failed", "test_connection"),
+    (False, True, "", True, "test_failed", "test_connection"),
+    (False, True, "", False, "ready", "review_send"),
+    (True, True, "paid", False, "ready", "review_send"),
+])
+def test_tutor_access_priority(readiness_env, signed, key, mode, failed, reason, action):
+    config, client, secrets, health, _ = readiness_env
+    save_selection(config, provider="openrouter", openrouter_mode=mode,
+                   metadata={"auth": "openrouter-pkce"} if signed else {},
+                   test_status="failed" if failed else "", secondary_status="failed")
+    if not key:
+        secrets.pop("ai-secret")
+    result = client.get("/v1/readiness").json()
+    assert result["tutor"] == {"can_request": reason == "ready", "reason": reason,
+                               "action": action, "revision": 0}
+    assert (result["checks"][0]["state"] == "available") is result["tutor"]["can_request"]
+    assert result["ready"] is result["tutor"]["can_request"]
+    health.assert_not_called()
 
 
 def test_ungated_saved_primary_free_model_is_not_ready(readiness_env, monkeypatch, tmp_path):
@@ -417,3 +450,55 @@ def test_readiness_network_guard_covers_product_transports(readiness_env, transp
             import httpx
             with httpx.Client() as client:
                 client.get("offline://readiness-test", timeout=0.1)
+
+
+@pytest.mark.parametrize("old", ["passed", "failed"])
+@pytest.mark.parametrize("change", ["model", "endpoint", "provider", "key", "label", "fresh", "secondary"])
+def test_connection_test_scope(readiness_env, monkeypatch, old, change):
+    from scripts.journey_keyring import MemoryKeyring
+    monkeypatch.setattr(MemoryKeyring, "_secrets", {})
+    monkeypatch.setattr("keyring.core._keyring_backend", MemoryKeyring())
+    monkeypatch.setattr("app_core.secret_store._SESSION_SECRETS", {})
+    config, client, _, health, _ = readiness_env
+    save_selection(config, test_status=old, secondary_status="passed")
+    headers = {"X-Vostavo-Client": "desktop"}
+    restore = "/v1/runtime/settings/connections/speech/default"
+    if change == "secondary":
+        assert client.post(restore, headers=headers).status_code == 200
+    draft = {"connection_id": "tutor", "provider_choice": "ollama_local",
+             "label": "Renamed", "model": "tutor-model", "base_url": "http://localhost:11434/v1"}
+    updates = {
+        "model": {"model": "another-model"}, "endpoint": {"base_url": "http://localhost:1234/v1"},
+        "provider": {"provider_choice": "lmstudio_local"}, "key": {"api_key": "fixture-only"},
+        "label": {}, "fresh": {"model": "another-model"}, "secondary": {"model": "another-model"},
+    }
+    draft.update(updates[change])
+    request = {"connection": draft, "ui_locale": "it"}
+    if change == "fresh":
+        request.update(last_test_status="passed", last_tested_at="2026-12-27T09:00:00Z")
+    response = client.put("/v1/runtime/settings", headers=headers, json=request)
+    assert response.status_code == 200
+    if change == "secondary":
+        # Settings restores the previously active account after a secondary save.
+        assert client.post(restore, headers=headers).status_code == 200
+    saved = client.get("/v1/runtime/settings").json()
+    assert saved["active_connection_id"] == ("speech" if change == "secondary" else "tutor")
+    accounts = {c["connection_id"]: c for c in saved["connections"]}
+    expected = old if change == "label" else "passed" if change == "fresh" else ""
+    assert accounts["tutor"]["last_test_status"] == expected
+    assert accounts["tutor"]["last_tested_at"] == {"label": "2026-12-25", "fresh": "2026-12-27T09:00:00Z"}.get(change, "")
+    assert accounts["speech"]["last_test_status"] == "passed"
+    if change == "model":
+        health.return_value = {"payload": {"models": [{"name": "another-model"}]}}
+        assert client.get("/v1/readiness").json()["tutor"]["can_request"] is True
+
+
+def test_replacing_credentials_even_with_same_reference_discards_test():
+    from dataclasses import replace
+    from app_core.runtime_connections import apply_connection_test
+    previous = ProviderConnection(connection_id="same", auth_mode="bearer", secret_ref="same-ref",
+                                  last_test_status="failed", last_tested_at="2026-12-25")
+    updated = replace(previous)
+    apply_connection_test(previous, updated, credential_changed=True)
+    assert (updated.last_test_status, updated.last_tested_at) == ("", "")
+    assert previous.last_test_status == "failed"

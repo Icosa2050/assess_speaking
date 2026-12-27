@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import asyncio
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 import os
 import re
@@ -83,7 +84,7 @@ from app_core.runtime_providers import (
     requires_api_key,
 )
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
-from app_core.runtime_connections import connection_needs_no_secret
+from app_core.runtime_connections import apply_connection_test, connection_needs_no_secret
 from app_core.services import (
     build_provider_connection,
     delete_provider_connection,
@@ -306,9 +307,8 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
             or not _runtime_settings_draft_matches_existing(state, draft, existing_connection)):
             raise ChatGPTAuthError("Manage this account through Continue with ChatGPT.")
         # The normal Save action may update locale/Whisper, never replace account credentials.
-        if request.last_test_status is not None:
-            existing_connection.last_test_status = request.last_test_status
-            existing_connection.last_tested_at = str(request.last_tested_at or "").strip()
+        apply_connection_test(existing_connection, existing_connection,
+                              status=request.last_test_status, tested_at=request.last_tested_at)
         save_state_preferences(state, persist_draft=False)
         return existing_connection
     provider_choice = str(draft.provider_choice or provider_choice_for_connection(existing_connection, state.prefs.provider)).strip()
@@ -348,11 +348,11 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         api_key=api_key,
         openrouter_http_referer=str(draft.openrouter_http_referer or "").strip(),
         openrouter_app_title=str(draft.openrouter_app_title or "").strip(),
-        existing_connection=existing_connection,
+        existing_connection=replace(existing_connection) if existing_connection else None,
     )
-    if request.last_test_status is not None:
-        connection.last_test_status = request.last_test_status
-        connection.last_tested_at = str(request.last_tested_at or "").strip()
+    apply_connection_test(existing_connection, connection,
+                          credential_changed=bool(draft.api_key.strip() or request.clear_saved_secret),
+                          status=request.last_test_status, tested_at=request.last_tested_at)
     save_provider_connection(
         state,
         connection,

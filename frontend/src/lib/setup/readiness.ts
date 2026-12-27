@@ -69,6 +69,8 @@ export const resolveSetupReadinessAction = (key: SetupReadinessKey): SetupReadin
 
 const reasonCopy: Record<ReadinessCheck["reason"], { detail: string; rescue?: string }> = {
   available: { detail: "" },
+  practice_only: { detail: "runtime_setup.setup_guide_ai_practice_only" },
+  test_failed: { detail: "settings.status_test_failed", rescue: "runtime_setup.test_connection" },
   not_configured: { detail: "first_run.readiness_not_configured", rescue: "first_run.readiness_configure" },
   credential_missing: { detail: "first_run.readiness_credential_missing", rescue: "first_run.readiness_add_credential" },
   local_service_unreachable: { detail: "first_run.readiness_service_unreachable", rescue: "first_run.readiness_start_service" },
@@ -126,7 +128,7 @@ export const buildSetupReadinessRows = ({
       : !readiness && readinessError ? "unavailable"
         : check?.state === "available" ? "ready" : "setup";
     const copy = check ? reasonCopy[check.reason] : undefined;
-    const localProvider = key === "ai_tutor" && check?.detail_args.connection_scope === "local" && ["ollama", "lmstudio"].includes(check?.detail_args.provider || "")
+    const localProvider = key === "ai_tutor" && check?.reason !== "test_failed" && check?.detail_args.connection_scope === "local" && ["ollama", "lmstudio"].includes(check?.detail_args.provider || "")
       ? check?.detail_args.provider as "ollama" | "lmstudio" : undefined;
     const localFailure = localProvider && check?.reason.startsWith("local_service_");
     const localModelIssue = localProvider && (check?.reason === "model_not_selected" || check?.reason === "model_unavailable");
