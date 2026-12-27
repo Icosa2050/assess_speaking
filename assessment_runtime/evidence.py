@@ -6,6 +6,11 @@ projection so a doubtful or contradictory quote cannot become a learned error.
 from __future__ import annotations
 
 from typing import Any
+from unicodedata import normalize
+
+
+def _evidence_key(value: str) -> str:
+    return " ".join(normalize("NFKC", value).replace("’", "'").split()).casefold()
 
 
 def supported_tutor_errors(report: dict[str, Any]) -> list[dict[str, Any]]:
@@ -20,7 +25,7 @@ def supported_tutor_errors(report: dict[str, Any]) -> list[dict[str, Any]]:
     for item in errors:
         if not isinstance(item, dict) or not isinstance(item.get("quote"), str) or not item["quote"].strip():
             continue
-        groups.setdefault(item["quote"].strip().casefold(), []).append(item)
+        groups.setdefault(_evidence_key(item["quote"]), []).append(item)
 
     supported = []
     for group in groups.values():
@@ -31,7 +36,7 @@ def supported_tutor_errors(report: dict[str, Any]) -> list[dict[str, Any]]:
         if not all(all(isinstance(item.get(key), str) and item[key].strip()
                        for key in ("correction", "rule", "category")) for item in group):
             continue
-        if len({item["correction"] for item in group}) != 1:
+        if len({_evidence_key(item["correction"]) for item in group}) != 1:
             continue
         projected = dict(first)
         projected["categories"] = tuple(dict.fromkeys(item["category"].strip() for item in group))

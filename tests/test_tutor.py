@@ -245,6 +245,31 @@ def test_same_italian_correction_keeps_one_quote_and_both_categories(tmp_path):
         "abbiamo andato → siamo andati"]
 
 
+@pytest.mark.parametrize("transcript,quotes,corrections", [
+    ("Ho andato a Roma. Poi ho andato a Milano.",
+     ("Ho andato", "ho andato"), ("Sono andato", "sono andato")),
+    ("L’ho  visto. Poi l'ho visto.",
+     ("L’ho  visto", "l'ho visto"), ("L’ho  visto bene", "l'ho visto bene")),
+])
+def test_italian_repeat_normalises_case_spaces_and_apostrophes_once(
+        tmp_path, transcript, quotes, corrections):
+    value = payload()
+    value["errors"] = [
+        {"quote": quote, "correction": correction, "rule": "Use the corrected form.",
+         "category": "auxiliary_choice", "certainty": "sure", "asr_artifact": False}
+        for quote, correction in zip(quotes, corrections)
+    ]
+    tutor = TutorFeedback.from_dict(value, transcript)
+    report = {"tutor": tutor.to_dict()}
+    assert [item["quote"] for item in supported_tutor_errors(report)] == [quotes[0]]
+    assert tutor.to_rubric().evidence_quotes == [quotes[0]]
+    (tmp_path / "prior.json").write_text(json.dumps({"report": report}), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text("session_id,speaker_id,learning_language,report_path\nprior,learner,it,prior.json\n", encoding="utf-8")
+    assert recent_recurring_errors(history, speaker_id="learner", language="it") == [
+        f"{quotes[0]} → {corrections[0]}"]
+
+
 def test_recent_errors_reload_filters_rows_and_promotes_older_safe_rows(tmp_path):
     history = tmp_path / "history.csv"
     rows = []
