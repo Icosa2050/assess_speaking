@@ -276,12 +276,12 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const warnings = asTextList(report.warnings);
   const transcriptUncertain = warnings.includes("transcript_uncertain");
   const groups = [...quoteGroups.values()];
-  const supportedTutorErrors = groups.filter(group => !transcriptUncertain &&
+  const supportedTutorGroups = groups.filter(group => !transcriptUncertain &&
     group.every(item => item.certainty === "sure" && item.asr_artifact === false &&
       item.listen_to_check !== true &&
       ["correction", "rule", "category"].every(key => typeof item[key] === "string" && String(item[key]).trim())) &&
-    group.every(item => correctionKey(String(item.correction)) === correctionKey(String(group[0].correction))))
-    .map(group => group[0]);
+    group.every(item => correctionKey(String(item.correction)) === correctionKey(String(group[0].correction))));
+  const supportedTutorErrors = supportedTutorGroups.map(group => group[0]);
   const doubtfulGroups = groups.filter(group => !supportedTutorErrors.includes(group[0]));
   const checkQuotes = doubtfulGroups.map(group => quoteText(group[0].quote));
   const doubtfulTerms = [...new Set(doubtfulGroups.flatMap(group => group.flatMap(item =>
@@ -386,8 +386,11 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     hasAiFeedback,
     hasAiCoaching,
     tutorReport,
-    tutorAnnotations: tutorReport ? tutorErrors.map(item => ({ original: item.quote, suggestion: item.correction,
-      explanation: tutorOffline ? "" : item.rule, listenToCheck: item.listenToCheck })) : [],
+    tutorAnnotations: tutorReport ? supportedTutorGroups.flatMap(group =>
+      [...new Set(group.map(item => String(item.quote)))].map(original => ({
+        original, suggestion: String(group[0].correction),
+        explanation: tutorOffline ? "" : String(group[0].rule), listenToCheck: false,
+      }))) : [],
     eligibilityState,
     band: notAssessable ? "" : review.band || String(scores.band || ""),
     cefrLevel: hasAssessableScore && /^(A1|A2|B1|B2|C1|C2)$/.test(cefrLevel) ? cefrLevel : "",

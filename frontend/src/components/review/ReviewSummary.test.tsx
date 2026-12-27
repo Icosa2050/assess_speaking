@@ -161,12 +161,16 @@ describe("Tutor evidence in results", () => {
       { quote: "ghost phrase", correction: "Second invented fix", rule: "Rule", category: "word_order",
         certainty: "possible_asr_artifact", asr_artifact: true, listen_to_check: true },
     ];
-    const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor });
+    const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor },
+      { duration_sec: 120 }, "Ghost phrase");
     render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(screen.queryByTestId("review-tutor-errors")).not.toBeInTheDocument();
     expect(screen.queryByTestId("review-tutor-drills")).not.toBeInTheDocument();
     expect(screen.getByTestId("review-tutor-listen-check")).not.toHaveTextContent("invented fix");
+    expect(summary.tutorAnnotations).toEqual([]);
+    fireEvent.click(screen.getByTestId("review-evidence-toggle"));
+    expect(screen.queryByTestId("transcript-feedback")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -188,7 +192,14 @@ describe("Tutor evidence in results", () => {
     expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(1);
     expect(summary.tutorReport?.errors[0]).toMatchObject({ quote: quotes[0], correction: corrections[0] });
     expect(screen.getByTestId("review-tutor-errors").textContent).toContain(`${quotes[0]} → ${corrections[0]}`);
-    expect(summary.tutorAnnotations).toHaveLength(1);
+    expect(summary.tutorAnnotations.map(item => item.original)).toEqual([...new Set(quotes)]);
+    fireEvent.click(screen.getByTestId("review-evidence-toggle"));
+    const marked = within(screen.getByTestId("transcript-feedback")).getAllByRole("button");
+    expect(marked.map(button => button.textContent?.replace(/ ✦$/, ""))).toEqual(quotes);
+    marked.forEach(button => {
+      fireEvent.click(button);
+      expect(document.getElementById(button.getAttribute("aria-controls")!)).toHaveTextContent(corrections[0].replace(/\s+/gu, " "));
+    });
     expect(screen.queryByTestId("review-tutor-listen-check")).not.toBeInTheDocument();
   });
 
