@@ -21,6 +21,10 @@ class CloudPolicyError(RuntimeError):
     pass
 
 
+class SpendingLimitError(CloudPolicyError):
+    action = 'review_limit'
+
+
 class CloudSettings(BaseModel):
     version: int = 1
     asr_provider: str = 'local'
@@ -130,16 +134,27 @@ class SpendingLedger:
             raise CloudPolicyError('Spending ledger needs recovery before paid requests.')
         return value
 
-    def reserve(self, amount: Decimal, budget: float, connection_id: str) -> str:
-        amount = money(amount)
-        month = datetime.now(UTC).strftime('%Y-%m')
-        with locked_file(self.lock):
+    def _checked_spending(self, month, budget, amount=None):
+        try:
             value = self._read()
             # Unresolved requests remain reserved across month boundaries.
             used = sum((money(row['amount']) for row in value['requests'].values()
                         if row['month'] == month or row['status'] == 'pending'), Decimal(0))
-            if used + amount > money(budget):
-                raise CloudPolicyError('Monthly app budget exhausted; retained work can be retried after reconciliation.')
+        except (CloudPolicyError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            raise SpendingLimitError('Spending ledger needs recovery before paid requests.') from None
+        if (used >= money(budget) if amount is None else used + amount > money(budget)):
+            raise SpendingLimitError('Monthly app budget exhausted. Review spending before retrying.')
+        return value
+
+    def check_budget(self, budget: float) -> None:
+        with locked_file(self.lock):
+            self._checked_spending(datetime.now(UTC).strftime('%Y-%m'), budget)
+
+    def reserve(self, amount: Decimal, budget: float, connection_id: str) -> str:
+        amount = money(amount)
+        with locked_file(self.lock):
+            month = datetime.now(UTC).strftime('%Y-%m')
+            value = self._checked_spending(month, budget, amount)
             request_id = uuid4().hex
             value['requests'][request_id] = {'month': month, 'amount': str(amount), 'status': 'pending', 'connection_id': connection_id}
             atomic_json(self.path, value)

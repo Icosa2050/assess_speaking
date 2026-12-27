@@ -214,7 +214,7 @@ def test_readiness_is_typed_and_advertised(readiness_env):
     check = schema["components"]["schemas"]["ReadinessCheck"]["properties"]
     assert set(check["state"]["enum"]) == {"available", "needs_setup", "unavailable"}
     assert set(check["key"]["enum"]) == {"ai_tutor", "speech_recognition", "media_decoder", "storage"}
-    assert set(check["reason"]["enum"]) == {"available", "practice_only", "test_failed", "not_configured", "credential_missing", "local_service_unreachable", "local_service_not_running", "local_service_timeout", "local_service_http_error", "local_service_unexpected_answer", "model_not_selected", "model_not_cached", "model_unavailable", "media_decoder_missing", "storage_not_writable"}
+    assert set(check["reason"]["enum"]) == {"available", "spending_limit", "practice_only", "test_failed", "not_configured", "credential_missing", "local_service_unreachable", "local_service_not_running", "local_service_timeout", "local_service_http_error", "local_service_unexpected_answer", "model_not_selected", "model_not_cached", "model_unavailable", "media_decoder_missing", "storage_not_writable"}
     assert "/v1/readiness" in client.get("/v1/contract").json()["product_routes"]
 
 

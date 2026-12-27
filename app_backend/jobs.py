@@ -202,6 +202,8 @@ class SharingChangedError(Exception):
 
 
 def _error_code_from_detail(detail: str, *, provider: str = "") -> ErrorCode:
+    if detail == ErrorCode.REVIEW_LIMIT.value:
+        return ErrorCode.REVIEW_LIMIT
     if SHARING_CHANGED in (detail or ""):
         return ErrorCode.SHARING_CHANGED
     lowered = str(detail or "").lower()
@@ -818,6 +820,8 @@ class JobManager:
                     safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
                                             OllamaContextTooLongError))
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
+                    if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
+                        result["error"] = ErrorCode.REVIEW_LIMIT.value
                     if isinstance(exc, OllamaContextTooLongError):
                         result["error_type"] = "ollama_context_too_long"
                 finally:

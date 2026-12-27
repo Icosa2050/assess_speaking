@@ -24,6 +24,10 @@ class OpenRouterError(CloudPolicyError):
         self.retry_after = retry_after
 
 
+class OpenRouterLimitError(OpenRouterError):
+    action = 'review_limit'
+
+
 def _free_tutor_config() -> tuple[str, list[str]]:
     """Only Tutor-gate results may enable the managed free route.
 
@@ -148,6 +152,22 @@ def paid_key_limit_status(api_key: str) -> str:
         raise OpenRouterError('OpenRouter key limit could not be verified.') from None
 
 
+def _preflight(client, path, **kwargs):
+    try:
+        return request_json(client, 'GET', BASE + path, **kwargs)
+    except OpenRouterError as exc:
+        if kwargs.get('free_model') and exc.status in {404, 429, 503}:
+            raise
+        raise OpenRouterLimitError('The model price or account limit could not be verified.') from None
+
+
+def _price(value):
+    try:
+        return money(value)
+    except CloudPolicyError as exc:
+        raise OpenRouterLimitError(str(exc)) from None
+
+
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
              json_object: bool = False, tutor_temperature: float | None = None, read_key=None) -> dict:
     model = connection.default_model
@@ -159,13 +179,13 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
     if mode == 'free' and (not free_model or model.startswith('openrouter/')):
         raise OpenRouterError('Free-only access requires a pinned :free model; paid models and automatic routers are disabled.')
     with httpx.Client(timeout=min(timeout, 120), follow_redirects=False) as client:
-        catalog = request_json(client, 'GET', BASE + '/models', free_model=mode == 'free', timeout=min(timeout, 20))
+        catalog = _preflight(client, '/models', free_model=mode == 'free', timeout=min(timeout, 20))
         item = next((item for item in catalog.get('data', []) if item.get('id') == model), None)
         if not item or not {'prompt', 'completion'} <= set(item.get('pricing') or {}):
-            raise OpenRouterError('The selected model price could not be verified.')
+            raise OpenRouterLimitError('The selected model price could not be verified.')
         prices = item['pricing']
-        if mode == 'free' and any(money(value) != 0 for value in prices.values()):
-            raise OpenRouterError('The selected route is no longer free.')
+        if mode == 'free' and any(_price(value) != 0 for value in prices.values()):
+            raise OpenRouterLimitError('The selected route is no longer free.')
         if 'response_format' not in item.get('supported_parameters', []) and (schema or json_object):
             raise OpenRouterError('The selected model does not advertise structured-output support.')
         payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': settings.max_output_tokens,
@@ -174,9 +194,9 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             payload['temperature'] = tutor_temperature
         if mode == 'paid' and not free_model:
             payload['provider'].update(PRIVATE_PROVIDER_POLICY)
-        payload['provider']['max_price'] = {'prompt': float(money(prices['prompt']) * 1_000_000),
-                                             'completion': float(money(prices['completion']) * 1_000_000),
-                                             'request': float(money(prices.get('request', 0))), 'image': 0}
+        payload['provider']['max_price'] = {'prompt': float(_price(prices['prompt']) * 1_000_000),
+                                             'completion': float(_price(prices['completion']) * 1_000_000),
+                                             'request': float(_price(prices.get('request', 0))), 'image': 0}
         if schema:
             payload['response_format'] = {'type': 'json_schema', 'json_schema': schema}
         elif json_object:
@@ -189,22 +209,22 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             api_key = read_key()
         if mode == 'paid':
             for _ in range(2):
-                limit = request_json(client, 'GET', BASE + '/key', headers={'Authorization': 'Bearer ' + api_key}, timeout=min(timeout, 20)).get('data', {})
+                limit = _preflight(client, '/key', headers={'Authorization': 'Bearer ' + api_key}, timeout=min(timeout, 20)).get('data', {})
                 current = read_key() if read_key else api_key
                 if current == api_key:
                     break
                 api_key = current
             else:
                 raise OpenRouterError('The account key keeps changing. Check the account and try again.')
-            if limit.get('limit') is None or limit.get('limit_remaining') is None or money(limit['limit']) <= 0:
-                raise OpenRouterError('Set a provider-side spending limit on this key before enabling managed paid requests.')
+            if limit.get('limit') is None or limit.get('limit_remaining') is None or _price(limit['limit']) <= 0:
+                raise OpenRouterLimitError('Set a provider-side spending limit on this key before enabling managed paid requests.')
             # UTF-8 bytes conservatively bound token count without a provider-specific tokenizer.
             inputs = len(json.dumps(payload, ensure_ascii=False).encode('utf-8')) + 1024
-            estimate = (money(prices['prompt']) * inputs + money(prices['completion']) * settings.max_output_tokens + money(prices.get('request', 0))) * Decimal('1.1')
-            if any(money(value) for name, value in prices.items() if name not in {'prompt', 'completion', 'request', 'input_cache_read'}) or money(prices.get('input_cache_read', 0)) > money(prices['prompt']):
-                raise OpenRouterError('This paid model has additional pricing that is not supported by the budget estimator.')
-            if money(limit['limit_remaining']) < estimate:
-                raise OpenRouterError('Provider-side remaining key budget is insufficient.')
+            estimate = (_price(prices['prompt']) * inputs + _price(prices['completion']) * settings.max_output_tokens + _price(prices.get('request', 0))) * Decimal('1.1')
+            if any(_price(value) for name, value in prices.items() if name not in {'prompt', 'completion', 'request', 'input_cache_read'}) or _price(prices.get('input_cache_read', 0)) > _price(prices['prompt']):
+                raise OpenRouterLimitError('This paid model has additional pricing that is not supported by the budget estimator.')
+            if _price(limit['limit_remaining']) < estimate:
+                raise OpenRouterLimitError('Provider-side remaining key budget is insufficient.')
             reservation = ledger.reserve(estimate, settings.monthly_budget_usd, connection.connection_id)
         try:
             result = request_json(client, 'POST', BASE + '/chat/completions', private_model=model if mode == 'paid' and not free_model else None,

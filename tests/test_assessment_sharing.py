@@ -194,6 +194,7 @@ def assessment_body():
     ('failed', 'test_failed'), ('local', 'practice_only'), ('deleted', 'connection_missing'),
     ('key', 'credential_missing'), ('access', 'access_missing'), ('manual_free', 'model_unavailable'),
     ('managed_free', 'model_unavailable'), ('empty', 'model_not_selected'),
+    ('exhausted', 'spending_limit'), ('unreadable', 'spending_limit'),
 ])
 def test_blocked_tutor_agrees_at_lookup_submit_and_resume(tmp_path, monkeypatch, language, case, reason):
     from app_backend.jobs import _job_file
@@ -209,6 +210,13 @@ def test_blocked_tutor_agrees_at_lookup_submit_and_resume(tmp_path, monkeypatch,
         'connections': serialize_connections([] if case == 'deleted' else [primary]),
         'tutor_intent': 'local' if case == 'local' else 'tutor', 'tutor_revision': 8,
     })
+    if case in {'exhausted', 'unreadable'}:
+        from app_core.cloud_policy import SpendingLedger
+        write_settings(config.app_data.root, CloudSettings(openrouter_modes={'primary': 'paid'}))
+        ledger = SpendingLedger(config.app_data.root)
+        ledger.reserve(5, 5, 'primary')
+        if case == 'unreadable':
+            ledger.path.write_text('{')
     if case.endswith('_free'):
         write_settings(config.app_data.root, CloudSettings(openrouter_modes={'primary': 'free'}))
     app = create_app(config)
@@ -221,6 +229,8 @@ def test_blocked_tutor_agrees_at_lookup_submit_and_resume(tmp_path, monkeypatch,
     }))
     expected = client.get('/v1/readiness').json()['tutor']
     assert (expected['reason'], expected['revision'], expected['can_request']) == (reason, 8, False)
+    if reason == 'spending_limit':
+        assert expected['action'] == 'review_limit'
     paths = ['/v1/assessments/prior/resume', '/v1/history/old/resume']
     with patch.object(app.state.job_manager, 'submit') as submit:
         for route in [client.post('/v1/assessment-route', json=body), client.get('/v1/runtime/sharing'),

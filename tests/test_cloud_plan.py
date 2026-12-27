@@ -1161,3 +1161,58 @@ def test_primary_backup_preserves_original_quota_error(tmp_path, monkeypatch, mo
     assert caught.value is quota
     dispatch.assert_called_once()
     assert not runtime.fallback
+
+
+def test_paid_spending_rollover_matches_dispatch_and_leaves_other_routes_available(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+    from app_core.tutor_status import resolve_tutor_status
+    from app_core.runtime_resolver import RuntimeConfig
+
+    clock = Mock()
+    clock.now.return_value = datetime(2026, 12, 31, 23, 59, tzinfo=UTC)
+    monkeypatch.setattr('app_core.cloud_policy.datetime', clock)
+    ledger = SpendingLedger(tmp_path)
+    ledger.reconcile(ledger.reserve(3, 5, 'paid'), 3)
+    pending = ledger.reserve(2, 5, 'paid')
+
+    def check(mode, budget=5):
+        settings = CloudSettings(openrouter_modes={'source': mode} if mode else {}, monthly_budget_usd=budget)
+        model = 'vendor/model:free' if mode == 'free' else 'vendor/model'
+        runtime = RuntimeConfig(provider='openrouter', model=model, base_url='', api_key='fixture')
+        return resolve_tutor_status(connection(model), runtime, settings, ledger=SpendingLedger(tmp_path))
+
+    assert check('paid').action == 'review_limit'
+    assert check('free').can_request and check(None).can_request
+    with pytest.raises(CloudPolicyError):
+        ledger.reserve(1, 5, 'paid')
+    clock.now.return_value = datetime(2027, 1, 1, tzinfo=UTC)
+    assert check('paid').can_request
+    assert check('paid', 2).action == 'review_limit'
+    assert ledger.summary()['unresolved_requests'] == [pending]
+    ledger.reserve(3, 5, 'paid')
+    ledger.path.write_text('{')
+    assert check('free').can_request and check(None).can_request
+    assert check('paid').action == 'review_limit'
+    with pytest.raises(CloudPolicyError):
+        ledger.reserve(1, 5, 'paid')
+
+
+@pytest.mark.parametrize('denial', ['price', 'price_lookup', 'limit', 'key_lookup', 'budget'])
+def test_dispatch_refusal_offers_review_limit_without_post(tmp_path, monkeypatch, denial):
+    def handler(request):
+        assert request.method == 'GET'
+        if request.url.path.endswith('/models'):
+            if denial == 'price_lookup':
+                return httpx.Response(503)
+            return httpx.Response(200, json={} if denial == 'price' else catalog('vendor/model', '.000001', '.000002'))
+        if denial == 'key_lookup':
+            return httpx.Response(503)
+        return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 0 if denial == 'limit' else 5}})
+
+    transport(monkeypatch, handler)
+    with pytest.raises(CloudPolicyError) as caught:
+        complete(root=tmp_path, connection=connection('vendor/model'), api_key='fixture', mode='paid',
+                 settings=CloudSettings(monthly_budget_usd=0.001 if denial == 'budget' else 5),
+                 prompt='fixture', schema=None, timeout=1)
+    assert caught.value.action == 'review_limit'
+    assert not SpendingLedger(tmp_path).summary()['unresolved_requests']

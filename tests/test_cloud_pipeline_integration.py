@@ -106,3 +106,21 @@ def test_free_tutor_keeps_audio_local_when_groq_asr_was_saved(tmp_path):
         report = status['payload']['report']
         assert report['input']['asr_provider'] == 'faster_whisper'
         assert {c['route'] for c in app.dispatches() if c['phase'] == 'asr'} == {'local'}
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+def test_limit_after_ready_keeps_take_and_recovery_action(tmp_path, language):
+    with backend(tmp_path, 'free') as app:
+        app.set_scenario('free', language)
+        _, paid = app.configure()
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        settings = app.request('GET', '/v1/runtime/cloud')['settings']
+        app.request('PUT', '/v1/runtime/cloud', json={**settings, 'monthly_budget_usd': 0.001})
+        assert app.request('GET', '/v1/readiness')['tutor']['can_request']
+        status = app.wait(app.submit(language=language, paid=True))
+        assert status['status'] == 'completed'
+        report = status['payload']['report']
+        assert 'review_limit' in report['errors'] and 'llm_unavailable' in report['warnings']
+        assert status['payload']['transcript_full']
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+        assert not any(c['phase'] == 'tutor' for c in app.dispatches())

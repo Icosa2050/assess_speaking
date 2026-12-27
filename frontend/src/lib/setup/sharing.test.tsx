@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
+import { MemoryRouter } from "react-router-dom";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -94,4 +95,22 @@ describe("cloud consent route", () => {
     };
     expect(cloudConsentKey(route)).toBe(`vostavo.tutor.cloud-consent.v3:${route.fingerprint}`);
   });
+});
+
+describe("spending recovery", () => {
+  for (const locale of ["en", "it"] as const) {
+    it.each(["failed", "saved"] as const)("keeps the " + locale + " take after a %s limit refusal", kind => {
+      const report = { warnings: ["llm_unavailable"], errors: ["review_limit"] };
+      render(<MemoryRouter initialEntries={["/review"]}>
+        <SharingSummary locale={locale} jobError={kind === "failed" ? "review_limit" : undefined}
+          reports={kind === "saved" ? [report] : []} />
+      </MemoryRouter>);
+      const action = screen.getByRole("link", { name: locale === "it" ? "Controlla il limite" : "Review limit" });
+      expect(action).toHaveAttribute("href", "/runtime-setup#runtime-setup-cloud");
+      expect(screen.getByRole("alert")).toHaveTextContent(locale === "it"
+        ? /registrazione e la trascrizione.*inviare.*senza registrare di nuovo/i
+        : /recording and transcript.*send again.*without recording again/i);
+      expect(screen.queryByText(/review_limit/)).toBeNull();
+    });
+  }
 });
