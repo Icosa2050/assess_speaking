@@ -12,6 +12,7 @@ from assessment_runtime.asr import _build_transcription_result, _merge_chunk_tra
 from assessment_runtime.comparison import comparison_key
 from assessment_runtime.transcript_quality import transcript_quality
 from assessment_runtime.tutor import TutorFeedback
+from scripts import progress_dashboard
 from test_assess_speaking import _sample_report
 
 
@@ -22,7 +23,7 @@ def context():
                 dry_run=False, prompt_text="Describe your city", retry_of_session_id="")
 
 
-def save_prior(tmp_path, report, practice):
+def save_prior(tmp_path, report, practice, *, grammar_categories=""):
     report = deepcopy(report)
     report["session_id"] = "parent"
     path = tmp_path / "parent.json"
@@ -32,7 +33,7 @@ def save_prior(tmp_path, report, practice):
         writer.writeheader()
         writer.writerow(dict(session_id="parent", timestamp="2026-10-01T00:00:00",
             speaker_id="bern", learning_language="it", task_family="travel_narrative",
-            final_score=3, overall=3, wpm=90, report_path=str(path)))
+            final_score=3, overall=3, wpm=90, grammar_error_categories=grammar_categories, report_path=str(path)))
 
 
 def current_report():
@@ -47,6 +48,34 @@ def test_matching_provenance_is_verified(tmp_path):
     delta = assess_speaking.build_progress_delta(tmp_path / "history.csv", report, practice=practice)
     assert delta["comparison_verified"] is True
     assert delta["previous_session_id"] == "parent"
+
+
+def test_progress_delta_ignores_stale_csv_category_from_conflicting_prior_quote(tmp_path):
+    report, practice = current_report(), context()
+    sure = {"quote": "abbiamo andato", "correction": "siamo andati", "rule": "Use essere.",
+            "category": "verb_form", "certainty": "sure", "asr_artifact": False}
+    prior = deepcopy(report)
+    prior["tutor"] = {"errors": [sure, dict(sure, correction="abbiamo andavamo")]}
+    save_prior(tmp_path, prior, practice, grammar_categories="verb_form")
+    report["tutor"] = {"errors": [sure]}
+    delta = assess_speaking.build_progress_delta(tmp_path / "history.csv", report, practice=practice)
+    assert delta["comparison_verified"] is True
+    assert delta["repeating_grammar_categories"] == []
+    assert progress_dashboard.load_history(tmp_path / "history.csv")[0].grammar_error_categories == ()
+
+
+def test_progress_delta_counts_distinct_categories_from_one_supported_prior_quote(tmp_path):
+    report, practice = current_report(), context()
+    sure = {"quote": "abbiamo andato", "correction": "siamo andati", "rule": "Use essere.",
+            "category": "auxiliary_choice", "certainty": "sure", "asr_artifact": False}
+    prior = deepcopy(report)
+    prior["tutor"] = {"errors": [sure, dict(sure, category="number_agreement")]}
+    save_prior(tmp_path, prior, practice, grammar_categories="auxiliary_choice")
+    report["tutor"] = {"errors": [dict(sure, category="number_agreement")]}
+    delta = assess_speaking.build_progress_delta(tmp_path / "history.csv", report, practice=practice)
+    assert delta["repeating_grammar_categories"] == ["number_agreement"]
+    assert progress_dashboard.load_history(tmp_path / "history.csv")[0].grammar_error_categories == (
+        "auxiliary_choice", "number_agreement")
 
 
 @pytest.mark.parametrize("field,value", [("model", "different"), ("whisper_model", "tiny"),

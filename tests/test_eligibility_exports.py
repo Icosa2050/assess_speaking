@@ -88,3 +88,23 @@ def test_missing_report_cannot_validate_csv_grade(tmp_path):
     record = progress_dashboard.load_history(history)[0]
     assert record.eligibility_state == "content_unverified"
     assert record.overall is record.final_score is record.band is None
+
+
+def test_saved_history_recomputes_tutor_categories_from_supported_evidence(tmp_path):
+    value = payload()
+    value["report"]["tutor"] = {"errors": [
+        {"quote": "sicuro", "correction": "corretto", "rule": "rule", "category": "verb_form",
+         "certainty": "sure", "asr_artifact": False},
+        {"quote": "dubbio", "correction": "incerto", "rule": "rule", "category": "word_order",
+         "certainty": "possible_asr_artifact", "asr_artifact": False},
+    ]}
+    report_path = tmp_path / "prior.json"
+    report_path.write_text(json.dumps(value), encoding="utf-8")
+    history = tmp_path / "history.csv"
+    history.write_text(
+        "timestamp,session_id,overall,final_score,grammar_error_categories,report_path\n"
+        f"2026-10-08T10:00:00,export-case,4.75,4.75,verb_form|word_order,{report_path}\n"
+    )
+    record = progress_dashboard.load_history(history)[0]
+    assert record.grammar_error_categories == ("verb_form",)
+    assert record.final_score == 4.75

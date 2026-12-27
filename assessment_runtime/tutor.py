@@ -11,6 +11,7 @@ from typing import Any
 
 from assess_core.schemas import RubricResult, SchemaValidationError
 from assessment_runtime.output_validation import UncertainTranscriptEvidenceError, _asr_quote_guard, normalize_evidence
+from assessment_runtime.evidence import supported_tutor_errors
 
 TUTOR_PROMPT_VERSION = "tutor_single_v2"
 CLOUD_TUTOR_MODELS = frozenset({"google/gemini-4-hydrogen", "google/gemini-3.8-flash", "anthropic/claude-sonnet-5.5"})
@@ -142,7 +143,7 @@ class TutorFeedback:
             comments_accuracy=self.summary, comments_range=self.level_comment,
             overall_comment=self.summary, on_topic=self.on_topic,
             topic_relevance_score=scores["topic_relevance_score"], language_ok=self.language_ok,
-            evidence_quotes=[item["quote"] for item in self.errors], confidence="medium",
+            evidence_quotes=[item["quote"] for item in supported_tutor_errors({"tutor": self.to_dict()})], confidence="medium",
         )
 
     def to_coaching(self, *, feedback_language: str, practice_language: str) -> dict[str, Any]:
@@ -184,11 +185,8 @@ def recent_recurring_errors(history_path: Path | None, *, speaker_id: str,
             continue
         tutor = report.get("tutor")
         if isinstance(tutor, dict):
-            for item in tutor.get("errors", []):
-                if isinstance(item, dict) and item.get("certainty") == "sure" and not item.get("asr_artifact"):
-                    quote, correction = item.get("quote"), item.get("correction")
-                    if isinstance(quote, str) and isinstance(correction, str):
-                        examples.append(f"{quote} → {correction}")
+            for item in supported_tutor_errors(report):
+                examples.append(f"{item['quote']} → {item['correction']}")
         else:
             rubric = report.get("rubric")
             if isinstance(rubric, dict):
