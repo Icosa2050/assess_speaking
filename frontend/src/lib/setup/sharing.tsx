@@ -42,6 +42,8 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
         : route.analysis.provider === "openrouter" ? "tutor.consent_body" : "tutor.consent_body_direct", {
       provider, host: route.analysis.host, recipient,
     })}</p>
+    {[route.audio, route.analysis, route.fallback].some(item => item && !item.local && item.provider !== "chatgpt") &&
+      <p style={{ margin: 0 }}>{t("tutor.consent_key_change")}</p>}
     {route.fallback && !route.fallback.local ? <p style={{ margin: 0 }}>{t("tutor.consent_fallback", {
       provider: route.fallback.provider === "openrouter" ? "OpenRouter" : route.fallback.provider, host: route.fallback.host,
       recipient: route.fallback.provider === "openrouter" ? modelProviderName(route.fallback.model) : route.fallback.provider,

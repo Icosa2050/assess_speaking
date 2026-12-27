@@ -194,7 +194,16 @@ def unreferenced_job_stage_directories(jobs_dir: Path, *, excluding: list[Path] 
                   if path.is_dir() and not path.is_symlink() and path.resolve() not in referenced)
 
 
+SHARING_CHANGED = "Sharing destinations changed. Review the current route and try again."
+
+
+class SharingChangedError(Exception):
+    """Stop the worker without treating a consent refusal as a provider failure."""
+
+
 def _error_code_from_detail(detail: str, *, provider: str = "") -> ErrorCode:
+    if SHARING_CHANGED in (detail or ""):
+        return ErrorCode.SHARING_CHANGED
     lowered = str(detail or "").lower()
     if "audio" in lowered and any(value in lowered for value in ("decoder", "decode", "conversion", "chunking")):
         return ErrorCode.MEDIA_DECODE_ERROR
@@ -299,7 +308,9 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             result = credentials.recv()
         except (EOFError, OSError):
             raise LLMClientError("ChatGPT session connection ended. Reconnect your account.") from None
-        if not result.get("token"):
+        if request_payload.get("direct_account") and "token" not in result:
+            raise SharingChangedError(SHARING_CHANGED)
+        if not request_payload.get("direct_account") and not result.get("token"):
             raise LLMClientError(result.get("error") or "Reconnect your ChatGPT account.")
         return result["token"]
 
@@ -328,6 +339,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             cloud_transport_dead = True
             raise LLMClientError("Cloud response did not match its stage. Resume retained work.")
         if result.get("error"):
+            if result["error"] == SHARING_CHANGED:
+                raise SharingChangedError(SHARING_CHANGED)
             if result.get("error_type") == "ollama_context_too_long":
                 raise OllamaContextTooLongError()
             raise LLMClientError(result["error"])
@@ -336,7 +349,9 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             last_reply = {key: value.get(key, "") for key in ("reply_cache_id", "reply_text_sha256")}
             cloud_records.append({key: value.get(key) for key in ("provider", "model", "route", "cost_usd", "fallback_reason", "reservation_id", "cache_reused", "original_cost_usd")})
         return value
-    from assessment_runtime.cloud_transport import completion, provenance
+
+    from assessment_runtime.cloud_transport import completion, provenance, before_send
+    guard_token = before_send.set(current_access_token if request_payload.get("direct_account") else None)
     transport_token = completion.set(cloud_request if request_payload.get("cloud_broker") else None)
     provenance_token = provenance.set(cloud_records)
     if asr_alarm_supported:
@@ -345,7 +360,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         signal.signal(signal.SIGALRM, signal.SIG_DFL)
     try:
         request_api_key = str(request_payload.get("llm_api_key") or "").strip()
-        if request_api_key and request_payload.get("provider") not in {"chatgpt", "xai", "groq"}:
+        if request_api_key and not request_payload.get("direct_account") and request_payload.get("provider") not in {"chatgpt", "xai", "groq"}:
             os.environ["LLM_API_KEY"] = request_api_key
             if request_payload.get("provider") == "openrouter":
                 os.environ["OPENROUTER_API_KEY"] = request_api_key
@@ -385,7 +400,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 llm_base_url=request_payload.get("llm_base_url"),
                 llm_connection_id=request_payload.get("llm_connection_id", ""),
                 coaching_resume_payload=request_payload.get("coaching_resume_payload"),
-                llm_api_key="" if request_payload.get("cloud_broker") else current_access_token if credentials is not None else (request_payload.get("llm_api_key") or None),
+                llm_api_key="" if request_payload.get("cloud_broker") or request_payload.get("direct_account") else current_access_token if credentials is not None else (request_payload.get("llm_api_key") or None),
                 cloud_broker=bool(request_payload.get("cloud_broker")),
                 dry_run=bool(request_payload.get("dry_run", False)),
                 log_dir=Path(request_payload["log_dir"]),
@@ -432,6 +447,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         if asr_alarm_supported:
             disarm_local_asr_alarm()
             signal.signal(signal.SIGALRM, previous_alarm_handler)
+        before_send.reset(guard_token)
         completion.reset(transport_token)
         provenance.reset(provenance_token)
 
@@ -620,7 +636,8 @@ class JobManager:
             raise FileNotFoundError(f"Uploaded audio {audio_id} is not available anymore.")
         return candidate
 
-    def submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None, llm_connection_id: str = "") -> AssessmentCreateResponse:
+    def submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None,
+               llm_connection_id: str = "", direct_key_reader=None) -> AssessmentCreateResponse:
         identity = _sanitize_request_metadata(request.model_dump()) if request.request_id else None
 
         def existing_response() -> AssessmentCreateResponse | None:
@@ -664,17 +681,20 @@ class JobManager:
                         raise AssessmentBusyError("Another attempt is still being analysed. Wait for it to finish or cancel it, then retry.")
                     if upload_limits(self.uploads_dir)["available_bytes"] <= 0:
                         raise OSError("Not enough free disk space to analyse audio. Free some space and retry.")
-                    return self._submit(request, credential_ref=credential_ref, cloud_runtime=cloud_runtime, llm_connection_id=llm_connection_id)
+                    return self._submit(request, credential_ref=credential_ref, cloud_runtime=cloud_runtime,
+                                        llm_connection_id=llm_connection_id, direct_key_reader=direct_key_reader)
             assert deadline is not None
             time.sleep(min(0.05, max(0, deadline - time.monotonic())))
 
-    def _submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None, llm_connection_id: str = "") -> AssessmentCreateResponse:
+    def _submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None,
+               llm_connection_id: str = "", direct_key_reader=None) -> AssessmentCreateResponse:
         assessment_id = f"asmt_{uuid4().hex}"
         audio_path = self._resolve_audio_path(request.audio_id)
         worker_request = {
             **request.model_dump(),
             "log_dir": str(self._config.app_data.reports_dir),
             "llm_connection_id": llm_connection_id,
+            "direct_account": direct_key_reader is not None,
         }
         created_at = _now_iso()
         payload = {
@@ -728,8 +748,8 @@ class JobManager:
             worker_request["cloud_broker"] = True
             worker_request["asr_provider"] = cloud_runtime.settings.asr_provider
             worker_request["asr_model"] = cloud_runtime.settings.asr_model
-        elif request.provider == "chatgpt":
-            if not credential_ref:
+        elif direct_key_reader is not None or request.provider == "chatgpt":
+            if direct_key_reader is None and not credential_ref:
                 raise ValueError("A saved ChatGPT account is required.")
             parent, child = self._ctx.Pipe()
             worker_request["llm_api_key"] = ""
@@ -766,7 +786,7 @@ class JobManager:
                     self._active_cloud_requests[assessment_id] = active
                     service = threading.Thread(target=self._serve_cloud, args=(process, parent, cloud_runtime, active), daemon=True)
                 else:
-                    service = threading.Thread(target=self._serve_credentials, args=(process, parent, credential_ref), daemon=True)
+                    service = threading.Thread(target=self._serve_credentials, args=(process, parent, credential_ref, direct_key_reader), daemon=True)
                 service.start()
             except BaseException:  # quality: allow[broad-except] an unserved worker must be stopped before retry
                 if cloud_runtime:
@@ -816,7 +836,8 @@ class JobManager:
                             self._active_cloud_requests.pop(assessment_id, None)
 
     @staticmethod
-    def _serve_credentials(process, channel, credential_ref):
+    def _serve_credentials(process, channel, credential_ref, direct_key_reader=None):
+        from app_core.cloud_policy import CloudPolicyError
         from app_core.chatgpt_auth import access_token, ChatGPTAuthError
         try:
             while process.is_alive():
@@ -825,7 +846,9 @@ class JobManager:
                 if channel.recv() != "access-token":
                     break
                 try:
-                    result = {"token": access_token(credential_ref)}
+                    result = {"token": direct_key_reader() if direct_key_reader else access_token(credential_ref)}
+                except CloudPolicyError:
+                    result = {"error": SHARING_CHANGED}
                 except ChatGPTAuthError as exc:
                     result = {"error": str(exc)}
                 except (ValueError, TypeError, KeyError):

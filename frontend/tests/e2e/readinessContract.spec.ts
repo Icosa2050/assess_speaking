@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { readyReadiness, tutorReadinessUrl } from "../readinessStub";
+import { stubLocalTutor, readyReadiness, tutorReadinessUrl } from "../readinessStub";
 
 test("uncached local speech starts the turbo download automatically", async ({ page }) => {
   let downloaded = false;
@@ -41,10 +41,7 @@ test("stopped Ollama shows recovery actions and automatically rechecks when it s
       ? { ...check, state: "unavailable", reason: "local_service_not_running", detail_args: { provider: "ollama", address: "localhost:11434", model: "fixture-model", connection_scope: "local" } } : check);
     return route.fulfill({ json: { ready: reachable, checks } });
   });
-  await page.route("**/v1/runtime", (route) => route.fulfill({ json: {
-    configured: true, provider: "ollama", model: "fixture-model",
-    base_url: "http://127.0.0.1:11434/v1", requires_api_key: false, has_api_key: false,
-  } }));
+  await stubLocalTutor(page, "fixture-model");
 
   await page.goto("/");
   // Home shows one setup button: the hero button in setup mode, or the status-card button once practice is possible.

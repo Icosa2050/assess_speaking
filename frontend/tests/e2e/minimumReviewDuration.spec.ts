@@ -1,4 +1,4 @@
-import { stubReadyReadiness } from "../readinessStub";
+import { stubLocalTutor, stubReadyReadiness } from "../readinessStub";
 import { expect, test } from "../fixtures";
 
 test.use({ browserName: "webkit", launchOptions: {} });
@@ -18,13 +18,7 @@ const syntheticWav = (seconds: number) => {
 
 test("short upload stays incomplete before Submit in WebKit", async ({ page }) => {
   await stubReadyReadiness(page);
-  await page.route("**/v1/runtime", (route) => route.fulfill({ json: {
-    configured: true, provider: "ollama", model: "synthetic-no-model-needed",
-    base_url: "http://127.0.0.1:11434/v1", requires_api_key: false, has_api_key: false,
-  } }));
-  await page.route("**/v1/runtime/settings", (route) => route.fulfill({ json: {
-    ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
-  } }));
+  await stubLocalTutor(page, "synthetic-no-model-needed");
   await page.route("**/v1/diagnostics", (route) => route.fulfill({ json: { items: [] } }));
   await page.goto("/session-setup");
   await page.getByTestId("setup.speaker_id").fill("minimum-duration-synthetic");

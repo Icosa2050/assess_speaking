@@ -63,7 +63,7 @@ from app_backend.contracts import (
     WhisperModelStatusResponse,
 )
 from assessment_runtime.llm_client import LLMClientError
-from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, JobManager
+from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, JobManager, SHARING_CHANGED
 from app_backend.maintenance import execute_cleanup
 from app_backend.whisper_downloads import WhisperDownloadManager
 from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, local_ollama_pull_url, pull_ollama_model
@@ -160,6 +160,14 @@ def _load_persisted_state(runtime_config: BackendRuntimeConfig):
 
 def _http_error(status_code: int, code: ErrorCode, detail: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail=ErrorResponse(code=code, detail=detail).model_dump())
+
+
+def _sharing_changed(route: dict) -> HTTPException:
+    error = _http_error(409, ErrorCode.SHARING_CHANGED,
+                        "Sharing destinations changed or were not confirmed. Review the current route and submit again.")
+    if "tutor" in route:
+        error.detail["tutor"] = route["tutor"]
+    return error
 
 
 def _serialize_diagnostics(state, *, include_runtime_health: bool = False) -> DiagnosticsResponse:
@@ -881,7 +889,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         provider = snapshot.provider_kind
         if (not current or current.provider_kind != provider
                 or runtime_base_url(provider, current.base_url) != runtime_base_url(provider, snapshot.base_url)):
-            raise CloudPolicyError("The selected account changed. Review the sharing route and try again.")
+            raise CloudPolicyError(SHARING_CHANGED)
         return _saved_connection_api_key(current)
 
     @app.post("/v1/assessment-route", tags=[PRODUCT_API_TAG])
@@ -945,8 +953,10 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                     request = request.model_copy(update={"whisper": DEFAULT_WHISPER_MODEL})
                 from app_backend.sharing import assessment_route
                 route = assessment_route(state, cloud, request.model_dump())
-                if not route['available'] or not request.sharing_fingerprint or request.sharing_fingerprint != route['fingerprint']:
-                    raise _http_error(409, ErrorCode.SHARING_CHANGED, "Sharing destinations changed or were not confirmed. Review the current route and submit again.")
+                if (not route['available'] or not request.sharing_fingerprint
+                        or request.sharing_fingerprint != route['fingerprint']
+                        or not request.provider or (request.provider != 'chatgpt_handoff' and not request.llm_model)):
+                    raise _sharing_changed(route)
                 if not request.dry_run and not request.cloud_feedback_consent and any(
                     destination and not destination['local'] for destination in
                     (route['audio'], route['analysis'], route['fallback'])
@@ -958,6 +968,18 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                     return app.state.job_manager.submit(request.model_copy(update={
                         "whisper": DEFAULT_WHISPER_MODEL, "llm_model": "", "llm_api_key": "",
                     }))
+                if request.llm_api_key:
+                    raise ValueError("Use the saved account shown in the sharing confirmation.")
+
+                def verify_route():
+                    from app_core.cloud_policy import CloudPolicyError
+                    with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
+                        live = _load_persisted_state(runtime_config)
+                        current = assessment_route(live, read_settings(runtime_config.app_data.root), {})
+                        if not current["available"] or current["destination_fingerprint"] != route["destination_fingerprint"]:
+                            raise CloudPolicyError(SHARING_CHANGED)
+                        return active_connection(live.prefs)
+
                 if cloud.asr_provider == "groq" or request.provider in {"chatgpt", "xai", "groq"} or cloud.openrouter_modes.get(state.prefs.active_connection_id):
                     from app_backend.cloud_runtime import CloudRuntime
                     selected = active_connection(state.prefs)
@@ -965,10 +987,20 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                         raise ValueError("Select the saved analysis connection and model before starting.")
                     if request.provider == "chatgpt" and any(p["status"] in {"waiting", "processing"} for p in app.state.chatgpt_auth.pending.values()):
                         raise ChatGPTAuthError("Finish or cancel ChatGPT sign-in first.")
-                    return app.state.job_manager.submit(request.model_copy(update={"llm_api_key": ""}), cloud_runtime=CloudRuntime(runtime_config.app_data.root, state, committed_account_key, settings=cloud))
+
+                    runtime = CloudRuntime(runtime_config.app_data.root, state, committed_account_key,
+                                           settings=cloud, verify_route=verify_route)
+                    return app.state.job_manager.submit(request, cloud_runtime=runtime)
                 selected = active_connection(state.prefs)
                 connection_id = selected.connection_id if selected and normalize_provider(selected.provider_kind) == normalize_provider(request.provider) else ""
-                return app.state.job_manager.submit(_assessment_request_with_saved_runtime_secret(state, request), llm_connection_id=connection_id)
+
+                def direct_key_reader():
+                    with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
+                        return resolve_connection_runtime(verify_route()).api_key
+
+                direct = _assessment_request_with_saved_runtime_secret(state, request)
+                return app.state.job_manager.submit(direct.model_copy(update={"llm_api_key": ""}),
+                    llm_connection_id=connection_id, direct_key_reader=direct_key_reader)
         except AssessmentIdentityConflictError as exc:
             raise _http_error(409, ErrorCode.SHARING_CHANGED, str(exc)) from exc
         except ValueError as exc:
@@ -1000,7 +1032,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             state = _load_persisted_state(runtime_config)
             selected = active_connection(state.prefs)
             if not selected:
-                raise _http_error(400, ErrorCode.CONFIG, "Select a saved analysis connection first.")
+                raise _sharing_changed(current_sharing_route())
             request = AssessmentCreateRequest.model_validate({**prior["request"], "request_id": body.get("request_id", ""),
                 "sharing_fingerprint": body.get("sharing_fingerprint", ""),
                 "cloud_feedback_consent": body.get("cloud_feedback_consent") is True,

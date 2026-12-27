@@ -65,6 +65,12 @@ def _http_error_detail(exc: error.HTTPError, limit: int = 600) -> str:
 
 
 def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeout_sec: float) -> dict[str, Any]:
+    from assessment_runtime.cloud_transport import before_send
+    if read_key := before_send.get():
+        headers = headers.copy()
+        headers.pop("Authorization", None)
+        if key := read_key():
+            headers["Authorization"] = f"Bearer {key}"
     req = request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -335,9 +341,11 @@ def _chat_completion(
     if normalized_provider == "openrouter":
         resolved_api_key = api_key or openrouter_api_key
     if normalized_provider == "openrouter":
-        if not resolved_api_key:
-            raise LLMClientError("OPENROUTER_API_KEY is not set.")
-        headers["Authorization"] = f"Bearer {resolved_api_key}"
+        from assessment_runtime.cloud_transport import before_send
+        if before_send.get() is None:
+            if not resolved_api_key:
+                raise LLMClientError("OPENROUTER_API_KEY is not set.")
+            headers["Authorization"] = f"Bearer {resolved_api_key}"
         referer = openrouter_http_referer or os.getenv(
             "OPENROUTER_HTTP_REFERER", DEFAULT_OPENROUTER_HTTP_REFERER
         )

@@ -13,6 +13,7 @@ describe("cloud consent route", () => {
       analysis: { provider: "openrouter", model: "google/gemini-4-hydrogen", connection_id: "account", host: "openrouter.ai", local: false, mode: "paid" },
       fallback: null };
     const { rerender } = render(<CloudConsentDetails route={route} locale={locale} />);
+    expect(screen.getByText(locale === "en" ? "If you connect a different account or key, we will ask you again." : "Se colleghi un altro account o un'altra chiave, te lo chiederemo di nuovo.")).toBeVisible();
     expect(screen.getByText(locale === "en" ? /About 4–5 cents per feedback/ : /Circa 4–5 centesimi per feedback/)).toBeVisible();
     rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, model: "vendor/old-model" } }} locale={locale} />);
     expect(screen.queryByText(/4–5/)).not.toBeInTheDocument();

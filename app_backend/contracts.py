@@ -97,6 +97,7 @@ LOCAL_RUNTIME_MANAGEMENT_ROUTES: tuple[str, ...] = (
     "/v1/runtime/settings",
     "/v1/runtime/preferences",
     "/v1/runtime/settings/test-connection",
+    "/v1/runtime/settings/retry-key-cleanup",
     "/v1/runtime/settings/connections/{connection_id}/default",
     "/v1/runtime/settings/connections/{connection_id}",
     "/v1/runtime/whisper-models/{model_size}",

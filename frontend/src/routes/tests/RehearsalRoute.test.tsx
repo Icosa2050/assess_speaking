@@ -4,7 +4,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { RehearsalRoute } from "../RehearsalRoute";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { createRehearsal } from "@/lib/rehearsal/session";
-import { getRehearsal, listRehearsals, loadPartRecording, saveRehearsal, withJournalLock } from "@/lib/rehearsal/storage";
+import { getRehearsal, listRehearsals, loadPartRecording, saveRehearsal, stageRehearsals, withJournalLock } from "@/lib/rehearsal/storage";
+import { commitLearnerRestore } from "@/lib/rehearsal/maintenance";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
 
@@ -23,6 +24,9 @@ vi.mock("@/lib/rehearsal/storage", async importOriginal => ({
   getRehearsal: vi.fn(),
   loadPartRecording: vi.fn(),
   saveRehearsal: vi.fn(),
+  stageRehearsals: vi.fn(),
+  commitRehearsals: vi.fn(),
+  clearRehearsalMaintenance: vi.fn(),
   withJournalLock: vi.fn(),
 }));
 vi.mock("@/components/speak/RecorderPanel", () => ({
@@ -461,4 +465,88 @@ it("bounds legacy rehearsal feedback at word boundaries and offers its full text
   fireEvent.click(screen.getByText("Show full original feedback"));
   expect(disclosure).toHaveTextContent(summary);
   expect(disclosure).toHaveTextContent(focus);
+});
+
+it("uploads a refused part from an older backup and analyses it on the first attempt without resuming the old job", async () => {
+  const session = createRehearsal("en", "B1", "Alex", {
+    provider: "ollama", model: "test", baseUrl: "", whisper: "small", feedbackLanguage: "en",
+  });
+  session.parts = [{ ...session.parts[0], recorded: true, resumeAssessmentId: "old-refusal" }];
+  vi.mocked(withJournalLock).mockImplementation(async action => action({} as Parameters<typeof action>[0]));
+  const fetch = vi.spyOn(window, "fetch").mockResolvedValueOnce(new Response("saved recording"))
+    .mockResolvedValueOnce(new Response("{}")).mockResolvedValueOnce(new Response("{}"));
+  try {
+    await commitLearnerRestore({ id: "restore", attempts: 0, skipped_attempts: [], skipped_rehearsals: [], missing: [],
+      browser: { sessions: [session], recordings: [{ key: `${session.id}:0`, file: "media/take.wav", type: "audio/wav" }] },
+    }, new AbortController().signal, vi.fn());
+  } finally { fetch.mockRestore(); }
+  const restored = vi.mocked(stageRehearsals).mock.calls[0][0];
+  vi.mocked(listRehearsals).mockResolvedValue(restored.sessions);
+  vi.mocked(getRehearsal).mockResolvedValue(restored.sessions[0]);
+  vi.mocked(loadPartRecording).mockResolvedValue(restored.recordings[0].blob);
+  vi.mocked(saveRehearsal).mockImplementation(async next => next);
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null });
+  vi.mocked(apiClient.getUploadLimits).mockResolvedValue({ available_bytes: 1000 } as Awaited<ReturnType<typeof apiClient.getUploadLimits>>);
+  vi.mocked(apiClient.uploadAudio).mockResolvedValue({ audio_id: "new-upload" } as Awaited<ReturnType<typeof apiClient.uploadAudio>>);
+  vi.mocked(apiClient.createAssessment).mockResolvedValue({ assessment_id: "new-job", status: "queued" });
+  vi.mocked(apiClient.getAssessmentStatus).mockResolvedValue({ assessment_id: "new-job", status: "completed",
+    phase: "done", progress: 1, payload: { report: { session_id: "new-report" } } });
+  Object.defineProperty(navigator, "locks", { configurable: true, value: {
+    request: vi.fn(async (_key: string, _options: unknown, action: (lock: object) => Promise<unknown>) => action({})),
+  } });
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale: "en",
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  await waitFor(() => expect(restored.sessions[0].parts[0].reportId).toBe("new-report"));
+  expect(apiClient.uploadAudio).toHaveBeenCalledOnce();
+  expect(apiClient.createAssessment).toHaveBeenCalledOnce();
+  const [request] = vi.mocked(apiClient.createAssessment).mock.calls[0];
+  expect(request.audio_id).toBe("new-upload");
+  expect(request).not.toHaveProperty("resume_assessment_id");
+});
+
+it.each(["en", "it"] as const)("reconfirms and resumes a refused rehearsal part in %s", async locale => {
+  const t = createTranslator(locale);
+  const session = createRehearsal("en", "B1", "Alex", {
+    provider: "openrouter", model: "original", baseUrl: "", whisper: "small", feedbackLanguage: locale,
+  });
+  session.phase = "review";
+  session.parts = [{ ...session.parts[0], recorded: true, jobId: "refused", audioId: "retained" }];
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(saveRehearsal).mockImplementation(async next => next);
+  vi.mocked(withJournalLock).mockImplementation(async action => action({} as Parameters<typeof action>[0]));
+  Object.defineProperty(navigator, "locks", { configurable: true, value: {
+    request: vi.fn(async (_key: string, _options: unknown, action: (lock: object) => Promise<unknown>) => action({})),
+  } });
+  const fingerprint = (locale === "en" ? "c" : "d").repeat(64);
+  const route = { version: 1, available: true, fingerprint,
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "updated", connection_id: "account", host: "openrouter.ai", local: false, mode: "paid" },
+    fallback: null } as const;
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValueOnce({ ...route, fingerprint: "a".repeat(64) }).mockResolvedValue(route);
+  vi.mocked(apiClient.getAssessmentStatus)
+    .mockResolvedValueOnce({ assessment_id: "refused", phase: "failed", progress: 1, status: "failed",
+      error: { code: "sharing_changed", detail: "raw failure" } })
+    .mockResolvedValueOnce({ assessment_id: "retry", phase: "done", progress: 1, status: "completed",
+      payload: { report: { session_id: "recovered" } } });
+  vi.mocked(apiClient.createAssessment).mockResolvedValue({ assessment_id: "retry", status: "queued" });
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  expect(await screen.findByText(t("sharing.changed"))).toBeVisible();
+  expect(session.parts[0].reportId).toBeUndefined();
+  fireEvent.click(screen.getByTestId("rehearsal-analyse"));
+  const confirm = await screen.findByRole("button", { name: t("tutor.consent_confirm") });
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(session.parts[0].reportId).toBe("recovered"));
+  expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({
+    audio_id: "retained", resume_assessment_id: "refused", sharing_fingerprint: fingerprint, cloud_feedback_consent: true,
+  }));
+  expect(apiClient.uploadAudio).not.toHaveBeenCalled();
 });

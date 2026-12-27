@@ -235,14 +235,15 @@ def test_removing_disabled_record_does_not_clear_empty_reference(accounts, monke
     clear.assert_not_called()
 
 
-@pytest.mark.parametrize("change", ["replace", "twice", "clear", "delete", "provider", "endpoint"])
+@pytest.mark.parametrize("change", ["replace", "twice", "clear", "delete", "provider", "endpoint", "model", "mode", "secondary", "budget"])
 def test_running_assessment_reads_only_the_committed_account(accounts, monkeypatch, change):
     from app_backend.contracts import AssessmentCreateResponse, JobStatus
     from app_core.cloud_policy import CloudPolicyError, CloudSettings, write_settings
     from app_core.preference_lock import PREFERENCES_LOCK
 
     config, api, _ = accounts
-    identity = save(api, secrets.token_hex()).json()["active_connection_id"]
+    original = secrets.token_hex()
+    identity = save(api, original).json()["active_connection_id"]
     write_settings(config.app_data.root, CloudSettings(openrouter_modes={identity: "paid"}))
     runtime = []
 
@@ -262,7 +263,18 @@ def test_running_assessment_reads_only_the_committed_account(accounts, monkeypat
     if change in {"twice", "endpoint", "provider"}:
         assert save(api, secrets.token_hex(), identity).is_success
     key = secrets.token_hex()
-    if change == "delete":
+    if change == "model":
+        assert api.put(PATH, json={"connection": {"connection_id": identity, "provider_choice": "openrouter",
+            "model": "vendor/two"}}).is_success
+    elif change == "secondary":
+        assert api.put(PATH, json={"keep_active": True, "connection": {"provider_choice": "groq",
+            "model": "vendor/two", "api_key": key}}).is_success
+    elif change in {"mode", "budget"}:
+        settings = CloudSettings(openrouter_modes={} if change == "mode" else {identity: "paid"}, monthly_budget_usd=7)
+        assert api.put("http://127.0.0.1:8765/v1/runtime/cloud", headers={"X-Vostavo-Client": "desktop"},
+                       json=settings.model_dump()).is_success
+        assert api.get("/v1/runtime/sharing").json()["tutor"]["revision"] > route["tutor"]["revision"]
+    elif change == "delete":
         assert api.delete(f"{PATH}/connections/{identity}").is_success
     elif change == "endpoint":
         assert api.put(PATH, json={"connection": {"connection_id": identity, "provider_choice": "openrouter",
@@ -274,12 +286,12 @@ def test_running_assessment_reads_only_the_committed_account(accounts, monkeypat
     sent = []
     def complete(**kwargs):
         assert not PREFERENCES_LOCK._is_owned()
-        sent.append(kwargs["api_key"] == key)
+        sent.append(kwargs["api_key"] == (original if change in {"secondary", "budget"} else key))
         return {"text": "fixture"}
 
     monkeypatch.setattr("app_core.openrouter_cloud.complete", complete)
     message = {"operation": "completion", "provider": "openrouter", "model": "vendor/one", "prompt": "fixture"}
-    if change in {"replace", "twice"}:
+    if change in {"replace", "twice", "secondary", "budget"}:
         runtime[0].handle(message)
         assert sent == [True]
     else:
@@ -320,3 +332,68 @@ def test_interrupted_first_key_on_local_account_is_still_tracked(accounts, monke
     assert api.get(PATH).json()["key_cleanup_pending"]
     assert api.delete(f"{PATH}/connections/{identity}").is_success
     assert not ring._secrets
+
+
+def test_direct_worker_refreshes_key_and_stops_before_changed_destination(accounts, monkeypatch):
+    from multiprocessing import Pipe
+    from threading import Thread
+    from types import SimpleNamespace
+    from app_backend.contracts import AssessmentCreateResponse, JobStatus
+    from app_backend.jobs import _job_worker, _read_json, _write_json
+    from assessment_runtime.llm_client import _chat_completion
+
+    config, api, _ = accounts
+    old, new = secrets.token_hex(), secrets.token_hex()
+    identity = save(api, old).json()["active_connection_id"]
+    manager = api.app.state.job_manager
+    accepted = []
+    def submit(request, **kwargs):
+        accepted.append((request, kwargs))
+        return AssessmentCreateResponse(assessment_id="fixture", status=JobStatus.QUEUED)
+
+    monkeypatch.setattr(manager, "submit", submit)
+    receipt = api.get("/v1/runtime/sharing").json()["fingerprint"]
+    body = {"audio_id": "take", "provider": "openrouter", "llm_model": "vendor/one", "whisper": "small",
+            "expected_language": "en", "feedback_language": "en", "speaker_id": "fixture",
+            "task_family": "free_monologue", "theme": "travel", "target_duration_sec": 90,
+            "sharing_fingerprint": receipt, "cloud_feedback_consent": True}
+    assert api.post("/v1/assessments", json=body).is_success
+    request, kwargs = accepted[0]
+    assert not request.llm_api_key
+    sent = []
+    def post(req, **options):
+        expected = old if not sent else new
+        sent.append(req.get_header("Authorization") == "Bearer " + expected)
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read.return_value = b'{"choices":[{"message":{"content":"fixture"}}]}'
+        return response
+
+    def execute(*args, **kwargs):
+        def send():
+            _chat_completion("openrouter", "vendor/one", "fixture", 5, None)
+        send()
+        assert save(api, new, identity).is_success
+        send()
+        assert api.post("/v1/assessments", json=body).status_code == 409
+        assert api.put(PATH, json={"connection": {"connection_id": identity, "provider_choice": "openrouter",
+            "model": "vendor/two"}}).is_success
+        send()
+
+    monkeypatch.setattr("app_backend.jobs.validate_audio_duration", lambda *args, **kwargs: 90)
+    monkeypatch.setattr("app_backend.jobs.execute_assessment_run", execute)
+    monkeypatch.setattr("assessment_runtime.llm_client.request.urlopen", post)
+    parent, child = Pipe()
+    service = Thread(target=manager._serve_credentials, args=(SimpleNamespace(is_alive=lambda: True), parent, "", kwargs["direct_key_reader"]))
+    job = config.jobs_dir / "direct.json"
+    _write_json(job, {"status": "queued"})
+    service.start()
+    try:
+        _job_worker(str(job), {**request.model_dump(), "log_dir": str(config.app_data.reports_dir),
+                               "direct_account": True}, "fixture.wav", child)
+    finally:
+        child.close()
+        service.join(2)
+    assert sent == [True, True] and not service.is_alive()
+    assert _read_json(job)["error"]["code"] == "sharing_changed"
