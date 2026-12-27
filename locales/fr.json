@@ -1417,6 +1417,7 @@
     "saved": "Paramètres enregistrés.",
     "save_failed": "Impossible d’enregistrer les paramètres : {detail}",
     "default_failed": "Impossible de modifier la connexion par défaut : {detail}",
+    "key_change_failed": "Votre ancienne clé fonctionne toujours. Déverrouillez le trousseau et réessayez.",
     "key_cleanup_pending": "Une ancienne clé est peut-être encore enregistrée sur cet appareil. Déverrouillez le trousseau et réessayez.",
     "retry_key_cleanup": "Supprimer l’ancienne clé",
     "delete_failed": "Impossible de supprimer la connexion : {detail}",

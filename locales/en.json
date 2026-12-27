@@ -1417,6 +1417,7 @@
     "saved": "Settings saved.",
     "save_failed": "Settings could not be saved: {detail}",
     "default_failed": "Default connection could not be changed: {detail}",
+    "key_change_failed": "Your old key still works. Unlock your keychain and try again.",
     "key_cleanup_pending": "An old key may still be saved on this device. Unlock your keychain and try again.",
     "retry_key_cleanup": "Remove old key",
     "delete_failed": "Connection could not be deleted: {detail}",

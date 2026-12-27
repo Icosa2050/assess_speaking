@@ -51,7 +51,7 @@ vi.mock("@/lib/rehearsal/storage", async importOriginal => ({
   listArchivedRehearsals: vi.fn().mockResolvedValue([]),
 }));
 
-import { apiClient } from "@/lib/api/client";
+import { apiClient, ApiClientError } from "@/lib/api/client";
 import { AppFrame } from "@/App";
 import type {
   RuntimeSettingsConnection,
@@ -340,6 +340,22 @@ describe("Settings route", () => {
     }, spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } })));
     return account;
   }
+
+  it.each([
+    ["en", "Your old key still works. Unlock your keychain and try again."],
+    ["it", "La chiave precedente funziona ancora. Sblocca il portachiavi e riprova."],
+  ] as const)("explains a failed key replacement in the form (%s)", async (locale, message) => {
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: locale, connections: [bravoConnection] }));
+    mockedPutRuntimeSettings.mockRejectedValueOnce(new ApiClientError(400, {
+      code: "storage_error", detail: "Could not prepare secure storage.",
+    }));
+    renderWithProviders(<AppFrame />, { locale, initialEntries: ["/settings"] });
+    fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+    fireEvent.change(await screen.findByTestId("runtime_connection.api_key"), { target: { value: "fixture" } });
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent(message));
+  });
 
   it.each(["en", "it"] as const)("retries removal of an old key after account deletion (%s)", async locale => {
     const t = createTranslator(locale);

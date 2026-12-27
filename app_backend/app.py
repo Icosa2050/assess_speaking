@@ -86,6 +86,7 @@ from app_core.runtime_providers import (
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
 from app_core.runtime_connections import apply_connection_test, connection_needs_no_secret
 from app_core.services import (
+    KeyStorageError,
     build_provider_connection,
     delete_provider_connection,
     download_whisper_model,
@@ -619,6 +620,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise _http_error(400, ErrorCode.CONFIG, "Select an explicit :free model or change this connection's access policy first.")
         try:
             _save_runtime_settings(state, request)
+        except KeyStorageError as exc:
+            raise _http_error(400, ErrorCode.STORAGE, str(exc)) from exc
         except ValueError as exc:
             raise _http_error(400, ErrorCode.VALIDATION, str(exc)) from exc
         return _build_runtime_settings_response(state)

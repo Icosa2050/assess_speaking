@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app_backend.app import create_app, _load_persisted_state
 from app_backend.config import build_backend_runtime_config
 from app_core.runtime_resolver import resolve_connection_runtime
-from app_core.secret_store import SERVICE_NAME
+from app_core.secret_store import SERVICE_NAME, SecretStoreStatus, SessionSecretStore
 from scripts.journey_keyring import MemoryKeyring
 
 PATH = "/v1/runtime/settings"
@@ -25,8 +25,8 @@ def accounts(tmp_path, monkeypatch):
         yield config, api, ring
 
 
-def save(api, key, identity=""):
-    draft = {"provider_choice": "openrouter", "model": "vendor/one", "connection_id": identity, "api_key": key}
+def save(api, key, identity="", provider="openrouter"):
+    draft = {"provider_choice": provider, "model": "vendor/one", "connection_id": identity, "api_key": key}
     return api.put(PATH, json={"connection": draft, "clear_saved_secret": not key})
 
 
@@ -39,8 +39,45 @@ def uses(config, key):
 
 
 @pytest.mark.parametrize("change", ["replace", "clear", "delete"])
-def test_failed_account_write_preserves_key(accounts, monkeypatch, change):
+@pytest.mark.parametrize("persistent", [False, True])
+@pytest.mark.parametrize("provider", ["openrouter", "groq", "xai"])
+def test_unavailable_keyring_protects_persistent_keys_only(accounts, monkeypatch, change, persistent, provider):
     config, api, ring = accounts
+    old, new = secrets.token_hex(), secrets.token_hex() if change == "replace" else ""
+    unavailable = (None, SecretStoreStatus(False, "unavailable"))
+    if not persistent:
+        monkeypatch.setattr("app_core.secret_store._load_keyring_module", lambda: unavailable)
+    saved = save(api, old, provider=provider).json()
+    identity = saved["active_connection_id"]
+    reference = selected(config).secret_ref
+    with monkeypatch.context() as patch:
+        patch.setattr("app_core.secret_store._load_keyring_module", lambda: unavailable)
+        response = api.delete(f"{PATH}/connections/{identity}") if change == "delete" else save(api, new, identity, provider)
+        if persistent and change != "delete":
+            assert response.status_code == 400 and response.json()["detail"]["code"] == "storage_error"
+            assert api.get(PATH).json()["tutor_revision"] == saved["tutor_revision"]
+        else:
+            assert response.status_code == 200
+            assert response.json()["key_cleanup_pending"] is persistent
+            if change != "delete":
+                assert response.json()["connections"][0]["provider_metadata"]["persistent"] is False
+                assert response.json()["connections"][0]["has_api_key"] is bool(new)
+    if change == "delete":
+        assert not api.get(PATH).json()["connections"]
+        assert not SessionSecretStore().get_secret(SERVICE_NAME, reference)
+        assert not api.post(f"{PATH}/retry-key-cleanup").json()["key_cleanup_pending"]
+        assert not ring._secrets
+    else:
+        assert uses(config, old if persistent else new)
+        assert not api.get(PATH).json()["key_cleanup_pending"]
+
+
+@pytest.mark.parametrize("session_only", [False, True])
+@pytest.mark.parametrize("change", ["replace", "clear", "delete"])
+def test_failed_account_write_preserves_key(accounts, monkeypatch, change, session_only):
+    config, api, ring = accounts
+    if session_only:
+        monkeypatch.setattr("app_core.secret_store._load_keyring_module", lambda: (None, SecretStoreStatus(False, "unavailable")))
     old = secrets.token_hex()
     saved = save(api, old).json()
     identity = saved["active_connection_id"]
