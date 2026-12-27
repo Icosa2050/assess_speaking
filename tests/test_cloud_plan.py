@@ -1019,7 +1019,7 @@ def test_saved_backup_survives_account_changes(tmp_path, monkeypatch, scenario):
         account = ProviderConnection(connection_id=identity, provider_kind='openrouter', label=identity,
             default_model='vendor/old', base_url='https://openrouter.ai/api/v1', auth_mode='bearer',
             secret_ref='cloud-' + identity, provider_metadata={'auth': 'openrouter-pkce'},
-            last_test_status='failed', last_tested_at='2026-12-26T12:00:00Z')
+            last_test_status='failed' if scenario == 'rollback' else 'passed', last_tested_at='2026-12-26T12:00:00Z')
         save_provider_connection(state, account, api_key='fixture-' + identity)
     limit = Mock(return_value='ready')
     monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', limit)

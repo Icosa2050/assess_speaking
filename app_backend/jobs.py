@@ -194,7 +194,12 @@ def unreferenced_job_stage_directories(jobs_dir: Path, *, excluding: list[Path] 
                   if path.is_dir() and not path.is_symlink() and path.resolve() not in referenced)
 
 
+SHARING_CHANGED = "Sharing destinations changed. Review the current route and try again."
+
+
 def _error_code_from_detail(detail: str, *, provider: str = "") -> ErrorCode:
+    if SHARING_CHANGED in (detail or ""):
+        return ErrorCode.SHARING_CHANGED
     lowered = str(detail or "").lower()
     if "audio" in lowered and any(value in lowered for value in ("decoder", "decode", "conversion", "chunking")):
         return ErrorCode.MEDIA_DECODE_ERROR
@@ -336,7 +341,16 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             last_reply = {key: value.get(key, "") for key in ("reply_cache_id", "reply_text_sha256")}
             cloud_records.append({key: value.get(key) for key in ("provider", "model", "route", "cost_usd", "fallback_reason", "reservation_id", "cache_reused", "original_cost_usd")})
         return value
-    from assessment_runtime.cloud_transport import completion, provenance
+    def verify_direct_send():
+        from app_core.services import tutor_preferences
+        from assessment_runtime.llm_client import LLMClientError
+        from assessment_runtime.theme_library import load_workspace_prefs
+        saved = load_workspace_prefs(Path(request_payload["log_dir"]))
+        if not saved or tutor_preferences(saved)[1] != request_payload["tutor_revision"]:
+            raise LLMClientError(SHARING_CHANGED)
+
+    from assessment_runtime.cloud_transport import completion, provenance, before_send
+    guard_token = before_send.set(verify_direct_send if request_payload.get("tutor_revision") is not None else None)
     transport_token = completion.set(cloud_request if request_payload.get("cloud_broker") else None)
     provenance_token = provenance.set(cloud_records)
     if asr_alarm_supported:
@@ -432,6 +446,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         if asr_alarm_supported:
             disarm_local_asr_alarm()
             signal.signal(signal.SIGALRM, previous_alarm_handler)
+        before_send.reset(guard_token)
         completion.reset(transport_token)
         provenance.reset(provenance_token)
 
@@ -620,7 +635,8 @@ class JobManager:
             raise FileNotFoundError(f"Uploaded audio {audio_id} is not available anymore.")
         return candidate
 
-    def submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None, llm_connection_id: str = "") -> AssessmentCreateResponse:
+    def submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None,
+               llm_connection_id: str = "", tutor_revision: int | None = None) -> AssessmentCreateResponse:
         identity = _sanitize_request_metadata(request.model_dump()) if request.request_id else None
 
         def existing_response() -> AssessmentCreateResponse | None:
@@ -664,17 +680,20 @@ class JobManager:
                         raise AssessmentBusyError("Another attempt is still being analysed. Wait for it to finish or cancel it, then retry.")
                     if upload_limits(self.uploads_dir)["available_bytes"] <= 0:
                         raise OSError("Not enough free disk space to analyse audio. Free some space and retry.")
-                    return self._submit(request, credential_ref=credential_ref, cloud_runtime=cloud_runtime, llm_connection_id=llm_connection_id)
+                    return self._submit(request, credential_ref=credential_ref, cloud_runtime=cloud_runtime,
+                                        llm_connection_id=llm_connection_id, tutor_revision=tutor_revision)
             assert deadline is not None
             time.sleep(min(0.05, max(0, deadline - time.monotonic())))
 
-    def _submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None, llm_connection_id: str = "") -> AssessmentCreateResponse:
+    def _submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None,
+               llm_connection_id: str = "", tutor_revision: int | None = None) -> AssessmentCreateResponse:
         assessment_id = f"asmt_{uuid4().hex}"
         audio_path = self._resolve_audio_path(request.audio_id)
         worker_request = {
             **request.model_dump(),
             "log_dir": str(self._config.app_data.reports_dir),
             "llm_connection_id": llm_connection_id,
+            "tutor_revision": tutor_revision,
         }
         created_at = _now_iso()
         payload = {

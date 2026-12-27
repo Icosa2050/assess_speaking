@@ -11,7 +11,7 @@ from app_core.runtime_resolver import active_connection
 
 
 class CloudRuntime:
-    def __init__(self, root, state, key_reader, *, audio_path=None, cache_root=None, settings=None):
+    def __init__(self, root, state, key_reader, *, audio_path=None, cache_root=None, settings=None, verify_route=lambda: None):
         self.root = Path(root)
         self.settings = (settings or read_settings(self.root)).model_copy(deep=True)
         self.primary = active_connection(state.prefs)
@@ -19,6 +19,7 @@ class CloudRuntime:
         self.connections = {item.connection_id: copy.deepcopy(item) for item in state.prefs.connections}
         self.primary = self.connections.get(self.primary.connection_id) if self.primary else None
         self.key_reader = key_reader
+        self.verify_route = verify_route
         self.audio_path = audio_path
         self.cache_root = cache_root
         self.fallback = False
@@ -27,8 +28,10 @@ class CloudRuntime:
     def _key(self, connection):
         if connection.provider_kind == 'chatgpt':
             from app_core.chatgpt_auth import access_token
-            return access_token(connection.secret_ref)
-        key = self.key_reader(connection)
+            key = access_token(connection.secret_ref)
+        else:
+            key = self.key_reader(connection)
+        self.verify_route()
         if not key:
             raise CloudPolicyError('Reconnect the selected provider; its saved key is unavailable.')
         return key
@@ -53,7 +56,8 @@ class CloudRuntime:
                 with locked_file(cache.root / (name + '.lock')):
                     return cache.run(name, identity, produce)
             return transcribe(Path(self.audio_path), api_key=self._key(connection), model=self.settings.asr_model,
-                              language=message.get('language'), cached=cached_chunk if cache else None, cancelled=self.cancelled)
+                              language=message.get('language'), verify_route=self.verify_route,
+                              cached=cached_chunk if cache else None, cancelled=self.cancelled)
         if message['operation'] != 'completion' or not self.primary:
             raise CloudPolicyError('Unsupported cloud operation or missing saved connection.')
         if message['provider'] != self.primary.provider_kind or message['model'] != self.primary.default_model:
@@ -129,6 +133,7 @@ class CloudRuntime:
         if connection.provider_kind in {'ollama', 'lmstudio', 'openai_compatible'}:
             from assessment_runtime.llm_client import _chat_completion
             key = self.key_reader(connection)
+            self.verify_route()
             if connection.auth_mode == 'bearer' and not key:
                 raise CloudPolicyError('Reconnect the selected analysis connection.')
             extra = {'response_format': {'type': 'json_schema', 'json_schema': message['schema']}} if message.get('schema') else {}
@@ -156,7 +161,7 @@ class CloudRuntime:
             effective_settings = self.settings.model_copy(update={
                 'max_output_tokens': max(self.settings.max_output_tokens, int(message.get('max_output_tokens') or 0))
             })
-            return complete(root=self.root, connection=connection, api_key=key,
+            return complete(root=self.root, connection=connection, api_key=key, verify_route=self.verify_route,
                             mode=self.settings.openrouter_modes.get(connection.connection_id, 'free'), settings=effective_settings,
                             prompt=message['prompt'], schema=message.get('schema'), timeout=message['timeout'],
                             json_object=bool(message.get('json_object')),

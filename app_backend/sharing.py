@@ -4,11 +4,11 @@ import hashlib
 import json
 from urllib.parse import urlsplit
 from app_core.cloud_policy import usable_fallback_id
-from app_core.runtime_resolver import active_connection
+from app_core.runtime_resolver import active_connection, resolve_connection_runtime
 from app_core.runtime_providers import normalize_provider, runtime_base_url, SUPPORTED_PROVIDERS, SETUP_PROVIDER_CHOICES, provider_kind_from_choice
 from app_core.state import DEFAULT_WHISPER_MODEL
 from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
-from app_core.openrouter_cloud import ungated_primary_tutor_model, OpenRouterError
+from app_core.tutor_status import resolve_tutor_status
 from app_core.tutor_capabilities import is_local_tutor_connection, is_local_tutor_endpoint, local_tutor_enabled
 
 
@@ -16,7 +16,9 @@ def destination(provider, model, connection_id='', base_url='', mode=''):
     if provider not in SUPPORTED_PROVIDERS and provider not in SETUP_PROVIDER_CHOICES:
         raise ValueError("Unknown provider")
     provider = provider_kind_from_choice(provider)
-    fixed = {'chatgpt': 'https://api.openai.com/v1', 'groq': 'https://api.groq.com/openai/v1', 'xai': 'https://api.x.ai/v1', 'openrouter': 'https://openrouter.ai/api/v1'}
+    fixed = {'chatgpt': 'https://api.openai.com/v1', 'groq': 'https://api.groq.com/openai/v1', 'xai': 'https://api.x.ai/v1'}
+    if provider == 'openrouter' and mode:
+        fixed['openrouter'] = 'https://openrouter.ai/api/v1'
     endpoint = fixed.get(provider) or runtime_base_url(provider, base_url)
     parsed = urlsplit(endpoint)
     if parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -47,19 +49,18 @@ def assessment_route(state, settings, selection):
     base = selection.get('llm_base_url') or (selected.base_url if selected else '')
     whisper = DEFAULT_WHISPER_MODEL
     route = {'version': 1, 'available': False, 'audio': None, 'analysis': None, 'fallback': None, 'fingerprint': ''}
+    practice_only = state.prefs.tutor_intent == 'local'
+    try:
+        runtime = resolve_connection_runtime(selected) if selected and not practice_only else None
+    except ValueError:
+        return route
+    tutor = resolve_tutor_status(selected, runtime, settings, practice_only=practice_only)
+    tutor.revision = state.prefs.tutor_revision
+    route['tutor'] = tutor.model_dump()
     endpoints = {}
     try:
         if not isinstance(model, str):
             raise ValueError('Choose a valid analysis model.')
-        if (selected and selected.provider_kind == 'openrouter' and
-                selected.provider_metadata.get('auth') == 'openrouter-pkce' and
-                selected.connection_id not in settings.openrouter_modes):
-            raise ValueError('Finish configuring OpenRouter access before assessment.')
-        if (selected and selected.provider_kind == 'openrouter' and
-                selected.provider_metadata.get('auth') == 'openrouter-pkce' and
-                settings.openrouter_modes.get(selected.connection_id) == 'free' and
-                ungated_primary_tutor_model(model)):
-            raise ValueError('The selected free Tutor model has not passed the quality check.')
         if raw_provider not in SUPPORTED_PROVIDERS and raw_provider not in SETUP_PROVIDER_CHOICES:
             raise ValueError("Unknown provider")
         if selected and (provider != normalize_provider(selected.provider_kind) or model != selected.default_model or (selection.get('llm_base_url') and runtime_base_url(provider, base) != runtime_base_url(provider, selected.base_url))):
@@ -68,24 +69,32 @@ def assessment_route(state, settings, selection):
             route['audio'] = {'provider': 'local', 'model': whisper, 'connection_id': '', 'host': '', 'local': True, 'mode': ''}
         else:
             speech = next((c for c in state.prefs.connections if c.connection_id == settings.asr_connection_id and c.provider_kind == 'groq'), None)
-            if not speech or not speech.secret_ref:
+            if not speech or not resolve_connection_runtime(speech).api_key:
                 raise ValueError('Select a saved Groq transcription account.')
             route['audio'], endpoints['audio'] = destination('groq', settings.asr_model, speech.connection_id)
-        if not selected and provider not in {'ollama', 'lmstudio', 'openai_compatible'}:
+        if not selected:
             raise ValueError('Select a saved analysis account.')
-        route['analysis'], endpoints['analysis'] = destination(provider, model, selected.connection_id if selected else '', base, settings.openrouter_modes.get(selected.connection_id, '') if selected else '')
+        mode = settings.openrouter_modes.get(selected.connection_id, '')
+        # A manual OpenRouter account uses its saved URL in the direct worker.
+        # The cloud broker (also used for Groq audio) always uses the official URL.
+        if provider == 'openrouter' and settings.asr_provider == 'groq':
+            base = ''
+        route['analysis'], endpoints['analysis'] = destination(provider, model, selected.connection_id, base, mode)
         if (is_local_tutor_connection(selected) or route['analysis']['local']) and not local_tutor_enabled():
             raise ValueError('Local Tutor is unavailable in this release.')
-        if fallback_id := usable_fallback_id(settings, selected.connection_id if selected else ''):
+        if not tutor.can_request:
+            return route
+        if fallback_id := usable_fallback_id(settings, selected.connection_id):
             alternate = next((c for c in state.prefs.connections if c.connection_id == fallback_id and c.provider_kind == 'openrouter'), None)
-            if not alternate or not alternate.secret_ref:
+            if not alternate or not resolve_tutor_status(alternate, resolve_connection_runtime(alternate), settings).can_request:
                 raise ValueError('The enabled fallback account is unavailable.')
             route['fallback'], endpoints['fallback'] = destination(alternate.provider_kind, alternate.default_model, alternate.connection_id, alternate.base_url, settings.openrouter_modes.get(alternate.connection_id, ''))
         canonical = {key: route[key] for key in ('version', 'audio', 'analysis', 'fallback')}
         canonical['endpoints'] = endpoints
+        canonical['tutor_revision'] = tutor.revision
         route['fingerprint'] = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(',', ':'), ensure_ascii=True).encode()).hexdigest()
         route['available'] = True
-    except (ValueError, TypeError, OpenRouterError):
+    except (ValueError, TypeError):
         # Return partial known destinations without reflecting secret endpoint text.
         route['available'] = False
     return route

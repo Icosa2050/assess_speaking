@@ -65,6 +65,9 @@ def _http_error_detail(exc: error.HTTPError, limit: int = 600) -> str:
 
 
 def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeout_sec: float) -> dict[str, Any]:
+    from assessment_runtime.cloud_transport import before_send
+    if verify := before_send.get():
+        verify()
     req = request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),

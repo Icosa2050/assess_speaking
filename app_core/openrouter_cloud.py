@@ -149,7 +149,7 @@ def paid_key_limit_status(api_key: str) -> str:
 
 
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
-             json_object: bool = False, tutor_temperature: float | None = None) -> dict:
+             json_object: bool = False, tutor_temperature: float | None = None, verify_route=lambda: None) -> dict:
     model = connection.default_model
     free_model = bool(model and model.endswith(':free'))
     if connection.provider_metadata.get('auth') == 'openrouter-pkce' and mode == 'free' and ungated_primary_tutor_model(model):
@@ -194,6 +194,9 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 raise OpenRouterError('This paid model has additional pricing that is not supported by the budget estimator.')
             if money(limit['limit_remaining']) < estimate:
                 raise OpenRouterError('Provider-side remaining key budget is insufficient.')
+        # A slow catalog or key-limit lookup may outlive the accepted account.
+        verify_route()
+        if mode == 'paid':
             reservation = ledger.reserve(estimate, settings.monthly_budget_usd, connection.connection_id)
         try:
             result = request_json(client, 'POST', BASE + '/chat/completions', private_model=model if mode == 'paid' and not free_model else None,
