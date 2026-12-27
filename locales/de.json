@@ -23,6 +23,7 @@
     "paid_explain": "Gemini 4 Hydrogen für Tutor-Feedback verwenden. Für jedes Feedback können Kosten entstehen. Vostavo begrenzt diese Verbindung auf {budget} USD pro Monat; der Kontoschlüssel braucht ebenfalls ein Ausgabenlimit.",
     "estimated_price": "Etwa {cents} Cent pro Feedback in den gemessenen englischen und italienischen Durchläufen. Die tatsächlichen Kosten können abweichen.",
     "use_paid": "Kostenpflichtiges Tutor-Feedback nutzen",
+    "resting_backup": "{label} ist gerade dein Hauptkonto und wird deshalb nicht als Ersatzkonto verwendet.",
     "free_unavailable": "Noch kein kostenloses Tutor-Modell hat die Qualitätsprüfung bestanden.",
     "free_explain": "{model} für kostenloses Tutor-Feedback verwenden. Die Verfügbarkeit wird vor der Nutzung geprüft.",
     "use_free": "Kostenloses Tutor-Feedback nutzen",

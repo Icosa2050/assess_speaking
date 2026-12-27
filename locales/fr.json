@@ -23,6 +23,7 @@
     "paid_explain": "Utilisez Gemini 4 Hydrogen pour les commentaires du Tutor. Chaque commentaire peut entraîner des frais. Vostavo limite cette connexion à {budget} USD par mois ; la clé du compte doit aussi avoir un plafond de dépenses.",
     "estimated_price": "Environ {cents} centimes par retour dans les essais mesurés en anglais et en italien. Le coût réel peut varier.",
     "use_paid": "Utiliser le Tutor payant",
+    "resting_backup": "{label} est votre compte principal pour le moment et ne sert donc pas de compte de secours.",
     "free_unavailable": "Aucun modèle Tutor gratuit n’a encore réussi le contrôle de qualité.",
     "free_explain": "Utilisez {model} pour les commentaires gratuits du Tutor. La disponibilité est vérifiée avant utilisation.",
     "use_free": "Utiliser le Tutor gratuit",
