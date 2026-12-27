@@ -169,11 +169,6 @@ export const SetupRoute = () => {
       section?.scrollIntoView?.({ block: "start" });
       if (hash === "#runtime-setup-cloud") section?.focus();
     }
-    if (hash === "#runtime-setup-model") {
-      const model = document.querySelector<HTMLElement>('[data-testid="runtime_connection.model"]');
-      model?.scrollIntoView?.({ block: "center" });
-      model?.focus();
-    }
   }, [hash, location.key, otherWaysOpen]);
   const queryClient = useQueryClient();
   const locale = useAppStore((state) => state.preferences.uiLocale);
@@ -270,13 +265,18 @@ export const SetupRoute = () => {
     ? null : selectedEditingConnection;
   const missingRequestedConnection = Boolean(requestedConnectionId && requestedConnectionId !== "__new__" && runtimeSettings && !editingConnection);
   useEffect(() => {
-    if (returningToSettings && hash !== "#runtime-setup-cloud" && runtimeSettings && !missingRequestedConnection && focusedNavigationKey.current !== location.key) {
-      focusedNavigationKey.current = location.key;
-      const heading = document.getElementById("runtime-setup-connection-heading");
-      heading?.focus();
-      heading?.scrollIntoView?.({ block: "start" });
-    }
-  }, [returningToSettings, hash, runtimeSettings, missingRequestedConnection, location.key]);
+    if (!otherWaysOpen || missingRequestedConnection || focusedNavigationKey.current === location.key) return;
+    const modelRequested = hash === "#runtime-setup-model";
+    if (!modelRequested && (!returningToSettings || (hash && hash !== "#runtime-setup-connection"))) return;
+    if (returningToSettings && !runtimeSettings) return;
+    const target = modelRequested
+      ? document.querySelector<HTMLElement>('[data-testid="runtime_connection.model"]')
+      : document.getElementById("runtime-setup-connection-heading");
+    if (!target) return;
+    focusedNavigationKey.current = location.key;
+    target.focus();
+    target.scrollIntoView?.({ block: modelRequested ? "center" : "start" });
+  }, [returningToSettings, hash, runtimeSettings, missingRequestedConnection, location.key, otherWaysOpen]);
   const returnToSettings = (focusConnectionId?: string, saveNotice?: "session-only", connectionNotice?: string, saveVerified?: boolean) => navigate("/settings", {
     state: { from: navigation?.settingsFrom, focusConnectionId, fromSetup: true, saveNotice, connectionNotice, saveVerified },
   });
