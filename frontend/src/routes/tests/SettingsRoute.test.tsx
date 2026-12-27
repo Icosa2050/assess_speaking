@@ -3,10 +3,13 @@ import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 
 import { renderWithProviders } from "@/test/renderWithProviders";
+import { createTranslator } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
+import * as capabilities from "@/lib/setup/tutorCapabilities";
 
 vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/api/client")>(),
@@ -317,6 +320,238 @@ describe("Settings route", () => {
     fireEvent.click(screen.getByTestId("settings.connection_row_set_default"));
     await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("conn-bravo"));
     await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+  });
+
+  function missingKey(locale: "en" | "it", signedIn: boolean, others: RuntimeSettingsConnection[] = []) {
+    const account: RuntimeSettingsConnection = {
+      ...bravoConnection, has_api_key: false, secret_state: "missing",
+      provider_metadata: signedIn ? { auth: "openrouter-pkce" } : {},
+    };
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: locale, connections: [account, ...others] }));
+    mockedGetRuntime.mockResolvedValue({ configured: true, base_url: account.base_url, model: account.model,
+      provider: "openrouter", requires_api_key: true, has_api_key: false });
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+    mockedGetDiagnostics.mockResolvedValue({ items: [
+      { key: "runtime_api_key", status: "error", title_key: "", detail_key: "", detail_args: {} },
+    ] });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: {
+      openrouter_modes: {}, asr_provider: "local", monthly_budget_usd: 5, paid_fallback_enabled: false,
+    }, spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } })));
+    return account;
+  }
+
+  it.each([
+    ["en", "signed-in"], ["en", "typed-key"], ["it", "signed-in"], ["it", "typed-key"],
+  ] as const)("keeps the %s Settings return path through %s missing-key diagnostics", async (locale, auth) => {
+    const t = createTranslator(locale);
+    const signedIn = auth === "signed-in";
+    const account = missingKey(locale, signedIn);
+    renderWithProviders(<AppFrame />, { locale, initialEntries: [{ pathname: "/settings", state: { from: "review" } }],
+      appState: { draft: { learningLanguage: locale } } });
+    fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+    fireEvent.click(await screen.findByText(t("runtime_setup.connection_diagnostics")));
+    const repair = await screen.findByRole("link", {
+      name: t(signedIn ? "tutor_access.setup_feedback" : "tutor_access.manual_key_action"),
+    });
+    repair.focus();
+    fireEvent.click(repair);
+    const target = signedIn ? "runtime-setup-cloud" : "runtime-setup-connection-heading";
+    await waitFor(() => expect(document.getElementById(target)).toHaveFocus());
+    fireEvent.click(screen.getByTestId("runtime_setup.back_home"));
+    expect(await screen.findByTestId("settings.connection_id")).toHaveValue(account.connection_id);
+    expect(document.getElementById("settings-connections-heading")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("settings.return"));
+    expect(await screen.findByTestId("review-guard-missing-review")).toBeVisible();
+  });
+
+  for (const locale of ["en", "it"] as const) {
+    it.each(["secondary", "add", "edited secondary", "edited add"])(`repairs only the active account from %s (${locale})`, async entry => {
+      const t = createTranslator(locale);
+      const secondary = { ...bravoConnection, connection_id: "second", label: "Healthy", is_default: false };
+      const active = missingKey(locale, false, [secondary]);
+      const updated = runtimeSettings({ ui_locale: locale, connections: [bravoConnection, secondary] });
+      mockedPutRuntimeSettings.mockImplementationOnce(async () => {
+        mockedGetRuntimeSettings.mockResolvedValue(updated);
+        return updated;
+      });
+      renderWithProviders(<AppFrame />, { locale, initialEntries: [{ pathname: "/settings", state: { from: "review" } }],
+        appState: { draft: { learningLanguage: locale } } });
+      const adding = entry.endsWith("add");
+      fireEvent.click(adding ? await screen.findByTestId("settings.open_setup") :
+        await screen.findByRole("button", { name: t("settings.edit_connection_named", { name: secondary.label }) }));
+      const label = await screen.findByTestId("runtime_connection.connection_label");
+      expect(label).not.toHaveValue(active.label);
+      const draftName = adding ? "New account" : secondary.label;
+      if (entry.startsWith("edited")) {
+        fireEvent.change(label, { target: { value: draftName + " draft" } });
+      }
+      fireEvent.click(await screen.findByText(t("runtime_setup.connection_diagnostics")));
+      const link = await screen.findByRole("link", { name: t("tutor_access.manual_key_action") });
+      fireEvent.click(link);
+      if (entry.startsWith("edited")) {
+        const dialog = await screen.findByRole("dialog");
+        expect(dialog).toHaveTextContent(draftName);
+        expect(dialog).toHaveTextContent(active.label);
+        expect(within(dialog).getAllByRole("button").map(button => button.textContent)).toEqual([
+          t("tutor_access.keep_editing"), t("tutor_access.discard_and_switch"),
+        ]);
+        expect(screen.getByTestId("local-confirm-cancel")).toHaveFocus();
+        fireEvent.keyDown(dialog, { key: "Escape" });
+        await waitFor(() => expect(link).toHaveFocus());
+        expect(label).toHaveValue(draftName + " draft");
+        fireEvent.click(link);
+        fireEvent.click(await screen.findByTestId("local-confirm-cancel"));
+        await waitFor(() => expect(link).toHaveFocus());
+        expect(label).toHaveValue(draftName + " draft");
+        expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
+        fireEvent.click(link);
+        fireEvent.click(await screen.findByTestId("local-confirm-accept"));
+      }
+      const target = await screen.findByDisplayValue(active.label);
+      expect(target).toBeVisible();
+      await new Promise(requestAnimationFrame);
+      expect(document.getElementById("runtime-setup-connection-heading")).toHaveFocus();
+      expect(screen.getByTestId("runtime_connection.api_key")).toHaveValue("");
+      fireEvent.change(screen.getByTestId("runtime_connection.api_key"), { target: { value: "fixture-repair" } });
+      fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+      expect(await screen.findByTestId("settings.connection_id")).toHaveValue(active.connection_id);
+      expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(1);
+      expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+        connection: expect.objectContaining({ connection_id: active.connection_id, label: active.label, api_key: "fixture-repair" }),
+      }));
+      expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("settings.return"));
+      expect(await screen.findByTestId("review-guard-missing-review")).toBeVisible();
+    });
+  }
+
+  it("focuses the active account form from missing-key help outside Settings", async () => {
+    missingKey("en", false);
+    renderWithProviders(<AppFrame />, { locale: "en", initialEntries: [{
+      pathname: "/runtime-setup", hash: "#runtime-setup-connection", state: { returnTo: "/review" },
+    }] });
+    fireEvent.click(await screen.findByText(createTranslator("en")("runtime_setup.connection_diagnostics")));
+    const link = await screen.findByRole("link", { name: "Enter a key in Connection details" });
+    link.focus();
+    fireEvent.click(link);
+    await waitFor(() => expect(document.getElementById("runtime-setup-connection")).toHaveFocus());
+    expect(screen.getByText(createTranslator("en")("tutor_access.return_review"))).toBeVisible();
+  });
+
+  it("focuses the requested model after loading the saved connection from Settings", async () => {
+    renderWithProviders(<AppFrame />, { locale: "en", initialEntries: [{
+      pathname: "/runtime-setup", hash: "#runtime-setup-model",
+      state: { returnTo: "/settings", connectionId: "conn-alpha", settingsFrom: "review" },
+    }] });
+    expect(await screen.findByTestId("runtime_connection.model")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("runtime_setup.back_home"));
+    expect(await screen.findByTestId("settings.connection_id")).toHaveValue("conn-alpha");
+  });
+
+  it("keeps the Settings editor through the old local Tutor notice", async () => {
+    const disabled = vi.spyOn(capabilities, "LOCAL_TUTOR_ENABLED", "get").mockReturnValue(false);
+    try {
+      renderWithProviders(<AppFrame />, { locale: "en", initialEntries: ["/settings"] });
+      fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
+      await screen.findByTestId("runtime_connection.model");
+      fireEvent.click(await screen.findByText(createTranslator("en")("primary_setup.cloud_tutor_option")));
+      fireEvent.click(screen.getByTestId("runtime_setup.back_home"));
+      expect(await screen.findByTestId("settings.connection_id")).toHaveValue("conn-bravo");
+    } finally {
+      disabled.mockRestore();
+    }
+  });
+
+  it("keeps practice-only completion through the Settings tab", async () => {
+    mockedGetReadiness.mockResolvedValue({ ready: true, checks: readyReadiness.checks.map(check =>
+      check.key === "ai_tutor" ? { ...check, state: "needs_setup", blocking: false, reason: "not_configured",
+        detail_args: { provider: "chatgpt_handoff" } } : check) });
+    const { store } = renderWithProviders(<AppFrame />, { locale: "en", initialEntries: ["/settings"],
+      appState: { preferences: { feedbackMode: "chatgpt_handoff", setupComplete: true } } });
+    fireEvent.click(await screen.findByTestId("settings.open_setup"));
+    await screen.findByTestId("runtime_connection.model");
+    fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByTestId("settings.connection_id");
+    expect(store.getState().preferences).toMatchObject({ feedbackMode: "chatgpt_handoff", setupComplete: true });
+  });
+
+  it("offers a retry instead of a blank editor when a Review repair cannot load", async () => {
+    mockedGetRuntimeSettings.mockRejectedValue(new Error("offline"));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderWithProviders(<AppFrame />, { locale: "en", queryClient, initialEntries: [{ pathname: "/runtime-setup",
+      hash: "#runtime-setup-connection", state: { returnTo: "/review", connectionId: "conn-alpha" } }] });
+    const section = within(document.getElementById("runtime-setup-connection")!);
+    await waitFor(() => expect(mockedGetRuntimeSettings).toHaveBeenCalled());
+    expect(section.queryByTestId("runtime_connection.connection_label")).toBeNull();
+    expect(await section.findByRole("alert")).toHaveTextContent("Could not load this connection");
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings());
+    fireEvent.click(section.getByRole("button", { name: "Check again" }));
+    expect(await section.findByDisplayValue(alphaConnection.label)).toBeVisible();
+    expect(screen.getByText(createTranslator("en")("tutor_access.return_review"))).toBeVisible();
+  });
+
+  it("returns to the same connection and caller via the Settings tab", async () => {
+    renderWithProviders(<AppFrame />, { locale: "en", initialEntries: [{ pathname: "/settings", state: { from: "review" } }] });
+    fireEvent.click(await screen.findByRole("button", {
+      name: createTranslator("en")("settings.edit_connection_named", { name: alphaConnection.label }),
+    }));
+    await screen.findByTestId("runtime_connection.model");
+    fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+    expect(await screen.findByTestId("settings.connection_id")).toHaveValue("conn-alpha");
+    expect(document.getElementById("settings-connections-heading")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("settings.return"));
+    expect(await screen.findByTestId("review-guard-missing-review")).toBeVisible();
+  });
+
+  it("keeps the secondary editor and focus when going Back within Setup", async () => {
+    function HistoryBack() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(-1)}>Browser Back</button>;
+    }
+    const t = createTranslator("en");
+    renderWithProviders(<><HistoryBack /><AppFrame /></>, { locale: "en", initialEntries: ["/settings"] });
+    fireEvent.click(await screen.findByRole("button", {
+      name: t("settings.edit_connection_named", { name: alphaConnection.label }),
+    }));
+    fireEvent.click(await screen.findByRole("link", { name: t("home.runtime_setup_button") }));
+    expect(await screen.findByTestId("runtime_connection.model")).toHaveValue(alphaConnection.model);
+    fireEvent.click(screen.getByText("Browser Back"));
+    expect(document.getElementById("runtime-setup-connection-heading")).toHaveFocus();
+    fireEvent.click(screen.getByTestId("runtime_setup.back_home"));
+    expect(await screen.findByTestId("settings.connection_id")).toHaveValue("conn-alpha");
+  });
+
+  it.each(["en", "it"] as const)("keeps %s Review and Speak return actions when reopening Setup", async locale => {
+    const t = createTranslator(locale);
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: locale }));
+    for (const returnTo of ["/review", "/speak"]) {
+      const view = renderWithProviders(<AppFrame />, { locale,
+        initialEntries: [{ pathname: "/runtime-setup", hash: "#runtime-setup-connection", state: { returnTo } }],
+        appState: { draft: { learningLanguage: locale }, microphoneStatus: "ready", microphoneSetupPassed: true },
+      });
+      fireEvent.click(await screen.findByRole("link", { name: t("home.runtime_setup_button") }));
+      const label = returnTo === "/review" ? "tutor_access.return_review" : "first_run.continue_to_speak_title";
+      expect(await screen.findByText(t(label))).toBeVisible();
+      view.unmount();
+    }
+  });
+
+  it("saves the selected secondary connection after reopening Setup from the current step", async () => {
+    const saved = runtimeSettings({ active_connection_id: "conn-alpha", connections: [
+      { ...alphaConnection, is_default: true }, { ...bravoConnection, is_default: false },
+    ] });
+    mockedGetRuntimeSettings.mockResolvedValue(saved);
+    mockedPutRuntimeSettings.mockResolvedValueOnce(saved);
+    renderWithProviders(<AppFrame />, { locale: "en", initialEntries: ["/settings"] });
+    fireEvent.click(await screen.findByRole("button", {
+      name: createTranslator("en")("settings.edit_connection_named", { name: bravoConnection.label }),
+    }));
+    fireEvent.click(await screen.findByRole("link", { name: createTranslator("en")("home.runtime_setup_button") }));
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+      connection: expect.objectContaining({ connection_id: "conn-bravo" }),
+    })));
+    expect(await screen.findByTestId("settings.connection_id")).toHaveValue("conn-bravo");
   });
 
   it("opens signed-in connection repair from Settings with the cloud controls visible", async () => {

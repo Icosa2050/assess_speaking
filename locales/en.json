@@ -38,6 +38,10 @@
     "missing_key": "This connection needs sign-in. Connect your account in Setup, then try again.",
     "missing_key_recovery": "This connection needs an OpenRouter key. Enter one in Setup or reconnect your account, then try again.",
     "missing_manual_key": "This connection needs an OpenRouter key.",
+    "connection_load_failed": "Could not load this connection. Check again to open it.",
+    "switch_account": "Discard unsaved changes to {current} and switch to {target}?",
+    "keep_editing": "Keep editing",
+    "discard_and_switch": "Discard edits and switch",
     "manual_key_action": "Enter a key in Connection details",
     "invalid_budget": "Enter a monthly limit between 0.01 and 1000 USD."
   },

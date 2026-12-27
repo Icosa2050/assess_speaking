@@ -1,5 +1,6 @@
 export type LocalDraftConfirmation = {
   message: string;
+  options?: { cancel: string; accept: string; restoreFocusOnAccept?: boolean };
   returnFocus: HTMLElement | null;
   resolve: (accepted: boolean) => void;
 };
@@ -14,11 +15,14 @@ export const registerLocalDraftConfirmation = (listener: (request: LocalDraftCon
   };
 };
 
-export const confirmLocalDraft = (message: string, returnFocus?: HTMLElement): Promise<boolean> => {
+export const confirmLocalDraft = (
+  message: string, returnFocus?: HTMLElement, options?: LocalDraftConfirmation["options"],
+): Promise<boolean> => {
   const listener = listeners.at(-1);
   if (!listener || !message.trim()) return Promise.resolve(false);
   return new Promise((resolve) => listener({
     message,
+    options,
     returnFocus: returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null),
     resolve,
   }));

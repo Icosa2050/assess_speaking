@@ -154,7 +154,7 @@ export const SetupRoute = () => {
   const returningToSpeak = navigation?.returnTo === "/speak";
   const returningToSettings = navigation?.returnTo === "/settings";
   const returningToReview = navigation?.returnTo === "/review";
-  const requestedConnectionId = returningToSettings ? navigation?.connectionId || "__new__" : null;
+  const requestedConnectionId = navigation?.connectionId || (returningToSettings ? "__new__" : null);
   const [otherWaysOpen, setOtherWaysOpen] = useState(Boolean(hash) || returningToSettings);
   const ageBand = readAgeBand();
   const [ageMessage, setAgeMessage] = useState("");
@@ -168,11 +168,6 @@ export const SetupRoute = () => {
       const section = document.getElementById(hash.slice(1));
       section?.scrollIntoView?.({ block: "start" });
       if (hash === "#runtime-setup-cloud") section?.focus();
-    }
-    if (hash === "#runtime-setup-model") {
-      const model = document.querySelector<HTMLElement>('[data-testid="runtime_connection.model"]');
-      model?.scrollIntoView?.({ block: "center" });
-      model?.focus();
     }
   }, [hash, location.key, otherWaysOpen]);
   const queryClient = useQueryClient();
@@ -263,6 +258,7 @@ export const SetupRoute = () => {
   const checkTutor = feedbackMode === "chatgpt_handoff" && mayUseAccountRoutes(ageBand);
   const tutorReadinessQuery = useReadiness("openrouter", checkTutor);
   const [connectionDraft, setConnectionDraft] = useState<RuntimeConnectionDraft | null>(null);
+  const [unsavedConnection, setUnsavedConnection] = useState(false);
   const selectedEditingConnection = requestedConnectionId && requestedConnectionId !== "__new__"
     ? runtimeSettings?.connections.find((connection) => connection.connection_id === requestedConnectionId) ?? null
     : requestedConnectionId === "__new__" ? null : activeConnection;
@@ -270,13 +266,18 @@ export const SetupRoute = () => {
     ? null : selectedEditingConnection;
   const missingRequestedConnection = Boolean(requestedConnectionId && requestedConnectionId !== "__new__" && runtimeSettings && !editingConnection);
   useEffect(() => {
-    if (returningToSettings && hash !== "#runtime-setup-cloud" && runtimeSettings && !missingRequestedConnection && focusedNavigationKey.current !== location.key) {
-      focusedNavigationKey.current = location.key;
-      const heading = document.getElementById("runtime-setup-connection-heading");
-      heading?.focus();
-      heading?.scrollIntoView?.({ block: "start" });
-    }
-  }, [returningToSettings, hash, runtimeSettings, missingRequestedConnection, location.key]);
+    if (!otherWaysOpen || missingRequestedConnection || focusedNavigationKey.current === location.key) return;
+    const modelRequested = hash === "#runtime-setup-model";
+    if (!modelRequested && hash !== "#runtime-setup-connection" && !(returningToSettings && !hash)) return;
+    if (requestedConnectionId && !runtimeSettings) return;
+    const target = modelRequested
+      ? document.querySelector<HTMLElement>('[data-testid="runtime_connection.model"]')
+      : document.getElementById(returningToSettings ? "runtime-setup-connection-heading" : "runtime-setup-connection");
+    if (!target) return;
+    focusedNavigationKey.current = location.key;
+    target.focus();
+    target.scrollIntoView?.({ block: modelRequested ? "center" : "start" });
+  }, [returningToSettings, requestedConnectionId, hash, runtimeSettings, missingRequestedConnection, location.key, otherWaysOpen]);
   const returnToSettings = (focusConnectionId?: string, saveNotice?: "session-only", connectionNotice?: string, saveVerified?: boolean) => navigate("/settings", {
     state: { from: navigation?.settingsFrom, focusConnectionId, fromSetup: true, saveNotice, connectionNotice, saveVerified },
   });
@@ -743,16 +744,20 @@ export const SetupRoute = () => {
         </Disclosure>
       </div> : null}
 
-      <div id="runtime-setup-connection">
+      <div id="runtime-setup-connection" tabIndex={-1}>
         {returningToSettings ? <h2 id="runtime-setup-connection-heading" tabIndex={-1}>{translate(editingConnection ? "settings.edit_provider" : "settings.setup_provider")}</h2> : null}
         {missingRequestedConnection ? <p role="alert">{translate("settings.connection_missing")}</p> : null}
-        {returningToSettings && runtimeSettingsQuery.isError ? <p role="alert">{translate("settings.load_failed")}</p> : null}
+        {requestedConnectionId && runtimeSettingsQuery.isError ? <>
+          <p role="alert">{translate("tutor_access.connection_load_failed")}</p>
+          <Button type="button" disabled={runtimeSettingsQuery.isFetching}
+            onClick={() => void runtimeSettingsQuery.refetch()}>{translate("first_run.check_again")}</Button>
+        </> : null}
         {formStatus === "test-failed" ? (
           <StatusBanner title={translate("first_run.connection_retry_title")} tone="warning">
             {translate("first_run.connection_retry_body")}
           </StatusBanner>
         ) : null}
-        {(mayUseAccountRoutes(ageBand) || LOCAL_TUTOR_ENABLED) && (!returningToSettings || (runtimeSettings && !missingRequestedConnection)) ? <RuntimeConnectionForm
+        {(mayUseAccountRoutes(ageBand) || LOCAL_TUTOR_ENABLED) && (!requestedConnectionId || (runtimeSettings && !missingRequestedConnection)) ? <RuntimeConnectionForm
           onAccountConnected={(id, notice) => {
             if (notice) setFormStatusMessage(notice);
             if (!id) {
@@ -798,6 +803,7 @@ export const SetupRoute = () => {
           }}
           onProviderChange={handleProviderChange}
           onDraftChange={setConnectionDraft}
+          onDirtyChange={setUnsavedConnection}
           onSave={(payload) => {
             void handleSave(payload);
           }}
@@ -826,6 +832,9 @@ export const SetupRoute = () => {
         </summary>
         <ConnectionStatusPanel
           activeConnection={activeConnection}
+          busy={isBusy}
+          discardFrom={unsavedConnection && editingConnection?.connection_id !== activeConnection?.connection_id
+            ? editingConnection?.label || connectionDraft?.label || translate("settings.setup_provider") : undefined}
           diagnostics={diagnosticsItems}
           runtime={runtime}
           tutorReady={aiTutorReady}

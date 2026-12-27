@@ -107,6 +107,7 @@ async function checkSetupPath(scenario: typeof setupCases[number]) {
       expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     }
     expect(path).toHaveTextContent("/session-setup");
+    expect(await screen.findByTestId("setup.duration")).toBeVisible();
     expect(store.getState().draft).toMatchObject({ learningLanguage: language, promptId: "trip", durationSec: 90 });
   }
   if (inReview || entry === "settings" || local || tutor === "ready") {

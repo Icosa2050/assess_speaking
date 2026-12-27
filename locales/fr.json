@@ -38,6 +38,10 @@
     "missing_key": "Cette connexion nécessite une identification. Connectez votre compte dans la configuration, puis réessayez.",
     "missing_key_recovery": "Cette connexion nécessite une clé OpenRouter. Saisissez-la dans Configuration ou reconnectez votre compte, puis réessayez.",
     "missing_manual_key": "Cette connexion nécessite une clé OpenRouter.",
+    "connection_load_failed": "Impossible de charger cette connexion. Vérifiez à nouveau pour l’ouvrir.",
+    "switch_account": "Abandonner les modifications non enregistrées de {current} et passer à {target} ?",
+    "keep_editing": "Continuer la modification",
+    "discard_and_switch": "Abandonner et changer de compte",
     "manual_key_action": "Saisissez une clé dans les détails de la connexion",
     "invalid_budget": "Saisissez une limite mensuelle entre 0,01 et 1000 USD."
   },
