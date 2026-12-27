@@ -96,6 +96,8 @@ from app_core.services import (
     provider_choice_for_connection,
     save_provider_connection,
     save_state_preferences,
+    advance_tutor_revision,
+    tutor_preferences,
     load_workspace_prefs,
     save_workspace_prefs,
     sanitize_setup_base_url,
@@ -224,8 +226,15 @@ def _serialize_connection(connection) -> RuntimeSettingsConnection:
     )
 
 
+def _check_tutor_revision(expected: int | None, revision: int) -> None:
+    if expected is not None and expected != revision:
+        raise _http_error(409, ErrorCode.CONFIG, "Tutor settings changed. Check again before saving.")
+
+
 def _build_runtime_settings_response(state) -> RuntimeSettingsResponse:
     return RuntimeSettingsResponse(
+        tutor_intent=state.prefs.tutor_intent,
+        tutor_revision=state.prefs.tutor_revision,
         ui_locale=str(state.prefs.ui_locale or ""),
         whisper_model=str(state.prefs.whisper_model or ""),
         active_connection_id=str(state.prefs.active_connection_id or ""),
@@ -350,14 +359,16 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         openrouter_app_title=str(draft.openrouter_app_title or "").strip(),
         existing_connection=replace(existing_connection) if existing_connection else None,
     )
-    apply_connection_test(existing_connection, connection,
-                          credential_changed=bool(draft.api_key.strip() or request.clear_saved_secret),
+    credential_changed = bool(draft.api_key.strip() or request.clear_saved_secret)
+    apply_connection_test(existing_connection, connection, credential_changed=credential_changed,
                           status=request.last_test_status, tested_at=request.last_tested_at)
     save_provider_connection(
         state,
         connection,
         api_key=api_key,
         persist_draft=False,
+        keep_active=request.keep_active,
+        credential_changed=credential_changed,
     )
     return connection
 
@@ -558,10 +569,14 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         return response
 
     @app.get("/v1/readiness", response_model=ReadinessResponse, tags=[PRODUCT_API_TAG])
-    def readiness(feedback_mode: str = "openrouter") -> ReadinessResponse:
-        state = _load_persisted_state(runtime_config)
-        response = collect_readiness(state, runtime_config.app_data,
-                                     chatgpt_handoff=feedback_mode == "chatgpt_handoff")
+    def readiness(feedback_mode: str | None = None) -> ReadinessResponse:
+        from app_core.cloud_policy import read_settings
+        with PREFERENCES_LOCK:
+            state = _load_persisted_state(runtime_config)
+            settings = read_settings(runtime_config.app_data.root)
+        # A caller can preview either mode without changing the saved choice.
+        local = state.prefs.tutor_intent == "local" if feedback_mode is None else feedback_mode == "chatgpt_handoff"
+        response = collect_readiness(state, runtime_config.app_data, chatgpt_handoff=local, settings=settings)
         if _whisper_download_active():
             for check in response.checks:
                 if check.key == "speech_recognition" and check.detail_args.get("provider") == "local":
@@ -587,6 +602,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         )
 
     @app.get("/v1/runtime/settings", response_model=RuntimeSettingsResponse, tags=[LOCAL_RUNTIME_TAG])
+    @synchronized_preferences
     def runtime_settings() -> RuntimeSettingsResponse:
         state = _load_persisted_state(runtime_config)
         from app_core.cloud_policy import read_settings
@@ -597,6 +613,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     @synchronized_preferences
     def save_runtime_settings(request: RuntimeSettingsSaveRequest) -> RuntimeSettingsResponse:
         state = _load_persisted_state(runtime_config)
+        _check_tutor_revision(request.expected_revision, state.prefs.tutor_revision)
         from app_core.cloud_policy import read_settings
         mode = read_settings(runtime_config.app_data.root).openrouter_modes.get(request.connection.connection_id)
         if mode == "free" and (not request.connection.model.endswith(":free") or request.connection.model.startswith("openrouter/")):
@@ -610,16 +627,23 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     @app.patch("/v1/runtime/preferences", response_model=RuntimePreferencesResponse, tags=[LOCAL_RUNTIME_TAG])
     @synchronized_preferences
     def save_runtime_preferences(request: RuntimePreferencesPatchRequest) -> RuntimePreferencesResponse:
-        changes = request.model_dump(exclude_none=True)
+        changes = request.model_dump(exclude_none=True, exclude={"expected_revision"})
         if not changes:
             raise _http_error(400, ErrorCode.VALIDATION, "Choose a preference to save.")
         if "ui_locale" in changes and changes["ui_locale"] not in SUPPORTED_UI_LOCALES:
             raise _http_error(400, ErrorCode.VALIDATION, "Choose a supported UI language.")
         prefs = load_workspace_prefs(runtime_config.app_data.reports_dir)
+        intent, revision = tutor_preferences(prefs)
+        _check_tutor_revision(request.expected_revision, revision)
+        if request.tutor_intent is not None and request.tutor_intent != intent:
+            advance_tutor_revision(prefs)
         prefs.update(changes)
         prefs["whisper_model"] = DEFAULT_WHISPER_MODEL
         save_workspace_prefs(runtime_config.app_data.reports_dir, prefs)
+        intent, revision = tutor_preferences(prefs)
         return RuntimePreferencesResponse(
+            tutor_intent=intent,
+            tutor_revision=revision,
             ui_locale=str(prefs.get("ui_locale") or DEFAULT_UI_LOCALE),
             whisper_model=str(prefs.get("whisper_model") or DEFAULT_WHISPER_MODEL),
         )

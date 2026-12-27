@@ -66,7 +66,7 @@ def install_chatgpt_routes(app, runtime_config, load_state):
             provider_metadata={'models': models, 'persistent': persistent, 'auth': 'chatgpt-plan'},
         )
         apply_connection_test(previous, connection, credential_changed=True)
-        save_provider_connection(state, connection, persist_draft=False)
+        save_provider_connection(state, connection, persist_draft=False, credential_changed=True)
 
     manager.on_connected = publish
     for account in manager.records['accounts'].values():

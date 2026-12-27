@@ -178,7 +178,8 @@ def test_readiness_acceptance(readiness_env, monkeypatch, scenario, overrides):
     response = client.get("/v1/readiness?whisper_model=tiny&asr_provider=local")
     assert response.status_code == 200
     payload = response.json()
-    assert set(payload) == {"checks", "ready", "tutor"}
+    assert set(payload) == {"checks", "ready", "tutor", "tutor_intent"}
+    assert payload["tutor_intent"] == "unset"
     assert payload["tutor"]["can_request"] is ("ai_tutor" not in overrides)
     assert payload["tutor"]["can_request"] == (payload["tutor"]["reason"] == "ready")
     assert [check["key"] for check in payload["checks"]] == ["ai_tutor", "speech_recognition", "media_decoder", "storage"]
@@ -251,6 +252,17 @@ def test_tutor_access_priority(readiness_env, signed, key, mode, failed, reason,
                                "action": action, "revision": 0}
     assert (result["checks"][0]["state"] == "available") is result["tutor"]["can_request"]
     assert result["ready"] is result["tutor"]["can_request"]
+    health.assert_not_called()
+
+
+def test_unsupported_saved_provider_offers_edit_without_requesting_a_key(readiness_env):
+    config, client, _, health, _ = readiness_env
+    save_selection(config, provider="unsupported-provider")
+    result = client.get("/v1/readiness").json()
+    assert result["tutor"] == {"can_request": False, "reason": "connection_missing",
+                               "action": "edit_connection", "revision": 0}
+    check = next(item for item in result["checks"] if item["key"] == "ai_tutor")
+    assert (check["state"], check["reason"]) == ("needs_setup", "not_configured")
     health.assert_not_called()
 
 
@@ -502,3 +514,23 @@ def test_replacing_credentials_even_with_same_reference_discards_test():
     apply_connection_test(previous, updated, credential_changed=True)
     assert (updated.last_test_status, updated.last_tested_at) == ("", "")
     assert previous.last_test_status == "failed"
+
+
+def test_saved_practice_intent_and_tutor_preview_are_independent(readiness_env):
+    config, client, _, health, _ = readiness_env
+    save_selection(config, provider="openrouter")
+    assert client.patch("/v1/runtime/preferences", json={"tutor_intent": "local"}).status_code == 200
+    local = client.get("/v1/readiness").json()
+    assert local["checks"][0]["blocking"] is False
+    assert local["tutor"]["revision"] == 1
+    assert local["tutor"]["reason"] == "practice_only"
+    preview = client.get("/v1/readiness?feedback_mode=openrouter").json()
+    assert preview["checks"][0]["state"] == "available"
+    assert (preview["tutor_intent"], preview["tutor"]["revision"]) == ("local", 1)
+    assert client.get("/v1/readiness").json() == local
+    assert client.patch("/v1/runtime/preferences", json={"tutor_intent": "tutor"}).status_code == 200
+    current = client.get("/v1/readiness").json()
+    assert current["checks"][0]["state"] == "available"
+    assert (current["tutor_intent"], current["tutor"]["revision"]) == ("tutor", 2)
+    assert client.get("/v1/readiness?feedback_mode=chatgpt_handoff").json()["checks"][0]["blocking"] is False
+    health.assert_not_called()

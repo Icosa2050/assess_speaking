@@ -1,6 +1,6 @@
 import { expect, test } from "../fixtures";
 import { backend, injectDraftBridge } from "../draftRecoveryFixture";
-import { readyReadiness } from "../readinessStub";
+import { readyReadiness, tutorReadinessUrl } from "../readinessStub";
 
 test.use({ browserName: "webkit", launchOptions: {}, viewport: { width: 1440, height: 810 } });
 test.use({ adultAgeGate: false });
@@ -17,7 +17,7 @@ const onScreen = async (page: import("@playwright/test").Page, testId: string) =
 test("adult first-run can choose practice without an untested Tutor", async ({ page }) => {
   await injectDraftBridge(page);
   await backend(page, { uploads: 0, assessments: 0 });
-  await page.route("**/v1/readiness", route => route.fulfill({ json: {
+  await page.route(tutorReadinessUrl, route => route.fulfill({ json: {
     ready: false,
     checks: readyReadiness.checks.map(check => check.key === "ai_tutor"
       ? { ...check, state: "needs_setup", reason: "not_configured" } : check),

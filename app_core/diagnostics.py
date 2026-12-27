@@ -338,7 +338,8 @@ def _speech_recognition_readiness(state, settings: CloudSettings, *, force_local
     return check
 
 
-def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = False) -> ReadinessResponse:
+def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = False,
+                      settings: CloudSettings | None = None) -> ReadinessResponse:
     """Check saved practice prerequisites without maintenance scans or cloud calls.
 
     Local service probes use a bounded four-second timeout.
@@ -346,7 +347,8 @@ def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = Fal
     """
     media = _media_diagnostic()
     storage = _app_data_writable_diagnostic(paths)
-    settings = read_settings(paths.root)
+    if settings is None:
+        settings = read_settings(paths.root)
     tutor, check = _tutor_readiness(active_connection(state.prefs), settings, chatgpt_handoff=chatgpt_handoff)
     checks = [
         check,
@@ -362,7 +364,9 @@ def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = Fal
             reason="available" if storage.status == "ok" else "storage_not_writable",
         ),
     ]
-    return ReadinessResponse(tutor=tutor, checks=checks, ready=all(c.state == "available" for c in checks if c.blocking))
+    tutor.revision = state.prefs.tutor_revision
+    return ReadinessResponse(tutor=tutor, tutor_intent=state.prefs.tutor_intent, checks=checks,
+                             ready=all(c.state == "available" for c in checks if c.blocking))
 
 
 def _iter_files(root: Path) -> list[Path]:

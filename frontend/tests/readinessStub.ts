@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 
+export const tutorReadinessUrl = "**/v1/readiness?feedback_mode=openrouter";
+
 export const readyReadiness = {
   ready: true,
   checks: ["speech_recognition", "ai_tutor", "media_decoder", "storage"].map((key) => ({
@@ -8,4 +10,4 @@ export const readyReadiness = {
 };
 
 export const stubReadyReadiness = (page: Page) =>
-  page.route("**/v1/readiness", (route) => route.fulfill({ json: readyReadiness }));
+  page.route(tutorReadinessUrl, (route) => route.fulfill({ json: readyReadiness }));
