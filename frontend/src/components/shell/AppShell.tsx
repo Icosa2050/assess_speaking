@@ -127,6 +127,8 @@ export const AppShell = ({
         ? location.pathname === "/settings"
           ? location.state
           : { from: location.pathname.slice(1) || "home" }
+        : route.href === "/runtime-setup" && location.pathname === route.href
+          ? location.state
         : route.href === "/" || route.href === "/guide"
           ? { from: location.pathname }
         : undefined}

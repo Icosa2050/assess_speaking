@@ -1,3 +1,5 @@
+import { Link, useLocation } from "react-router-dom";
+
 import type {
   DiagnosticItem,
   RuntimeResponse,
@@ -58,6 +60,7 @@ export const ConnectionStatusPanel = ({
   runtime,
   tutorReady = false,
 }: ConnectionStatusPanelProps) => {
+  const { state } = useLocation();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const translate = createTranslator(locale);
 
@@ -140,8 +143,8 @@ export const ConnectionStatusPanel = ({
         >
           {credentialsItem.status === "error" && activeConnection?.provider_key === "openrouter"
             ? activeConnection.provider_metadata.auth === "openrouter-pkce"
-              ? <>{translate("tutor_access.missing_key")} <a href="#runtime-setup-cloud">{translate("tutor_access.setup_feedback")}</a></>
-              : <>{translate("tutor_access.missing_manual_key")} <a href="#runtime-setup-connection">{translate("tutor_access.manual_key_action")}</a></>
+              ? <>{translate("tutor_access.missing_key")} <Link to="#runtime-setup-cloud" state={state}>{translate("tutor_access.setup_feedback")}</Link></>
+              : <>{translate("tutor_access.missing_manual_key")} <Link to="#runtime-setup-connection" state={state}>{translate("tutor_access.manual_key_action")}</Link></>
             : renderDiagnosticText(credentialsItem, translate)}
         </p>
       ) : null}
