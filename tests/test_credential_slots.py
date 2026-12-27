@@ -233,3 +233,90 @@ def test_removing_disabled_record_does_not_clear_empty_reference(accounts, monke
     monkeypatch.setattr("app_core.services.clear_key_slot", clear)
     assert api.delete(f"{PATH}/connections/disabled").status_code == 200
     clear.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["replace", "twice", "clear", "delete", "provider", "endpoint"])
+def test_running_assessment_reads_only_the_committed_account(accounts, monkeypatch, change):
+    from app_backend.contracts import AssessmentCreateResponse, JobStatus
+    from app_core.cloud_policy import CloudPolicyError, CloudSettings, write_settings
+    from app_core.preference_lock import PREFERENCES_LOCK
+
+    config, api, _ = accounts
+    identity = save(api, secrets.token_hex()).json()["active_connection_id"]
+    write_settings(config.app_data.root, CloudSettings(openrouter_modes={identity: "paid"}))
+    runtime = []
+
+    def submit(request, *, cloud_runtime):
+        runtime.append(cloud_runtime)
+        return AssessmentCreateResponse(assessment_id="fixture", status=JobStatus.QUEUED)
+
+    monkeypatch.setattr(api.app.state.job_manager, "submit", submit)
+    route = api.get("/v1/runtime/sharing").json()
+    assert api.post("/v1/assessments", json={
+        "audio_id": "take", "provider": "openrouter", "llm_model": "vendor/one", "whisper": "small",
+        "expected_language": "it", "feedback_language": "it", "speaker_id": "fixture",
+        "task_family": "free_monologue", "theme": "travel", "target_duration_sec": 90,
+        "sharing_fingerprint": route["fingerprint"], "cloud_feedback_consent": True,
+    }).is_success
+
+    if change in {"twice", "endpoint", "provider"}:
+        assert save(api, secrets.token_hex(), identity).is_success
+    key = secrets.token_hex()
+    if change == "delete":
+        assert api.delete(f"{PATH}/connections/{identity}").is_success
+    elif change == "endpoint":
+        assert api.put(PATH, json={"connection": {"connection_id": identity, "provider_choice": "openrouter",
+            "model": "vendor/one", "base_url": "https://other.example.test/v1", "api_key": key}}).is_success
+    else:
+        assert save(api, "" if change == "clear" else key, identity,
+                    "groq" if change == "provider" else "openrouter").is_success
+
+    sent = []
+    def complete(**kwargs):
+        assert not PREFERENCES_LOCK._is_owned()
+        sent.append(kwargs["api_key"] == key)
+        return {"text": "fixture"}
+
+    monkeypatch.setattr("app_core.openrouter_cloud.complete", complete)
+    message = {"operation": "completion", "provider": "openrouter", "model": "vendor/one", "prompt": "fixture"}
+    if change in {"replace", "twice"}:
+        runtime[0].handle(message)
+        assert sent == [True]
+    else:
+        with pytest.raises(CloudPolicyError):
+            runtime[0].handle(message)
+        assert not sent
+
+
+@pytest.mark.parametrize("locked", [True, False])
+def test_keyless_local_delete_needs_no_keychain_cleanup(accounts, monkeypatch, locked):
+    _, api, ring = accounts
+    monkeypatch.setenv("VOSTAVO_DEV_LOCAL_TUTOR", "1")
+    identity = save(api, "", provider="lmstudio_local").json()["active_connection_id"]
+    if locked:
+        monkeypatch.setattr(ring, "get_password", Mock(side_effect=RuntimeError("locked")))
+    else:
+        monkeypatch.setattr("app_core.secret_store._load_keyring_module", lambda: (None, SecretStoreStatus(False, "unavailable")))
+    assert not api.delete(f"{PATH}/connections/{identity}").json()["key_cleanup_pending"]
+
+
+def test_interrupted_first_key_on_local_account_is_still_tracked(accounts, monkeypatch):
+    from app_backend.app import _save_runtime_settings
+    from app_backend.contracts import RuntimeSettingsSaveRequest
+
+    class Interrupted(BaseException):
+        pass
+
+    config, api, ring = accounts
+    monkeypatch.setenv("VOSTAVO_DEV_LOCAL_TUTOR", "1")
+    identity = save(api, "", provider="lmstudio_local").json()["active_connection_id"]
+    with monkeypatch.context() as patch:
+        patch.setattr("app_core.services.save_state_preferences", Mock(side_effect=Interrupted))
+        request = RuntimeSettingsSaveRequest(connection={"provider_choice": "lmstudio_local", "model": "vendor/one",
+            "connection_id": identity, "api_key": secrets.token_hex()})
+        with pytest.raises(Interrupted):
+            _save_runtime_settings(_load_persisted_state(config), request)
+    assert bool(ring._secrets)
+    assert api.get(PATH).json()["key_cleanup_pending"]
+    assert api.delete(f"{PATH}/connections/{identity}").is_success
+    assert not ring._secrets

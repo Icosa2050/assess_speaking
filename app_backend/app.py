@@ -82,9 +82,10 @@ from app_core.runtime_providers import (
     normalize_setup_provider_choice,
     provider_kind_from_choice,
     requires_api_key,
+    runtime_base_url,
 )
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
-from app_core.runtime_connections import apply_connection_test, connection_needs_no_secret
+from app_core.runtime_connections import apply_connection_test, connection_needs_no_secret, deserialize_connections
 from app_core.services import (
     KeyStorageError,
     build_provider_connection,
@@ -381,7 +382,6 @@ def _assessment_request_with_saved_runtime_secret(
             raise ChatGPTAuthError("Choose an available ChatGPT model in settings.")
         return request.model_copy(update={"llm_api_key": access_token(connection.secret_ref), "llm_base_url": "https://api.openai.com/v1"})
     if request.provider in {"xai", "groq"}:
-        from app_core.runtime_providers import runtime_base_url
         runtime_base_url(request.provider, request.llm_base_url)
     if str(request.llm_api_key or "").strip():
         return request
@@ -871,6 +871,19 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             finally:
                 upload_slots.release()
 
+    @synchronized_preferences
+    def committed_account_key(snapshot):
+        # A running job keeps its destination, but a key replacement rotates the slot.
+        from app_core.cloud_policy import CloudPolicyError
+        prefs = load_workspace_prefs(runtime_config.app_data.reports_dir)
+        accounts = deserialize_connections(prefs.get("connections"))
+        current = next((item for item in accounts if item.connection_id == snapshot.connection_id), None)
+        provider = snapshot.provider_kind
+        if (not current or current.provider_kind != provider
+                or runtime_base_url(provider, current.base_url) != runtime_base_url(provider, snapshot.base_url)):
+            raise CloudPolicyError("The selected account changed. Review the sharing route and try again.")
+        return _saved_connection_api_key(current)
+
     @app.post("/v1/assessment-route", tags=[PRODUCT_API_TAG])
     def sharing_route(selection: dict):
         from app_backend.sharing import assessment_route
@@ -952,7 +965,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                         raise ValueError("Select the saved analysis connection and model before starting.")
                     if request.provider == "chatgpt" and any(p["status"] in {"waiting", "processing"} for p in app.state.chatgpt_auth.pending.values()):
                         raise ChatGPTAuthError("Finish or cancel ChatGPT sign-in first.")
-                    return app.state.job_manager.submit(request.model_copy(update={"llm_api_key": ""}), cloud_runtime=CloudRuntime(runtime_config.app_data.root, state, _saved_connection_api_key, settings=cloud))
+                    return app.state.job_manager.submit(request.model_copy(update={"llm_api_key": ""}), cloud_runtime=CloudRuntime(runtime_config.app_data.root, state, committed_account_key, settings=cloud))
                 selected = active_connection(state.prefs)
                 connection_id = selected.connection_id if selected and normalize_provider(selected.provider_kind) == normalize_provider(request.provider) else ""
                 return app.state.job_manager.submit(_assessment_request_with_saved_runtime_secret(state, request), llm_connection_id=connection_id)

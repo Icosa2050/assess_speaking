@@ -1416,6 +1416,7 @@
     "saved": "Einstellungen gespeichert.",
     "save_failed": "Einstellungen konnten nicht gespeichert werden: {detail}",
     "default_failed": "Standardverbindung konnte nicht geändert werden: {detail}",
+    "key_save_failed": "Dein Schlüssel wurde nicht gespeichert. Entsperre den Schlüsselbund und versuche es erneut.",
     "key_change_failed": "Dein bisheriger Schlüssel funktioniert weiterhin. Entsperre den Schlüsselbund und versuche es erneut.",
     "key_cleanup_pending": "Auf diesem Gerät ist möglicherweise noch ein alter Schlüssel gespeichert. Entsperre den Schlüsselbund und versuche es erneut.",
     "retry_key_cleanup": "Alten Schlüssel entfernen",

@@ -1416,6 +1416,7 @@
     "saved": "Ajustes guardados.",
     "save_failed": "No se pudieron guardar los ajustes: {detail}",
     "default_failed": "No se pudo cambiar la conexión predeterminada: {detail}",
+    "key_save_failed": "No se guardó tu clave. Desbloquea el llavero y vuelve a intentarlo.",
     "key_change_failed": "Tu clave anterior sigue funcionando. Desbloquea el llavero y vuelve a intentarlo.",
     "key_cleanup_pending": "Puede que aún haya una clave antigua guardada en este dispositivo. Desbloquea el llavero y vuelve a intentarlo.",
     "retry_key_cleanup": "Eliminar clave antigua",

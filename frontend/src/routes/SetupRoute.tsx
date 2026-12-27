@@ -654,7 +654,7 @@ export const SetupRoute = () => {
       const detail = caught instanceof Error ? caught.message : String(caught);
       setFormStatus("save-failed");
       setFormStatusMessage(caught instanceof ApiClientError && caught.code === "storage_error"
-        ? translate("settings.key_change_failed")
+        ? translate(editingConnection?.has_api_key ? "settings.key_change_failed" : "settings.key_save_failed")
         : translate("runtime_setup.save_error", { detail }));
     } finally {
       setIsBusy(false);

@@ -271,6 +271,12 @@ def save_provider_connection(
             raise ValueError("This account needs a separate key. Add it as a new account.")
         if not clear_key_slot(reference):
             raise KeyStorageError("Could not prepare secure storage. Check your keychain and try again.")
+        if connection_needs_no_secret(previous):
+            # Keyless accounts have nothing to retire on deletion. Track a first
+            # staged key before writing it, in case the app exits before commit.
+            prefs = load_workspace_prefs(state.prefs.log_dir)
+            prefs["pending_key_cleanup"] = sorted(set(prefs.get("pending_key_cleanup", []) + [reference]))
+            save_workspace_prefs(state.prefs.log_dir, prefs)
         retire.append(previous.secret_ref)
         connection.secret_ref = reference
     updated: list[ProviderConnection] = []
@@ -317,7 +323,10 @@ def save_provider_connection(
         if retire or not previous and connection.provider_kind != "chatgpt":
             saved = load_workspace_prefs(state.prefs.log_dir)
             if not any(item.secret_ref == connection.secret_ref for item in deserialize_connections(saved.get("connections"))):
-                clear_key_slot(connection.secret_ref)
+                if connection.secret_ref in saved.get("pending_key_cleanup", []):
+                    retry_key_cleanup(state.prefs.log_dir)
+                else:
+                    clear_key_slot(connection.secret_ref)
         raise
     return secret_status
 
@@ -368,6 +377,9 @@ def delete_provider_connection(
     session_only = _session_only(removed)
     if not session_only and removed.provider_kind != "chatgpt" and removed.secret_ref:
         retire = [removed.secret_ref, other_key_slot(removed.secret_ref)]
+        if connection_needs_no_secret(removed):
+            pending = load_workspace_prefs(state.prefs.log_dir).get("pending_key_cleanup", [])
+            retire = [ref for ref in retire if ref in pending]
 
     next_active_id = state.prefs.active_connection_id
     if next_active_id == connection_id:

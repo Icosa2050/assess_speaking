@@ -1416,6 +1416,7 @@
     "saved": "Impostazioni salvate.",
     "save_failed": "Impossibile salvare le impostazioni: {detail}",
     "default_failed": "Impossibile cambiare la connessione predefinita: {detail}",
+    "key_save_failed": "La chiave non è stata salvata. Sblocca il portachiavi e riprova.",
     "key_change_failed": "La chiave precedente funziona ancora. Sblocca il portachiavi e riprova.",
     "key_cleanup_pending": "Sul dispositivo potrebbe essere ancora salvata una vecchia chiave. Sblocca il portachiavi e riprova.",
     "retry_key_cleanup": "Rimuovi la vecchia chiave",

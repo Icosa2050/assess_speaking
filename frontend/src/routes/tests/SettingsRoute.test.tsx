@@ -342,10 +342,13 @@ describe("Settings route", () => {
   }
 
   it.each([
-    ["en", "Your old key still works. Unlock your keychain and try again."],
-    ["it", "La chiave precedente funziona ancora. Sblocca il portachiavi e riprova."],
-  ] as const)("explains a failed key replacement in the form (%s)", async (locale, message) => {
-    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: locale, connections: [bravoConnection] }));
+    ["en", true, "Your old key still works. Unlock your keychain and try again."],
+    ["it", true, "La chiave precedente funziona ancora. Sblocca il portachiavi e riprova."],
+    ["en", false, "Your key wasn’t saved. Unlock your keychain and try again."],
+    ["it", false, "La chiave non è stata salvata. Sblocca il portachiavi e riprova."],
+  ] as const)("explains a failed key save in the form (%s, existing key %s)", async (locale, existing, message) => {
+    const account = existing ? bravoConnection : { ...bravoConnection, has_api_key: false, secret_state: "missing" as const };
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: locale, connections: [account] }));
     mockedPutRuntimeSettings.mockRejectedValueOnce(new ApiClientError(400, {
       code: "storage_error", detail: "Could not prepare secure storage.",
     }));
