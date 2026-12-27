@@ -322,16 +322,12 @@ describe("Settings route", () => {
     await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
   });
 
-  it.each([
-    ["en", "signed-in"], ["en", "typed-key"], ["it", "signed-in"], ["it", "typed-key"],
-  ] as const)("keeps the %s Settings return path through %s missing-key diagnostics", async (locale, auth) => {
-    const t = createTranslator(locale);
-    const signedIn = auth === "signed-in";
+  function missingKey(locale: "en" | "it", signedIn: boolean, others: RuntimeSettingsConnection[] = []) {
     const account: RuntimeSettingsConnection = {
       ...bravoConnection, has_api_key: false, secret_state: "missing",
       provider_metadata: signedIn ? { auth: "openrouter-pkce" } : {},
     };
-    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: locale, connections: [account] }));
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: locale, connections: [account, ...others] }));
     mockedGetRuntime.mockResolvedValue({ configured: true, base_url: account.base_url, model: account.model,
       provider: "openrouter", requires_api_key: true, has_api_key: false });
     mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
@@ -341,6 +337,15 @@ describe("Settings route", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: {
       openrouter_modes: {}, asr_provider: "local", monthly_budget_usd: 5, paid_fallback_enabled: false,
     }, spending: { spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } })));
+    return account;
+  }
+
+  it.each([
+    ["en", "signed-in"], ["en", "typed-key"], ["it", "signed-in"], ["it", "typed-key"],
+  ] as const)("keeps the %s Settings return path through %s missing-key diagnostics", async (locale, auth) => {
+    const t = createTranslator(locale);
+    const signedIn = auth === "signed-in";
+    const account = missingKey(locale, signedIn);
     renderWithProviders(<AppFrame />, { locale, initialEntries: [{ pathname: "/settings", state: { from: "review" } }],
       appState: { draft: { learningLanguage: locale } } });
     fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
@@ -357,6 +362,80 @@ describe("Settings route", () => {
     expect(document.getElementById("settings-connections-heading")).toHaveFocus();
     fireEvent.click(screen.getByTestId("settings.return"));
     expect(await screen.findByTestId("review-guard-missing-review")).toBeVisible();
+  });
+
+  for (const locale of ["en", "it"] as const) {
+    it.each(["secondary", "add", "edited secondary", "edited add"])(`repairs only the active account from %s (${locale})`, async entry => {
+      const t = createTranslator(locale);
+      const secondary = { ...bravoConnection, connection_id: "second", label: "Healthy", is_default: false };
+      const active = missingKey(locale, false, [secondary]);
+      const updated = runtimeSettings({ ui_locale: locale, connections: [bravoConnection, secondary] });
+      mockedPutRuntimeSettings.mockImplementationOnce(async () => {
+        mockedGetRuntimeSettings.mockResolvedValue(updated);
+        return updated;
+      });
+      renderWithProviders(<AppFrame />, { locale, initialEntries: [{ pathname: "/settings", state: { from: "review" } }],
+        appState: { draft: { learningLanguage: locale } } });
+      const adding = entry.endsWith("add");
+      fireEvent.click(adding ? await screen.findByTestId("settings.open_setup") :
+        await screen.findByRole("button", { name: t("settings.edit_connection_named", { name: secondary.label }) }));
+      const label = await screen.findByTestId("runtime_connection.connection_label");
+      expect(label).not.toHaveValue(active.label);
+      const draftName = adding ? "New account" : secondary.label;
+      if (entry.startsWith("edited")) {
+        fireEvent.change(label, { target: { value: draftName + " draft" } });
+      }
+      fireEvent.click(await screen.findByText(t("runtime_setup.connection_diagnostics")));
+      const link = await screen.findByRole("link", { name: t("tutor_access.manual_key_action") });
+      fireEvent.click(link);
+      if (entry.startsWith("edited")) {
+        const dialog = await screen.findByRole("dialog");
+        expect(dialog).toHaveTextContent(draftName);
+        expect(dialog).toHaveTextContent(active.label);
+        expect(within(dialog).getAllByRole("button").map(button => button.textContent)).toEqual([
+          t("tutor_access.keep_editing"), t("tutor_access.discard_and_switch"),
+        ]);
+        expect(screen.getByTestId("local-confirm-cancel")).toHaveFocus();
+        fireEvent.keyDown(dialog, { key: "Escape" });
+        await waitFor(() => expect(link).toHaveFocus());
+        expect(label).toHaveValue(draftName + " draft");
+        fireEvent.click(link);
+        fireEvent.click(await screen.findByTestId("local-confirm-cancel"));
+        await waitFor(() => expect(link).toHaveFocus());
+        expect(label).toHaveValue(draftName + " draft");
+        expect(mockedPutRuntimeSettings).not.toHaveBeenCalled();
+        fireEvent.click(link);
+        fireEvent.click(await screen.findByTestId("local-confirm-accept"));
+      }
+      const target = await screen.findByDisplayValue(active.label);
+      expect(target).toBeVisible();
+      await new Promise(requestAnimationFrame);
+      expect(document.getElementById("runtime-setup-connection-heading")).toHaveFocus();
+      expect(screen.getByTestId("runtime_connection.api_key")).toHaveValue("");
+      fireEvent.change(screen.getByTestId("runtime_connection.api_key"), { target: { value: "fixture-repair" } });
+      fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+      expect(await screen.findByTestId("settings.connection_id")).toHaveValue(active.connection_id);
+      expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(1);
+      expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
+        connection: expect.objectContaining({ connection_id: active.connection_id, label: active.label, api_key: "fixture-repair" }),
+      }));
+      expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("settings.return"));
+      expect(await screen.findByTestId("review-guard-missing-review")).toBeVisible();
+    });
+  }
+
+  it("focuses the active account form from missing-key help outside Settings", async () => {
+    missingKey("en", false);
+    renderWithProviders(<AppFrame />, { locale: "en", initialEntries: [{
+      pathname: "/runtime-setup", hash: "#runtime-setup-connection", state: { returnTo: "/review" },
+    }] });
+    fireEvent.click(await screen.findByText(createTranslator("en")("runtime_setup.connection_diagnostics")));
+    const link = await screen.findByRole("link", { name: "Enter a key in Connection details" });
+    link.focus();
+    fireEvent.click(link);
+    await waitFor(() => expect(document.getElementById("runtime-setup-connection")).toHaveFocus());
+    expect(screen.getByText(createTranslator("en")("tutor_access.return_review"))).toBeVisible();
   });
 
   it("focuses the requested model after loading the saved connection from Settings", async () => {

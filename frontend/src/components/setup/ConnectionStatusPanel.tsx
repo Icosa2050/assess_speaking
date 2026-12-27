@@ -1,4 +1,4 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import type {
   DiagnosticItem,
@@ -6,9 +6,12 @@ import type {
   RuntimeSettingsConnection,
 } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
+import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { useAppStore } from "@/lib/state/appStore";
 
 type ConnectionStatusPanelProps = {
+  busy?: boolean;
+  discardFrom?: string;
   activeConnection?: RuntimeSettingsConnection | null;
   diagnostics: DiagnosticItem[];
   runtime?: RuntimeResponse;
@@ -55,17 +58,23 @@ const renderDiagnosticText = (
 };
 
 export const ConnectionStatusPanel = ({
+  busy,
+  discardFrom,
   activeConnection,
   diagnostics,
   runtime,
   tutorReady = false,
 }: ConnectionStatusPanelProps) => {
   const { state } = useLocation();
+  const navigate = useNavigate();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const translate = createTranslator(locale);
 
   const runtimeItem = findDiagnostic(diagnostics, "runtime");
   const credentialsItem = findDiagnostic(diagnostics, "runtime_api_key");
+  const signedIn = activeConnection?.provider_metadata.auth === "openrouter-pkce";
+  const repairTarget = signedIn ? "#runtime-setup-cloud" : "#runtime-setup-connection";
+  const repairState = { ...state, connectionId: activeConnection?.connection_id };
   const localHealthItem = findDiagnostic(diagnostics, "runtime_local_health");
 
   const providerLabel = translate("runtime_setup.provider_label");
@@ -142,9 +151,20 @@ export const ConnectionStatusPanel = ({
           }}
         >
           {credentialsItem.status === "error" && activeConnection?.provider_key === "openrouter"
-            ? activeConnection.provider_metadata.auth === "openrouter-pkce"
-              ? <>{translate("tutor_access.missing_key")} <Link to="#runtime-setup-cloud" state={state}>{translate("tutor_access.setup_feedback")}</Link></>
-              : <>{translate("tutor_access.missing_manual_key")} <Link to="#runtime-setup-connection" state={state}>{translate("tutor_access.manual_key_action")}</Link></>
+            ? <>{translate(signedIn ? "tutor_access.missing_key" : "tutor_access.missing_manual_key")}{" "}
+                <Link to={repairTarget} state={repairState} aria-disabled={busy} onClick={async event => {
+                  if (busy) { event.preventDefault(); return; }
+                  if (!discardFrom) return;
+                  event.preventDefault();
+                  const link = event.currentTarget;
+                  const accepted = await confirmLocalDraft(translate("tutor_access.switch_account", {
+                    current: discardFrom, target: activeConnection.label,
+                  }), link, {
+                    cancel: translate("tutor_access.keep_editing"), accept: translate("tutor_access.discard_and_switch"),
+                    restoreFocusOnAccept: false,
+                  });
+                  if (accepted && link.isConnected) navigate(repairTarget, { state: repairState });
+                }}>{translate(signedIn ? "tutor_access.setup_feedback" : "tutor_access.manual_key_action")}</Link></>
             : renderDiagnosticText(credentialsItem, translate)}
         </p>
       ) : null}

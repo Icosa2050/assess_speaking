@@ -178,6 +178,7 @@ type RuntimeConnectionFormProps = {
   onDetectLocalModels?: (draft: RuntimeConnectionDraft) => void;
   onProviderChange?: (providerChoice: string) => void;
   onDraftChange?: (draft: RuntimeConnectionDraft) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onSave: (payload: { clearSavedSecret: boolean; draft: RuntimeConnectionDraft }) => void;
   onTest: (draft: RuntimeConnectionDraft) => void;
   resetToken?: string;
@@ -204,6 +205,7 @@ export const RuntimeConnectionForm = ({
   onDetectLocalModels,
   onProviderChange,
   onDraftChange,
+  onDirtyChange,
   onSave,
   onTest,
   resetToken = "",
@@ -300,8 +302,9 @@ export const RuntimeConnectionForm = ({
     }));
   }, [autoSelectDetectedModel, detectedModels, detectedModelsProvider]);
 
-  const isDirty =
-    JSON.stringify(normalizedDraft) !== JSON.stringify(normalizedInitialDraft) || clearStage !== "idle";
+  const unsaved = JSON.stringify(normalizedDraft) !== JSON.stringify(normalizedInitialDraft) || clearStage === "undo";
+  useEffect(() => onDirtyChange?.(unsaved), [onDirtyChange, unsaved]);
+  const isDirty = unsaved || clearStage === "confirming";
 
   const effectiveState: RuntimeConnectionFormState =
     localValidationMessage

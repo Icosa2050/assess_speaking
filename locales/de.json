@@ -38,6 +38,9 @@
     "missing_key": "Für diese Verbindung musst du dich anmelden. Verbinde dein Konto in der Einrichtung und versuche es erneut.",
     "missing_key_recovery": "Diese Verbindung braucht einen OpenRouter-Schlüssel. Gib ihn in der Einrichtung ein oder verbinde dein Konto erneut. Versuche es dann noch einmal.",
     "missing_manual_key": "Für diese Verbindung fehlt ein OpenRouter-Schlüssel.",
+    "switch_account": "Ungespeicherte Änderungen an {current} verwerfen und zu {target} wechseln?",
+    "keep_editing": "Weiter bearbeiten",
+    "discard_and_switch": "Änderungen verwerfen und wechseln",
     "manual_key_action": "Schlüssel in den Verbindungsdetails eingeben",
     "invalid_budget": "Gib ein Monatslimit zwischen 0,01 und 1000 USD ein."
   },

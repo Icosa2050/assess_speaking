@@ -38,6 +38,9 @@
     "missing_key": "Esta conexión necesita que inicies sesión. Conecta tu cuenta en Configuración y vuelve a intentarlo.",
     "missing_key_recovery": "Esta conexión necesita una clave de OpenRouter. Introdúcela en Configuración o vuelve a conectar tu cuenta y reinténtalo.",
     "missing_manual_key": "Esta conexión necesita una clave de OpenRouter.",
+    "switch_account": "¿Descartar los cambios sin guardar en {current} y cambiar a {target}?",
+    "keep_editing": "Seguir editando",
+    "discard_and_switch": "Descartar cambios y cambiar de cuenta",
     "manual_key_action": "Introduce una clave en los detalles de la conexión",
     "invalid_budget": "Introduce un límite mensual entre 0,01 y 1000 USD."
   },
