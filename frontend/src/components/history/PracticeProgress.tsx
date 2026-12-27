@@ -154,8 +154,7 @@ export function PracticeProgress({ rows, selected, locale, onSelect, onRetry, ve
             <tbody>{metrics.map((item) => {
               const before = measurement(previous[item]);
               const after = measurement(selected[item]);
-              const delta = item === "final_score" ? displayedChange(after, before)
-                : before !== null && after !== null ? Math.round((after - before) * 10) / 10 : null;
+              const delta = displayedChange(after, before);
               return <tr key={item}><th scope="row">{t(`practice.${item}`)}</th><td>{format(before)}</td><td>{format(after)}</td><td>{delta !== null && delta > 0 ? "+" : ""}{format(delta)}</td></tr>;
             })}</tbody>
           </table></div>

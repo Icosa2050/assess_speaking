@@ -26,14 +26,22 @@ describe("PracticeProgress chart alternative", () => {
       .getByRole("row", { name: /Overall performance/ })).getAllByRole("cell");
     expect(cells.map(cell => cell.textContent)).toEqual(["3.1", "3.6", "+0.5"]);
   });
-  it("keeps the raw speaking-pace difference for comparable recordings", () => {
-    const first = { ...row("first", 3.14, "01"), elapsed_wpm: 151 * 60 / 90 };
-    const selected = { ...row("selected", 3.56, "02"), elapsed_wpm: 152 * 60 / 90 };
+  it("subtracts displayed pace, duration and pause values in the comparison table", () => {
+    const first = { ...row("first", 3.14, "01"), elapsed_wpm: 151 * 60 / 90,
+      duration_sec: 90 + 2 / 3, pause_total_sec: 10 + 2 / 3 };
+    const selected = { ...row("selected", 3.56, "02"), elapsed_wpm: 152 * 60 / 90,
+      duration_sec: 91 + 1 / 3, pause_total_sec: 11 + 1 / 3 };
     render(<PracticeProgress rows={[first, selected]} selected={selected} verifiedPreviousId="first"
       locale="en" onSelect={() => {}} onRetry={() => {}} />);
     const comparison = within(screen.getByTestId("practice-comparison"));
-    const paceCells = within(comparison.getByRole("row", { name: /Words per minute/ })).getAllByRole("cell");
-    expect(paceCells.map(cell => cell.textContent)).toEqual(["100.7", "101.3", "+0.7"]);
+    for (const [label, expected] of [
+      [/Words per minute/, ["100.7", "101.3", "+0.6"]],
+      [/Recording duration/, ["90.7", "91.3", "+0.6"]],
+      [/Detected pause time/, ["10.7", "11.3", "+0.6"]],
+    ] as const) {
+      const cells = within(comparison.getByRole("row", { name: label })).getAllByRole("cell");
+      expect(cells.map(cell => cell.textContent)).toEqual(expected);
+    }
     const scoreCells = within(comparison.getByRole("row", { name: /Overall performance/ })).getAllByRole("cell");
     expect(scoreCells.map(cell => cell.textContent)).toEqual(["3.1", "3.6", "+0.5"]);
   });
