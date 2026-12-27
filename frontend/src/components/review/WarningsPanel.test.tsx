@@ -2,9 +2,16 @@ import "@testing-library/jest-dom/vitest";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "@/lib/i18n";
+import { MemoryRouter } from "react-router-dom";
 import { WarningsPanel } from "./WarningsPanel";
 
 describe("transcript uncertainty warnings", () => {
+  it.each(["en", "it"] as const)("keeps a saved context-limit take available in %s", locale => {
+    render(<MemoryRouter><WarningsPanel warnings={["llm_context_too_long"]}
+      translate={createTranslator(locale)} requiresHumanReview={false} /></MemoryRouter>);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(createTranslator(locale)("review.warning_codes.llm_context_too_long"));
+    expect(screen.queryByTestId("review-record-again")).not.toBeInTheDocument();
+  });
   it("localizes the skipped-rubric warning without repeating the uncertainty message", () => {
     render(<WarningsPanel warnings={["transcript_uncertain", "llm_skipped_transcript_uncertain"]}
       translate={createTranslator("en")} failedGates={[]} requiresHumanReview={false} />);

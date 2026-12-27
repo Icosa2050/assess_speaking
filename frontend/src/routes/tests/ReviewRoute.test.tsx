@@ -779,8 +779,7 @@ describe("Review route", () => {
     expect(screen.getByText(translate("tutor_access.review_missing"))).toBeVisible();
     expect(screen.getByRole("region", {name: translate("review.try_again")})).toHaveTextContent(translate("review.try_again"));
     expect(screen.queryByRole("button", {name: translate("tutor_access.review_setup")})).not.toBeInTheDocument();
-    expect(screen.getByTestId("review-record-again")).toHaveAttribute("href", "/session-setup");
-    expect(screen.getByTestId("review-record-again")).toHaveTextContent(translate("review.record_again"));
+    expect(screen.queryByTestId("review-record-again")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("review-evidence-toggle"));
     expect(screen.getByDisplayValue("Full transcript text")).toBeVisible();
   });

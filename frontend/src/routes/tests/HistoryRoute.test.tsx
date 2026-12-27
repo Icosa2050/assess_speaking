@@ -360,7 +360,7 @@ describe("History route", () => {
     renderWithProviders(<AppFrame />, {initialEntries: ["/history"], locale, appState: validDraftState});
     expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
       createTranslator(locale)("review.warning_codes.llm_context_too_long"));
-    expect(screen.getByTestId("review-record-again")).toHaveTextContent(createTranslator(locale)("review.record_again"));
+    expect(screen.queryByTestId("review-record-again")).not.toBeInTheDocument();
     expect(screen.getByTestId("history-detail-panel")).toBeVisible();
     fireEvent.click(screen.getByTestId("history-detail-full-report-summary"));
     expect(screen.getByText(createTranslator(locale)("review.compact_context_too_long_step"))).toBeVisible();
