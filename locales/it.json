@@ -124,7 +124,7 @@
     "listen_to_check": "Incerto: ascolta per verificare",
     "listen_and_check_title": "Ascolta e verifica",
     "listen_and_check_reason": "L'app potrebbe aver capito male queste parole. Non vengono contate come errori né usate negli esercizi.",
-    "retry_supported": "Riprova usando le correzioni verificate qui sopra.",
+    "retry_supported": "Riascolta la registrazione, poi riprova usando le eventuali correzioni verificate.",
     "priorities_title": "Priorità di pratica",
     "retry_title": "Compito di ripetizione",
     "level_title": "Commento QCER",

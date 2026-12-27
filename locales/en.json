@@ -124,7 +124,7 @@
     "listen_to_check": "Uncertain — listen to check",
     "listen_and_check_title": "Listen and check",
     "listen_and_check_reason": "The app may have misheard these words. They are not counted as mistakes or used for practice.",
-    "retry_supported": "Try again using the confirmed corrections above.",
+    "retry_supported": "Listen to the recording, then try again using any confirmed corrections.",
     "priorities_title": "Your practice priorities",
     "retry_title": "Retry task",
     "level_title": "CEFR comment",
