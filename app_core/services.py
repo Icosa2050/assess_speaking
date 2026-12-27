@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -26,6 +27,7 @@ from assessment_runtime.llm_client import (
     health_check as llm_health_check,
     test_connection as test_llm_connection,
 )
+from assessment_runtime.recording_policy import MIN_REVIEW_SECONDS
 import assessment_runtime.theme_library as theme_library_store
 from scripts import progress_dashboard
 from app_core.runtime_connections import connection_needs_no_secret, deserialize_connections, ensure_single_default_connection, serialize_connections
@@ -1410,16 +1412,30 @@ def review_summary(payload: dict | None) -> dict[str, Any]:
     checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
     coaching = report.get("coaching") if isinstance(report.get("coaching"), dict) else {}
     rubric = report.get("rubric") if isinstance(report.get("rubric"), dict) else {}
+    payload_metrics = payload.get("metrics") if isinstance(payload.get("metrics"), dict) else {}
+    report_metrics = report.get("metrics") if isinstance(report.get("metrics"), dict) else {}
+    recorded_duration = next((value for value in (
+        payload_metrics.get("duration_sec"), report_metrics.get("duration_sec"))
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)), None)
+    effective_metrics = {**report_metrics, **payload_metrics}
+    if recorded_duration is not None:
+        effective_metrics["duration_sec"] = recorded_duration
     from assessment_runtime.eligibility import eligibility
-    assessment_eligibility = eligibility(report, payload.get("metrics"))
+    assessment_eligibility = eligibility(report, effective_metrics)
     assessable = assessment_eligibility["state"] == "assessable"
     progress_delta = report.get("progress_delta") if isinstance(report.get("progress_delta"), dict) else {}
     if not assessable:
         progress_delta = {}
+    duration_pass = (
+        recorded_duration >= MIN_REVIEW_SECONDS
+        if recorded_duration is not None
+        else _gate_value(checks, "duration_pass")
+    )
+    display_checks = {**checks, "duration_pass": duration_pass}
     failed_gates = [
         gate
         for gate in ("language_pass", "topic_pass", "content_validity_pass", "duration_pass", "min_words_pass")
-        if checks.get(gate) is False
+        if display_checks.get(gate) is False
     ]
     return {
         "report_id": str(report.get("session_id") or payload.get("report_path") or ""),
@@ -1452,7 +1468,7 @@ def review_summary(payload: dict | None) -> dict[str, Any]:
             "language_pass": _gate_value(checks, "language_pass"),
             "topic_pass": _gate_value(checks, "topic_pass"),
             "content_validity_pass": _gate_value(checks, "content_validity_pass"),
-            "duration_pass": _gate_value(checks, "duration_pass"),
+            "duration_pass": duration_pass,
             "min_words_pass": _gate_value(checks, "min_words_pass"),
         },
         "recurring_grammar": [

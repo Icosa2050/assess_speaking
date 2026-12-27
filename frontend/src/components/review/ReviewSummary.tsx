@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { ReviewState } from "@/lib/state/sessionDraft";
 import { hasModelGeneratedFeedback, hasVisibleModelFeedback } from "@/lib/feedbackProvenance";
 import { RecordingReplay } from "@/components/history/RecordingReplay";
+import { resolvedDurationPass } from "@/lib/recordingPolicy";
 import { CompactFixList } from "./CompactFixList";
 import { TranscriptFeedback } from "./TranscriptFeedback";
 
@@ -238,8 +239,7 @@ export const reviewEligibilityState = (payload: Record<string, unknown>): string
   const checks = toRecord(report.checks);
   const stored = toRecord(report.eligibility);
   const metrics = toRecord(payload.metrics);
-  const selectedMetrics = Object.keys(metrics).length > 0 ? metrics : toRecord(report.metrics);
-  const duration = asNumberOrNull(selectedMetrics.duration_sec);
+  const duration = asNumberOrNull(metrics.duration_sec) ?? asNumberOrNull(toRecord(report.metrics).duration_sec);
   const warnings = asTextList(report.warnings);
   // Match assessment_runtime/eligibility.py, including its gate precedence.
   const computed = (duration !== null && duration < 30) || checks.min_words_pass === false ||
@@ -320,6 +320,8 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const baseline = toRecord(payload.baseline_comparison);
   const payloadMetrics = toRecord(payload.metrics);
   const metrics = Object.keys(payloadMetrics).length > 0 ? payloadMetrics : toRecord(report.metrics);
+  const recordedDurationSec = asNumberOrNull(payloadMetrics.duration_sec) ?? asNumberOrNull(toRecord(report.metrics).duration_sec);
+  const durationPass = resolvedDurationPass(recordedDurationSec, gateValue(checks.duration_pass));
 
   const recurringGrammar = Array.isArray(rubric.recurring_grammar_errors)
     ? rubric.recurring_grammar_errors
@@ -336,7 +338,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     : [];
 
   const failedGates = (["language_pass", "topic_pass", "content_validity_pass", "duration_pass", "min_words_pass"] as const).filter(
-    (gateKey) => checks[gateKey] === false,
+    (gateKey) => gateKey === "duration_pass" ? durationPass === false : checks[gateKey] === false,
   );
 
   const scoreOverall = review.scoreOverall ?? asNumberOrNull(scores.final);
@@ -421,12 +423,12 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     transcriptUncertain,
     targetDurationSec: asNumberOrNull(reportInput.target_duration_sec),
     spokenDurationSec: asNumberOrNull(metrics.speaking_time_sec),
-    recordedDurationSec: asNumberOrNull(metrics.duration_sec),
+    recordedDurationSec,
     gates: {
       language_pass: gateValue(checks.language_pass),
       topic_pass: gateValue(checks.topic_pass),
       content_validity_pass: gateValue(checks.content_validity_pass),
-      duration_pass: gateValue(checks.duration_pass),
+      duration_pass: durationPass,
       min_words_pass: gateValue(checks.min_words_pass),
     },
     label: String(meta.label || payload.label || ""),

@@ -475,7 +475,6 @@ describe("Review quality safeguards", () => {
   });
 
   it.each([
-    { ...eligibleChecks, duration_pass: false },
     { ...eligibleChecks, content_validity_pass: false },
     { ...eligibleChecks, content_validity_pass: null },
     { ...eligibleChecks, language_pass: null },
@@ -483,6 +482,15 @@ describe("Review quality safeguards", () => {
     render(<ReviewSummary summary={baselineSummary(checks)} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-baseline")).not.toHaveTextContent("Pass");
     expect(screen.getAllByText("Not assessed")).toHaveLength(2);
+  });
+
+  it("keeps a historically invalid baseline unassessed while correcting the saved duration gate", () => {
+    const summary = baselineSummary({ ...eligibleChecks, duration_pass: false },
+      { ...legacyBaseline, valid: false, passed: false });
+    expect(summary.gates.duration_pass).toBe(true);
+    render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
+    expect(screen.getByTestId("review-baseline-unassessed")).toBeInTheDocument();
+    expect(screen.getByTestId("review-baseline")).not.toHaveTextContent("Pass");
   });
 
   it("retains judgments for eligible speech and distinguishes targets from measurements", () => {
@@ -687,6 +695,31 @@ describe("Quality check duration context", () => {
       payload: { report: { checks: eligibleChecks, metrics: { duration_sec: 94, speaking_time_sec: 54 } } } });
     expect(summary.spokenDurationSec).toBe(54);
     expect(summary.recordedDurationSec).toBe(94);
+  });
+
+  it.each(["en", "it"] as const)("uses recorded length for old saved duration checks in %s", locale => {
+    const translate = createTranslator(locale);
+    for (const [duration, saved, passed] of [
+      [31.4, false, true], [29, true, false], [null, false, false], [null, true, true],
+    ] as const) {
+      const summary = selectReviewSummary({ band: "3", reportId: "saved", scoreOverall: 3.5, summary: "", transcript: "",
+        payload: { metrics: duration === null ? {} : { duration_sec: duration }, report: {
+          checks: { ...eligibleChecks, duration_pass: saved }, scores: { final: 3.5 },
+        } } });
+      expect(summary.gates.duration_pass).toBe(passed);
+      expect(summary.failedGates).toEqual(passed ? [] : ["duration_pass"]);
+      const view = render(<ReviewSummary summary={summary} translate={translate} />);
+      expect(screen.getByTestId("review-gate-duration")).toHaveAttribute("data-gate-state", passed ? "pass" : "fail");
+      expect(screen.getByTestId("review-quality-summary")).toHaveTextContent(
+        translate("review.quality_summary", { passed: passed ? 5 : 4, total: 5 }));
+      view.unmount();
+    }
+    const partial = selectReviewSummary({ band: "3", reportId: "saved", scoreOverall: 3.5, summary: "", transcript: "",
+      payload: { metrics: { wpm: 75 }, report: { metrics: { duration_sec: 31.4 },
+        checks: { ...eligibleChecks, duration_pass: false }, scores: { final: 3.5 } } } });
+    expect(partial.recordedDurationSec).toBe(31.4);
+    expect(partial.gates.duration_pass).toBe(true);
+    expect(partial.eligibilityState).toBe("assessable");
   });
 
   it.each(["en", "it"] as const)("shows spoken time out of recorded time in %s without a target failure", locale => {

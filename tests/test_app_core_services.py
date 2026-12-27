@@ -1462,6 +1462,29 @@ class AppShellServiceTests(unittest.TestCase):
         self.assertEqual(summary["failed_gates"], ["topic_pass", "content_validity_pass"])
         self.assertEqual(summary["progress_items"], [])
 
+    def test_review_summary_resolves_saved_duration_gate_from_recording(self):
+        for duration, saved, passed in ((31.4, False, True), (29, True, False), (None, False, False), (None, True, True)):
+            with self.subTest(duration=duration, saved=saved):
+                metrics = {"duration_sec": duration} if duration is not None else {}
+                summary = review_summary({
+                    "metrics": metrics,
+                    "report": {"metrics": metrics, "checks": {
+                        "language_pass": True, "topic_pass": True, "content_validity_pass": True,
+                        "duration_pass": saved, "min_words_pass": True,
+                    }, "scores": {"final": 3.5}},
+                })
+                self.assertIs(summary["gates"]["duration_pass"], passed)
+                self.assertEqual(summary["failed_gates"], [] if passed else ["duration_pass"])
+        partial = review_summary({
+            "metrics": {"wpm": 75},
+            "report": {"metrics": {"duration_sec": 31.4}, "checks": {
+                "language_pass": True, "topic_pass": True, "content_validity_pass": True,
+                "duration_pass": False, "min_words_pass": True,
+            }, "scores": {"final": 3.5}},
+        })
+        self.assertIs(partial["gates"]["duration_pass"], True)
+        self.assertEqual(partial["eligibility"]["state"], "assessable")
+
     def test_load_report_payload_reads_saved_json(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             path = Path(tmpdir) / "report.json"
