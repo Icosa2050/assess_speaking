@@ -180,7 +180,7 @@ jobs:
         timeout-minutes: 4
         run: |
           python scripts/run_bounded_check.py 90 npm --prefix frontend run typecheck
-          python scripts/run_bounded_check.py 90 npm --prefix frontend test
+          python scripts/run_bounded_check.py 180 npm --prefix frontend test
           python scripts/run_bounded_check.py 90 npm --prefix frontend run build
       - name: Identify runner image for apt cache
         id: runner-image

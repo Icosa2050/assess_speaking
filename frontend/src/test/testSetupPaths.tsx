@@ -13,13 +13,26 @@ function Location() {
   return <output data-testid="path">{pathname}</output>;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
-it.each(setupCases)("$language $entry, $preference preference, $tutor Tutor", async scenario => {
+export function testSetupPaths(practiceLanguage: "en" | "it") {
+  const cases = setupCases.filter(row => row.language === practiceLanguage);
+  it.each(cases)("$language $entry, $preference preference, $tutor Tutor", checkSetupPath);
+}
+
+async function checkSetupPath(scenario: typeof setupCases[number]) {
   const { entry, preference, tutor, language } = scenario;
   const { unexpectedRequests, options } = setupFixture(scenario);
   const t = createTranslator(language);
-  const { store } = renderWithProviders(<><Location /><AppFrame /></>, options);
+  const renderError = vi.fn();
+  const consoleError = vi.spyOn(console, "error");
+  const savedPayload = structuredClone(options.appState.review?.payload);
+  const { store, queryClient } = renderWithProviders(<><Location /><AppFrame /></>, {
+    ...options, onCaughtError: renderError, onRecoverableError: renderError,
+  });
   const path = screen.getByTestId("path");
   const inReview = entry === "practice review" || entry === "interrupted review";
   const local = preference === "practice";
@@ -43,6 +56,9 @@ it.each(setupCases)("$language $entry, $preference preference, $tutor Tutor", as
     }
     case "practice review":
     case "interrupted review":
+      if (entry === "interrupted review") {
+        await waitFor(() => expect(queryClient.getQueryState(["runtime", "resume-sharing", "take-1"])?.status).toBe("success"));
+      }
       fireEvent.click(await screen.findByText(t(entry === "practice review" ? "tutor_access.review_setup" : "tutor_access.check_setup")));
       break;
     case "settings":
@@ -72,6 +88,7 @@ it.each(setupCases)("$language $entry, $preference preference, $tutor Tutor", as
       fireEvent.click(await screen.findByText(t("tutor_access.return_review")));
       expect(path).toHaveTextContent("/review");
       expect(store.getState().review).toMatchObject({ reportId: "take-1", transcript: "Saved transcript" });
+      expect(store.getState().review.payload).toEqual(savedPayload);
     } else {
       fireEvent.click(await screen.findByTestId("runtime_setup.back_home"));
       expect(path).toHaveTextContent("/settings");
@@ -95,5 +112,8 @@ it.each(setupCases)("$language $entry, $preference preference, $tutor Tutor", as
   if (inReview || entry === "settings" || local || tutor === "ready") {
     expect(store.getState().preferences.feedbackMode).toBe(mode);
   }
+  expect(renderError).not.toHaveBeenCalled();
+  expect(consoleError).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("shell.route_error")).not.toBeInTheDocument();
   expect(unexpectedRequests).toEqual([]);
-});
+}

@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import type { SharingRoute } from "@/lib/api/types";
 import type { AppStoreSeed } from "@/lib/state/appStore";
 import { readyReadiness, readinessWith } from "./readinessFixtures";
 
@@ -53,6 +54,13 @@ export function setupFixture({ language, entry, preference, tutor }: typeof setu
     return { ready: !storageBlocked && (local || ready), checks };
   }
 
+  const sharing: SharingRoute = {
+    version: 1, available: ready, fingerprint: "a".repeat(64),
+    audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model, connection_id: connected ? "account" : "",
+      host: "openrouter.ai", local: false, mode: ready ? "paid" : "" },
+    fallback: null,
+  };
   const unexpectedRequests: string[] = [];
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input, "http://localhost");
@@ -77,14 +85,13 @@ export function setupFixture({ language, entry, preference, tutor }: typeof setu
         return Response.json({ model: "large-v3-turbo", cached: true, download: null });
       case "GET /v1/journal/status":
         return Response.json({ transaction: null, archived: [], completed: [] });
-      case "GET /v1/history/take-1/resume-route":
-        return Response.json({ available: false });
       case "GET /v1/history":
       case "GET /v1/diagnostics":
         return Response.json({ items: [] });
+      case "GET /v1/history/take-1/resume-route":
       case "GET /v1/runtime/sharing":
       case "POST /v1/assessment-route":
-        return Response.json({ available: false });
+        return Response.json(sharing);
       default:
         unexpectedRequests.push(method + " " + url.pathname);
         return new Response(null, { status: 404 });
