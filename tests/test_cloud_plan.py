@@ -1032,8 +1032,8 @@ def test_saved_backup_survives_account_changes(tmp_path, monkeypatch, scenario):
     access = '/v1/runtime/cloud/openrouter/connections/backup/access'
     choice = {'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 2}
 
-    def fail_after_save(current_state, connection_id, *, persist_draft):
-        set_default_provider_connection(current_state, connection_id, persist_draft=persist_draft)
+    def fail_after_save(current_state, connection_id, **kwargs):
+        set_default_provider_connection(current_state, connection_id, **kwargs)
         raise OSError('later save failure')
 
     app = create_app(config)

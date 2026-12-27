@@ -47,11 +47,10 @@ from app_core.secret_store import SecretStoreStatus, delete_secret, secret_store
 from app_core.state import (
     AssessmentJobState,
     DEFAULT_MODEL,
-    DEFAULT_OPENROUTER_APP_TITLE,
-    DEFAULT_OPENROUTER_HTTP_REFERER,
     DEFAULT_UI_LOCALE,
     DEFAULT_WHISPER_MODEL,
     ProviderConnection,
+    TutorIntent,
     normalize_openrouter_app_title,
     normalize_openrouter_http_referer,
 )
@@ -117,6 +116,18 @@ def load_workspace_prefs(log_dir: str | Path | None = None) -> dict:
     if "whisper_model" in prefs:
         prefs["whisper_model"] = DEFAULT_WHISPER_MODEL
     return prefs
+
+
+def tutor_preferences(prefs: dict) -> tuple[TutorIntent, int]:
+    """Old profiles do not imply a choice, even if they contain a working account."""
+    intent = prefs.get("tutor_intent")
+    revision = prefs.get("tutor_revision")
+    return (intent if intent in ("local", "tutor") else "unset",
+            revision if type(revision) is int and revision >= 0 else 0)
+
+
+def advance_tutor_revision(prefs: dict) -> None:
+    prefs["tutor_revision"] = tutor_preferences(prefs)[1] + 1
 
 
 def save_workspace_prefs(log_dir: str | Path | None, prefs: dict) -> None:
@@ -219,6 +230,8 @@ def save_provider_connection(
     *,
     api_key: str = "",
     persist_draft: bool = False,
+    keep_active: bool = False,
+    credential_changed: bool = False,
 ) -> SecretStoreStatus:
     provided_api_key = str(api_key or "").strip()
     existing = list(getattr(state.prefs, "connections", []) or [])
@@ -234,21 +247,16 @@ def save_provider_connection(
         updated.append(connection)
     state.prefs.connections, state.prefs.active_connection_id = ensure_single_default_connection(
         updated,
-        active_connection_id=connection.connection_id,
+        active_connection_id=(state.prefs.active_connection_id or "__missing__") if keep_active else connection.connection_id,
     )
     state.prefs.setup_complete = bool(state.prefs.connections)
-    sync_runtime_fields(state.prefs)
-    if connection.provider_kind == "openrouter":
-        state.prefs.openrouter_http_referer = str(
-            connection.provider_metadata.get("http_referer") or DEFAULT_OPENROUTER_HTTP_REFERER
-        ).strip()
-        state.prefs.openrouter_app_title = str(
-            connection.provider_metadata.get("app_title") or DEFAULT_OPENROUTER_APP_TITLE
-        ).strip()
-    state.prefs.llm_api_key = provided_api_key
+    if not keep_active:
+        sync_runtime_fields(state.prefs)
+    # Only the edited account owns this credential. Never re-save it under the active ID.
+    state.prefs.llm_api_key = ""
     secret_status = (secret_store_status() if connection.provider_kind == "chatgpt"
                      else _persist_connection_secret(connection, provided_api_key))
-    save_state_preferences(state, persist_draft=persist_draft)
+    save_state_preferences(state, persist_draft=persist_draft, tutor_changed=credential_changed)
     return secret_status
 
 
@@ -257,6 +265,7 @@ def set_default_provider_connection(
     connection_id: str,
     *,
     persist_draft: bool = False,
+    access_changed: bool = False,
 ) -> bool:
     connection_id = str(connection_id or "").strip()
     existing = list(getattr(state.prefs, "connections", []) or [])
@@ -268,7 +277,7 @@ def set_default_provider_connection(
     )
     state.prefs.setup_complete = bool(state.prefs.connections)
     sync_runtime_fields(state.prefs)
-    save_state_preferences(state, persist_draft=persist_draft)
+    save_state_preferences(state, persist_draft=persist_draft, tutor_changed=access_changed)
     return True
 
 
@@ -660,6 +669,7 @@ def hydrate_state_from_storage(state) -> Any:
     state.prefs.openrouter_app_title = normalize_openrouter_app_title(
         prefs.get("openrouter_app_title") or state.prefs.openrouter_app_title
     )
+    state.prefs.tutor_intent, state.prefs.tutor_revision = tutor_preferences(prefs)
     state.prefs.connections, state.prefs.active_connection_id = _load_runtime_connections(prefs)
     state.prefs.setup_complete = bool(prefs.get("setup_complete")) or bool(state.prefs.connections)
     state.prefs.log_dir = str(resolve_log_dir(prefs.get("log_dir") or state.prefs.log_dir or DEFAULT_LOG_DIR))
@@ -709,7 +719,7 @@ def hydrate_state_from_storage(state) -> Any:
     return state
 
 
-def save_state_preferences(state, *, persist_draft: bool = True) -> SecretStoreStatus:
+def save_state_preferences(state, *, persist_draft: bool = True, tutor_changed: bool = False) -> SecretStoreStatus:
     bootstrap_app_environment(log_dir=state.prefs.log_dir, whisper_cache_dir=state.prefs.whisper_cache_dir)
     current_api_key = str(getattr(state.prefs, "llm_api_key", "") or "").strip()
     if state.prefs.connections:
@@ -763,7 +773,11 @@ def save_state_preferences(state, *, persist_draft: bool = True) -> SecretStoreS
         if draft_prefs["speaker_id"]:
             profiles[draft_prefs["speaker_id"]] = draft_prefs
         prefs["speaker_profiles"] = profiles
+    if (tutor_changed or prefs["connections"] != stored.get("connections", [])
+            or prefs["active_connection_id"] != stored.get("active_connection_id", "")):
+        advance_tutor_revision(prefs)
     save_workspace_prefs(state.prefs.log_dir or DEFAULT_LOG_DIR, prefs)
+    state.prefs.tutor_intent, state.prefs.tutor_revision = tutor_preferences(prefs)
     if state.prefs.connections and active_connection(state.prefs) is not None:
         sync_runtime_fields(state.prefs)
     state.prefs.setup_complete = bool(state.prefs.setup_complete or state.prefs.connections)

@@ -13,7 +13,7 @@ from app_core.runtime_connections import apply_connection_test
 from app_core.preference_lock import synchronized_preferences
 from app_core.secret_store import delete_secret
 from app_core.services import save_provider_connection, set_default_provider_connection
-from app_core.services import resolve_log_dir
+from app_core.services import advance_tutor_revision, resolve_log_dir
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
 from app_core.runtime_providers import requires_api_key
 from app_core.state import ProviderConnection
@@ -77,7 +77,6 @@ def install_cloud_routes(app, config, load_state):
         previous = read_settings(root)
         prefs_dir = config.app_data.reports_dir
         prefs = load_workspace_prefs(prefs_dir)
-        changed = False
         for record in prefs.get("connections") or []:
             identity = str(record.get("connection_id") or "").strip() if isinstance(record, dict) else None
             connection = connections.get(identity)
@@ -85,14 +84,14 @@ def install_cloud_routes(app, config, load_state):
                     and previous.openrouter_modes.get(identity) != settings.openrouter_modes.get(identity)):
                 apply_connection_test(connection, connection, mode_changed=True)
                 record.update(last_test_status=connection.last_test_status, last_tested_at=connection.last_tested_at)
-                changed = True
-        path = workspace_prefs_path(prefs_dir)
-        before = path.read_bytes() if changed else None
-        write_settings(root, settings)
-        if changed:
+        if previous != settings:
+            advance_tutor_revision(prefs)
+            path = workspace_prefs_path(prefs_dir)
+            before = path.read_bytes() if path.exists() else None
+            write_settings(root, settings)
             try:
                 save_workspace_prefs(prefs_dir, prefs)
-            except Exception:  # quality: allow[broad-except] restore the previous access modes and their test evidence
+            except Exception:  # quality: allow[broad-except] restore the prior modes, test results and revision
                 try:
                     write_settings(root, previous)
                 finally:
@@ -112,9 +111,8 @@ def install_cloud_routes(app, config, load_state):
             provider_metadata={'auth': 'openrouter-pkce', 'requires_model_selection': True})
         apply_connection_test(None, connection, credential_changed=True)
         try:
-            save_provider_connection(state, connection, api_key=key, persist_draft=False)
-            if preserve_previous:
-                set_default_provider_connection(state, previous.connection_id, persist_draft=False)
+            save_provider_connection(state, connection, api_key=key, persist_draft=False,
+                                     keep_active=bool(preserve_previous))
         except Exception:  # quality: allow[broad-except] failed publication cleans up only this new credential
             delete_secret(connection.secret_ref)
             raise
@@ -199,7 +197,8 @@ def install_cloud_routes(app, config, load_state):
         settings.monthly_budget_usd = choice.monthly_budget_usd
         try:
             write_settings(root, settings)
-            if not set_default_provider_connection(state, connection_id, persist_draft=False):
+            if not set_default_provider_connection(state, connection_id, persist_draft=False,
+                                                   access_changed=settings != previous_settings):
                 raise ValueError('This connection is missing. Sign in again.')
         except Exception:  # quality: allow[broad-except] restore the prior access choice on any save failure
             state.prefs.connections = previous_connections

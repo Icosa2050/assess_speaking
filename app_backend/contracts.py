@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, computed_field
 
+from app_core.state import TutorIntent
+
 
 class ErrorCode(str, Enum):
     BACKEND_UNAVAILABLE = "backend_unavailable"
@@ -195,6 +197,8 @@ class RuntimeSettingsConnection(BaseModel):
 
 
 class RuntimeSettingsResponse(BaseModel):
+    tutor_intent: TutorIntent
+    tutor_revision: int
     ui_locale: str
     whisper_model: str
     asr_provider: str = "local"
@@ -215,6 +219,8 @@ class RuntimeConnectionDraft(BaseModel):
 
 
 class RuntimeSettingsSaveRequest(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=0, strict=True)
+    keep_active: bool = False
     ui_locale: str = ""
     whisper_model: str = ""
     clear_saved_secret: bool = False
@@ -224,12 +230,16 @@ class RuntimeSettingsSaveRequest(BaseModel):
 
 
 class RuntimePreferencesPatchRequest(BaseModel):
+    tutor_intent: TutorIntent | None = None
+    expected_revision: int | None = Field(default=None, ge=0, strict=True)
     ui_locale: str | None = None
 
     model_config = {"extra": "forbid"}
 
 
 class RuntimePreferencesResponse(BaseModel):
+    tutor_intent: TutorIntent
+    tutor_revision: int
     ui_locale: str
     whisper_model: str
 

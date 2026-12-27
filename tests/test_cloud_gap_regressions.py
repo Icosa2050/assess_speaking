@@ -362,7 +362,11 @@ def test_access_change_discards_only_stale_connection_test(tmp_path, monkeypatch
             json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
         assert chosen.status_code == 200
         assert chosen.json()['ready'] is True
-        saved = api.get('/v1/runtime/settings').json()['connections'][0]
+        assert api.get('/v1/runtime/settings').json()['tutor_revision'] == 2
+        assert api.send(chosen.request).status_code == 200
+        settings = api.get('/v1/runtime/settings').json()
+        assert settings['tutor_revision'] == 2
+        saved = settings['connections'][0]
         assert saved['model'] == 'google/gemini-4-hydrogen'
         assert saved['last_test_status'] == expected_status
         assert saved['last_tested_at'] == ('2026-12-26T12:00:00Z' if expected_status else '')
@@ -430,8 +434,8 @@ def test_access_failure_restores_persisted_preferences_and_budget(tmp_path, monk
     save_provider_connection(state, connection, api_key='fixture-key')
     monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'ready')
 
-    def fail_after_preferences_are_saved(current_state, connection_id, *, persist_draft):
-        set_default_provider_connection(current_state, connection_id, persist_draft=persist_draft)
+    def fail_after_preferences_are_saved(current_state, connection_id, **kwargs):
+        set_default_provider_connection(current_state, connection_id, **kwargs)
         raise OSError('later save failure')
 
     monkeypatch.setattr('app_backend.cloud_routes.set_default_provider_connection', fail_after_preferences_are_saved)
@@ -671,6 +675,67 @@ def test_cloud_save_invalidates_only_changed_modes(tmp_path, monkeypatch, fail):
         response = api.put("/v1/runtime/cloud", json=new.model_dump(), headers={"X-Vostavo-Client": "desktop"})
         assert response.status_code == (500 if fail else 200)
         assert read_settings(config.app_data.root) == (old if fail else new)
-        saved = api.get("/v1/runtime/settings").json()["connections"]
+        result = api.get("/v1/runtime/settings").json()
+        assert result["tutor_revision"] == (0 if fail else 1)
+        saved = result["connections"]
         assert [(c["last_test_status"], c["last_tested_at"]) for c in saved] == [
             (c.last_test_status, "yesterday") if fail or c.connection_id == "same" else ("", "") for c in accounts]
+
+
+def test_secondary_edit_and_sign_in_preserve_tutor_intent(tmp_path):
+    from app_backend.app import create_app, _load_persisted_state
+    from app_backend.config import build_backend_runtime_config
+    from app_core.runtime_resolver import resolve_connection_runtime
+    from fastapi.testclient import TestClient
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path, port=8765)
+    app = create_app(config)
+    with TestClient(app, base_url="http://127.0.0.1:8765", headers={"X-Vostavo-Client": "desktop"}) as api:
+        path = "/v1/runtime/settings"
+        assert api.patch("/v1/runtime/preferences", json={"tutor_intent": "local"}).status_code == 200
+        draft = {"provider_choice": "openrouter", "model": "vendor/one", "api_key": "fixture-one"}
+        first = api.put(path, json={"connection": draft}).json()
+        active = first["active_connection_id"]
+        assert first["tutor_revision"] == 2
+        second = app.state.openrouter_auth.publish("fixture-two")
+        before = api.get(path).json()
+        assert (before["active_connection_id"], before["tutor_revision"]) == (active, 3)
+        invalid = dict(draft, connection_id=second, model="", api_key="")
+        assert api.put(path, json={"connection": invalid, "keep_active": True}).status_code == 400
+        assert api.get(path).json() == before
+        edit = dict(invalid, model="vendor/two", api_key="fixture-replaced")
+        saved = api.put(path, json={"connection": edit, "keep_active": True}).json()
+        assert (saved["active_connection_id"], saved["tutor_revision"]) == (active, 4)
+        stale = dict(edit, model="vendor/stale", api_key="fixture-stale")
+        assert api.put(path, json={"connection": stale, "keep_active": True, "expected_revision": 3}).status_code == 409
+        assert api.get(path).json()["connections"] == saved["connections"]
+        accounts = _load_persisted_state(config).prefs.connections
+        assert {c.connection_id: resolve_connection_runtime(c).api_key for c in accounts} == {
+            active: "fixture-one", second: "fixture-replaced"}
+        for _ in range(2):
+            switched = api.post(f"{path}/connections/{second}/default").json()
+            assert (switched["tutor_intent"], switched["tutor_revision"]) == ("local", 5)
+        removed = api.delete(f"{path}/connections/{second}").json()
+        assert (removed["tutor_intent"], removed["tutor_revision"]) == ("local", 6)
+        rename = dict(draft, connection_id=active, label="Renamed", api_key="")
+        result = api.put(path, json={"connection": rename, "keep_active": True})
+        assert result.status_code == 200
+        assert result.json()["active_connection_id"] == "__missing__"
+        assert not any(c["is_default"] for c in result.json()["connections"])
+
+
+def test_cloud_settings_commit_one_tutor_revision(tmp_path, monkeypatch):
+    from app_backend.app import create_app
+    from app_backend.config import build_backend_runtime_config
+    from fastapi.testclient import TestClient
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path, port=8765)
+    with TestClient(create_app(config), base_url="http://127.0.0.1:8765",
+                    headers={"X-Vostavo-Client": "desktop"}, raise_server_exceptions=False) as api:
+        for _ in range(2):
+            assert api.put("/v1/runtime/cloud", json={"monthly_budget_usd": 2}).status_code == 200
+            assert api.get("/v1/runtime/settings").json()["tutor_revision"] == 1
+        monkeypatch.setattr("app_backend.cloud_routes.save_workspace_prefs", Mock(side_effect=OSError("fixture")))
+        assert api.put("/v1/runtime/cloud", json={"monthly_budget_usd": 3}).status_code == 500
+        assert read_settings(config.app_data.root).monthly_budget_usd == 2
+        assert api.get("/v1/runtime/settings").json()["tutor_revision"] == 1

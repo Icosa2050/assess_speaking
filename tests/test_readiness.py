@@ -502,3 +502,18 @@ def test_replacing_credentials_even_with_same_reference_discards_test():
     apply_connection_test(previous, updated, credential_changed=True)
     assert (updated.last_test_status, updated.last_tested_at) == ("", "")
     assert previous.last_test_status == "failed"
+
+
+def test_saved_practice_intent_and_tutor_preview_are_independent(readiness_env):
+    config, client, _, health, _ = readiness_env
+    save_selection(config, provider="openrouter")
+    assert client.patch("/v1/runtime/preferences", json={"tutor_intent": "local"}).status_code == 200
+    local = client.get("/v1/readiness").json()
+    assert local["checks"][0]["blocking"] is False
+    preview = client.get("/v1/readiness?feedback_mode=openrouter").json()
+    assert preview["checks"][0]["state"] == "available"
+    assert client.get("/v1/readiness").json() == local
+    assert client.patch("/v1/runtime/preferences", json={"tutor_intent": "tutor"}).status_code == 200
+    assert client.get("/v1/readiness").json()["checks"][0]["state"] == "available"
+    assert client.get("/v1/readiness?feedback_mode=chatgpt_handoff").json()["checks"][0]["blocking"] is False
+    health.assert_not_called()
