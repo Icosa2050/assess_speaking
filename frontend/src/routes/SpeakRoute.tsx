@@ -1363,7 +1363,8 @@ export const SpeakRoute = () => {
               </Button>
             </Card>
           )}
-          <SharingSummary route={sharingQuery.data} locale={locale} />
+          <SharingSummary route={sharingQuery.data} locale={locale}
+            jobError={assessmentStatusQuery.data?.error?.code} />
         </div>
         <div style={{ display: "grid", gap: "1rem", minWidth: 0 }} data-testid="speak.recorder_column">
           <fieldset disabled={isSubmitting || localSaveState === "saving" || assessmentLocksTake} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>

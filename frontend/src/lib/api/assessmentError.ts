@@ -6,6 +6,7 @@ type ServiceError = { code: string; detail?: string };
 
 export const assessmentErrorDetail = (error: ServiceError | null | undefined, translate: Translate, provider = ""): string => {
   if (!error) return "";
+  if (error.code === "review_limit") return translate("tutor_access.limit_blocked");
   if (error.code === "recording_too_short") return translate("speak.recording_too_short");
   if (error.code === "media_decode_error") return translate("speak.media_decode_error");
   if (error.code === "sharing_changed") return translate("sharing.changed");

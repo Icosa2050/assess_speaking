@@ -507,6 +507,12 @@ export const SetupRoute = () => {
       if (microphoneTest.phase === "idle") void microphoneTest.start();
       return;
     }
+    if (key === "ai_tutor" && readinessQuery.data?.checks.some(check => check.key === key && check.reason === "spending_limit")) {
+      setCloudOptionsOpen(true);
+      setCloudPanelOpened(true);
+      revealOtherWaysSection("runtime-setup-cloud");
+      return;
+    }
     if (key === "speech_recognition" && cloudAsr) { revealOtherWaysSection("runtime-setup-cloud"); return; }
     if (key === "speech_recognition" && !whisperDownload.isBusy && !whisperStatusQuery.data?.cached) {
       void whisperDownload.start();

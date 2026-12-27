@@ -44,6 +44,9 @@
     "keep_editing": "Continuer la modification",
     "discard_and_switch": "Abandonner et changer de compte",
     "manual_key_action": "Saisissez une clé dans les détails de la connexion",
+    "review_limit": "Vérifier le plafond",
+    "limit_blocked": "Vérifiez le prix du modèle et vos plafonds de dépenses avant l’envoi.",
+    "limit_kept": "Votre enregistrement et sa transcription sont sauvegardés. Une fois le prix confirmé et le plafond suffisant, vous pouvez renvoyer la demande sans refaire l’enregistrement.",
     "invalid_budget": "Saisissez une limite mensuelle entre 0,01 et 1000 USD."
   },
   "nav": {

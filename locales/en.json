@@ -44,6 +44,9 @@
     "keep_editing": "Keep editing",
     "discard_and_switch": "Discard edits and switch",
     "manual_key_action": "Enter a key in Connection details",
+    "review_limit": "Review limit",
+    "limit_blocked": "Check the model price and your spending limits before sending.",
+    "limit_kept": "Your recording and transcript are saved. Once the price is confirmed and the limit covers this request, you can send again without recording again.",
     "invalid_budget": "Enter a monthly limit between 0.01 and 1000 USD."
   },
   "nav": {

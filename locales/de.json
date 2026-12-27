@@ -44,6 +44,9 @@
     "keep_editing": "Weiter bearbeiten",
     "discard_and_switch": "Änderungen verwerfen und wechseln",
     "manual_key_action": "Schlüssel in den Verbindungsdetails eingeben",
+    "review_limit": "Limit prüfen",
+    "limit_blocked": "Prüfe vor dem Senden den Modellpreis und deine Ausgabenlimits.",
+    "limit_kept": "Deine Aufnahme und das Transkript sind gespeichert. Sobald der Preis feststeht und das Limit für diese Anfrage reicht, kannst du sie erneut senden, ohne noch einmal aufzunehmen.",
     "invalid_budget": "Gib ein Monatslimit zwischen 0,01 und 1000 USD ein."
   },
   "nav": {

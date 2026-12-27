@@ -180,10 +180,13 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
         raise OpenRouterError('Free-only access requires a pinned :free model; paid models and automatic routers are disabled.')
     with httpx.Client(timeout=min(timeout, 120), follow_redirects=False) as client:
         catalog = _preflight(client, '/models', free_model=mode == 'free', timeout=min(timeout, 20))
-        item = next((item for item in catalog.get('data', []) if item.get('id') == model), None)
-        if not item or not {'prompt', 'completion'} <= set(item.get('pricing') or {}):
+        entries = catalog.get('data')
+        if not isinstance(entries, list):
+            raise OpenRouterLimitError('The model catalog could not be verified.')
+        item = next((row for row in entries if isinstance(row, dict) and row.get('id') == model), {})
+        prices = item.get('pricing')
+        if not isinstance(prices, dict) or not {'prompt', 'completion'} <= prices.keys():
             raise OpenRouterLimitError('The selected model price could not be verified.')
-        prices = item['pricing']
         if mode == 'free' and any(_price(value) != 0 for value in prices.values()):
             raise OpenRouterLimitError('The selected route is no longer free.')
         if 'response_format' not in item.get('supported_parameters', []) and (schema or json_object):
@@ -216,7 +219,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 api_key = current
             else:
                 raise OpenRouterError('The account key keeps changing. Check the account and try again.')
-            if limit.get('limit') is None or limit.get('limit_remaining') is None or _price(limit['limit']) <= 0:
+            if not isinstance(limit, dict) or limit.get('limit_remaining') is None or _price(limit.get('limit')) <= 0:
                 raise OpenRouterLimitError('Set a provider-side spending limit on this key before enabling managed paid requests.')
             # UTF-8 bytes conservatively bound token count without a provider-specific tokenizer.
             inputs = len(json.dumps(payload, ensure_ascii=False).encode('utf-8')) + 1024

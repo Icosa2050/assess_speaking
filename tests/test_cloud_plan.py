@@ -1197,14 +1197,20 @@ def test_paid_spending_rollover_matches_dispatch_and_leaves_other_routes_availab
         ledger.reserve(1, 5, 'paid')
 
 
-@pytest.mark.parametrize('denial', ['price', 'price_lookup', 'limit', 'key_lookup', 'budget'])
+@pytest.mark.parametrize('denial', ['price', 'price_lookup', 'invalid_catalog', 'invalid_prices', 'limit', 'key_lookup', 'invalid_key', 'budget'])
 def test_dispatch_refusal_offers_review_limit_without_post(tmp_path, monkeypatch, denial):
     def handler(request):
         assert request.method == 'GET'
         if request.url.path.endswith('/models'):
+            if denial == 'invalid_catalog':
+                return httpx.Response(200, json={'data': None})
+            if denial == 'invalid_prices':
+                return httpx.Response(200, json={'data': [{'id': 'vendor/model', 'pricing': ['prompt', 'completion']}]})
             if denial == 'price_lookup':
                 return httpx.Response(503)
             return httpx.Response(200, json={} if denial == 'price' else catalog('vendor/model', '.000001', '.000002'))
+        if denial == 'invalid_key':
+            return httpx.Response(200, json={'data': None})
         if denial == 'key_lookup':
             return httpx.Response(503)
         return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 0 if denial == 'limit' else 5}})

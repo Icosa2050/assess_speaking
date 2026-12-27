@@ -301,7 +301,7 @@ export const RehearsalRoute = () => {
           model: selectedAnalysis?.model || session.runtime.model })}</p>
       <p>{t("saved_notice")}</p><progress value={recorded} max={session.parts.length} aria-label={t("parts_saved")} /> <span>{recorded}/{session.parts.length} {t("parts_saved")}</span>
     </header>
-    {error && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
+    {error && error !== "review_limit" && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
     {busy && !openingReports && <p role="status">{status || t("saving")}</p>}
     {busy && status && <button data-testid="rehearsal-pause-analysis" onClick={() => controller.current?.abort()}>{t("pause_analysis")}</button>}
     {(session.phase === "ready" || session.phase === "preparation") && <div className={styles.card}>
@@ -321,7 +321,8 @@ export const RehearsalRoute = () => {
       <button data-testid="rehearsal-save-part" disabled={busy || recordingActive || !file || !isReviewableTake(fileDurationSec ?? 0)} onClick={saveRecording}>{t("save_part")}</button>
     </div>}
     {session.phase === "review" && <>
-      <SharingSummary route={sharingQuery.data} locale={locale} />
+      <SharingSummary route={sharingQuery.data} locale={locale}
+          jobError={error} reports={Object.values(reports).map(payload => payload.report)} />
       <div className={styles.card}><h2>{t("review")}</h2><p>{t(practiceRoute || savedPracticeResults ? "practice_review_body" : "review_body")}</p>
         {session.parts.some(part => !part.reportId) && <button data-testid="rehearsal-analyse" disabled={busy || (!sharingQuery.data?.available && session.parts.some(part => !part.reportId && !part.jobId))} onClick={() => analyse()}>{t(practiceRoute ? "transcribe" : "analyse")}</button>}
         {cloudConsentPending && <section data-testid="rehearsal-cloud-tutor-consent" style={{ display: "grid", gap: "0.75rem" }}>
