@@ -197,6 +197,10 @@ def unreferenced_job_stage_directories(jobs_dir: Path, *, excluding: list[Path] 
 SHARING_CHANGED = "Sharing destinations changed. Review the current route and try again."
 
 
+class SharingChangedError(Exception):
+    """Stop the worker without treating a consent refusal as a provider failure."""
+
+
 def _error_code_from_detail(detail: str, *, provider: str = "") -> ErrorCode:
     if SHARING_CHANGED in (detail or ""):
         return ErrorCode.SHARING_CHANGED
@@ -305,7 +309,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         except (EOFError, OSError):
             raise LLMClientError("ChatGPT session connection ended. Reconnect your account.") from None
         if request_payload.get("direct_account") and "token" not in result:
-            raise LLMClientError(SHARING_CHANGED)
+            raise SharingChangedError(SHARING_CHANGED)
         if not request_payload.get("direct_account") and not result.get("token"):
             raise LLMClientError(result.get("error") or "Reconnect your ChatGPT account.")
         return result["token"]
@@ -335,6 +339,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             cloud_transport_dead = True
             raise LLMClientError("Cloud response did not match its stage. Resume retained work.")
         if result.get("error"):
+            if result["error"] == SHARING_CHANGED:
+                raise SharingChangedError(SHARING_CHANGED)
             if result.get("error_type") == "ollama_context_too_long":
                 raise OllamaContextTooLongError()
             raise LLMClientError(result["error"])

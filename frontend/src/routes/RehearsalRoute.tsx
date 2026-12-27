@@ -204,19 +204,24 @@ export const RehearsalRoute = () => {
         abort.signal.throwIfAborted();
         let job;
         try { job = await apiClient.createAssessment({ sharing_fingerprint: refreshed.data.fingerprint, cloud_feedback_consent: cloudFeedback && (consentConfirmed || rememberedConsent), audio_id: part.audioId, input_method: "record", whisper: refreshed.data.audio.local ? refreshed.data.audio.model : current.runtime.whisper,
+          ...(part.resumeAssessmentId ? { resume_assessment_id: part.resumeAssessmentId } : {}),
           provider: refreshed.data.analysis.provider, llm_model: refreshed.data.analysis.model,
           expected_language: current.language, feedback_language: current.runtime.feedbackLanguage, speaker_id: current.speaker,
           task_family: part.taskFamily || "free_monologue", theme: part.prompt, target_duration_sec: part.durationSec, target_cefr: current.goal,
           prompt_id: part.id, prompt_text: part.prompt, retry_of_session_id: part.retryOf || "",
           label: `rehearsal-${current.id}-part-${i + 1}`, notes: "App-authored solo rehearsal; no partner interaction assessed." }); }
         catch (cause) {
+          if (cause instanceof ApiClientError && cause.code === "sharing_changed") {
+            await sharingQuery.refetch();
+            throw new Error(translate("sharing.changed"));
+          }
           if (cause instanceof ApiClientError && [400, 404, 410, 422].includes(cause.responseStatus)) {
-            part.audioId = undefined; await persist(current, access);
+            part.resumeAssessmentId = undefined; part.audioId = undefined; await persist(current, access);
           }
           throw cause;
         }
         // Persist the accepted job even if navigation happened during creation.
-        part.jobId = job.assessment_id; await persist(current, access);
+        part.resumeAssessmentId = undefined; part.jobId = job.assessment_id; await persist(current, access);
       }
       let result: AssessmentStatusResponse;
       do {
@@ -231,6 +236,13 @@ export const RehearsalRoute = () => {
         if (result.status === "queued" || result.status === "running") await waitForPoll(abort.signal);
       } while (result.status === "queued" || result.status === "running");
       if (result.status !== "completed" || !result.payload) {
+        if (result.error?.code === "sharing_changed") {
+          part.resumeAssessmentId = part.audioId ? part.jobId : undefined;
+          part.jobId = undefined;
+          await persist(current, access);
+          await sharingQuery.refetch();
+          throw new Error(translate("sharing.changed"));
+        }
         part.jobId = undefined; part.audioId = undefined; await persist(current, access);
         throw new Error(result.error?.detail || t("analysis_failed"));
       }

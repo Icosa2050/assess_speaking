@@ -462,3 +462,46 @@ it("bounds legacy rehearsal feedback at word boundaries and offers its full text
   expect(disclosure).toHaveTextContent(summary);
   expect(disclosure).toHaveTextContent(focus);
 });
+
+it.each(["en", "it"] as const)("reconfirms and resumes a refused rehearsal part in %s", async locale => {
+  const t = createTranslator(locale);
+  const session = createRehearsal("en", "B1", "Alex", {
+    provider: "openrouter", model: "original", baseUrl: "", whisper: "small", feedbackLanguage: locale,
+  });
+  session.phase = "review";
+  session.parts = [{ ...session.parts[0], recorded: true, jobId: "refused", audioId: "retained" }];
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(saveRehearsal).mockImplementation(async next => next);
+  vi.mocked(withJournalLock).mockImplementation(async action => action({} as Parameters<typeof action>[0]));
+  Object.defineProperty(navigator, "locks", { configurable: true, value: {
+    request: vi.fn(async (_key: string, _options: unknown, action: (lock: object) => Promise<unknown>) => action({})),
+  } });
+  const fingerprint = (locale === "en" ? "c" : "d").repeat(64);
+  const route = { version: 1, available: true, fingerprint,
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "updated", connection_id: "account", host: "openrouter.ai", local: false, mode: "paid" },
+    fallback: null } as const;
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValueOnce({ ...route, fingerprint: "a".repeat(64) }).mockResolvedValue(route);
+  vi.mocked(apiClient.getAssessmentStatus)
+    .mockResolvedValueOnce({ assessment_id: "refused", phase: "failed", progress: 1, status: "failed",
+      error: { code: "sharing_changed", detail: "raw failure" } })
+    .mockResolvedValueOnce({ assessment_id: "retry", phase: "done", progress: 1, status: "completed",
+      payload: { report: { session_id: "recovered" } } });
+  vi.mocked(apiClient.createAssessment).mockResolvedValue({ assessment_id: "retry", status: "queued" });
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  expect(await screen.findByText(t("sharing.changed"))).toBeVisible();
+  expect(session.parts[0].reportId).toBeUndefined();
+  fireEvent.click(screen.getByTestId("rehearsal-analyse"));
+  const confirm = await screen.findByRole("button", { name: t("tutor.consent_confirm") });
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(session.parts[0].reportId).toBe("recovered"));
+  expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({
+    audio_id: "retained", resume_assessment_id: "refused", sharing_fingerprint: fingerprint, cloud_feedback_consent: true,
+  }));
+  expect(apiClient.uploadAudio).not.toHaveBeenCalled();
+});

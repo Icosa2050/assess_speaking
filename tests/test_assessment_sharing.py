@@ -426,3 +426,127 @@ def test_change_after_publication_stops_dispatch(tmp_path, monkeypatch, stage):
         runtime.handle({'operation': 'asr' if stage == 'audio' else 'completion',
                         'provider': primary.provider_kind, 'model': primary.default_model, 'prompt': 'fixture'})
     assert not SpendingLedger(config.app_data.root).summary()['unresolved_requests']
+
+
+def test_failed_backup_test_keeps_confirmed_primary_available(tmp_path, monkeypatch):
+    from app_backend.jobs import _job_file
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / 'cache', port=8765)
+    primary = connection('openrouter', base_url='', secret_ref='primary-ref')
+    backup = connection('openrouter', connection_id='backup', base_url='', secret_ref='backup-ref')
+    monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture')
+    monkeypatch.setattr('app_backend.app._saved_connection_api_key', lambda _: 'fixture')
+    prefs = {'provider': 'openrouter', 'active_connection_id': 'primary'}
+    save_workspace_prefs(config.app_data.reports_dir, {**prefs, 'connections': serialize_connections([primary, backup])})
+    write_settings(config.app_data.root, CloudSettings(paid_fallback_enabled=True,
+        fallback_connection_id='backup', openrouter_modes={'primary': 'paid', 'backup': 'paid'}))
+    client = TestClient(create_app(config))
+    body = {**assessment_body(), 'provider': 'openrouter', 'cloud_feedback_consent': True}
+    config.jobs_dir.mkdir(parents=True, exist_ok=True)
+    _job_file(config.jobs_dir, 'prior').write_text(json.dumps({
+        'assessment_id': 'prior', 'request': body, 'status': 'failed', 'payload': {'report': {'session_id': 'old'}},
+    }))
+    with patch.object(client.app.state.job_manager, 'submit', return_value=AssessmentCreateResponse(
+            assessment_id='new', status=JobStatus.QUEUED)) as submit:
+        original = client.get('/v1/runtime/sharing').json()
+        assert client.post('/v1/assessments', json={**body, 'sharing_fingerprint': original['fingerprint']}).is_success
+        running = submit.call_args.kwargs['cloud_runtime']
+        backup.last_test_status = 'failed'
+        save_workspace_prefs(config.app_data.reports_dir, {**prefs, 'tutor_revision': 1,
+            'connections': serialize_connections([primary, backup])})
+        ready = client.get('/v1/readiness').json()['tutor']
+        assert ready['can_request']
+        for path in ['/v1/assessments', '/v1/assessments/prior/resume', '/v1/history/old/resume']:
+            route = (client.get(path + '-route') if path.endswith('/resume')
+                     else client.post('/v1/assessment-route', json=body)).json()
+            assert route['available'] and route['tutor'] == ready
+            assert route['fallback']['connection_id'] == 'backup'
+            assert client.post(path, json={**body, 'sharing_fingerprint': route['fingerprint']}).is_success
+        with patch('app_core.openrouter_cloud.complete', return_value={'text': 'ok'}) as complete:
+            running.handle({'operation': 'completion', 'provider': 'openrouter', 'model': 'fixture-model', 'prompt': 'test'})
+            assert complete.call_args.kwargs['connection'].connection_id == 'primary'
+
+
+@pytest.mark.parametrize('broker', [False, True], ids=['direct', 'broker'])
+@pytest.mark.parametrize('stage', ['first', 'schema', 'compatibility', 'coaching', 'resume'])
+def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch, broker, stage):
+    from io import BytesIO
+    from multiprocessing import Pipe
+    from pathlib import Path
+    from app_backend.contracts import AssessmentCreateRequest
+    from unittest.mock import Mock
+    from urllib.error import HTTPError
+    from app_backend.jobs import SHARING_CHANGED, _job_worker, _read_json, _write_json
+    from app_core.cloud_policy import CloudPolicyError
+    from test_assess_speaking import _sample_tutor
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / 'cache', port=8765)
+    manager = create_app(config).state.job_manager
+    upload = manager.register_upload(data=b'fixture', filename='take.wav')
+    manager._ctx = Mock()
+    transcript = 'I travelled to a new country with my friends and had a wonderful time. ' * 10
+    speech = Mock(return_value={'detected_language': 'en', 'language_probability': .99, 'text': transcript.strip(),
+        'words': [{'text': word, 't0': i*.6, 't1': i*.6+.5} for i, word in enumerate(transcript.split())]})
+    monkeypatch.setattr('app_backend.jobs.validate_audio_duration', lambda *args, **kwargs: 90)
+    monkeypatch.setattr('assess_speaking.load_audio_features', lambda *args, **kwargs: {'duration_sec': 90., 'pauses': []})
+    monkeypatch.setattr('assess_speaking.transcribe', speech)
+    request = AssessmentCreateRequest(**{**assessment_body(), 'audio_id': upload.audio_id,
+                                         'provider': 'openrouter', 'cloud_feedback_consent': True})
+    allowed = True
+    posts = 0
+
+    def verify():
+        if not allowed:
+            raise CloudPolicyError(SHARING_CHANGED)
+        return 'fixture'
+
+    def post(req, **kwargs):
+        nonlocal allowed, posts
+        posts += 1
+        value = _sample_tutor().to_dict()
+        if stage == 'coaching' and posts > 1:
+            value = {'summary': 'A connected answer.', 'fixes': [], 'next_step': 'Record a 90 seconds retry with an example.',
+                     'feedback_language': 'en', 'practice_language': 'en'}
+        if posts == 1 and stage in {'schema', 'compatibility'}:
+            allowed = False
+            if stage == 'compatibility':
+                raise HTTPError(req.full_url, 400, 'response_format', {}, BytesIO(b'response_format unsupported'))
+            value = {}
+        return BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(value)}}]}).encode())
+
+    monkeypatch.setattr('assessment_runtime.llm_client.request.urlopen', post)
+
+    def run(prior=None):
+        # Run the real submitted worker synchronously. Keep the child end of
+        # the pipe open here instead of duplicating its handle in a subprocess.
+        parent, child = Pipe()
+        manager._ctx.Pipe.return_value = (parent, Mock())
+        runtime = CloudRuntime(tmp_path, state(connection('openrouter', base_url='')), lambda _: 'fixture', verify_route=verify)
+        with child:
+            manager._submit(request.model_copy(update={'resume_assessment_id': prior['assessment_id'] if prior else ''}),
+                            cloud_runtime=runtime if broker else None, direct_key_reader=None if broker else verify)
+            job, worker, source, _ = manager._ctx.Process.call_args.kwargs['args']
+            _job_worker(job, worker, source, child)
+        return _read_json(Path(job))
+
+    prior = None
+    if stage == 'coaching':
+        prior = run()
+        saved = prior['payload']['report']
+        saved['warnings'].append('coaching_unavailable')
+        saved.pop('coaching', None)
+        _write_json(config.jobs_dir / (prior['assessment_id'] + '.json'), prior)
+    allowed = stage in {'schema', 'compatibility'}
+    if stage == 'resume':
+        prior = run()
+        assert prior['status'] == 'failed'
+    refused = run(prior)
+    assert refused['status'] == 'failed' and refused['error']['code'] == 'sharing_changed', refused.get('error')
+    assert posts == int(stage in {'schema', 'compatibility', 'coaching'})
+    assert manager._resolve_audio_path(upload.audio_id).read_bytes() == b'fixture'
+    allowed = True
+    resumed = run(refused)
+    assert resumed['stage_cache_dir'] == refused['stage_cache_dir']
+    assert resumed['status'] == 'completed', resumed.get('error')
+    assert resumed['payload']['transcript_full'] == transcript.strip() and speech.call_count == 1
+    assert resumed['payload']['report']['coaching' if stage == 'coaching' else 'tutor']

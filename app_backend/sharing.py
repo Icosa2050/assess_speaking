@@ -90,7 +90,11 @@ def assessment_route(state, settings, selection):
             return route
         if fallback_id := usable_fallback_id(settings, selected.connection_id):
             alternate = next((c for c in state.prefs.connections if c.connection_id == fallback_id and c.provider_kind == 'openrouter'), None)
-            if not alternate or not resolve_tutor_status(alternate, resolve_connection_runtime(alternate), settings).can_request:
+            # A failed backup probe must not block a healthy primary. Still
+            # validate the destination and disclose it before any fallback.
+            if not alternate or resolve_tutor_status(
+                    alternate, resolve_connection_runtime(alternate), settings
+            ).reason not in {'ready', 'test_failed'}:
                 raise ValueError('The enabled fallback account is unavailable.')
             route['fallback'], endpoints['fallback'] = destination(alternate.provider_kind, alternate.default_model, alternate.connection_id, alternate.base_url, settings.openrouter_modes.get(alternate.connection_id, ''))
         canonical = {key: route[key] for key in ('version', 'audio', 'analysis', 'fallback')}
