@@ -397,7 +397,7 @@ class ParsingAndBaselineTests(unittest.TestCase):
 
         self.assertFalse(result["valid"])
         self.assertFalse(result["passed"])
-        self.assertEqual(result["invalidated_by"], ["duration_pass", "min_words_pass"])
+        self.assertEqual(result["invalidated_by"], ["min_words_pass"])
         self.assertEqual(result["unverified_gates"], ["content_validity_pass"])
         for target in result["targets"].values():
             self.assertEqual(target["status"], "not_assessed")
@@ -419,8 +419,11 @@ class ParsingAndBaselineTests(unittest.TestCase):
         self.assertTrue(assess_speaking.evaluate_baseline("B1", metrics, checks=checks)["passed"])
         checks["duration_pass"] = False
         result = assess_speaking.evaluate_baseline("B1", metrics, checks=checks)
+        self.assertTrue(result["valid"])
+        checks["min_words_pass"] = False
+        result = assess_speaking.evaluate_baseline("B1", metrics, checks=checks)
         self.assertFalse(result["valid"])
-        self.assertEqual(result["invalidated_by"], ["duration_pass"])
+        self.assertEqual(result["invalidated_by"], ["min_words_pass"])
 
 
 class OllamaHelpersTests(unittest.TestCase):
@@ -1136,7 +1139,7 @@ class RunAssessmentTests(unittest.TestCase):
             target_duration_sec=45.0,
         )
         scores = result["report"]["scores"]
-        self.assertEqual(scores["scorer_version"], "hybrid_language_profile_v1")
+        self.assertEqual(scores["scorer_version"], "hybrid_language_profile_v2")
         self.assertEqual(scores["language_profile_key"], "en_live")
         self.assertEqual(scores["language_profile_version"], "language_profile_en_v3_live")
         self.assertIn("dimensions", scores)

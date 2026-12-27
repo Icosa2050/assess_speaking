@@ -106,7 +106,7 @@ NONE_SENTINELS = {"", "none", "null"}
 TRANSCRIPTION_BASIS = "automatic_asr"
 TRANSCRIPTION_CAVEAT = "Assessment is based on automatic transcription and may contain ASR errors."
 LOCAL_ASR_DECODING_POLICY = "local_v2"
-SCORING_MODEL_VERSION = "hybrid_language_profile_v1"
+SCORING_MODEL_VERSION = "hybrid_language_profile_v2"
 LANGUAGE_MISMATCH_CONFIDENCE_THRESHOLD = 0.75
 HISTORY_FIELDNAMES = [
     "timestamp",
@@ -456,7 +456,7 @@ def build_progress_delta(history_path: Path, report: dict, *, practice: dict | N
 
 
 BASELINE_INVALIDATING_GATES = (
-    "language_pass", "topic_pass", "content_validity_pass", "duration_pass", "min_words_pass",
+    "language_pass", "topic_pass", "content_validity_pass", "min_words_pass",
 )
 BASELINE_REQUIRED_METRICS = ("wpm", "fillers")
 

@@ -160,14 +160,12 @@ def build_fallback_coaching(
         "de": {
             "strength_language": "Du hast in der geforderten Sprache gesprochen.",
             "strength_theme": "Du bist beim vorgegebenen Thema geblieben.",
-            "strength_duration": "Du warst nahe an der Zielzeit.",
             "strength_fillers": "Du hast nur wenige Fuellwoerter benutzt.",
             "strength_cohesion": "Es gibt klare Verknuepfungen zwischen deinen Ideen.",
             "strength_default": "Diese Aufnahme ist ein nuetzlicher Ausgangspunkt fuer den Vergleich ueber die Zeit.",
             "priority_short_response": "Antworte mit mehreren zusammenhaengenden Saetzen statt nur mit wenigen einzelnen Woertern.",
             "priority_short_wrong_language": "Statt nur '{excerpt}' aufzunehmen, gib eine laengere Antwort in {language}, die das Thema wirklich bearbeitet.",
             "priority_language": f"Bearbeite die ganze Aufgabe in {learning_language_name}, auch wenn du dabei etwas langsamer sprichst.",
-            "priority_duration": f"Sprich gleichmaessiger weiter, bis du etwa {int(target_duration_sec)} Sekunden erreichst.",
             "priority_theme": f"Bleib naeher am Thema '{theme}'.",
             "priority_fillers": "Reduziere Fuellwoerter wie 'aehm' und ersetze sie durch kurze stille Pausen.",
             "priority_cohesion": "Nutze mehr Verbindungswoerter, um deine Ideen klarer zu ordnen.",
@@ -182,14 +180,12 @@ def build_fallback_coaching(
         "en": {
             "strength_language": "You spoke in the required language.",
             "strength_theme": "You stayed on the assigned theme.",
-            "strength_duration": "You stayed close to the target duration.",
             "strength_fillers": "Filler use was limited.",
             "strength_cohesion": "You used some clear links between ideas.",
             "strength_default": "This recording is a useful baseline for future comparison.",
             "priority_short_response": "Answer with several connected sentences instead of only a few isolated words.",
             "priority_short_wrong_language": "Instead of only saying '{excerpt}', record a fuller answer in {language} that actually addresses the theme.",
             "priority_language": f"Complete the full task in {learning_language_name}, even if you need to speak a little more slowly.",
-            "priority_duration": f"Keep speaking more continuously until you reach about {int(target_duration_sec)} seconds.",
             "priority_theme": f"Stay closer to the theme '{theme}'.",
             "priority_fillers": "Reduce fillers like 'um' or 'so' and replace them with brief silent pauses.",
             "priority_cohesion": "Use more connectors to organize your ideas more clearly.",
@@ -204,14 +200,12 @@ def build_fallback_coaching(
         "it": {
             "strength_language": "Hai parlato nella lingua richiesta.",
             "strength_theme": "Sei rimasto sul tema richiesto.",
-            "strength_duration": "Hai sostenuto una durata vicina all'obiettivo.",
             "strength_fillers": "L'uso di filler e' contenuto.",
             "strength_cohesion": "Ci sono segnali di collegamento tra le idee.",
             "strength_default": "Hai completato una registrazione utile per il confronto nel tempo.",
             "priority_short_response": "Rispondi con piu' frasi collegate invece di dire solo poche parole isolate.",
             "priority_short_wrong_language": "Invece di dire solo '{excerpt}', registra una risposta piu' completa in {language} che sviluppi davvero il tema.",
             "priority_language": f"Svolgi l'intero compito in {learning_language_name}, anche se all'inizio dovrai parlare un po' piu' lentamente.",
-            "priority_duration": f"Parla in modo piu' continuo fino a circa {int(target_duration_sec)} secondi.",
             "priority_theme": f"Resta piu' vicino al tema '{theme}'.",
             "priority_fillers": "Riduci filler come 'eh' o 'allora' e sostituiscili con pause silenziose.",
             "priority_cohesion": "Usa piu' connettivi per ordinare meglio il racconto.",
@@ -231,8 +225,6 @@ def build_fallback_coaching(
         strengths.append(text["strength_language"])
     if topic_gate is True:
         strengths.append(text["strength_theme"])
-    if checks.get("duration_pass"):
-        strengths.append(text["strength_duration"])
     if word_count >= 20 and metrics.get("fillers", 0) <= 2:
         strengths.append(text["strength_fillers"])
     if word_count >= 20 and metrics.get("cohesion_markers", 0) >= 2:
@@ -251,8 +243,6 @@ def build_fallback_coaching(
         priorities.append(text["priority_short_response"])
     if checks.get("language_pass") is False:
         priorities.append(text["priority_language"])
-    if not checks.get("duration_pass"):
-        priorities.append(text["priority_duration"])
     if topic_gate is False:
         priorities.append(text["priority_theme"])
     if not very_short_response and metrics.get("fillers", 0) / word_count > MAX_FILLER_RATIO:

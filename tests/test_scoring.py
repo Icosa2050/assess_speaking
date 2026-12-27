@@ -40,7 +40,7 @@ class ScoringTests(unittest.TestCase):
 
     def test_compute_checks_includes_language_gate(self):
         checks = compute_checks(
-            metrics={"speaking_time_sec": 55.0, "word_count": 20},
+            metrics={"duration_sec": 60.0, "speaking_time_sec": 55.0, "word_count": 20},
             rubric=None,
             target_duration_sec=60.0,
             min_word_count=10,
@@ -50,6 +50,38 @@ class ScoringTests(unittest.TestCase):
         self.assertFalse(checks["language_pass"])
         self.assertTrue(checks["duration_pass"])
         self.assertIsNone(checks["topic_pass"])
+
+    def test_decoded_length_not_speaking_ratio_decides_duration(self):
+        for duration, spoken, expected in ((29.99, 29.99, False), (30, 12, True),
+                                           (94, 54, True)):
+            with self.subTest(duration=duration, spoken=spoken):
+                checks = compute_checks(
+                    metrics={"duration_sec": duration, "speaking_time_sec": spoken, "word_count": 30},
+                    rubric=None, target_duration_sec=90, min_word_count=5,
+                    duration_pass_ratio=0.8, language_pass=True,
+                )
+                self.assertIs(checks["duration_pass"], expected)
+        for spoken, legacy_ratio_pass in ((71, False), (72, True)):
+            checks = compute_checks(
+                metrics={"duration_sec": 90, "speaking_time_sec": spoken, "word_count": 30},
+                rubric=None, target_duration_sec=90, min_word_count=5,
+                duration_pass_ratio=0.8, language_pass=True,
+            )
+            self.assertTrue(checks["duration_pass"])
+            self.assertIs(checks["speaking_time_ratio_pass"], legacy_ratio_pass)
+
+    def test_task_fulfillment_ignores_legacy_ratio_gate(self):
+        profile = require_language_profile("en")
+        metrics = {"duration_sec": 94, "speaking_time_sec": 54, "word_count": 50}
+        checks = {"topic_pass": True, "min_words_pass": True, "duration_pass": False}
+        before = score_dimensions(metrics=metrics, rubric=None, checks=checks, profile=profile,
+                                  detected_language_probability=0.99)
+        after = score_dimensions(metrics=metrics, rubric=None,
+                                 checks={**checks, "duration_pass": True}, profile=profile,
+                                 detected_language_probability=0.99)
+        self.assertEqual(before["task_fulfillment"]["score"], after["task_fulfillment"]["score"])
+        self.assertNotIn("duration_pass", before["task_fulfillment"]["signals"])
+        self.assertEqual(before["task_fulfillment"]["method"], "task_checks_plus_topic_v2")
 
     def test_compute_checks_adds_content_validity_gate_from_language_and_rubric(self):
         rubric = RubricResult(

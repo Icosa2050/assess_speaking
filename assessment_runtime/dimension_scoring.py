@@ -84,9 +84,8 @@ def score_dimensions(
     )
 
     task_fulfillment = _round_score(
-        (0.50 * (5.0 if topic_gate is True else 3.0 if topic_gate is None else topic_relevance))
-        + (0.25 * (5.0 if checks.get("duration_pass") else 2.5))
-        + (0.25 * (5.0 if checks.get("min_words_pass") else 2.5))
+        ((2.0 / 3.0) * (5.0 if topic_gate is True else 3.0 if topic_gate is None else topic_relevance))
+        + ((1.0 / 3.0) * (5.0 if checks.get("min_words_pass") else 2.5))
     )
 
     return {
@@ -147,10 +146,9 @@ def score_dimensions(
         "task_fulfillment": {
             "score": task_fulfillment,
             "confidence": "medium" if rubric is not None else "low",
-            "method": "task_checks_plus_topic_v1",
+            "method": "task_checks_plus_topic_v2",
             "signals": {
                 "topic_pass": checks.get("topic_pass"),
-                "duration_pass": checks.get("duration_pass"),
                 "min_words_pass": checks.get("min_words_pass"),
                 "topic_relevance_score": rubric.topic_relevance_score if rubric is not None else None,
             },
