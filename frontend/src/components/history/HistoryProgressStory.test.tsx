@@ -55,6 +55,13 @@ const record = (overrides: Partial<HistoryProgressStoryRecord>): HistoryProgress
 });
 
 describe("HistoryProgressStory", () => {
+  it("shows the difference between the two displayed scores", () => {
+    const story = deriveHistoryProgressStory([
+      record({ finalScore: 3.56, scoreLabel: "3.6", sessionId: "new", timestamp: "2026-06-07T12:00:00Z" }),
+      record({ finalScore: 3.14, scoreLabel: "3.1", sessionId: "old", timestamp: "2026-06-06T12:00:00Z" }),
+    ]);
+    expect(story?.scoreDelta).toEqual({ kind: "up", labelValue: "0.5" });
+  });
   it("derives the latest attempt by timestamp instead of incoming row order", () => {
     const story = deriveHistoryProgressStory([
       record({

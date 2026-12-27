@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 
 import { Card, Disclosure } from "@/components/ui/Card";
+import { formatDisplayedScore } from "@/lib/displayScore";
 import type { ReviewDisplaySummary } from "./ReviewSummary";
 
 import styles from "./ReviewResult.module.css";
@@ -9,7 +10,7 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
 
 export function ReviewResult({ summary, translate }: { summary: ReviewDisplaySummary; translate: Translate }) {
   const hasEstimate = summary.scoreOverall !== null;
-  const score = hasEstimate ? summary.scoreOverall!.toFixed(1) : "";
+  const score = hasEstimate ? formatDisplayedScore(summary.scoreOverall!) : "";
   const speechClarity = summary.dimensions.find((item) => item.key === "pronunciation_intelligibility");
   const methodKey = !hasEstimate ? "method_unavailable"
     : summary.mode === "hybrid" ? "method_hybrid"
@@ -64,7 +65,7 @@ export function ReviewResult({ summary, translate }: { summary: ReviewDisplaySum
         <div>
           <strong>{translate("review.result.clarity_title")}</strong>
           <p>{speechClarity && hasEstimate
-            ? translate("review.result.clarity_score", { score: speechClarity.score.toFixed(1) })
+            ? translate("review.result.clarity_score", { score: formatDisplayedScore(speechClarity.score) })
             : translate("review.result.clarity_unavailable")}</p>
           <p>{translate("review.result.clarity_limit")}</p>
         </div>
@@ -77,7 +78,7 @@ export function ReviewResult({ summary, translate }: { summary: ReviewDisplaySum
             <span>{item.key === "pronunciation_intelligibility"
               ? translate("review.result.clarity_title")
               : translate(`guide.dimension_${item.key}`)}</span>
-            <strong>{item.score.toFixed(1)}/5</strong>
+            <strong>{formatDisplayedScore(item.score)}/5</strong>
             <span>{translate(`review.result.${dimensionMethods[item.method] || "dimension_method_unknown"}`)}</span>
             <span>{translate("review.result.confidence", {
               value: translate(["low", "medium", "high"].includes(item.confidence)

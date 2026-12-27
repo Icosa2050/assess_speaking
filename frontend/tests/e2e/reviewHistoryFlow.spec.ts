@@ -463,7 +463,7 @@ test.describe("review and history replacement flow", () => {
     await page.setViewportSize({ width: 1100, height: 760 });
     await expect(page.getByTestId("review-summary")).toBeVisible();
     await expect(page.getByTestId("review-progress")).toContainText(
-      "Change in overall score: +0.90.",
+      "Change in overall score: +0.9.",
     );
     await expect(page.getByTestId("review-retry-follow-up")).toContainText("Add one concrete detail");
     expect(await page.evaluate(() => window.localStorage.getItem("vostavo.retry-draft.v2"))).toBeNull();

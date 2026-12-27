@@ -73,6 +73,7 @@ async function assertHistory(page: Page, request: APIRequestContext, speaker: st
   const saved = (await (await request.get(`${backend}/v1/history`)).json()).items;
   const rows = sessions.map(id => saved.find((row: { session_id: string }) => row.session_id === id));
   const score = new Intl.NumberFormat(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Number(rows.at(-1).final_score));
+  const displayedTenth = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1, useGrouping: false });
   await expect(cards.first()).toContainText(score);
   await expect(page.getByTestId("history-detail-digest-score")).toContainText(score);
   const metricPicker = progress.locator('select').first();
@@ -97,7 +98,9 @@ async function assertHistory(page: Page, request: APIRequestContext, speaker: st
       const cells = page.getByTestId("practice-comparison").locator("tbody tr").nth(["final_score", "elapsed_wpm", "duration_sec", "pause_total_sec"].indexOf(metric)).locator("td");
       const before = Number(rows.at(-2)[metric]);
       const after = Number(rows.at(-1)[metric]);
-      const delta = Math.round((after - before) * 10) / 10;
+      const displayedBefore = Number(displayedTenth.format(before));
+      const displayedAfter = Number(displayedTenth.format(after));
+      const delta = Math.round((displayedAfter - displayedBefore) * 10) / 10 || 0;
       const format = (value: number) => new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(value);
       await expect(cells).toHaveText([format(before), format(after), `${delta > 0 ? "+" : ""}${format(delta)}`]);
     }

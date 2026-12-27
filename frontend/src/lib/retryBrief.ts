@@ -1,5 +1,6 @@
 import type { ReviewDisplaySummary } from "@/components/review/ReviewSummary";
 import type { SessionDraft } from "./state/sessionDraft";
+import { displayedChangeFromRaw } from "./displayScore";
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -42,6 +43,6 @@ export const followUpBrief = (summary: ReviewDisplaySummary, draft: SessionDraft
     observation: matching && matching.overlap >= 2 && matching.overlap / goalWords.size >= 0.5
       ? matching.text : "",
     comparable,
-    overallChange: comparable && typeof value === "number" && Number.isFinite(value) ? value : null,
+    overallChange: comparable ? displayedChangeFromRaw(summary.scoreOverall, typeof value === "number" ? value : null) : null,
   };
 };

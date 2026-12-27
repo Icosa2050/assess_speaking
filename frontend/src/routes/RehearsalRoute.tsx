@@ -14,6 +14,7 @@ import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { readAgeBand } from "@/lib/setup/ageGate";
 import { isReviewableTake } from "@/lib/recordingPolicy";
+import { formatDisplayedScore } from "@/lib/displayScore";
 import { useAppStore } from "@/lib/state/appStore";
 import type { CefrLevel } from "@/lib/state/sessionDraft";
 import { clockText, createRehearsal, retryPart, secondsRemaining, type Rehearsal, type RehearsalLanguage } from "@/lib/rehearsal/session";
@@ -355,7 +356,7 @@ export const RehearsalRoute = () => {
           <RehearsalAudio session={session} index={i} label={t("playback")} unavailable={t("audio_missing")} downloadLabel={translate("speak.download_recording")} />
           {part.reportId ? <>
             <dl className={styles.metrics}>{[["duration", metrics.duration_sec], ["wpm", metrics.wpm],
-              ...(practiceResults ? [] : [["score", assessable ? scores.final : null]])].map(([label, value]) => <div key={String(label)}><dt>{t(String(label))}</dt><dd>{typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "—"}</dd></div>)}</dl>
+              ...(practiceResults ? [] : [["score", assessable ? scores.final : null]])].map(([label, value]) => <div key={String(label)}><dt>{t(String(label))}</dt><dd>{typeof value === "number" && Number.isFinite(value) ? label === "score" ? formatDisplayedScore(value) : value.toFixed(1) : "—"}</dd></div>)}</dl>
             {!loadedReport && reportLoadStates[part.reportId] === "failed" && <p role="status" data-testid={`rehearsal-report-missing-${i}`}>{t(practiceResults ? "practice_report_missing" : "report_missing")}</p>}
             {!loadedReport && reportLoadStates[part.reportId] !== "failed" && <p data-testid={`rehearsal-report-loading-${i}`}>{t(practiceResults ? "practice_report_loading" : "report_loading")}</p>}
             {loadedReport && practiceResults && <div data-testid={`rehearsal-transcript-${i}`}>

@@ -1,4 +1,5 @@
 import { Icon } from "@/components/ui/Icon";
+import { displayedChange } from "@/lib/displayScore";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -174,7 +175,7 @@ export const deriveHistoryProgressStory = (
       : { kind: "single", labelValue: null },
     previous,
     scoreDelta: previous
-      ? deriveDelta(latest.finalScore, previous.finalScore, SCORE_DELTA_THRESHOLD)
+      ? deriveDelta(displayedChange(latest.finalScore, previous.finalScore), 0, SCORE_DELTA_THRESHOLD)
       : { kind: "single", labelValue: null },
   };
 };
