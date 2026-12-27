@@ -81,6 +81,19 @@ describe("api client", () => {
     );
   });
 
+  it("distinguishes explicit Tutor and practice previews from the saved choice", async () => {
+    window.localStorage.setItem("vostavo.tutor.feedback-mode.v1", "chatgpt_handoff");
+    const client = createApiClient("http://localhost:8771");
+    await client.getReadiness();
+    await client.getReadiness(undefined, "openrouter");
+    await client.getReadiness(undefined, "chatgpt_handoff");
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "http://localhost:8771/v1/readiness",
+      "http://localhost:8771/v1/readiness?feedback_mode=openrouter",
+      "http://localhost:8771/v1/readiness?feedback_mode=chatgpt_handoff",
+    ]);
+  });
+
   it("sends only preference fields to the preferences endpoint", async () => {
     const request = { ui_locale: "fr", whisper_model: "tiny" };
     await createApiClient("http://localhost:8771").patchRuntimePreferences(request);

@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { readyReadiness } from "../readinessStub";
+import { readyReadiness, tutorReadinessUrl } from "../readinessStub";
 
 test("uncached local speech starts the turbo download automatically", async ({ page }) => {
   let downloaded = false;
@@ -7,7 +7,7 @@ test("uncached local speech starts the turbo download automatically", async ({ p
   await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
     ui_locale: "en", whisper_model: "small", active_connection_id: "", asr_provider: "local", connections: [],
   } }));
-  await page.route("**/v1/readiness", route => route.fulfill({ json: {
+  await page.route(tutorReadinessUrl, route => route.fulfill({ json: {
     ready: downloaded,
     checks: readyReadiness.checks.map(check => check.key === "speech_recognition" && !downloaded
       ? { ...check, state: "needs_setup", reason: "model_not_cached", detail_args: { provider: "local", model } }
@@ -35,7 +35,7 @@ test("uncached local speech starts the turbo download automatically", async ({ p
 test("stopped Ollama shows recovery actions and automatically rechecks when it starts", async ({ page }) => {
   let reachable = false;
   let calls = 0;
-  await page.route("**/v1/readiness", (route) => {
+  await page.route(tutorReadinessUrl, (route) => {
     calls += 1;
     const checks = readyReadiness.checks.map((check) => check.key === "ai_tutor" && !reachable
       ? { ...check, state: "unavailable", reason: "local_service_not_running", detail_args: { provider: "ollama", address: "localhost:11434", model: "fixture-model", connection_scope: "local" } } : check);
@@ -84,7 +84,7 @@ test("speech download shows elapsed time at zero bytes and disables both actions
   await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
     ui_locale: "en", whisper_model: model, active_connection_id: "", asr_provider: "local", connections: [],
   } }));
-  await page.route("**/v1/readiness", route => route.fulfill({ json: {
+  await page.route(tutorReadinessUrl, route => route.fulfill({ json: {
     ready: false, checks: readyReadiness.checks.map(check => check.key === "speech_recognition"
       ? { ...check, state: "needs_setup", reason: "model_not_cached", detail_args: { provider: "local", model } } : check),
   } }));
@@ -103,7 +103,7 @@ test("Ollama Cloud missing its key asks for connection setup, not the local app"
     ? { ...check, state: "needs_setup", reason: "credential_missing", detail_args: {
       provider: "ollama", model: "cloud-model", connection_scope: "cloud",
     } } : check);
-  await page.route("**/v1/readiness", (route) => route.fulfill({ json: { ready: false, checks } }));
+  await page.route(tutorReadinessUrl, (route) => route.fulfill({ json: { ready: false, checks } }));
 
   await page.goto("/runtime-setup");
   const tutor = page.getByTestId("runtime_setup.setup_guide.ai_tutor");
@@ -117,7 +117,7 @@ test("Ollama Cloud missing its key asks for connection setup, not the local app"
 test("ready Groq speech shows cloud processing copy and no action on the Ready row", async ({ page }) => {
   const checks = readyReadiness.checks.map((check) => check.key === "speech_recognition"
     ? { ...check, detail_args: { provider: "groq", model: "whisper-large-v3" } } : check);
-  await page.route("**/v1/readiness", (route) => route.fulfill({ json: { ready: true, checks } }));
+  await page.route(tutorReadinessUrl, (route) => route.fulfill({ json: { ready: true, checks } }));
   await page.route("**/v1/runtime/settings", (route) => route.fulfill({ json: {
     ui_locale: "en", whisper_model: "small", active_connection_id: "",
     asr_provider: "groq", connections: [],
@@ -136,7 +136,7 @@ test("ready Groq speech shows cloud processing copy and no action on the Ready r
 test("Groq readiness opens cloud rescue when saved settings are unavailable", async ({ page }) => {
   const checks = readyReadiness.checks.map((check) => check.key === "speech_recognition"
     ? { ...check, detail_args: { provider: "groq", model: "whisper-large-v3" } } : check);
-  await page.route("**/v1/readiness", (route) => route.fulfill({ json: { ready: true, checks } }));
+  await page.route(tutorReadinessUrl, (route) => route.fulfill({ json: { ready: true, checks } }));
   await page.route("**/v1/runtime/settings", (route) => route.fulfill({ status: 503, json: { detail: "offline" } }));
 
   await page.goto("/runtime-setup");

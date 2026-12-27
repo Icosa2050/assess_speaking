@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures";
-import { readyReadiness } from "../readinessStub";
+import { readyReadiness, tutorReadinessUrl } from "../readinessStub";
 
 // Deterministic UI contracts run in normal CI. Real discovery/inference lives in tests/live.
 test.use({ viewport: { width: 390, height: 844 } });
@@ -45,7 +45,7 @@ test("typing an Ollama Base URL sends one discovery for the settled address", as
     configured: false, provider: "ollama", model: "qwen3.5:4b", base_url: "http://localhost:11434/v1",
     requires_api_key: false, has_api_key: false,
   } }));
-  await page.route("**/v1/readiness", route => route.fulfill({ json: readyReadiness }));
+  await page.route(tutorReadinessUrl, route => route.fulfill({ json: readyReadiness }));
   await page.route("**/v1/runtime/settings/test-connection", async route => {
     const request = route.request().postDataJSON();
     expect(request.discover_only).toBe(true);

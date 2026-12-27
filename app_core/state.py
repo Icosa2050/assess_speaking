@@ -9,6 +9,8 @@ from uuid import uuid4
 from app_core.app_data import build_app_data_paths
 from app_core.runtime_providers import DEFAULT_PROVIDER
 
+TutorIntent = Literal["unset", "local", "tutor"]
+
 APP_NAME = "Vostavo"
 DEFAULT_UI_LOCALE = "en"
 DEFAULT_MODEL = "google/gemini-4-hydrogen"
@@ -93,6 +95,8 @@ class AppPreferences:
     active_connection_id: str = ""
     connections: list[ProviderConnection] = field(default_factory=list)
     setup_complete: bool = False
+    tutor_intent: TutorIntent = "unset"
+    tutor_revision: int = 0
     log_dir: str = field(default_factory=_default_log_dir)
 
 
