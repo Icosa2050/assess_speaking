@@ -456,7 +456,7 @@ def build_progress_delta(history_path: Path, report: dict, *, practice: dict | N
 
 
 BASELINE_INVALIDATING_GATES = (
-    "language_pass", "topic_pass", "content_validity_pass", "min_words_pass",
+    "language_pass", "topic_pass", "content_validity_pass", "duration_pass", "min_words_pass",
 )
 BASELINE_REQUIRED_METRICS = ("wpm", "fillers")
 

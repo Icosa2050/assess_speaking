@@ -397,7 +397,7 @@ class ParsingAndBaselineTests(unittest.TestCase):
 
         self.assertFalse(result["valid"])
         self.assertFalse(result["passed"])
-        self.assertEqual(result["invalidated_by"], ["min_words_pass"])
+        self.assertEqual(result["invalidated_by"], ["duration_pass", "min_words_pass"])
         self.assertEqual(result["unverified_gates"], ["content_validity_pass"])
         for target in result["targets"].values():
             self.assertEqual(target["status"], "not_assessed")
@@ -419,11 +419,25 @@ class ParsingAndBaselineTests(unittest.TestCase):
         self.assertTrue(assess_speaking.evaluate_baseline("B1", metrics, checks=checks)["passed"])
         checks["duration_pass"] = False
         result = assess_speaking.evaluate_baseline("B1", metrics, checks=checks)
-        self.assertTrue(result["valid"])
-        checks["min_words_pass"] = False
-        result = assess_speaking.evaluate_baseline("B1", metrics, checks=checks)
         self.assertFalse(result["valid"])
-        self.assertEqual(result["invalidated_by"], ["min_words_pass"])
+        self.assertEqual(result["invalidated_by"], ["duration_pass"])
+
+    def test_baseline_uses_new_decoded_duration_gate(self):
+        rubric = RubricResult(
+            fluency=4, cohesion=4, accuracy=4, range=4, overall=4,
+            comments_fluency="ok", comments_cohesion="ok", comments_accuracy="ok",
+            comments_range="ok", overall_comment="ok", on_topic=True,
+        )
+        for duration, expected_valid in ((29.99, False), (30.0, True)):
+            with self.subTest(duration=duration):
+                metrics = {"duration_sec": duration, "speaking_time_sec": 10.0,
+                           "word_count": 40, "wpm": 120, "fillers": 0}
+                checks = assess_speaking.compute_checks(metrics, rubric, 90, 5, 0.8, True)
+                result = assess_speaking.evaluate_baseline("B1", metrics, checks=checks)
+                self.assertIs(checks["duration_pass"], expected_valid)
+                self.assertFalse(checks["speaking_time_ratio_pass"])
+                self.assertIs(result["valid"], expected_valid)
+                self.assertEqual(result["invalidated_by"], [] if expected_valid else ["duration_pass"])
 
 
 class OllamaHelpersTests(unittest.TestCase):
