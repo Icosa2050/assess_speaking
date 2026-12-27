@@ -26,6 +26,17 @@ describe("PracticeProgress chart alternative", () => {
       .getByRole("row", { name: /Overall performance/ })).getAllByRole("cell");
     expect(cells.map(cell => cell.textContent)).toEqual(["3.1", "3.6", "+0.5"]);
   });
+  it("keeps the raw speaking-pace difference for comparable recordings", () => {
+    const first = { ...row("first", 3.14, "01"), elapsed_wpm: 151 * 60 / 90 };
+    const selected = { ...row("selected", 3.56, "02"), elapsed_wpm: 152 * 60 / 90 };
+    render(<PracticeProgress rows={[first, selected]} selected={selected} verifiedPreviousId="first"
+      locale="en" onSelect={() => {}} onRetry={() => {}} />);
+    const comparison = within(screen.getByTestId("practice-comparison"));
+    const paceCells = within(comparison.getByRole("row", { name: /Words per minute/ })).getAllByRole("cell");
+    expect(paceCells.map(cell => cell.textContent)).toEqual(["100.7", "101.3", "+0.7"]);
+    const scoreCells = within(comparison.getByRole("row", { name: /Overall performance/ })).getAllByRole("cell");
+    expect(scoreCells.map(cell => cell.textContent)).toEqual(["3.1", "3.6", "+0.5"]);
+  });
   it("uses the displayed Italian scores for a decrease", () => {
     const first = row("first", 3.56, "01");
     const selected = row("selected", 3.14, "02");
