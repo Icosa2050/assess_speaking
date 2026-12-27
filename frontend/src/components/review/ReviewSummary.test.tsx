@@ -149,7 +149,8 @@ describe("Tutor evidence in results", () => {
     expect(screen.getByTestId("review-tutor-listen-check")).toHaveTextContent("ghost phrase");
     expect(screen.queryByText(createTranslator(locale)("tutor.no_errors"))).not.toBeInTheDocument();
     expect(screen.queryByTestId("review-tutor-drills")).not.toBeInTheDocument();
-    expect(screen.getByTestId("review-tutor")).toHaveTextContent(createTranslator(locale)("tutor.retry_supported"));
+    expect(screen.getByTestId("review-tutor")).not.toHaveTextContent(createTranslator(locale)("tutor.retry_supported"));
+    expect(screen.getByTestId("review-tutor")).not.toHaveTextContent(createTranslator(locale)("tutor.retry_title"));
   });
 
   it("keeps duplicate and conflicting quotes out of corrections and drills", () => {

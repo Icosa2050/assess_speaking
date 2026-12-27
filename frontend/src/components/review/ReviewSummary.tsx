@@ -797,7 +797,8 @@ export const ReviewSummary = ({
             </li>)}
           </ol>
         </section>}
-        {(summary.tutorReport.retryTask || (summary.tutorReport.checkQuotes.length > 0 && !summary.transcriptUncertain)) &&
+        {(summary.tutorReport.retryTask || (summary.tutorReport.checkQuotes.length > 0 &&
+          summary.tutorReport.errors.length > 0 && !summary.transcriptUncertain)) &&
           <p style={{ margin: 0 }}><strong>{translate("tutor.retry_title")}:</strong> {summary.tutorReport.retryTask || translate("tutor.retry_supported")}</p>}
         {summary.eligibilityState === "assessable" && summary.tutorReport.levelComment &&
           <p style={{ margin: 0 }}><strong>{translate("tutor.level_title")}:</strong> {summary.tutorReport.levelComment}</p>}
