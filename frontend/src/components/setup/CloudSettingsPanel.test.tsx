@@ -12,6 +12,25 @@ import { createTranslator } from "@/lib/i18n";
 const settings: CloudSettings = {version:1, asr_provider:"local",asr_connection_id:"",asr_model:"whisper-large-v3",openrouter_modes:{},fallback_connection_id:"",paid_fallback_enabled:false,monthly_budget_usd:5,max_output_tokens:4096};
 const record=(id:string, provider:string):RuntimeSettingsConnection=>({connection_id:id,provider_key:provider,provider_choice:provider,provider_label:provider,label:id,model:"vendor/model:free",base_url:"",is_default:false,is_local:false,requires_api_key:true,has_api_key:true,secret_state:"present",last_test_status:"",last_tested_at:"",openrouter_http_referer:"",openrouter_app_title:"",provider_metadata:{}});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+it.each([
+  [400, "Set a spending limit on this account key before using paid Tutor feedback."],
+  [400, "This key's spending limit is used up. Raise its limit or wait for its reset, then check again."],
+  [503, "Could not check the spending limit. Try again."],
+  [0, ""],
+] as const)("shows the access reason or a safe network message (%s %s)", async (status, detail) => {
+  const account = { ...record("signed-in", "openrouter"), model: "", is_default: true, provider_metadata: { auth: "openrouter-pkce" } };
+  const ready = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (!url.endsWith("/access")) return Response.json({ settings });
+    if (!status) throw new TypeError("Failed to fetch");
+    return Response.json({ detail: status === 503 ? { detail } : detail }, { status });
+  }));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[account]} tutorRevision={7} onAccessReady={ready} />);
+  fireEvent.click(await screen.findByText("Use paid Tutor feedback"));
+  expect(await screen.findByText(detail || createTranslator("en")("tutor_access.choice_failed"))).toBeVisible();
+  expect(ready).not.toHaveBeenCalled();
+});
+
 it.each(["en", "it"] as const)("keeps the active account and budget until a current choice succeeds (%s)", async locale => {
   const t = createTranslator(locale);
   const accounts = [{ ...record("Personal", "openrouter"), is_default: true },

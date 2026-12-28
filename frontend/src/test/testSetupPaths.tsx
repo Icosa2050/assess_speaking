@@ -96,9 +96,12 @@ async function checkSetupPath(scenario: typeof setupCases[number]) {
       expect(await screen.findByText(t("settings.setup_provider"))).toBeVisible();
     }
   } else {
-    const next = await screen.findByTestId("primary_setup.continue");
-    await waitFor(() => expect(next).toBeEnabled());
-    fireEvent.click(next);
+    // A cached Whisper model triggers a recheck. Click once in the same turn as the enabled check.
+    await waitFor(() => {
+      const next = screen.getByTestId("primary_setup.continue");
+      expect(next).toBeEnabled();
+      fireEvent.click(next);
+    });
     if (!local && tutor !== "ready") {
       expect(await screen.findByText(t("tutor_access.choice_title"))).toBeVisible();
       expect(screen.getByText(t("tutor_access.setup_feedback"))).toBeEnabled();

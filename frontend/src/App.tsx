@@ -81,8 +81,7 @@ export const AppFrame = () => {
   }, [palette]);
   const store = useAppStoreApi();
   const takeActive = useTakeActive();
-  const recovery = useDraftRecovery();
-  const unsent = Boolean(recovery.active?.take || recovery.recoveredFile);
+  const unsent = useDraftRecovery().hasUnsentTake;
   const unrestrictedMode = useRef<"openrouter" | "chatgpt_handoff" | undefined>(undefined);
   const [localTutorNotice, setLocalTutorNotice] = useState(false);
   const runtimeSettings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });

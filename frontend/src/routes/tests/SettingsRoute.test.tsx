@@ -1007,6 +1007,23 @@ describe("Settings route", () => {
     await waitFor(() => expect(tutor).toHaveAttribute("data-status", "ready"));
   });
 
+  it("activates an edited connection when there is no active account", async () => {
+    const saved = runtimeSettings({ active_connection_id: "conn-alpha", connections: [{ ...alphaConnection, is_default: true }] });
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ active_connection_id: "", connections: [alphaConnection] }));
+    mockedPutRuntimeSettings.mockImplementationOnce(async () => {
+      mockedGetRuntimeSettings.mockResolvedValue(saved);
+      return saved;
+    });
+    const { store } = renderWithProviders(<AppFrame />, { locale: "en", initialEntries: [{ pathname: "/runtime-setup",
+      hash: "#runtime-setup-connection", state: { connectionId: "conn-alpha", returnTo: "/settings" } }] });
+    await screen.findByDisplayValue(alphaConnection.label);
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
+    expect(mockedPutRuntimeSettings.mock.calls[0][0]).not.toHaveProperty("keep_active");
+    await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("conn-alpha"));
+    expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
+  });
+
   it("edits a chosen connection in Setup and returns to Settings after saving", async () => {
     const restored = runtimeSettings({connections: [{...alphaConnection, model: "new-local-model"}, bravoConnection]});
     mockedGetRuntimeSettings.mockResolvedValueOnce(runtimeSettings()).mockResolvedValue(restored);

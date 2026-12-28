@@ -12,7 +12,7 @@ import { createTranslator, semanticAttributes, SEMANTIC_IDS, uiLocaleNativeName 
 import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
 import { useTutorChoice, refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
-import { buildSetupReadinessRows, canEnterSpeak } from "@/lib/setup/readiness";
+import { buildSetupReadinessRows, canEnterSpeak, otherAccountNotice } from "@/lib/setup/readiness";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { displayWhisperCachePath, LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
@@ -287,7 +287,7 @@ export const SettingsRoute = () => {
       {connectionMessage ? <p role="alert">{connectionMessage}</p> : null}
       {setupNotice ? <p role="status">{setupNotice}</p> : null}
       {connectionNotice ? <p role="status">{connectionNotice}</p> : null}
-      {secondary && activeConnection ? <p role="status">{translate("tutor_access.other_active", {
+      {secondary && activeConnection ? <p role="status">{translate(otherAccountNotice(secondary.label, activeConnection.label), {
         connected: secondary.label, active: activeConnection.label,
       })}</p> : null}
       {runtimeSettingsQuery.isError ? <p role="alert">{translate("settings.load_failed")}</p> : null}

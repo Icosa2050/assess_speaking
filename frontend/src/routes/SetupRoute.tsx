@@ -39,6 +39,7 @@ import {
   canRecord,
   canContinueWithCheck,
   isBlockingSetupReadinessRow,
+  otherAccountNotice,
   resolveSetupReadinessAction,
   type SetupReadinessKey,
 } from "@/lib/setup/readiness";
@@ -626,7 +627,7 @@ export const SetupRoute = () => {
         ui_locale: locale,
         whisper_model: selectedWhisperModel,
         clear_saved_secret: clearSavedSecret,
-        ...(connection.connection_id && connection.connection_id !== activeConnection?.connection_id ? { keep_active: true } : {}),
+        ...(activeConnection && connection.connection_id && connection.connection_id !== activeConnection.connection_id ? { keep_active: true } : {}),
         ...testMetadata,
         connection,
       });
@@ -718,7 +719,9 @@ export const SetupRoute = () => {
     >
       {choice.message && <p role="alert">{translate(choice.message)}</p>}
       {secondary && activeConnection ? <div>
-        <p role="status">{translate("tutor_access.other_active", { connected: secondary.label, active: activeConnection.label })}</p>
+        <p role="status">{translate(otherAccountNotice(secondary.label, activeConnection.label), {
+          connected: secondary.label, active: activeConnection.label,
+        })}</p>
         {selectAccount.isError && <p role="alert">{translate("tutor_access.choice_failed")}</p>}
         <Button type="button" disabled={selectAccount.isPending || choice.pending}
           onClick={() => selectAccount.mutate(secondary.connection_id)}>{translate("tutor_access.use_account")}</Button>

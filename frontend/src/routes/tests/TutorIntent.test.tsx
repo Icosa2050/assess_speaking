@@ -12,7 +12,7 @@ vi.mock("@/lib/setup/tutorCapabilities", async original => ({
 vi.mock("@/lib/api/client", () => ({ apiClient: { getRuntimeSettings: vi.fn(), patchRuntimePreferences: vi.fn() } }));
 vi.mock("@/routes/GuideRoute", () => ({ GuideRoute: () => null }));
 
-const recovery = vi.hoisted(() => ({ active: null as null | { take: object } }));
+const recovery = vi.hoisted(() => ({ hasUnsentTake: false }));
 vi.mock("@/lib/state/DraftRecoveryProvider", () => ({ useDraftRecovery: () => recovery }));
 
 const settings = { connections: [], active_connection_id: "", whisper_model: "small", ui_locale: "en", tutor_revision: 1 };
@@ -81,12 +81,12 @@ it("applies only the latest answer when the route owning a take unmounts", async
 });
 
 it("waits for the recovery provider to release an unsent take on another screen", async () => {
-  recovery.active = { take: {} };
+  recovery.hasUnsentTake = true;
   vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue({ ...settings, tutor_intent: "local" });
   const { store, queryClient, rerender } = renderWithProviders(<AppFrame />, { locale: "en", initialEntries: ["/guide"] });
   await waitFor(() => expect(queryClient.getQueryState(["runtime", "settings"])?.status).toBe("success"));
   expect(store.getState().preferences.feedbackMode).toBe("openrouter");
-  recovery.active = null;
+  recovery.hasUnsentTake = false;
   rerender(<AppFrame />);
   await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
 });

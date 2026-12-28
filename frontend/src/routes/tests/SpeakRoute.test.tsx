@@ -359,7 +359,7 @@ describe("Speak route", () => {
     expect(store.getState().recording.job.assessmentId).toBe("asmt-1");
   });
 
-  it("removes the local duplicate after a completed report and does not offer it on remount", async () => {
+  it.each(["success", "failure"])("releases the completed take after local duplicate cleanup (%s)", async cleanup => {
     const desktopStore = vi.spyOn(desktopBridge, "hasDraftStore").mockReturnValue(true);
     try {
       const saved = savedDraftFixture();
@@ -373,11 +373,17 @@ describe("Speak route", () => {
       vi.mocked(apiClient.getAssessmentByRequest).mockRejectedValueOnce(new ApiClientError(404, { code: "validation_error", detail: "absent" }));
       vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({ payload: { report: { session_id: "report-1" } } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
       const adapter = draftAdapterFixture([saved]);
+      if (cleanup === "failure") adapter.discard.mockRejectedValue(new Error("Local storage unavailable"));
       adapter.list.mockResolvedValueOnce({ drafts: [saved], unreadableIds: [] })
         .mockResolvedValueOnce({ drafts: [], unreadableIds: [] });
       const first = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
       fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
       await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac"));
+      const settings = { ui_locale: "en", whisper_model: "small", connections: [], active_connection_id: "conn-primary",
+        tutor_intent: "local" as const, tutor_revision: 2 };
+      mockedGetRuntimeSettings.mockResolvedValue(settings);
+      await act(async () => { first.queryClient.setQueryData(["runtime","settings"], settings); });
+      expect(first.store.getState().preferences.feedbackMode).toBe("openrouter");
       persistRetryDraft(saved.setup);
       expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).not.toBeNull();
       act(() => first.store.getState().setRecordingJob({ assessmentId: "asmt-1", status: "queued" }));
@@ -389,6 +395,11 @@ describe("Speak route", () => {
       }));
       await waitFor(() => expect(adapter.discard).toHaveBeenCalledWith(saved.draftId));
       expect(first.store.getState().review.reportId).toBe("report-1");
+      await waitFor(() => expect(first.store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
+      if (cleanup === "failure") {
+        expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).not.toBeNull();
+        return;
+      }
       await waitFor(() => expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).toBeNull());
       first.unmount();
       renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: validDraftState, draftAdapter: adapter });

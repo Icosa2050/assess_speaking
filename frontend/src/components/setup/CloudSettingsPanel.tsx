@@ -27,7 +27,11 @@ export async function cloudRequest<T>(path = "", method = "GET", body?: object):
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000),
   });
   const value = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(typeof value.detail === "string" ? value.detail : value.detail?.detail || "Cloud settings could not be updated."), { responseStatus: response.status });
+  if (!response.ok) {
+    const detail = typeof value?.detail === "string" ? value.detail : value?.detail?.detail;
+    const serverDetail = typeof detail === "string" ? detail.trim() : "";
+    throw Object.assign(new Error(serverDetail || "Cloud settings could not be updated."), { responseStatus: response.status, serverDetail });
+  }
   return value as T;
 }
 const words: Record<UiLocale, string[]> = {
@@ -133,7 +137,8 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
     } catch (error) {
       const stale = error instanceof Error && "responseStatus" in error && error.responseStatus === 409;
       if (stale || tutorRevision === undefined) await refreshTutor(client);
-      setMessage(translate(stale ? "tutor_access.choice_changed" : "tutor_access.choice_failed"));
+      const reason = error instanceof Error && "serverDetail" in error && typeof error.serverDetail === "string" ? error.serverDetail : "";
+      setMessage(stale ? translate("tutor_access.choice_changed") : reason || translate("tutor_access.choice_failed"));
       return;
     }
     onAccessSaved?.(connectionId, result.ready);

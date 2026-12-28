@@ -47,6 +47,7 @@ type RecoveryContext = {
   active: SavedDraft | null;
   drafts: SavedDraft[];
   hasStoredEntries: boolean;
+  hasUnsentTake: boolean;
   recoveredFile: File | null;
   error: DraftStoreError | null;
   retryParentCheckPending: boolean;
@@ -67,7 +68,7 @@ type RecoveryContext = {
 };
 
 const defaultContext: RecoveryContext = {
-  supported: false, browserOnly: true, active: null, drafts: [], hasStoredEntries: false, recoveredFile: null, error: null, retryParentCheckPending: false,
+  supported: false, browserOnly: true, active: null, drafts: [], hasStoredEntries: false, hasUnsentTake: false, recoveredFile: null, error: null, retryParentCheckPending: false,
   saveSetup: async () => null,
   replaceSetup: async () => { throw new Error("Local draft storage is unavailable"); },
   saveTake: async () => { throw new Error("Local draft storage is unavailable"); },
@@ -117,6 +118,7 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
   const [historyPendingId, setHistoryPendingId] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [completedRequestId, setCompletedRequestId] = useState("");
   const [completionCleanupRetry, setCompletionCleanupRetry] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const serial = useRef<Promise<unknown>>(Promise.resolve());
@@ -370,6 +372,8 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
         !sameDraftAttempt(active, currentSetup) || !active.submission?.assessmentRequestId ||
         !active.submission.assessmentId || active.submission.assessmentId !== appStore.getState().recording.job.assessmentId ||
         completionCleanupId.current === active.draftId) return;
+    // A failed cleanup keeps the local copy for retry, but this request has already finished.
+    setCompletedRequestId(active.submission.assessmentRequestId);
     const completed = active;
     completionCleanupId.current = completed.draftId;
     void enqueue(async () => {
@@ -507,6 +511,8 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
   };
   const context: RecoveryContext = {
     supported: adapter.supported && !deviceOnlyUnavailable, browserOnly: !adapter.supported, active, drafts, hasStoredEntries: Boolean(drafts.length || unreadableIds.length), recoveredFile, error,
+    hasUnsentTake: Boolean(active?.take || recoveredFile) &&
+      (!completedRequestId || active?.submission?.assessmentRequestId !== completedRequestId),
     retryParentCheckPending: Boolean(active && historyPendingId === active.draftId),
     saveSetup, replaceSetup, saveTake, markSubmission, prepareNewAttempt, discardActive, discardDraft: discard,
     leaveActive: () => { setCurrent(null); setRecoveredFile(null); setError(null); setHistoryPendingId(null); },

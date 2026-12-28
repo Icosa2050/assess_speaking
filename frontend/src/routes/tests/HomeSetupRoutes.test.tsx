@@ -1816,11 +1816,11 @@ describe("Home and Runtime Setup routes", () => {
   for (const locale of ["en", "it"] as const) {
     it.each(["chatgpt", "openrouter"])("separates selecting a new %s account from enabling Tutor (" + locale + ")", async provider => {
       const t = createTranslator(locale);
-      const account = { connection_id: "personal", label: "Personal", provider_key: "openrouter", provider_choice: "openrouter",
+      const account = { connection_id: "personal", label: provider === "openrouter" ? "OpenRouter" : "Personal", provider_key: "openrouter", provider_choice: "openrouter",
         provider_label: "OpenRouter", model: "example", base_url: "https://openrouter.ai/api/v1", is_local: false,
         requires_api_key: true, has_api_key: true, secret_state: "present" as const, last_test_status: "", last_tested_at: "",
         openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {} };
-      const school = { ...account, connection_id: "school", label: "School", provider_key: provider, provider_choice: provider,
+      const school = { ...account, connection_id: "school", label: provider === "openrouter" ? "OpenRouter" : "School", provider_key: provider, provider_choice: provider,
         provider_metadata: { persistent: true, auth: provider === "openrouter" ? "openrouter-pkce" : "chatgpt" } };
       let connected = false;
       let active = "personal";
@@ -1846,7 +1846,8 @@ describe("Home and Runtime Setup routes", () => {
         appState:{ preferences:{ feedbackMode:"chatgpt_handoff" } } });
       if (provider === "openrouter") fireEvent.click(await screen.findByText(locale === "en" ? "Connect OpenRouter" : "Collega OpenRouter"));
       else fireEvent.change(await screen.findByTestId("runtime_connection.provider"), {target:{value:"chatgpt"}});
-      await screen.findByText(t("tutor_access.other_active", { connected:"School", active:"Personal" }));
+      await screen.findByText(provider === "openrouter" ? t("tutor_access.other_active_same_label") :
+        t("tutor_access.other_active", { connected:"School", active:"Personal" }));
       expect(screen.queryByText(t("tutor_access.practice_still_on"))).toBeNull();
       expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
       fireEvent.click(screen.getByText(t("tutor_access.use_account")));
@@ -2032,7 +2033,7 @@ describe("Home and Runtime Setup routes", () => {
         is_default: false, is_local: false, requires_api_key: true, has_api_key: true,
         secret_state: "present" as const, last_test_status: "passed", last_tested_at: "",
         openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: { persistent: true } };
-      const personal = { ...school, connection_id: "personal", is_default: true, label: "Personal" };
+      const personal = { ...school, connection_id: "personal", is_default: true, label: from === "Settings" ? "School" : "Personal" };
       const settings = { ui_locale: locale, whisper_model: "small", active_connection_id: "personal", connections: [personal, school] };
       mockedGetRuntime.mockResolvedValue({ configured: true, provider: "chatgpt", model: school.model,
         base_url: school.base_url, requires_api_key: true, has_api_key: true });
@@ -2048,7 +2049,8 @@ describe("Home and Runtime Setup routes", () => {
       const save = account.getByRole("button", {name: t("settings.save")});
       await waitFor(() => expect(save).toBeEnabled());
       fireEvent.click(save);
-      const notice = t("tutor_access.other_active", { connected: "School", active: "Personal" });
+      const notice = from === "Settings" ? t("tutor_access.other_active_same_label") :
+        t("tutor_access.other_active", { connected: "School", active: "Personal" });
       expect(await screen.findByText(notice)).toBeVisible();
       expect(screen.queryByText(t("runtime_setup.save_success"))).toBeNull();
       expect(store.getState().preferences.activeConnectionId).toBe("personal");

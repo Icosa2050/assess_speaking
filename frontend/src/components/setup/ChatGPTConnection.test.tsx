@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createTranslator } from "@/lib/i18n";
 import { apiClient } from "@/lib/api/client";
 import type { RuntimeSettingsConnection } from "@/lib/api/types";
 import { createQueryClient, queryKeys } from "@/lib/query/queryClient";
@@ -56,6 +57,18 @@ describe("ChatGPT connection readiness refresh", () => {
     fireEvent.click(screen.getByRole("button", { name: "Disconnect ChatGPT" }));
     await waitFor(() => expect(queryClient.getQueryState(queryKeys.readiness)?.isInvalidated).toBe(true));
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("connections/chatgpt-1"), expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it.each(["en", "it"] as const)("keeps the session warning and detail for a secondary sign-in (%s)", async locale => {
+    const t = createTranslator(locale);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url.endsWith("/pending")
+      ? { attempt_id: "login" }
+      : { status: "connected", connection_id: "chatgpt-1", persistent: false, became_active: false, detail: "Session detail" })));
+    renderWithProviders(<ChatGPTConnection {...props} locale={locale} />);
+    const status = await screen.findByRole("status");
+    await waitFor(() => expect(status).toHaveTextContent(t("chatgpt.session_only")));
+    expect(status).toHaveTextContent("Session detail");
+    expect(status).not.toHaveTextContent(t("chatgpt.connected"));
   });
 
   it("invalidates readiness when a pending sign-in completes", async () => {
