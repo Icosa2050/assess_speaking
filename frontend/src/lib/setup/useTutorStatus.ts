@@ -31,10 +31,21 @@ export function useTutorChoice(revision?: number) {
       if (revision === undefined) throw new Error("Missing Tutor revision");
       return apiClient.patchRuntimePreferences({ tutor_intent: intent, expected_revision: revision });
     },
-    onSuccess: (_, intent) => {
+    onSuccess: (response, intent) => {
+      const key = ["runtime", "settings"];
+      const saved = client.getQueryData<RuntimeSettingsResponse>(key);
+      const accepted = response.tutor_revision;
+      if ((saved?.tutor_revision ?? 0) > (accepted ?? revision ?? 0)) return;
+
+      // Cancel pre-write reads before updating the cache, since cancellation restores their old data.
+      void refreshTutor(client);
+      if (saved && accepted !== undefined) {
+        client.setQueryData(key, {
+          ...saved, tutor_intent: response.tutor_intent ?? intent, tutor_revision: accepted, acceptedChoice: true,
+        });
+      }
       applyModeWhenIdle(setMode, intent === "local" ? "chatgpt_handoff" : "openrouter");
       setComplete(true);
-      void refreshTutor(client);
     },
     onError: async error => {
       if (revision === undefined || "responseStatus" in error && error.responseStatus === 409) await refreshTutor(client);
