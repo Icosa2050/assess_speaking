@@ -31,8 +31,10 @@ export type ReviewDisplaySummary = {
   baseline: Record<string, unknown> | null;
   coachSummary: string;
   legacyFullText: { coachSummary: string; nextFocus: string } | null;
-  compactReport: { summary: string; summaryFiltered: boolean; fixes: { youSaid: string; better: string; why: string }[];
-    nextStep: string; nextStepFiltered: boolean; practiceLanguage: string; feedbackLanguage: string } | null;
+  compactReport: { summary: string; summaryFull: string; summaryFiltered: boolean;
+    fixes: { youSaid: string; better: string; why: string }[];
+    nextStep: string; nextStepFull: string; nextStepFiltered: boolean;
+    practiceLanguage: string; feedbackLanguage: string } | null;
   deterministicScore: number | null;
   failedGates: string[];
   generalPracticeTips: boolean;
@@ -126,6 +128,9 @@ const trimReportText = (value: unknown, limit: number): string => {
   const slice = Array.from(text).slice(0, limit - 1).join("");
   return `${slice.replace(/\s+\S*$/, "").trimEnd()}…`;
 };
+
+export const visibleCoachingText = (compactText: string | null | undefined, safeLegacyText: string): string =>
+  compactText?.trim() ? compactText : safeLegacyText;
 
 const asTextList = (value: unknown): string[] => {
   if (typeof value === "string") {
@@ -294,8 +299,10 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
       .map(value => evidenceKey(value).replace(/\s*[.!?]+$/u, "")))))].filter(Boolean);
   const namesDoubtful = (value: string) => namesDoubtfulPhrase(value, doubtfulTerms);
   const keepText = (value: string) => transcriptUncertain || namesDoubtful(value) ? "" : value;
-  const firstSafeText = (limit: number, ...values: unknown[]) =>
-    values.map(value => keepText(trimReportText(value, limit))).find(Boolean) || "";
+  const firstSafeFullText = (...values: unknown[]) =>
+    values.map(value => typeof value === "string" ? keepText(value.trim().replace(/\s+/g, " ")) : "")
+      .find(Boolean) || "";
+  const firstSafeText = (limit: number, ...values: unknown[]) => trimReportText(firstSafeFullText(...values), limit);
   const hasDoubtfulTutorEvidence = checkQuotes.length > 0;
   const tutorErrors = supportedTutorErrors.map(item => ({
     quote: String(item.quote || ""), correction: String(item.correction || ""), rule: String(item.rule || ""),
@@ -351,18 +358,22 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   // deterministic practice guidance. Keep that guidance visible as a fallback.
   const showGuidance = !transcriptUncertain && (!notAssessable ||
     (asTextList(report.warnings).includes("llm_invalid_schema") && Object.keys(rubric).length === 0));
-  const compactSummary = firstSafeText(160, coaching.summary, coaching.coach_summary);
-  const compactNextStep = firstSafeText(160, coaching.next_step, coaching.next_focus);
+  const compactSummaryFull = firstSafeFullText(coaching.summary, coaching.coach_summary);
+  const compactNextStepFull = firstSafeFullText(coaching.next_step, coaching.next_focus);
+  const compactSummary = trimReportText(compactSummaryFull, 160);
+  const compactNextStep = trimReportText(compactNextStepFull, 160);
   const filteredCompactText = (safe: string, ...sources: unknown[]) => Boolean(tutorReport && !safe &&
     sources.some(source => typeof source === "string" && namesDoubtful(source)));
   const generatedCompact = !notAssessable && typeof coaching.summary === "string" &&
     typeof coaching.next_step === "string" && String(coaching.summary).trim() && String(coaching.next_step).trim() &&
     ["en", "it"].includes(String(coaching.practice_language)) &&
     ["en", "de", "it", "fr", "es"].includes(String(coaching.feedback_language))
-    ? { summary: compactSummary, summaryFiltered: filteredCompactText(compactSummary, coaching.summary, coaching.coach_summary),
+    ? { summary: compactSummary, summaryFull: compactSummaryFull,
+        summaryFiltered: filteredCompactText(compactSummary, coaching.summary, coaching.coach_summary),
         fixes: compactFixes.filter(item =>
           ![item.youSaid, item.better, item.why].some(namesDoubtful)),
-        nextStep: compactNextStep, nextStepFiltered: filteredCompactText(compactNextStep, coaching.next_step, coaching.next_focus),
+        nextStep: compactNextStep, nextStepFull: compactNextStepFull,
+        nextStepFiltered: filteredCompactText(compactNextStep, coaching.next_step, coaching.next_focus),
         practiceLanguage: String(coaching.practice_language),
         feedbackLanguage: String(coaching.feedback_language) }
     : null;
@@ -370,14 +381,14 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const compactReport = generatedCompact || (!notAssessable &&
     ["en", "de", "it", "fr", "es"].includes(fallbackLanguage) &&
     asTextList(report.warnings).some(warning => ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema"].includes(warning))
-    ? { summary: "", summaryFiltered: false, fixes: [], nextStep: "", nextStepFiltered: false,
+    ? { summary: "", summaryFull: "", summaryFiltered: false, fixes: [], nextStep: "", nextStepFull: "", nextStepFiltered: false,
         practiceLanguage: String(reportInput.expected_language || "it"),
         feedbackLanguage: fallbackLanguage }
     : null);
   const legacyCoachSummary = typeof coaching.coach_summary === "string" ? coaching.coach_summary : review.summary;
   const legacyNextFocus = typeof coaching.next_focus === "string" ? coaching.next_focus : "";
-  const fullCoachSummary = !compactReport && !notAssessable && Array.from(legacyCoachSummary.trim()).length > 160 ? keepText(legacyCoachSummary) : "";
-  const fullNextFocus = !compactReport && !notAssessable && Array.from(legacyNextFocus.trim()).length > 160 ? keepText(legacyNextFocus) : "";
+  const fullCoachSummary = !generatedCompact && !notAssessable && Array.from(legacyCoachSummary.trim()).length > 160 ? keepText(legacyCoachSummary) : "";
+  const fullNextFocus = !generatedCompact && !notAssessable && Array.from(legacyNextFocus.trim()).length > 160 ? keepText(legacyNextFocus) : "";
   const safeCoachingPriorities = asTextList(coaching.top_3_priorities)
     .map(item => trimReportText(item, 140)).filter(item => !namesDoubtful(item)).slice(0, 3);
   const safeProgressItems = buildProgressItems(progressDelta, scoreOverall, asNumberOrNull(rubric.overall)).flatMap(item => {
@@ -648,21 +659,21 @@ const baselineCaption = (summary: ReviewDisplaySummary, translate: Translate): s
   return translate("review.baseline_level_caption_no_comment", { level });
 };
 
-const progressText = (item: ProgressItem, translate: Translate): string => {
+const progressText = (item: ProgressItem, translate: Translate, locale: string): string => {
   if (item.kind === "previous_session" && item.value) {
     return translate("review.progress_previous_session", { value: String(item.value) });
   }
 
   if (item.kind === "delta_final" && typeof item.value === "number") {
-    return translate("review.progress_delta_final", { value: item.value.toFixed(1).replace(/^/, item.value >= 0 ? "+" : "") });
+    return translate("review.progress_delta_final", { value: `${item.value >= 0 ? "+" : ""}${formatDisplayedScore(item.value, locale)}` });
   }
 
   if (item.kind === "delta_overall" && typeof item.value === "number") {
-    return translate("review.progress_delta_overall", { value: item.value.toFixed(1).replace(/^/, item.value >= 0 ? "+" : "") });
+    return translate("review.progress_delta_overall", { value: `${item.value >= 0 ? "+" : ""}${formatDisplayedScore(item.value, locale)}` });
   }
 
   if (item.kind === "delta_wpm" && typeof item.value === "number") {
-    return translate("review.progress_delta_wpm", { value: item.value.toFixed(2).replace(/^/, item.value >= 0 ? "+" : "") });
+    return translate("review.progress_delta_wpm", { value: `${item.value >= 0 ? "+" : ""}${formatDisplayedScore(item.value, locale, 2, "fixed")}` });
   }
 
   if (item.kind === "new_priorities" && Array.isArray(item.value)) {
@@ -687,12 +698,14 @@ const progressText = (item: ProgressItem, translate: Translate): string => {
 export const ReviewSummary = ({
   hideCoachSummary = false,
   hideNextStep = false,
+  locale,
   summary,
   translate,
   warningsSlot,
 }: {
   hideCoachSummary?: boolean;
   hideNextStep?: boolean;
+  locale: string;
   summary: ReviewDisplaySummary;
   translate: Translate;
   warningsSlot?: ReactNode;
@@ -741,10 +754,10 @@ export const ReviewSummary = ({
         data-semantic-id="review-metrics"
       >
         {[
-          ["review-metric-score-overall", translate("review.result.estimate"), summary.scoreOverall !== null ? `${formatDisplayedScore(summary.scoreOverall)}/5` : translate("review.result.no_estimate")],
+          ["review-metric-score-overall", translate("review.result.estimate"), summary.scoreOverall !== null ? `${formatDisplayedScore(summary.scoreOverall, locale)}/5` : translate("review.result.no_estimate")],
           ["review-metric-band", translate("review.result.practice_band"), summary.band || "-"],
-          ["review-metric-deterministic-score", translate("review.metric_deterministic"), summary.deterministicScore !== null ? formatDisplayedScore(summary.deterministicScore) : "-"],
-          ["review-metric-llm-score", translate("review.metric_llm"), summary.llmScore !== null ? formatDisplayedScore(summary.llmScore) : "-"],
+          ["review-metric-deterministic-score", translate("review.metric_deterministic"), summary.deterministicScore !== null ? formatDisplayedScore(summary.deterministicScore, locale) : "-"],
+          ["review-metric-llm-score", translate("review.metric_llm"), summary.llmScore !== null ? formatDisplayedScore(summary.llmScore, locale) : "-"],
         ].map(([testId, label, value]) => (
           <div key={testId} style={cardStyle} data-testid={testId} data-semantic-id={testId}>
             <strong style={{ color: "var(--color-text-muted)" }}>{label}</strong>
@@ -829,17 +842,19 @@ export const ReviewSummary = ({
         </p>
       )}
       {summary.compactReport && !hideCoachSummary && <>
-        {!summary.compactReport.summaryFiltered && <p lang={summary.compactReport.summary ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)", lineHeight: 1.6 }}>
-          {summary.compactReport.summary || translate("review.compact_unavailable_summary")}
+        {(!summary.compactReport.summaryFiltered || visibleCoachingText(summary.compactReport.summary, summary.coachSummary)) &&
+          <p lang={summary.compactReport.summary ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)", lineHeight: 1.6 }}>
+          {visibleCoachingText(summary.compactReport.summary, summary.coachSummary) || translate("review.compact_unavailable_summary")}
         </p>}
         <CompactFixList fixes={summary.compactReport.fixes}
           practiceLanguage={summary.compactReport.practiceLanguage}
           feedbackLanguage={summary.compactReport.feedbackLanguage}
           translate={translate} testId="history-compact-fixes" />
-        {!hideNextStep && !summary.compactReport.nextStepFiltered && <div style={{ display: "grid", gap: "var(--space-2)" }}>
+        {!hideNextStep && (!summary.compactReport.nextStepFiltered || visibleCoachingText(summary.compactReport.nextStep, summary.nextFocus)) &&
+          <div style={{ display: "grid", gap: "var(--space-2)" }}>
           <h3 style={{ margin: 0, color: "var(--color-text)" }}>{translate("review.compact_next_step")}</h3>
           <p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)" }}>
-            {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")
+            {visibleCoachingText(summary.compactReport.nextStep, summary.nextFocus) || (summary.warnings.includes("llm_context_too_long")
               ? translate("review.compact_context_too_long_step")
               : translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 }))}
           </p>
@@ -946,7 +961,7 @@ export const ReviewSummary = ({
         {summary.progressItems.length > 0 ? (
           <ul style={{ margin: "0.625rem 0 0", paddingInlineStart: "1.25rem", lineHeight: 1.55 }}>
             {summary.progressItems
-              .map((item) => progressText(item, translate))
+              .map((item) => progressText(item, translate, locale))
               .filter((item) => item.length > 0)
               .map((item, index) => (
                 <li key={`${item}-${index}`} data-testid={`review-progress-item-${index}`} data-semantic-id={`review-progress-item-${index}`}>

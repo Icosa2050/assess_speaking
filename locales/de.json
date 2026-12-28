@@ -1045,6 +1045,7 @@
     "goal_value": "Dein Ziel: {goal}",
     "no_goal": "Für diesen Versuch ist kein Ziel festgelegt.",
     "no_numeric_change": "Die Versuche sind vergleichbar, aber es wurde keine Änderung der Gesamtwertung gemeldet.",
+    "no_visible_change": "Keine sichtbare Änderung der Gesamtwertung.",
     "incompatible": "Eine Wertungsänderung ist nicht verfügbar, weil Übungskontext oder Bewertungsmethode nicht als vergleichbar mit dem vorherigen Versuch bestätigt wurden.",
     "not_assessable": "Dieser Versuch konnte nicht bewertet werden. Prüfe die Qualitätshinweise; ein Zielvergleich ist nicht verfügbar."
   },
