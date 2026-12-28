@@ -279,22 +279,26 @@ describe("Settings route", () => {
 
   it.each([
     ["en", "untested"], ["it", "untested"], ["en", "renamed"], ["it", "renamed"], ["en", "passed"], ["it", "passed"],
+    ["en", "replaced"], ["it", "replaced"],
   ] as const)(
     "requires a passing test for a typed key on both saves (%s, %s)", async (locale, scenario) => {
       const t = createTranslator(locale);
       const tested = scenario === "passed";
-      const account = { ...bravoConnection, last_test_status: "", last_tested_at: "" };
+      const replaced = scenario === "replaced";
+      const account = { ...bravoConnection, last_test_status: "", last_tested_at: "",
+        provider_metadata: replaced ? { auth: "openrouter-pkce" } : bravoConnection.provider_metadata };
       const initial = runtimeSettings({ ui_locale: locale, tutor_revision: 1,
-        connections: [{ ...account, has_api_key: false, secret_state: "missing" }] });
+        connections: [replaced ? { ...account } : { ...account, has_api_key: false, secret_state: "missing" }] });
       mockedGetRuntimeSettings.mockResolvedValue(initial);
-      mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+      mockedGetReadiness.mockResolvedValue(replaced ? readyReadiness : readinessWith("ai_tutor", "credential_missing"));
       vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: {
         openrouter_modes: { "conn-bravo": "paid" }, paid_fallback_enabled: false,
       } })));
       const persist: typeof apiClient.putRuntimeSettings = async ({ connection, last_test_status, last_tested_at }) => {
         account.last_test_status = last_test_status ?? account.last_test_status;
         account.last_tested_at = last_tested_at ?? account.last_tested_at;
-        const revision = connection.label === account.label ? 2 : 3;
+        if (replaced && connection.api_key) account.provider_metadata = { ...account.provider_metadata, key_replaced: true };
+        const revision = connection.label === account.label && !(replaced && account.last_test_status) ? 2 : 3;
         const saved = { ...initial, tutor_revision: revision, connections: [{ ...account, label: connection.label }] };
         mockedGetRuntimeSettings.mockResolvedValue(saved);
         mockedGetReadiness.mockResolvedValue({ ...readyReadiness,
@@ -302,11 +306,13 @@ describe("Settings route", () => {
         return saved;
       };
       mockedPutRuntimeSettings.mockImplementationOnce(persist).mockImplementationOnce(persist);
+      if (replaced) mockedPutRuntimeSettings.mockImplementationOnce(persist).mockImplementationOnce(persist);
       renderWithProviders(<AppFrame />, { locale, initialEntries: ["/runtime-setup#runtime-setup-connection"],
         appState: { preferences: { feedbackMode: "openrouter" } } });
+      if (replaced) fireEvent.click(await screen.findByTestId("runtime_connection.replace_saved_key"));
       fireEvent.change(await screen.findByTestId("runtime_connection.api_key"), { target: { value: "fixture" } });
       const save = () => screen.getByTestId("runtime_connection.save_connection");
-      if (tested) {
+      const passTest = async () => {
         mockedPostRuntimeSettingsTestConnection.mockResolvedValueOnce({
           provider: "openrouter", base_url: account.base_url, service_base_url: account.base_url,
           health_endpoint: account.base_url + "/models", discovered_models: [account.model],
@@ -314,7 +320,8 @@ describe("Settings route", () => {
         });
         fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
         await waitFor(() => expect(save()).toBeEnabled());
-      }
+      };
+      if (tested) await passTest();
       const message = t(tested ? "runtime_setup.save_success" : "runtime_setup.save_untested");
       fireEvent.click(save());
       expect(await screen.findByText(message)).toBeVisible();
@@ -323,10 +330,20 @@ describe("Settings route", () => {
       fireEvent.click(save());
       await waitFor(() => expect(save()).toBeEnabled());
       expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2);
+      expect(Boolean(mockedPutRuntimeSettings.mock.calls[1][0].connection.api_key)).toBe(false);
       expect(mockedPutRuntimeSettings.mock.calls[1][0].connection.label).toBe(scenario === "renamed" ? "Renamed" : account.label);
       expect(mockedPostRuntimeSettingsTestConnection).toHaveBeenCalledTimes(tested ? 1 : 0);
       expect(screen.getByText(message)).toBeVisible();
       expect(screen.queryByText(t(tested ? "runtime_setup.save_untested" : "runtime_setup.save_success"))).toBeNull();
+      if (replaced) {
+        await passTest();
+        fireEvent.click(save());
+        expect(await screen.findByText(t("runtime_setup.save_success"))).toBeVisible();
+        fireEvent.click(save());
+        await waitFor(() => expect(save()).toBeEnabled());
+        expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(4);
+        expect(screen.getByText(t("runtime_setup.save_success"))).toBeVisible();
+      }
     });
 
   const chatAccount = {...bravoConnection, connection_id:"chatgpt-account", provider_key:"chatgpt",

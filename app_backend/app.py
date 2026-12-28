@@ -363,6 +363,9 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         existing_connection=replace(existing_connection) if existing_connection else None,
     )
     credential_changed = not preserve_existing_secret
+    # Keep managed access, but a manually supplied key has no sign-in evidence.
+    if credential_changed and api_key and connection.provider_metadata.get("auth") == "openrouter-pkce":
+        connection.provider_metadata["key_replaced"] = True
     apply_connection_test(existing_connection, connection, credential_changed=credential_changed,
                           status=request.last_test_status, tested_at=request.last_tested_at)
     save_provider_connection(

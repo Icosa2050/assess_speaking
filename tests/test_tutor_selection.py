@@ -104,9 +104,58 @@ def test_first_unchanged_save_preserves_selection_revision(config, monkeypatch, 
         assert result.status_code == 200
         assert result.json()['tutor_revision'] == before['tutor_revision']
         assert result.json()['connections'] == before['connections']
+        assert 'key_replaced' not in account['provider_metadata']
         if flow == 'openrouter':
             renamed = api.put(path, json={'connection': dict(draft, label='Renamed')})
             assert renamed.json()['tutor_revision'] == before['tutor_revision'] + 1
+            assert 'key_replaced' not in renamed.json()['connections'][0]['provider_metadata']
+            edited = api.put(path, json={'connection': dict(draft, label='Renamed', model='vendor/model')})
+            assert 'key_replaced' not in edited.json()['connections'][0]['provider_metadata']
+
+
+def test_replacing_sign_in_key_keeps_managed_access_without_sign_in_evidence(config, monkeypatch):
+    app = create_app(config)
+    monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'ready')
+    path = '/v1/runtime/settings'
+    choice = {'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1}
+    with TestClient(app, base_url='http://127.0.0.1:8765', headers=HEADERS) as api:
+        identity, _ = app.state.openrouter_auth.publish('fixture')
+        access = f'/v1/runtime/cloud/openrouter/connections/{identity}/access'
+        assert api.post(access, json=choice).status_code == 200
+        initial = api.get(path).json()
+        draft = {key: initial['connections'][0][key] for key in ('connection_id', 'provider_choice', 'label',
+                 'base_url', 'model', 'openrouter_http_referer', 'openrouter_app_title')}
+        changed = api.put(path, json={'connection': dict(draft, api_key='replacement')}).json()
+        assert changed['tutor_revision'] == initial['tutor_revision'] + 1
+        metadata = changed['connections'][0]['provider_metadata']
+        assert metadata['auth'] == 'openrouter-pkce'
+        assert metadata['key_replaced'] is True
+        assert changed['connections'][0]['last_test_status'] == ''
+        assert api.put(path, json={'connection': draft}).json() == changed
+        draft['label'] = 'Renamed'
+        renamed = api.put(path, json={'connection': draft}).json()
+        assert renamed['tutor_revision'] == changed['tutor_revision'] + 1
+        assert renamed['connections'][0]['provider_metadata'] == metadata
+
+        def assert_selection_unchanged(response):
+            assert response.status_code == 200
+            current = response.json()
+            assert current['active_connection_id'] == identity
+            assert current['tutor_revision'] == renamed['tutor_revision']
+            assert current['connections'] == renamed['connections']
+
+        assert api.post(access, json=choice).status_code == 200
+        assert_selection_unchanged(api.get(path))
+        assert_selection_unchanged(api.post(f'{path}/connections/{identity}/default'))
+
+    restarted = create_app(config)
+    with TestClient(restarted, base_url='http://127.0.0.1:8765', headers=HEADERS) as api:
+        assert_selection_unchanged(api.get(path))
+        assert_selection_unchanged(api.put(path, json={'connection': draft}))
+        fresh, _ = restarted.state.openrouter_auth.publish('fixture')
+        accounts = {c['connection_id']: c for c in api.get(path).json()['connections']}
+        assert 'key_replaced' not in accounts[fresh]['provider_metadata']
+        assert accounts[identity]['provider_metadata'] == metadata
 
 
 @pytest.mark.parametrize('active, lose_key', [('chat', False), ('router', False), ('router', True)])

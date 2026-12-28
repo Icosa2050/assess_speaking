@@ -244,6 +244,13 @@ export const RuntimeConnectionForm = ({
     modelEditedRef.current = false;
   }, [initialDraftSeed, initialSecretState, resetToken]);
 
+  // Replacing a key can leave both the saved fields and secret state unchanged.
+  useEffect(() => {
+    if (status !== "saved" && status !== "saved-untested") return;
+    setDraft(current => current.api_key ? { ...current, api_key: "" } : current);
+    setReplaceSecret(false);
+  }, [status]);
+
   useEffect(() => {
     if (accountRoutesAllowed && !previousAccountRoutesAllowed.current) {
       if (forcedLocalDraft.current && JSON.stringify(normalizeDraft(draft)) === JSON.stringify(forcedLocalDraft.current)) {

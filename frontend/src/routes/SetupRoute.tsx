@@ -577,7 +577,7 @@ export const SetupRoute = () => {
     const needsRefresh = readinessQuery.data?.tutorRefresh !== undefined;
     const priorRevision = queryClient.getQueryData<ReadinessResponse>(queryKeys.readiness)?.tutor?.revision;
     const signedIn = editingConnection?.provider_choice === "chatgpt" ||
-      editingConnection?.provider_metadata.auth === "openrouter-pkce";
+      (editingConnection?.provider_metadata.auth === "openrouter-pkce" && !editingConnection.provider_metadata.key_replaced);
     const unchangedWorkingConnection = Boolean(
       unchangedConnection && feedbackMode !== "chatgpt_handoff" && (tutorReady || needsRefresh) &&
       (editingConnection?.last_test_status === "passed" || (signedIn && editingConnection?.last_test_status !== "failed")) &&
