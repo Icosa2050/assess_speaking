@@ -205,7 +205,7 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
       <p role="alert">{translate("tutor_access.spending_unavailable")}</p>
       {onPracticeOnly && <Button type="button" disabled={busy} onClick={onPracticeOnly}>{translate("tutor_access.practice_only")}</Button>}
       {spending.status === "unavailable" && <Button type="button" disabled={busy} onClick={() => void act(async () => {
-        await Promise.all([client.invalidateQueries({queryKey:["runtime"]}),client.invalidateQueries({queryKey:queryKeys.readiness})]);
+        await refreshTutor(client);
       })}>{recovery[0]}</Button>}
     </>}
     {Boolean(totals?.unresolved_requests.length)&&<p>{t[22]}</p>}
@@ -216,7 +216,7 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
       <Button type="button" disabled={!confirmed[id] || costs[id] === undefined || costs[id] === "" || !Number.isFinite(Number(costs[id])) || Number(costs[id]) < 0}
         onClick={() => void act(async () => {
           await cloudRequest(`/spending/${id}/reconcile`, "POST", {actual_cost_usd: Number(costs[id]), provider_cost_confirmed: true});
-          await Promise.all([client.invalidateQueries({queryKey:["runtime"]}),client.invalidateQueries({queryKey:queryKeys.readiness})]);
+          await refreshTutor(client);
           setMessage(t[14]);
         })}>{t[25]}</Button>
     </fieldset>)}
