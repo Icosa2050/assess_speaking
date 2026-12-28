@@ -51,6 +51,9 @@ def assert_release_free_tutor_gate(root: Path = ROOT, *, allow_ungated_default: 
                 config['default'].startswith('openrouter/') or
                 not isinstance(config['allowed'], list) or not isinstance(config['gate_passed'], list) or
                 config['default'] not in config['allowed'] or
+                not all(isinstance(item, str) and item.endswith(':free') and
+                        not item.startswith('openrouter/') for item in config['allowed']) or
+                not all(isinstance(item, str) and item in config['allowed'] for item in config['gate_passed']) or
                 (config['default'] not in config['gate_passed'] and not allow_ungated_default)):
             raise ValueError('No default free Tutor model passed the gate')
         return config['default'] in config['gate_passed']

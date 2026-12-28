@@ -512,6 +512,8 @@ def test_distribution_release_still_blocks_ungated_default_before_build(
 @pytest.mark.parametrize('invalid', [
     'missing', 'unreadable', 'malformed', 'missing-default', 'not-allowed',
     'non-free', 'openrouter', 'wrong-allowed', 'wrong-gate-passed',
+    'allowed-nonstring', 'allowed-non-free', 'allowed-openrouter',
+    'gate-passed-nonstring', 'gate-passed-outside-allowed',
 ])
 def test_every_release_rejects_invalid_free_tutor_config_before_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_sign_only: bool, invalid: str
@@ -539,6 +541,16 @@ def test_every_release_rejects_invalid_free_tutor_config_before_build(
             config['allowed'] = 'vendor/model:free'
         elif invalid == 'wrong-gate-passed':
             config['gate_passed'] = 'vendor/model:free'
+        elif invalid == 'allowed-nonstring':
+            config['allowed'].append(42)
+        elif invalid == 'allowed-non-free':
+            config['allowed'].append('vendor/other')
+        elif invalid == 'allowed-openrouter':
+            config['allowed'].append('openrouter/other:free')
+        elif invalid == 'gate-passed-nonstring':
+            config['gate_passed'] = [42]
+        elif invalid == 'gate-passed-outside-allowed':
+            config['gate_passed'] = ['vendor/other:free']
         model_file.write_text(json.dumps(config))
     args = ['--mode', 'release', '--identity', TEST_IDENTITY]
     if local_sign_only:
