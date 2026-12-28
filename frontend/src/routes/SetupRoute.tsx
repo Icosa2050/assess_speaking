@@ -217,11 +217,6 @@ export const SetupRoute = () => {
     queryKey: ["runtime", "settings"],
     queryFn: () => apiClient.getRuntimeSettings(),
   });
-  const cloudSettingsQuery = useQuery({
-    queryKey: ["runtime", "cloud"],
-    queryFn: () => cloudRequest<{ settings: { openrouter_modes: Record<string, string>; paid_fallback_enabled: boolean } }>(),
-    enabled: !returningToSettings && mayUseAccountRoutes(ageBand),
-  });
 
   const runtime = runtimeQuery.data;
   const runtimeSettings = runtimeSettingsQuery.data;
@@ -237,6 +232,12 @@ export const SetupRoute = () => {
       null
     );
   }, [runtimeSettings]);
+  const cloudSettingsQuery = useQuery({
+    queryKey: ["runtime", "cloud"],
+    queryFn: () => cloudRequest<{ settings: { openrouter_modes: Record<string, string>; paid_fallback_enabled: boolean } }>(),
+    enabled: mayUseAccountRoutes(ageBand) && (!returningToSettings || (activeConnection?.provider_choice === "openrouter" &&
+      (!requestedConnectionId || requestedConnectionId === activeConnection.connection_id))),
+  });
   const primaryConnected = HAS_GATED_FREE_TUTOR && activeConnection?.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice &&
     activeConnection.has_api_key && activeConnection.secret_state === "present" &&
     activeConnection.model === PRIMARY_TUTOR_ROUTE.model &&
@@ -639,7 +640,8 @@ export const SetupRoute = () => {
         saved.provider_metadata.auth === "openrouter-pkce";
       const savedIsActive = savedConnectionId === activeAfterSave;
       const [cloudCheck, readinessCheck] = await Promise.allSettled([
-        needsManagedCheck ? cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : Promise.resolve(null),
+        needsManagedCheck || (needsFreshCheck && connection.provider_choice === "openrouter")
+          ? cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : Promise.resolve(null),
         needsFreshCheck ? Promise.resolve(refreshed?.data) : apiClient.getReadiness(undefined, "openrouter"),
       ]);
       const checkFailed = cloudCheck.status === "rejected" || savedIsActive && readinessCheck.status === "rejected";
@@ -652,11 +654,21 @@ export const SetupRoute = () => {
         Boolean(readinessCheck.value?.checks.some(check => check.key === "ai_tutor" && check.state === "available"));
       const tutorReadyAfterSave = !savedIsActive || activeTutorReady;
       const current = queryClient.getQueryState<RuntimeSettingsResponse>(["runtime", "settings"]);
-      const revision = runtimeSettings?.tutor_revision;
-      const confirmed = !needsFreshCheck || (savedIsActive && current?.status === "success" &&
+      const revision = response.tutor_revision;
+      const active = current?.data?.connections.find(c => c.connection_id === savedConnectionId);
+      // A label change advances the revision without changing what was tested.
+      const renamed = saved?.label !== editingConnection?.label && runtimeSettings?.tutor_revision !== undefined &&
+        revision === runtimeSettings.tutor_revision + 1;
+      const sameAccess = connection.provider_choice !== "openrouter" || (cloudSettingsQuery.isSuccess && currentCloud &&
+        cloudSettingsQuery.data.settings.openrouter_modes[savedConnectionId] === currentCloud.settings.openrouter_modes[savedConnectionId]);
+      const confirmed = !needsFreshCheck || Boolean(savedIsActive && sameAccess && current?.status === "success" &&
+        (revision === runtimeSettings?.tutor_revision || renamed) && active && saved &&
+        active.provider_choice === connection.provider_choice && active.base_url === connection.base_url &&
+        active.model === connection.model && active.has_api_key === editingConnection?.has_api_key &&
+        active.secret_state === editingConnection.secret_state && active.last_test_status !== "failed" &&
         refreshed?.status === "success" && refreshed.dataUpdateCount > before && !refreshed.isInvalidated &&
         current.fetchStatus === "idle" && current.data?.active_connection_id === savedConnectionId &&
-        current.data.tutor_revision === revision && response.tutor_revision === revision &&
+        current.data.tutor_revision === revision &&
         refreshed.data?.tutor?.revision === revision && refreshed.data?.tutor?.can_request !== false);
       const verifiedWorking = working && !checkFailed && tutorReadyAfterSave && !needsAccessChoice && confirmed;
       setSetupComplete((savedIsActive ? verifiedWorking : activeTutorReady) && response.connections.length > 0);

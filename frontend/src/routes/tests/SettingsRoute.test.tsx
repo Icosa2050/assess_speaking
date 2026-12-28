@@ -316,6 +316,41 @@ describe("Settings route", () => {
     if (scenario === "unchanged") expect(screen.queryByText(/Saved, but not working yet/)).not.toBeInTheDocument();
   });
 
+  it.each([["en", "paid"], ["it", "paid"], ["en", "free"]] as const)(
+    "rechecks a renamed account at the saved revision (%s, access now %s)", async (locale, mode) => {
+      const t = createTranslator(locale);
+      const settings = runtimeSettings({ ui_locale: locale, connections: [bravoConnection], tutor_revision: 3 });
+      const ready = (revision: number) => ({ ...readyReadiness,
+        tutor: { revision, reason: "ready", action: "review_send", can_request: true } as const });
+      let access = "paid";
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: {
+        openrouter_modes: { "conn-bravo": access }, paid_fallback_enabled: false,
+      } })));
+      mockedGetRuntimeSettings.mockResolvedValue(settings);
+      mockedGetReadiness.mockResolvedValue(ready(3));
+      mockedPutRuntimeSettings.mockImplementationOnce(async ({ connection }) => {
+        access = mode;
+        const saved = { ...settings, tutor_revision: 4, connections: [{ ...bravoConnection, label: connection.label }] };
+        mockedGetRuntimeSettings.mockResolvedValue(saved);
+        mockedGetReadiness.mockResolvedValue(ready(4));
+        return saved;
+      });
+      const { store, queryClient } = renderWithProviders(<AppFrame />, { locale,
+        initialEntries: [{ pathname: "/runtime-setup", state: { returnTo: "/settings", connectionId: "conn-bravo" } }],
+        appState: { preferences: { feedbackMode: "openrouter", setupComplete: true } } });
+      fireEvent.change(await screen.findByTestId("runtime_connection.connection_label"), { target: { value: "Renamed" } });
+      const pending = createDeferred<typeof readyReadiness>();
+      mockedGetReadiness.mockReturnValue(pending.promise);
+      act(() => { void queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+      await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "loading"));
+      fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+      await screen.findByTestId("settings.connection_id");
+      await act(async () => pending.resolve(ready(3)));
+      expect(mockedPutRuntimeSettings.mock.calls[0][0].connection.label).toBe("Renamed");
+      expect(store.getState().preferences.setupComplete).toBe(mode === "paid");
+      if (mode === "paid") expect(screen.queryByText(t("runtime_setup.save_untested"))).not.toBeInTheDocument();
+    });
+
   it("keeps ready typed-key completion after cancelling an untested edit", async () => {
     const typed = {...bravoConnection, last_test_status:"", last_tested_at:"", provider_metadata:{}};
     mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[typed]}));
