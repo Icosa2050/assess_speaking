@@ -635,23 +635,23 @@ export const SetupRoute = () => {
       const needsFreshCheck = rechecking && unchangedWorkingConnection && !matchingTest;
       const before = queryClient.getQueryState(queryKeys.readiness)?.dataUpdateCount ?? 0;
       await handleInvalidateRuntime();
-      const refreshed = queryClient.getQueryState<ReadinessResponse>(queryKeys.readiness);
       const needsManagedCheck = connection.provider_choice === "openrouter" && saved?.has_api_key &&
         saved.provider_metadata.auth === "openrouter-pkce";
       const savedIsActive = savedConnectionId === activeAfterSave;
       const [cloudCheck, readinessCheck] = await Promise.allSettled([
         needsManagedCheck || (needsFreshCheck && connection.provider_choice === "openrouter")
           ? cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : Promise.resolve(null),
-        needsFreshCheck ? Promise.resolve(refreshed?.data) : apiClient.getReadiness(undefined, "openrouter"),
+        needsFreshCheck ? undefined : apiClient.getReadiness(undefined, "openrouter"),
       ]);
+      const refreshed = queryClient.getQueryState<ReadinessResponse>(queryKeys.readiness);
       const checkFailed = cloudCheck.status === "rejected" || savedIsActive && readinessCheck.status === "rejected";
       const currentCloud = cloudCheck.status === "fulfilled" ? cloudCheck.value : null;
       const needsAccessChoice = connection.provider_choice === "openrouter" && saved?.has_api_key &&
         saved.provider_metadata.auth === "openrouter-pkce" &&
         !checkFailed &&
         !currentCloud?.settings.openrouter_modes[savedConnectionId];
-      const activeTutorReady = readinessCheck.status === "fulfilled" &&
-        Boolean(readinessCheck.value?.checks.some(check => check.key === "ai_tutor" && check.state === "available"));
+      const readiness = needsFreshCheck ? refreshed?.data : readinessCheck.status === "fulfilled" ? readinessCheck.value : undefined;
+      const activeTutorReady = Boolean(readiness?.checks.some(check => check.key === "ai_tutor" && check.state === "available"));
       const tutorReadyAfterSave = !savedIsActive || activeTutorReady;
       const current = queryClient.getQueryState<RuntimeSettingsResponse>(["runtime", "settings"]);
       const revision = response.tutor_revision;
@@ -666,7 +666,7 @@ export const SetupRoute = () => {
         active.provider_choice === connection.provider_choice && active.base_url === connection.base_url &&
         active.model === connection.model && active.has_api_key === editingConnection?.has_api_key &&
         active.secret_state === editingConnection.secret_state && active.last_test_status !== "failed" &&
-        refreshed?.status === "success" && refreshed.dataUpdateCount > before && !refreshed.isInvalidated &&
+        refreshed?.status === "success" && refreshed.fetchStatus === "idle" && refreshed.dataUpdateCount > before && !refreshed.isInvalidated &&
         current.fetchStatus === "idle" && current.data?.active_connection_id === savedConnectionId &&
         current.data.tutor_revision === revision &&
         refreshed.data?.tutor?.revision === revision && refreshed.data?.tutor?.can_request !== false);

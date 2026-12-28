@@ -316,20 +316,31 @@ describe("Settings route", () => {
     if (scenario === "unchanged") expect(screen.queryByText(/Saved, but not working yet/)).not.toBeInTheDocument();
   });
 
-  it.each([["en", "paid"], ["it", "paid"], ["en", "free"]] as const)(
-    "rechecks a renamed account at the saved revision (%s, access now %s)", async (locale, mode) => {
+  it.each([["en", "paid"], ["it", "paid"], ["en", "free"], ["en", "late failure"]] as const)(
+    "rechecks a renamed account at the saved revision (%s, %s)", async (locale, scenario) => {
       const t = createTranslator(locale);
       const settings = runtimeSettings({ ui_locale: locale, connections: [bravoConnection], tutor_revision: 3 });
       const ready = (revision: number) => ({ ...readyReadiness,
         tutor: { revision, reason: "ready", action: "review_send", can_request: true } as const });
       let access = "paid";
-      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: {
+      const cloud = () => Response.json({ settings: {
         openrouter_modes: { "conn-bravo": access }, paid_fallback_enabled: false,
-      } })));
+      } });
+      const checking = createDeferred<void>();
+      const reply = createDeferred<Response>();
+      const fetchCloud = vi.fn(async () => cloud());
+      vi.stubGlobal("fetch", fetchCloud);
       mockedGetRuntimeSettings.mockResolvedValue(settings);
       mockedGetReadiness.mockResolvedValue(ready(3));
       mockedPutRuntimeSettings.mockImplementationOnce(async ({ connection }) => {
-        access = mode;
+        if (scenario === "free") access = "free";
+        if (scenario === "late failure") {
+          // Allow the invalidated query to refresh, then hold the save's access check.
+          fetchCloud.mockResolvedValueOnce(cloud()).mockImplementationOnce(() => {
+            checking.resolve();
+            return reply.promise;
+          });
+        }
         const saved = { ...settings, tutor_revision: 4, connections: [{ ...bravoConnection, label: connection.label }] };
         mockedGetRuntimeSettings.mockResolvedValue(saved);
         mockedGetReadiness.mockResolvedValue(ready(4));
@@ -337,6 +348,7 @@ describe("Settings route", () => {
       });
       const { store, queryClient } = renderWithProviders(<AppFrame />, { locale,
         initialEntries: [{ pathname: "/runtime-setup", state: { returnTo: "/settings", connectionId: "conn-bravo" } }],
+        queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
         appState: { preferences: { feedbackMode: "openrouter", setupComplete: true } } });
       fireEvent.change(await screen.findByTestId("runtime_connection.connection_label"), { target: { value: "Renamed" } });
       const pending = createDeferred<typeof readyReadiness>();
@@ -344,11 +356,20 @@ describe("Settings route", () => {
       act(() => { void queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
       await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "loading"));
       fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+      if (scenario === "late failure") {
+        await checking.promise;
+        expect(queryClient.getQueryData(queryKeys.readiness)).toEqual(ready(4));
+        mockedGetReadiness.mockRejectedValueOnce(new Error("offline"));
+        await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+        expect(queryClient.getQueryState(queryKeys.readiness)?.status).toBe("error");
+        reply.resolve(cloud());
+      }
       await screen.findByTestId("settings.connection_id");
       await act(async () => pending.resolve(ready(3)));
       expect(mockedPutRuntimeSettings.mock.calls[0][0].connection.label).toBe("Renamed");
-      expect(store.getState().preferences.setupComplete).toBe(mode === "paid");
-      if (mode === "paid") expect(screen.queryByText(t("runtime_setup.save_untested"))).not.toBeInTheDocument();
+      expect(store.getState().preferences.setupComplete).toBe(scenario === "paid");
+      if (scenario === "paid") expect(screen.queryByText(t("runtime_setup.save_untested"))).not.toBeInTheDocument();
+      else expect(screen.getByText(t("runtime_setup.save_untested"))).toBeVisible();
     });
 
   it("keeps ready typed-key completion after cancelling an untested edit", async () => {
