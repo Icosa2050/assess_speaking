@@ -1045,6 +1045,7 @@
     "goal_value": "Your goal: {goal}",
     "no_goal": "No goal set for this take.",
     "no_numeric_change": "The attempts are comparable, but no overall score change was reported.",
+    "no_visible_change": "No visible overall score change.",
     "incompatible": "A score change is unavailable because the saved practice context or scoring method was not verified as comparable with the previous take.",
     "not_assessable": "This take could not be assessed. Check the quality notes; no goal comparison is available."
   },

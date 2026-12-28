@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RecorderPanel } from "@/components/speak/RecorderPanel";
 import { RehearsalAudio } from "@/components/speak/RehearsalAudio";
 import { CompactFixList } from "@/components/review/CompactFixList";
-import { reviewEligibilityState } from "@/components/review/ReviewSummary";
+import { reviewEligibilityState, selectReviewSummary, visibleCoachingText } from "@/components/review/ReviewSummary";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentStatusResponse, JsonRecord } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
@@ -22,15 +22,6 @@ import { type JournalAccess, withJournalLock, deleteRehearsal, getRehearsal, lis
 import styles from "./RehearsalRoute.module.css";
 
 const record = (value: unknown): JsonRecord => value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
-const shortFeedback = (value: unknown, limit: number) => {
-  const full = typeof value === "string" ? value.trim() : "";
-  const normalized = full.replace(/\s+/g, " ");
-  const characters = Array.from(normalized);
-  if (characters.length <= limit) return { preview: normalized, full: "" };
-  const prefix = characters.slice(0, limit - 1).join("");
-  const boundary = prefix.lastIndexOf(" ");
-  return { preview: `${(boundary > 0 ? prefix.slice(0, boundary) : "").trimEnd()}…`, full };
-};
 const waitForPoll = (signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   const abort = () => { clearTimeout(timer); reject(new DOMException("Aborted", "AbortError")); };
   const timer = window.setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, 1000);
@@ -352,23 +343,25 @@ export const RehearsalRoute = () => {
         const assessable = eligibility === "assessable";
         const eligibilityMessage = eligibility === "insufficient_speech" ? "review.insufficient_speech"
           : eligibility === "invalid_content" ? "review.eligibility_invalid" : "review.eligibility_unverified";
-        const coachingSummary = shortFeedback(coaching.summary || coaching.coach_summary, 160);
-        const nextStep = shortFeedback(coaching.next_step || coaching.next_focus, 160);
-        const feedbackLanguage = String(coaching.feedback_language || "");
-        const practiceLanguage = String(coaching.practice_language || "");
-        const compactFeedback = assessable && typeof coaching.summary === "string" && typeof coaching.next_step === "string" &&
-          ["en", "de", "it", "fr", "es"].includes(feedbackLanguage) && ["en", "it"].includes(practiceLanguage);
-        const compactFixes = compactFeedback && Array.isArray(coaching.fixes) ? coaching.fixes.slice(0, 3).map(record).map(fix => ({
-          youSaid: shortFeedback(fix.you_said, 100).preview,
-          better: shortFeedback(fix.better, 100).preview,
-          why: shortFeedback(fix.why, 140).preview,
-        })).filter(fix => fix.youSaid && fix.better && fix.why) : [];
+        const selected = selectReviewSummary({ payload, reportId: part.reportId || "", transcript,
+          band: "", scoreOverall: null, summary: "" });
+        const compact = selected.compactReport;
+        const coachingSummary = visibleCoachingText(compact?.summary, selected.coachSummary);
+        const nextStep = visibleCoachingText(compact?.nextStep, selected.nextFocus);
+        const fullSummary = visibleCoachingText(compact?.summaryFull, selected.legacyFullText?.coachSummary || "");
+        const fullNextStep = visibleCoachingText(compact?.nextStepFull, selected.legacyFullText?.nextFocus || "");
+        const feedbackLanguage = compact?.feedbackLanguage || "";
+        const practiceLanguage = compact?.practiceLanguage || "";
+        const compactFixes = compact?.fixes || [];
+        const hasVisibleCoaching = Boolean(coachingSummary || nextStep || compactFixes.length);
+        const showMissingSummary = !selected.tutorReport && !compact && !coachingSummary &&
+          ![coaching.summary, coaching.coach_summary].some(value => typeof value === "string" && value.trim());
         return <article className={styles.card} data-testid={`rehearsal-result-${i}`} key={part.id}>
           <h3>{t("part", { number: i + 1, total: session.parts.length })} · {clockText(part.durationSec)}</h3><p>{part.prompt}</p>
           <RehearsalAudio session={session} index={i} label={t("playback")} unavailable={t("audio_missing")} downloadLabel={translate("speak.download_recording")} />
           {part.reportId ? <>
             <dl className={styles.metrics}>{[["duration", metrics.duration_sec], ["wpm", metrics.wpm],
-              ...(practiceResults ? [] : [["score", assessable ? scores.final : null]])].map(([label, value]) => <div key={String(label)}><dt>{t(String(label))}</dt><dd>{typeof value === "number" && Number.isFinite(value) ? label === "score" ? formatDisplayedScore(value) : value.toFixed(1) : "—"}</dd></div>)}</dl>
+              ...(practiceResults ? [] : [["score", assessable ? scores.final : null]])].map(([label, value]) => <div key={String(label)}><dt>{t(String(label))}</dt><dd>{typeof value === "number" && Number.isFinite(value) ? label === "score" ? formatDisplayedScore(value, locale) : value.toFixed(1) : "—"}</dd></div>)}</dl>
             {!loadedReport && reportLoadStates[part.reportId] === "failed" && <p role="status" data-testid={`rehearsal-report-missing-${i}`}>{t(practiceResults ? "practice_report_missing" : "report_missing")}</p>}
             {!loadedReport && reportLoadStates[part.reportId] !== "failed" && <p data-testid={`rehearsal-report-loading-${i}`}>{t(practiceResults ? "practice_report_loading" : "report_loading")}</p>}
             {loadedReport && practiceResults && <div data-testid={`rehearsal-transcript-${i}`}>
@@ -379,16 +372,18 @@ export const RehearsalRoute = () => {
             {!practiceResults && assessable && (!report.rubric || warnings.includes("coaching_unavailable")) && <p>{translate("review.general_practice_tips")}</p>}
             {warnings.includes("transcript_uncertain") && <p>{translate("review.transcript_uncertain")}</p>}
             {warnings.includes("llm_context_too_long") && <p role="status" data-testid={`rehearsal-context-too-long-${i}`}>{translate("review.warning_codes.llm_context_too_long")}</p>}
-            {!practiceResults && assessable && coachingSummary.preview && hasModelGeneratedFeedback(report, "coaching") &&
+            {!practiceResults && assessable && hasVisibleCoaching && hasModelGeneratedFeedback(report, "coaching") &&
               <p style={{ fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
-            {!practiceResults && assessable && <p lang={compactFeedback && coachingSummary.preview ? feedbackLanguage : undefined} data-testid={`rehearsal-coaching-summary-${i}`}>{coachingSummary.preview || t("report_missing")}</p>}
-            {!practiceResults && compactFeedback && <CompactFixList fixes={compactFixes} practiceLanguage={practiceLanguage}
+            {!practiceResults && assessable && (coachingSummary || showMissingSummary) &&
+              <p lang={compact?.summary ? feedbackLanguage : undefined} data-testid={`rehearsal-coaching-summary-${i}`}>{coachingSummary || t("report_missing")}</p>}
+            {!practiceResults && compact && <CompactFixList fixes={compactFixes} practiceLanguage={practiceLanguage}
               feedbackLanguage={feedbackLanguage} translate={translate} testId={`rehearsal-compact-fixes-${i}`} headingLevel={4} />}
-            {!practiceResults && assessable && nextStep.preview && <strong lang={compactFeedback ? feedbackLanguage : undefined} data-testid={`rehearsal-next-step-${i}`}>{nextStep.preview}</strong>}
-            {!practiceResults && assessable && (coachingSummary.full || nextStep.full) && <details className={styles.fullFeedback} data-testid={`rehearsal-full-feedback-${i}`}>
+            {!practiceResults && assessable && nextStep && <strong lang={compact?.nextStep ? feedbackLanguage : undefined} data-testid={`rehearsal-next-step-${i}`}>{nextStep}</strong>}
+            {!practiceResults && assessable && (Array.from(fullSummary).length > 160 || Array.from(fullNextStep).length > 160) &&
+              <details className={styles.fullFeedback} data-testid={`rehearsal-full-feedback-${i}`}>
               <summary>{translate("review.legacy_full_text")}</summary>
-              {coachingSummary.full && <p><strong>{translate("review.legacy_full_summary")}</strong> {coachingSummary.full}</p>}
-              {nextStep.full && <p><strong>{translate("review.legacy_full_focus")}</strong> {nextStep.full}</p>}
+              {Array.from(fullSummary).length > 160 && <p><strong>{translate("review.legacy_full_summary")}</strong> {fullSummary}</p>}
+              {Array.from(fullNextStep).length > 160 && <p><strong>{translate("review.legacy_full_focus")}</strong> {fullNextStep}</p>}
             </details>}
             <button data-testid={`rehearsal-retry-${i}`} disabled={busy} onClick={() => operate(async () => { const next = retryPart(session, i); await persist(next); setReports({}); setReportLoadStates({}); setFile(null); })}>{warnings.includes("llm_context_too_long") ? translate("review.record_again") : t("retry")}</button>
           </> : <p>{part.jobId ? t(practiceResults ? "practice_in_progress" : "in_progress") : t(practiceResults ? "practice_awaiting_transcript" : "awaiting_analysis")}</p>}
