@@ -509,7 +509,7 @@ describe("Review route", () => {
     expect(mockedResumeHistory).not.toHaveBeenCalled();
     fireEvent.click(resume);
     fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent")).getByRole("button", { name: "Agree and get Tutor feedback" }));
-    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledWith("report-1", expect.any(String), cloudRoute.fingerprint, true));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledWith("report-1", expect.any(String), cloudRoute.fingerprint, true, expect.any(Function)));
   });
 
   it.each([

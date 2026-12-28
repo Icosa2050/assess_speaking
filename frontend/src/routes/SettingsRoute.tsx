@@ -11,7 +11,7 @@ import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS, uiLocaleNativeName } from "@/lib/i18n";
 import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
-import { useTutorChoice, refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
+import { deferredTutorText, useTutorChoice, refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
 import { buildSetupReadinessRows, canEnterSpeak, otherAccountNotice } from "@/lib/setup/readiness";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
@@ -146,6 +146,7 @@ export const SettingsRoute = () => {
       data?.connections.find((connection) => connection.is_default) ?? null;
   }, [runtimeSettingsQuery.data]);
   const choice = useTutorChoice(runtimeSettingsQuery.data?.tutor_revision, runtimeSettingsQuery.data?.tutor_intent, activeConnection);
+  const tutorPreview = useTutorStatus({ feedbackMode: "openrouter", enabled: choice.deferred });
   useEffect(() => {
     if (runtimeSettingsQuery.data?.active_connection_id) setActiveConnectionId(runtimeSettingsQuery.data.active_connection_id);
   }, [runtimeSettingsQuery.data, setActiveConnectionId]);
@@ -285,7 +286,7 @@ export const SettingsRoute = () => {
         })}</p>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
           {choice.message && <p role="alert">{translate(choice.message)}</p>}
-          {choice.deferred && <p role="status">{translate("tutor_access.tutor_after_take")}</p>}
+          {choice.deferred && <p role="status">{deferredTutorText(tutorPreview, translate)}</p>}
           <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={choice.pending || choice.deferred || !mayUseAccountRoutes(readAgeBand()) ||
             (!activeConnection && !runtimeQuery.data?.configured) || (!LOCAL_TUTOR_ENABLED && isLocalTutorConnection(activeConnection))}
             onClick={() => choice.choose("tutor")} data-testid="settings-use-tutor">

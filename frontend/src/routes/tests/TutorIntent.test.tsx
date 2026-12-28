@@ -169,6 +169,26 @@ it.each(["local", "tutor"] as const)("retains accepted %s through a failed refre
   await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(local ? practice : tutor));
 });
 
+it("keeps a disabled local account in practice while an accepted Tutor choice refreshes", async () => {
+  const local = { ...settings, active_connection_id: "local", tutor_intent: "local",
+    connections: [{ connection_id: "local", is_local: true }] };
+  const get = vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue(local as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>);
+  vi.mocked(apiClient.patchRuntimePreferences).mockResolvedValue({
+    ui_locale: "en", whisper_model: "small", tutor_intent: "tutor", tutor_revision: 2,
+  });
+  const { queryClient, store } = renderWithProviders(<><Choice intent="tutor" recording={false} /><AppFrame /></>,
+    { locale: "en", initialEntries: ["/guide"] });
+  await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(practice));
+  const modes: string[] = [];
+  const unsubscribe = store.subscribe(state => modes.push(state.preferences.feedbackMode));
+  get.mockImplementation(() => new Promise(() => {}));
+  fireEvent.click(screen.getByText("Choose"));
+  await waitFor(() => expect(queryClient.getQueryData(["runtime", "settings"])).toMatchObject({ tutor_revision: 2 }));
+  unsubscribe();
+  expect(modes).not.toContain(tutor);
+  expect(store.getState().preferences.feedbackMode).toBe(practice);
+});
+
 it("ignores an older Tutor PATCH after another window changed the account and chose practice only", async () => {
   const latest = { ...settings, active_connection_id: "other", tutor_revision: 3, tutor_intent: "local" as const };
   const get = vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue({ ...settings, tutor_intent: "local" });

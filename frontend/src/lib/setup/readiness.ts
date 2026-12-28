@@ -40,6 +40,24 @@ export const readinessRowDetail = (
   model: row.model || translate("first_run.selected_model"),
 });
 
+// Both entry screens send the learner to the same part of Setup. Older
+// backends supply only the checklist reason.
+export function tutorRepair(rows: SetupReadinessRow[], tutor?: ReadinessResponse["tutor"]) {
+  // A recording prerequisite needs the full checklist before Tutor repair.
+  if (rows.some(row => row.key !== "ai_tutor" && row.blocking && row.status !== "ready")) return;
+  const row = rows.find(item => item.key === "ai_tutor");
+  if (!row?.blocking || row.status !== "setup" || row.localProvider) return;
+  const cloud = "/runtime-setup#runtime-setup-cloud";
+  const editor = "/runtime-setup#runtime-setup-connection";
+  if (row.reason === "spending_limit") return { to: cloud, label: "tutor_access.review_limit" };
+  if (tutor?.action === "choose_access") return { to: cloud, label: "tutor_access.setup_feedback" };
+  if (row.reason === "test_failed") return { to: editor, label: "runtime_setup.test_connection" };
+  if (row.reason === "credential_missing" && tutor) return tutor.action === "sign_in"
+    ? { to: "/runtime-setup", label: "tutor_access.setup_feedback" }
+    : { to: editor, label: "tutor_access.manual_key_action" };
+  if (tutor?.action === "edit_connection") return { to: editor, label: "tutor_access.check_setup" };
+}
+
 export type SetupReadinessActionTarget =
   | { kind: "route"; value: "/session-setup" }
   | { kind: "section"; value: "runtime-setup-connection" | "runtime-setup-whisper" | "runtime-setup-microphone" }
@@ -133,6 +151,10 @@ export const buildSetupReadinessRows = ({
       : !readiness && readinessError ? "unavailable"
         : check?.state === "available" ? "ready" : "setup");
     const copy = check ? reasonCopy[check.reason] : undefined;
+    const tutor = key === "ai_tutor" ? readiness?.tutor : undefined;
+    const tutorDetail = tutor?.reason === "access_missing" ? "tutor_access.missing_choice"
+      : tutor?.reason === "credential_missing" && tutor.action === "sign_in" ? "tutor_access.missing_key"
+        : tutor?.reason === "model_not_selected" ? "first_run.readiness_model_not_selected" : undefined;
     const localProvider = key === "ai_tutor" && check?.reason !== "test_failed" && check?.detail_args.connection_scope === "local" && ["ollama", "lmstudio"].includes(check?.detail_args.provider || "")
       ? check?.detail_args.provider as "ollama" | "lmstudio" : undefined;
     const localFailure = localProvider && check?.reason.startsWith("local_service_");
@@ -150,7 +172,7 @@ export const buildSetupReadinessRows = ({
           ? "first_run.readiness_backend_unavailable" : localFailure
             ? `first_run.readiness_${localProvider}_${check?.reason === "local_service_unreachable" ? "not_running" : check?.reason.replace("local_service_", "")}`
             : localModelIssue ? `first_run.readiness_${localProvider}_${check?.reason}`
-            : cloudSpeech ? "first_run.cloud_speech_missing" : copy?.detail || "first_run.readiness_not_configured",
+            : cloudSpeech ? "first_run.cloud_speech_missing" : tutorDetail || copy?.detail || "first_run.readiness_not_configured",
       rescueKey: downloadingSpeech ? undefined : status === "setup" ? (localFailure || localModelIssue) ? undefined : cloudSpeech
         ? "first_run.rescue_cloud_speech" : copy?.rescue || "first_run.readiness_configure"
         : status === "unavailable" ? "first_run.readiness_retry_backend" : undefined,

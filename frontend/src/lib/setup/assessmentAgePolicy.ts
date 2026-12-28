@@ -27,16 +27,18 @@ export const assessmentFeedbackRestriction = (age: AgeBand | null, route: Sharin
   (feedbackMode === "chatgpt_handoff" && routeUsesCloud(route)
     ? "primary_setup.practice_only_tutor" : null);
 
+export type ReadAssessmentMode = () => AppPreferencesState["feedbackMode"];
+
 /** Final client boundary for every assessment-creating request, local or cloud. */
-export const assertAssessmentAgeBeforeMutation = async (loadRoute: () => Promise<SharingRoute>): Promise<void> => {
+export const assertAssessmentAgeBeforeMutation = async (
+  loadRoute: () => Promise<SharingRoute>, getFeedbackMode?: ReadAssessmentMode,
+): Promise<void> => {
   const initialRestriction = assessmentAgeRestriction(readAgeBand());
   if (initialRestriction) throw new AssessmentAgeError(initialRestriction);
-  if (readFeedbackMode() !== "chatgpt_handoff") {
-    const changed = assessmentAgeRestriction(readAgeBand());
-    if (changed) throw new AssessmentAgeError(changed);
-    return;
-  }
-  const route = await loadRoute();
-  const restriction = assessmentFeedbackRestriction(readAgeBand(), route, readFeedbackMode());
+  // The screen can be more restrictive than storage (e.g. disabled local
+  // accounts), and another window can also have saved practice only.
+  const practice = readFeedbackMode() === "chatgpt_handoff" || getFeedbackMode?.() === "chatgpt_handoff";
+  const route = practice ? await loadRoute() : undefined;
+  const restriction = assessmentFeedbackRestriction(readAgeBand(), route, practice ? "chatgpt_handoff" : "openrouter");
   if (restriction) throw new AssessmentAgeError(restriction);
 };

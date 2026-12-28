@@ -1147,11 +1147,11 @@ describe("Speak route", () => {
     expect(mockedUploadAudio).toHaveBeenCalledTimes(1);
   });
 
-  it("submits a resumed take for transcription with a disabled local Tutor", async () => {
+  it.each(["en", "it"] as const)("submits a resumed take for transcription with a disabled local Tutor (%s)", async locale => {
     const disabled = vi.spyOn(capabilities, "LOCAL_TUTOR_ENABLED", "get").mockReturnValue(false);
     try {
       mockedGetRuntimeSettings.mockResolvedValue({
-        ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "local", tutor_intent: "unset",
+        ui_locale: locale, whisper_model: "large-v3-turbo", active_connection_id: "local", tutor_intent: "unset",
         connections: [{ connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
           provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b", base_url: "http://localhost:11434",
           is_default: true, is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent",
@@ -1164,15 +1164,17 @@ describe("Speak route", () => {
         fallback: null,
       }));
       const adapter = draftAdapterFixture([savedDraftFixture()]);
-      renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: validDraftState, draftAdapter: adapter });
-      fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+      renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale, appState: validDraftState, draftAdapter: adapter });
+      localStorage.setItem("vostavo.tutor.feedback-mode.v1", "openrouter");
+      fireEvent.click(await screen.findByRole("button", { name: locale === "it" ? "Riprendi" : "Resume" }));
       await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
       fireEvent.click(screen.getByTestId("speak.submit"));
       await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
         provider: "chatgpt_handoff", audio_id: "audio-1",
-      })));
-      expect(localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBeNull();
-    } finally { disabled.mockRestore(); }
+      }), { getFeedbackMode: expect.any(Function) }));
+      expect(mockedCreateAssessment.mock.calls[0][1]?.getFeedbackMode?.()).toBe("chatgpt_handoff");
+      expect(localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
+    } finally { disabled.mockRestore(); localStorage.removeItem("vostavo.tutor.feedback-mode.v1"); }
   });
 
   it("commits the upload and assessment receipts before their POSTs", async () => {
@@ -2015,7 +2017,7 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
       request_id: "legacy-request", cloud_feedback_consent: true,
-    })));
+    }), { getFeedbackMode: expect.any(Function) }));
     expect(mockedUploadAudio).not.toHaveBeenCalled();
   });
 
@@ -2790,7 +2792,7 @@ describe("Speak route", () => {
     expect(await screen.findByTestId("speak-cloud-tutor-consent")).toHaveTextContent("OpenRouter (openrouter.ai), which sends them to Google");
     expect(mockedCreateAssessment).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
-    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true }), { getFeedbackMode: expect.any(Function) }));
 
     expect(
       await within(statusPanel).findByText(
@@ -2822,6 +2824,7 @@ describe("Speak route", () => {
           openrouter_http_referer: "https://example.test/assess-speaking",
           whisper: "large-v3-turbo",
         }),
+        { getFeedbackMode: expect.any(Function) },
       );
     });
     expect(within(statusPanel).getByTestId("speak.runtime_detail")).toHaveTextContent("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper large-v3-turbo");

@@ -22,7 +22,7 @@
     "access_paid_model": "Choose the tested Tutor model and try again.",
     "access_free_model": "No free Tutor model is available. You can practise without feedback.",
     "access_free_check_failed": "We couldn’t check whether free feedback is available. Try again later.",
-    "tutor_after_take": "Tutor feedback will start after the current recording.",
+    "tutor_after_take": "Tutor feedback starts with your next recording. Send or discard this recording first.",
     "choice_failed": "Your choice could not be saved. Try again.",
     "choice_title": "Choose how to practise",
     "choice_body": "Tutor feedback is not ready yet. Choose a next step.",

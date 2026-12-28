@@ -9,7 +9,7 @@ import { LocalProviderRecovery } from "@/components/setup/LocalProviderRecovery"
 import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
-import { buildSetupReadinessRows, canRecord, isBlockingSetupReadinessRow, readinessRowDetail } from "@/lib/setup/readiness";
+import { buildSetupReadinessRows, canRecord, isBlockingSetupReadinessRow, readinessRowDetail, tutorRepair } from "@/lib/setup/readiness";
 import { LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { useReadiness } from "@/lib/setup/useReadiness";
 import { useAppStore } from "@/lib/state/appStore";
@@ -86,8 +86,9 @@ export const HomeRoute = () => {
   // A saved connection that has not passed its readiness check keeps Home in setup mode,
   // unless a stored review can be resumed: Review opens without a working tutor.
   const aiTutorCheck = readinessQuery.data?.checks.find((check) => check.key === "ai_tutor");
-  const runtimeConfigured = (feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured)) &&
-    (!aiTutorCheck || aiTutorCheck.blocking === false || aiTutorCheck.state === "available" || hasReviewState(review));
+  const runtimeConfigured = hasReviewState(review) || feedbackMode === "chatgpt_handoff" ||
+    aiTutorCheck?.blocking === false || (readinessQuery.tutor?.can_request ??
+      (Boolean(runtimeQuery.data?.configured) && (!aiTutorCheck || aiTutorCheck.state === "available")));
   const diagnosticsItems = diagnosticsQuery.data?.items ?? [];
   const actionableDiagnostics = diagnosticsItems.filter((item) =>
     isActionableDiagnosticStatus(item.status),
@@ -99,6 +100,7 @@ export const HomeRoute = () => {
     speechDownloadActive: whisperDownload.isBusy,
     microphoneStatus, microphoneSetupPassed,
   }).filter(row => row.key !== "sample_check");
+  const repair = tutorRepair(practiceChecks, readinessQuery.tutor);
   const requiredPracticeChecks = practiceChecks.filter(isBlockingSetupReadinessRow);
   const readyChecks = requiredPracticeChecks.filter(row => row.status === "ready").length;
   // "unavailable" covers a denied, missing or failed microphone: it still blocks recording.
@@ -218,12 +220,12 @@ export const HomeRoute = () => {
           <div className={styles.actionRow}>
             <button
               type="button"
-              onClick={() => navigate("/runtime-setup")}
+              onClick={() => navigate(repair?.to ?? "/runtime-setup")}
               className={`${styles.action} ${styles.primaryAction}`}
               {...semanticAttributes(SEMANTIC_IDS.home.runtimeSetupButton)}
             >
               <Icon name="settings" />
-              {translate("first_run.open_local_setup")}
+              {translate(repair?.label ?? "first_run.open_local_setup")}
             </button>
             {rehearsalAction}
             {draftRecovery.supported && (draftRecovery.hasStoredEntries || draftRecovery.error) && (
@@ -306,13 +308,13 @@ export const HomeRoute = () => {
             )}
             <button
               type="button"
-              onClick={() => navigate("/runtime-setup")}
+              onClick={() => navigate(repair?.to ?? "/runtime-setup")}
               className={`${styles.action} ${styles.secondaryAction}`}
               {...semanticAttributes(SEMANTIC_IDS.home.setupGuideButton)}
             >
               <Icon name="settings" />
               {translate(missingChecks.length === 1 && missingChecks[0].key === "microphone"
-                ? "home.microphone_setup_button" : "home.runtime_setup_button")}
+                ? "home.microphone_setup_button" : repair?.label ?? "home.runtime_setup_button")}
             </button>
           </div>
         ) : null}

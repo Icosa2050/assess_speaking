@@ -4,6 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { useLocation } from "react-router-dom";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { createTranslator } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
@@ -1536,6 +1537,7 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("shows the runtime setup branch on Home and renders interactive runtime controls", async () => {
+    stubLocalCloudSettings();
     mockedGetRuntime.mockResolvedValue({
       configured: false,
       provider: "",
@@ -2117,6 +2119,31 @@ describe("Home and Runtime Setup routes", () => {
   };
 
   for (const locale of ["en", "it"] as const) {
+    it(`uses the current Tutor decision instead of an older runtime summary (${locale})`, async () => {
+      mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "",
+        requires_api_key: false, has_api_key: false });
+      mockedGetReadiness.mockResolvedValue({ ...readyReadiness,
+        tutor: { revision: 3, can_request: true, reason: "ready", action: "review_send" } });
+      renderWithProviders(<AppFrame />, { locale, initialEntries: ["/"], appState: { preferences: { feedbackMode: "openrouter" } } });
+      expect(await screen.findByRole("button", { name: createTranslator(locale)("home.start_new") })).toBeVisible();
+    });
+
+    it.each((["/", "/session-setup"] as const).flatMap(path => [
+      { path, reason: "spending_limit", action: "review_limit", detail: "tutor_access.limit_blocked", label: "tutor_access.review_limit", section: "cloud" },
+      { path, reason: "access_missing", action: "choose_access", detail: "tutor_access.missing_choice", label: "tutor_access.setup_feedback", section: "cloud" },
+      { path, reason: "credential_missing", action: "edit_connection", detail: "first_run.readiness_credential_missing", label: "tutor_access.manual_key_action", section: "connection" },
+    ] as const))(`shows the same Tutor repair for $reason in $path (${locale})`, async ({ path, reason, action, detail, label, section }) => {
+      const t = createTranslator(locale);
+      mockedGetReadiness.mockResolvedValue({ ...readinessWith("ai_tutor", reason === "access_missing" ? "not_configured" : reason),
+        tutor: { revision: 3, can_request: false, reason, action } });
+      const Target = () => <output data-testid="target">{useLocation().hash}</output>;
+      renderWithProviders(<><AppFrame /><Target /></>, { locale, initialEntries: [path],
+        appState: { preferences: { feedbackMode: "openrouter" } } });
+      expect(await screen.findByText(t(detail))).toBeVisible();
+      fireEvent.click(screen.getByRole(path === "/" ? "button" : "link", { name: t(label) }));
+      await waitFor(() => expect(screen.getByTestId("target")).toHaveTextContent("#runtime-setup-" + section));
+    });
+
     it(`keeps the Home setup card and missing Tutor during a pending and failed recheck (${locale})`, async () => {
       const t = createTranslator(locale);
       mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "vendor/model",

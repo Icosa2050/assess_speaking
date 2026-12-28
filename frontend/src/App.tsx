@@ -92,7 +92,7 @@ export const AppFrame = () => {
   // A PATCH is authoritative even if the following GET fails while the take is busy.
   // The next successful settings read replaces the marked cache entry.
   const cached = runtimeSettings.data;
-  const current = !runtimeSettings.isFetching && (runtimeSettings.isSuccess || (cached && "acceptedChoice" in cached))
+  const current = (runtimeSettings.isSuccess && !runtimeSettings.isFetching) || (cached && "acceptedChoice" in cached)
     ? cached : undefined;
   useLayoutEffect(() => {
     if (!current || phase === "busy" || !canApplyMode("chatgpt_handoff")) return;

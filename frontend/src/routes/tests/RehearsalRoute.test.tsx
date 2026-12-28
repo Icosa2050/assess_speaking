@@ -267,7 +267,7 @@ it("asks before uploading a cloud rehearsal and submits the confirmed consent", 
   expect(apiClient.uploadAudio).not.toHaveBeenCalled();
   expect(apiClient.createAssessment).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
-  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true, input_method: "record" })));
+  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true, input_method: "record" }), { getFeedbackMode: expect.any(Function) }));
   expect(apiClient.uploadAudio).toHaveBeenCalledTimes(1);
 });
 
@@ -304,7 +304,7 @@ it("rechecks consent against a reloaded rehearsal before a cross-tab upload", as
   expect(apiClient.uploadAudio).not.toHaveBeenCalled();
   expect(apiClient.createAssessment).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
-  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));
+  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true }), { getFeedbackMode: expect.any(Function) }));
   expect(apiClient.uploadAudio).toHaveBeenCalledTimes(1);
 });
 
@@ -740,6 +740,6 @@ it.each([
   await waitFor(() => expect(session.parts[0].reportId).toBe("recovered"));
   expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({
     audio_id: "retained", resume_assessment_id: "refused", sharing_fingerprint: fingerprint, cloud_feedback_consent: true,
-  }));
+  }), { getFeedbackMode: expect.any(Function) });
   expect(apiClient.uploadAudio).not.toHaveBeenCalled();
 });

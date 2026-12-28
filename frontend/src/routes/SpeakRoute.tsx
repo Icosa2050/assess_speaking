@@ -41,7 +41,7 @@ import { LOCAL_WHISPER_MODEL } from "@/lib/setup/useWhisperModelDownload";
 import {
   selectAssessmentLifecycleState,
   selectCanSubmitAssessment,
-  useAppStore,
+  useAppStore, useAssessmentMode,
 } from "@/lib/state/appStore";
 import {
   hasSetupDraft,
@@ -248,6 +248,7 @@ export const SpeakRoute = () => {
   const currentFeedbackMode = practiceOnlyPreference ? "chatgpt_handoff" : "openrouter";
   // Keep the readiness route fixed until the captured file has been attached.
   const chatgptHandoff = (captureFeedbackMode ?? currentFeedbackMode) === "chatgpt_handoff";
+  const getFeedbackMode = useAssessmentMode(chatgptHandoff);
   const readinessQuery = useReadiness(chatgptHandoff ? "chatgpt_handoff" : "openrouter");
   const speakingChecks = buildSetupReadinessRows({
     readiness: readinessQuery.data,
@@ -760,7 +761,7 @@ export const SpeakRoute = () => {
 
   const handleSubmit = async (resumeAssessmentId?: string, consentConfirmed = false) => {
     const blockForAge = (currentAge: ReturnType<typeof readAgeBand>, route: typeof sharingQuery.data) => {
-      const restriction = assessmentFeedbackRestriction(currentAge, route, practiceOnlyPreference ? "chatgpt_handoff" : "openrouter");
+      const restriction = assessmentFeedbackRestriction(currentAge, route, getFeedbackMode());
       if (!restriction) return false;
       setRecordingError(translate(restriction));
       if (restriction === "age_gate.blocked" || restriction === "age_gate.required") navigate("/runtime-setup", { state: { returnTo: "/speak" } });
@@ -1144,7 +1145,7 @@ export const SpeakRoute = () => {
       // Saving the take and receipt may have yielded while the learner changed age.
       if (blockForAge(readAgeBand(), refreshed.data)) return;
       assessmentRequestAttempted = true;
-      const created = await apiClient.createAssessment(body);
+      const created = await apiClient.createAssessment(body, { getFeedbackMode });
       if (draftRecovery.supported && receipt) {
         receipt = { ...receipt, assessmentId: created.assessment_id, lastConfirmedPhase: "assessment" };
         await commitReceipt("assessing", receipt);

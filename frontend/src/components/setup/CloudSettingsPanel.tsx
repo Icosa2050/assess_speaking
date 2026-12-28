@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buildApiUrl, desktopSessionHeaders } from "@/lib/runtime/environment";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
-import { refreshTutor } from "@/lib/setup/useTutorStatus";
-import type { RuntimeSettingsConnection } from "@/lib/api/types";
+import { refreshTutor, useAcceptTutorChoice } from "@/lib/setup/useTutorStatus";
+import type { RuntimeSettingsConnection, RuntimeSettingsResponse } from "@/lib/api/types";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 import { createTranslator } from "@/lib/i18n";
 import { FREE_TUTOR_MODELS, GATED_FREE_TUTOR_MODEL, HAS_GATED_FREE_TUTOR, HYDROGEN_ESTIMATED_COST_CENTS, HYDROGEN_GLOBAL_BASE_URL, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
@@ -51,8 +51,8 @@ const recoveryCopy = {
   fr: ["Réessayer le chargement", "Chargement des paramètres…", "Cette connexion est disponible uniquement pour cette session. Reconnectez-la après le redémarrage.", "Un compte sélectionné est indisponible. Choisissez un compte enregistré avant de sauvegarder."],
 };
 const removeAccountLabels: Record<UiLocale, string> = {en:"Remove unavailable accounts", it:"Rimuovi account non disponibili", de:"Nicht verfügbare Konten entfernen", es:"Eliminar cuentas no disponibles", fr:"Retirer les comptes indisponibles"};
-export function CloudSettingsPanel({locale, connections, secondaryId, choicePending, tutorRevision, onSignedIn, onAccessReady, onAccessSaved, onPracticeOnly, onNextStep, nextStep = "practice"}: {
-  secondaryId?: string; choicePending?: boolean; tutorRevision?: number; onAccessSaved?: (id: string, ready: boolean) => void;
+export function CloudSettingsPanel({locale, connections, secondaryId, choicePending, choiceDeferred, tutorRevision, onSignedIn, onAccessReady, onAccessSaved, onPracticeOnly, onNextStep, nextStep = "practice"}: {
+  secondaryId?: string; choicePending?: boolean; choiceDeferred?: boolean; tutorRevision?: number; onAccessSaved?: (id: string, ready: boolean) => void;
   locale: UiLocale; connections: RuntimeSettingsConnection[];
   onSignedIn?: (id: string, becameActive?: boolean) => void; onAccessReady?: (id: string) => void;
   onPracticeOnly?: () => void; onNextStep?: () => void; nextStep?: "practice" | "review";
@@ -128,28 +128,36 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
     c.is_default && c.provider_key === "openrouter" && c.connection_id === settings.fallback_connection_id);
   const validBudget = Boolean(settings && Number.isFinite(settings.monthly_budget_usd) &&
     settings.monthly_budget_usd >= 0.01 && settings.monthly_budget_usd <= 1000);
+  const accept = useAcceptTutorChoice(tutorRevision);
   const chooseAccess = (connectionId: string, mode: "paid" | "free", model: string) => void act(async () => {
     if (!settings || !validBudget) return;
-    let result: {ready:boolean};
+    const choiceChanged = async () => {
+      await refreshTutor(client);
+      setMessage(translate("tutor_access.choice_changed"));
+    };
+    let result: {ready:boolean} & Pick<RuntimeSettingsResponse, "tutor_revision" | "tutor_intent">;
     try {
       if (tutorRevision === undefined) throw new Error("Missing Tutor revision");
       result = await cloudRequest(`/openrouter/connections/${connectionId}/access`, "POST", {
         mode, model, monthly_budget_usd: settings.monthly_budget_usd, tutor_intent: "tutor", expected_revision: tutorRevision,
       });
     } catch (error) {
-      const stale = error instanceof Error && "responseStatus" in error && error.responseStatus === 409;
-      if (stale || tutorRevision === undefined) await refreshTutor(client);
+      if (error instanceof Error && "responseStatus" in error && error.responseStatus === 409) return choiceChanged();
+      if (tutorRevision === undefined) await refreshTutor(client);
       const code = error instanceof Error && "reason" in error ? error.reason : undefined;
       const detail = error instanceof Error && "serverDetail" in error && typeof error.serverDetail === "string" ? error.serverDetail : "";
-      setMessage(stale ? translate("tutor_access.choice_changed")
-        : typeof code === "string" && accessReasons.has(code) ? translate("tutor_access.access_" + code)
+      setMessage(typeof code === "string" && accessReasons.has(code) ? translate("tutor_access.access_" + code)
         : detail || translate("tutor_access.choice_failed"));
       return;
     }
-    onAccessSaved?.(connectionId, result.ready);
+    const refreshing = accept(result, "tutor", { id: connectionId, model });
     modeEdits.current.delete(connectionId);
+    if (!refreshing) return choiceChanged();
+    await refreshing;
+    const latest = client.getQueryData<RuntimeSettingsResponse>(["runtime", "settings"]);
+    if (result.tutor_revision !== undefined && (latest?.tutor_revision ?? 0) > result.tutor_revision) return choiceChanged();
+    onAccessSaved?.(connectionId, result.ready);
     setSettings(current => current && {...current, openrouter_modes:{...current.openrouter_modes, [connectionId]:mode}});
-    await refreshTutor(client);
     setAccessResult({id:connectionId, ready:result.ready});
     if (result.ready) onAccessReady?.(connectionId);
   });
@@ -173,7 +181,8 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
     {url&&<a href={url} target="_blank" rel="noopener noreferrer">{t[16]}</a>}
     {attempt&&<Button type="button" onClick={()=>void act(async()=>{await cloudRequest("/openrouter/cancel","POST");setAttempt("");setUrl("");})}>{t[17]}</Button>}
       {settings && connections.filter(c => c.provider_key === "openrouter" && c.provider_metadata.auth === "openrouter-pkce" &&
-        c.connection_id !== secondaryId && (accessResult?.id === c.connection_id || !c.model || !query.data?.settings.openrouter_modes[c.connection_id] || query.data.settings.openrouter_modes[c.connection_id] === "free" &&
+        c.connection_id !== secondaryId && !(choiceDeferred && accessResult?.id === c.connection_id) &&
+        (accessResult?.id === c.connection_id || !c.model || !query.data?.settings.openrouter_modes[c.connection_id] || query.data.settings.openrouter_modes[c.connection_id] === "free" &&
           !(FREE_TUTOR_MODELS.gate_passed as string[]).includes(c.model))).map(c =>
         <section key={c.connection_id} aria-label={translate("tutor_access.access_title", {label:c.label})}>
           <h3>{translate("tutor_access.access_title", {label:c.label})}</h3>

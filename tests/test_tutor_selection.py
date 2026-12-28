@@ -323,6 +323,10 @@ def test_access_and_intent_commit_together(config, monkeypatch, case):
         body.update(tutor_intent='tutor', expected_revision=4 if case == 'stale' else 5)
     with TestClient(create_app(config), base_url='http://127.0.0.1:8765', headers=HEADERS, raise_server_exceptions=False) as api:
         result = api.post('/v1/runtime/cloud/openrouter/connections/router/access', json=body)
+        if result.status_code == 200:
+            settings = api.get('/v1/runtime/settings').json()
+            for field in ('tutor_intent', 'tutor_revision'):
+                assert result.json()[field] == settings[field]
     assert result.status_code == {'stale': 409, 'raced': 409, 'failed-write': 500}.get(case, 200)
     assert check_key.call_count == (0 if case == 'stale' else 1)
     if case == 'failed-write':

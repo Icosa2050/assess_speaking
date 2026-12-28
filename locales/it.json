@@ -22,7 +22,7 @@
     "access_paid_model": "Scegli il modello del Tutor già verificato e riprova.",
     "access_free_model": "Non ci sono modelli gratuiti disponibili per il Tutor. Puoi esercitarti senza feedback.",
     "access_free_check_failed": "Non è stato possibile verificare se il feedback gratuito è disponibile. Riprova più tardi.",
-    "tutor_after_take": "Il feedback del Tutor sarà attivo dopo la registrazione in corso.",
+    "tutor_after_take": "Il feedback del Tutor inizierà dalla prossima registrazione. Prima invia o elimina quella attuale.",
     "choice_failed": "Non è stato possibile salvare la tua scelta. Riprova.",
     "choice_title": "Scegli come esercitarti",
     "choice_body": "Il feedback del Tutor non è ancora pronto. Scegli come proseguire.",

@@ -28,6 +28,18 @@ it.each([[400, 1], [409, 1], [503, 2]])("limits attempts for HTTP %i to %i", asy
   expect(queryFn).toHaveBeenCalledTimes(attempts);
 });
 
+it("retains an accepted choice through an older read and accepts the next current settings", async () => {
+  const client = createQueryClient();
+  const queryKey = [...queryKeys.runtime, "settings"];
+  const accepted = { tutor_revision: 8, tutor_intent: "local", acceptedChoice: true };
+  client.setQueryData(queryKey, accepted);
+  for (const revision of [7, 9]) {
+    const next = { tutor_revision: revision, tutor_intent: "tutor" };
+    await client.fetchQuery({ queryKey, queryFn: async () => next });
+    expect(client.getQueryData(queryKey)).toEqual(revision < 8 ? accepted : next);
+  }
+});
+
 it("refreshes mounted settings on return even when just loaded", async () => {
   const client = createQueryClient();
   const queryKey = [...queryKeys.runtime, "settings"];

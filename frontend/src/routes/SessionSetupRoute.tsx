@@ -11,7 +11,7 @@ import { apiClient } from "@/lib/api/client";
 import type { HistoryRow } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
-import { buildSetupReadinessRows, canEnterSpeak, canRecord, isCoreSetupReadinessKey, readinessRowDetail } from "@/lib/setup/readiness";
+import { buildSetupReadinessRows, canEnterSpeak, canRecord, isCoreSetupReadinessKey, readinessRowDetail, tutorRepair } from "@/lib/setup/readiness";
 import { useReadiness } from "@/lib/setup/useReadiness";
 import { initialPracticeLanguage, rememberPracticeLanguage } from "@/lib/setup/practiceLanguagePreference";
 import {
@@ -246,7 +246,9 @@ const SessionSetupContent = () => {
   }).filter((row) => isCoreSetupReadinessKey(row.key));
   const readyToRecord = canRecord(requiredChecks);
   const canContinueToSpeak = canEnterSpeak(requiredChecks);
-  const blockedTutor = requiredChecks.find((row) => row.key === "ai_tutor" && row.status !== "ready");
+  const blockedTutor = requiredChecks.find((row) => row.key === "ai_tutor" && row.blocking && row.status === "setup");
+  const repair = tutorRepair(requiredChecks, readinessQuery.tutor);
+  const setupTarget = repair?.to ?? "/runtime-setup";
   const primaryActionLabel = canContinueToSpeak
     ? translate(readyToRecord ? "setup.start_speaking" : "setup.continue_with_upload")
     : translate("setup.save_and_setup_device");
@@ -415,7 +417,7 @@ const SessionSetupContent = () => {
     }
 
     setReturnTo("setup");
-    navigate("/runtime-setup");
+    navigate(setupTarget);
   };
 
   if (availableLanguages.length === 0) {
@@ -456,12 +458,12 @@ const SessionSetupContent = () => {
         <StatusBanner
           title={translate(readyToRecord ? "first_run.ready_for_task" : canContinueToSpeak ? "first_run.continue_to_speak_title" : "first_run.task_setup_title")}
           tone={readyToRecord ? "success" : "info"}
-          action={!canContinueToSpeak ? <Link to="/runtime-setup" onClick={(event) => {
+          action={!canContinueToSpeak ? <Link to={setupTarget} onClick={(event) => {
             event.preventDefault();
-            void navigateToProviderSetup("/runtime-setup");
-          }}>{translate("first_run.open_local_setup")}</Link> : undefined}
+            void navigateToProviderSetup(setupTarget);
+          }}>{translate(repair?.label ?? "first_run.open_local_setup")}</Link> : undefined}
         >
-          {translate(readyToRecord ? "first_run.ready_for_task_body" : canContinueToSpeak ? "first_run.continue_to_speak_body" : "first_run.task_setup_body")}
+          {repair && blockedTutor ? readinessRowDetail(blockedTutor, translate) : translate(readyToRecord ? "first_run.ready_for_task_body" : canContinueToSpeak ? "first_run.continue_to_speak_body" : "first_run.task_setup_body")}
         </StatusBanner>
       </div>
       {draftRecovery.supported && (draftRecovery.hasStoredEntries || draftRecovery.error) && (

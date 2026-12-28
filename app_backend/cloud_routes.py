@@ -253,9 +253,10 @@ def install_cloud_routes(app, config, load_state):
             finally:
                 restore_workspace_prefs(prefs_dir, previous_prefs)
             raise
-        check = next(item for item in collect_readiness(load_state(config), config.app_data).checks
-                     if item.key == 'ai_tutor')
+        saved = load_state(config)
+        check = next(item for item in collect_readiness(saved, config.app_data).checks if item.key == 'ai_tutor')
         return {'ready': check.state == 'available', 'reason': check.reason,
+                'tutor_intent': saved.prefs.tutor_intent, 'tutor_revision': saved.prefs.tutor_revision,
                 'connection_id': connection_id, 'model': choice.model, 'mode': choice.mode}
 
     @router.post('/openrouter/attempts/{attempt_id}/open-browser')

@@ -22,7 +22,7 @@
     "access_paid_model": "Elige el modelo de Tutor verificado y vuelve a intentarlo.",
     "access_free_model": "No hay ningún modelo de Tutor gratuito disponible. Puedes practicar sin comentarios.",
     "access_free_check_failed": "No se pudo comprobar si hay comentarios gratuitos disponibles. Vuelve a intentarlo más tarde.",
-    "tutor_after_take": "Los comentarios del Tutor se activarán después de la grabación actual.",
+    "tutor_after_take": "Recibirás comentarios del Tutor a partir de la próxima grabación. Primero envía o descarta esta grabación.",
     "choice_failed": "No se pudo guardar tu elección. Inténtalo de nuevo.",
     "choice_title": "Elige cómo practicar",
     "choice_body": "Los comentarios del Tutor aún no están listos. Elige cómo continuar.",

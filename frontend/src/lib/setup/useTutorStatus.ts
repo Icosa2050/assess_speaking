@@ -7,11 +7,20 @@ import { queryKeys } from "@/lib/query/queryClient";
 import { useAppStore } from "@/lib/state/appStore";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "./tutorCapabilities";
 import { applyModeWhenIdle, useTakeState } from "./useTakeGuard";
-import type { SetupReadinessInput } from "./readiness";
+import { buildSetupReadinessRows, readinessRowDetail, type SetupReadinessInput } from "./readiness";
 
 // Older backends expose only the checklist projection.
 export const canRequestTutor = (response?: ReadinessResponse) => response?.tutor?.can_request ??
   Boolean(response?.checks.some(check => check.key === "ai_tutor" && check.state === "available"));
+
+export function deferredTutorText(preview: Pick<ReturnType<typeof useTutorStatus>, "data" | "isError">,
+  translate: Parameters<typeof readinessRowDetail>[1]) {
+  if (preview.isError) return translate("first_run.readiness_backend_unavailable");
+  if (canRequestTutor(preview.data)) return translate("tutor_access.tutor_after_take");
+  const row = buildSetupReadinessRows({ readiness: preview.data, readinessPending: !preview.data })
+    .find(check => check.key === "ai_tutor");
+  return row ? readinessRowDetail(row, translate) : translate("runtime_setup.setup_guide_loading");
+}
 
 type Selection = Pick<RuntimeSettingsResponse, "active_connection_id" | "tutor_revision">;
 
@@ -23,13 +32,41 @@ export async function refreshTutor(client: QueryClient) {
   await Promise.all(keys.map(queryKey => client.invalidateQueries({ queryKey })));
 }
 
+type AcceptedChoice = Pick<RuntimeSettingsResponse, "tutor_revision" | "tutor_intent">;
+
+export function useAcceptTutorChoice(revision?: number) {
+  const client = useQueryClient();
+  const setMode = useAppStore(state => state.setFeedbackMode);
+  return (response: AcceptedChoice, intent: "local" | "tutor", access?: { id: string; model: string }) => {
+    const key = ["runtime", "settings"];
+    const saved = client.getQueryData<RuntimeSettingsResponse>(key);
+    const accepted = response.tutor_revision;
+    if ((saved?.tutor_revision ?? 0) > (accepted ?? revision ?? 0)) return;
+
+    // Cancel pre-write reads first, since cancellation restores their old data.
+    const refreshing = refreshTutor(client);
+    if (saved && accepted !== undefined) {
+      client.setQueryData(key, {
+        ...saved, tutor_intent: response.tutor_intent ?? intent, tutor_revision: accepted, acceptedChoice: true,
+        active_connection_id: access?.id ?? saved.active_connection_id,
+        connections: access ? saved.connections.map(c => c.connection_id === access.id
+          ? { ...c, is_default: true, model: access.model } : { ...c, is_default: false }) : saved.connections,
+      });
+    } else {
+      // Older backends do not return a revision.
+      applyModeWhenIdle(setMode, intent === "local" ? "chatgpt_handoff" : "openrouter");
+    }
+    return refreshing;
+  };
+}
+
 export function useTutorChoice(revision?: number, savedIntent?: RuntimeSettingsResponse["tutor_intent"],
   active?: RuntimeSettingsConnection | null) {
   const practice = useAppStore(state => state.preferences.feedbackMode === "chatgpt_handoff");
   const deferred = useTakeState() !== "idle" && practice && savedIntent === "tutor" &&
     Boolean(active && (LOCAL_TUTOR_ENABLED || !isLocalTutorConnection(active)));
   const client = useQueryClient();
-  const setMode = useAppStore(state => state.setFeedbackMode);
+  const accept = useAcceptTutorChoice(revision);
   const submitting = useRef(false);
   const trigger = useRef<HTMLElement | null>(null);
   const mutation = useMutation({
@@ -39,21 +76,7 @@ export function useTutorChoice(revision?: number, savedIntent?: RuntimeSettingsR
       if (revision === undefined) throw new Error("Missing Tutor revision");
       return apiClient.patchRuntimePreferences({ tutor_intent: intent, expected_revision: revision });
     },
-    onSuccess: (response, intent) => {
-      const key = ["runtime", "settings"];
-      const saved = client.getQueryData<RuntimeSettingsResponse>(key);
-      const accepted = response.tutor_revision;
-      if ((saved?.tutor_revision ?? 0) > (accepted ?? revision ?? 0)) return;
-
-      // Cancel pre-write reads before updating the cache, since cancellation restores their old data.
-      void refreshTutor(client);
-      if (saved && accepted !== undefined) {
-        client.setQueryData(key, {
-          ...saved, tutor_intent: response.tutor_intent ?? intent, tutor_revision: accepted, acceptedChoice: true,
-        });
-      }
-      applyModeWhenIdle(setMode, intent === "local" ? "chatgpt_handoff" : "openrouter");
-    },
+    onSuccess: (response, intent) => { accept(response, intent); },
     onError: async error => {
       if (revision === undefined || "responseStatus" in error && error.responseStatus === 409) await refreshTutor(client);
     },
