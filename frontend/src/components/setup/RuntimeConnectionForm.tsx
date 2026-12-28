@@ -248,6 +248,7 @@ export const RuntimeConnectionForm = ({
   useEffect(() => {
     if (status !== "saved" && status !== "saved-untested") return;
     setDraft(current => current.api_key ? { ...current, api_key: "" } : current);
+    setClearStage("idle");
     setReplaceSecret(false);
   }, [status]);
 
@@ -362,6 +363,7 @@ export const RuntimeConnectionForm = ({
         : visibleSecretState;
 
   const updateDraft = (updates: Partial<RuntimeConnectionDraft>) => {
+    if (updates.api_key?.trim()) setClearStage("idle");
     if ("model" in updates) modelEditedRef.current = true;
     setLocalValidationMessage("");
     setModelMissing(false);
@@ -861,7 +863,7 @@ export const RuntimeConnectionForm = ({
               if (validateDraft(normalizedDraft, { requireModel: true })) {
                 onSave({
                   draft: normalizedDraft,
-                  clearSavedSecret: clearStage === "undo",
+                  clearSavedSecret: clearStage === "undo" && !normalizedDraft.api_key?.trim(),
                 });
               }
             }}

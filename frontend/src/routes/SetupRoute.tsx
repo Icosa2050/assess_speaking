@@ -577,7 +577,7 @@ export const SetupRoute = () => {
     const needsRefresh = readinessQuery.data?.tutorRefresh !== undefined;
     const priorRevision = queryClient.getQueryData<ReadinessResponse>(queryKeys.readiness)?.tutor?.revision;
     const signedIn = editingConnection?.provider_choice === "chatgpt" ||
-      (editingConnection?.provider_metadata.auth === "openrouter-pkce" && !editingConnection.provider_metadata.key_replaced);
+      (editingConnection?.provider_metadata.auth === "openrouter-pkce" && !editingConnection.provider_metadata.needs_test);
     const unchangedWorkingConnection = Boolean(
       unchangedConnection && feedbackMode !== "chatgpt_handoff" && (tutorReady || needsRefresh) &&
       (editingConnection?.last_test_status === "passed" || (signedIn && editingConnection?.last_test_status !== "failed")) &&
@@ -652,7 +652,9 @@ export const SetupRoute = () => {
         active.secret_state === editingConnection.secret_state && active.last_test_status !== "failed");
       const verifiedWorking = working && !checkFailed && (!savedIsActive || activeTutorReady) && !needsAccessChoice && confirmed;
       setFormStatus(verifiedWorking ? "saved" : "saved-untested");
-      const saveMessage = checkFailed ? "runtime_setup.save_readiness_unavailable"
+      const missingKey = saved?.provider_choice === "openrouter" && !saved.has_api_key;
+      const saveMessage = missingKey ? "first_run.readiness_credential_missing"
+        : checkFailed ? "runtime_setup.save_readiness_unavailable"
         : needsAccessChoice ? "tutor_access.save_missing"
         : !verifiedWorking ? "runtime_setup.save_untested"
         : sessionOnly ? "settings.session_only_saved_notice"
@@ -660,7 +662,8 @@ export const SetupRoute = () => {
       setFormStatusMessage(saveMessage ? translate(saveMessage) : "");
       if (needsAccessChoice) { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }
       if (returningToSettings && !needsAccessChoice) returnToSettings(savedConnectionId, sessionOnly ? "session-only" : undefined,
-        checkFailed ? translate("runtime_setup.save_readiness_unavailable")
+        missingKey ? translate("first_run.readiness_credential_missing")
+          : checkFailed ? translate("runtime_setup.save_readiness_unavailable")
           : verifiedWorking ? undefined : translate("runtime_setup.save_untested"), savedSecondary);
     } catch (caught) {
       const detail = caught instanceof Error ? caught.message : String(caught);

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app_backend.app import _load_persisted_state, create_app
 from app_backend.config import build_backend_runtime_config
 from app_core.cloud_policy import CloudSettings, SpendingLedger, read_settings, write_settings
-from app_core.secret_store import delete_secret, set_secret
+from app_core.secret_store import delete_secret, get_secret, set_secret
 from assessment_runtime.theme_library import load_workspace_prefs, save_workspace_prefs
 from scripts.journey_keyring import MemoryKeyring
 
@@ -104,13 +104,114 @@ def test_first_unchanged_save_preserves_selection_revision(config, monkeypatch, 
         assert result.status_code == 200
         assert result.json()['tutor_revision'] == before['tutor_revision']
         assert result.json()['connections'] == before['connections']
-        assert 'key_replaced' not in account['provider_metadata']
+        assert 'needs_test' not in account['provider_metadata']
         if flow == 'openrouter':
             renamed = api.put(path, json={'connection': dict(draft, label='Renamed')})
             assert renamed.json()['tutor_revision'] == before['tutor_revision'] + 1
-            assert 'key_replaced' not in renamed.json()['connections'][0]['provider_metadata']
-            edited = api.put(path, json={'connection': dict(draft, label='Renamed', model='vendor/model')})
-            assert 'key_replaced' not in edited.json()['connections'][0]['provider_metadata']
+            assert 'needs_test' not in renamed.json()['connections'][0]['provider_metadata']
+
+
+# ChatGPT edits go through the live model picker. Its other account fields aren't editable.
+ROUTER_EDITS = ('unchanged', 'label', 'model', 'referer', 'title', 'replace', 'clear', 'clear-then-type', 'endpoint')
+SAVE_CASES = [(kind, edit) for kind in ('signed', 'tested', 'untested') for edit in ROUTER_EDITS]
+SAVE_CASES += [('chatgpt', edit) for edit in ('unchanged', 'model', 'model-failed')]
+
+
+@pytest.mark.parametrize('kind,edit', SAVE_CASES)
+def test_save_evidence_table(config, monkeypatch, kind, edit):
+    app = create_app(config)
+    monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'ready')
+    monkeypatch.setattr('app_backend.chatgpt_routes.access_token', lambda _: 'fixture')
+    monkeypatch.setattr('app_backend.app.cached_access_token', lambda _: 'fixture')
+    monkeypatch.setattr('app_backend.chatgpt_routes.account_models', lambda _: MODELS)
+    path = '/v1/runtime/settings'
+    with TestClient(app, base_url='http://127.0.0.1:8765', headers=HEADERS) as api:
+        if kind == 'chatgpt':
+            app.state.chatgpt_auth.on_connected(ACCOUNT, MODELS, True)
+            if edit.startswith('model'):
+                assert api.put('/v1/runtime/chatgpt/connections/chat/model', json={'model': 'two'}).status_code == 200
+        elif kind == 'signed':
+            identity, _ = app.state.openrouter_auth.publish('fixture')
+            assert api.post(f'/v1/runtime/cloud/openrouter/connections/{identity}/access',
+                            json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1}).status_code == 200
+        else:
+            assert api.put(path, json={'connection': {'provider_choice': 'openrouter', 'label': 'Manual',
+                'model': 'vendor/model', 'api_key': 'fixture'}, 'last_test_status': 'passed' if kind == 'tested' else ''}).status_code == 200
+        account = api.get(path).json()['connections'][0]
+        draft = {key: account[key] for key in ('connection_id', 'provider_choice', 'label', 'base_url', 'model',
+                                               'openrouter_http_referer', 'openrouter_app_title')}
+        if kind != 'chatgpt':
+            draft.update({'label': {'label': 'New'}, 'model': {'model': 'vendor/changed'},
+                          'referer': {'openrouter_http_referer': 'https://example.test/other'},
+                          'title': {'openrouter_app_title': 'New title'},
+                          'endpoint': {'base_url': 'https://example.test/api/v1'}}.get(edit, {}))
+        # Changing endpoint also drops the old credential. Pending clear is cancelled by typing in the UI.
+        missing = edit in ('clear', 'endpoint')
+        needs_test = kind == 'signed' and edit not in ('unchanged', 'label')
+        status = 'passed' if kind == 'tested' and edit in ('unchanged', 'label') else 'failed' if edit == 'model-failed' else ''
+
+        def save(expected, present=True, typed=False, **options):
+            result = api.put(path, json={'connection': dict(draft, api_key='replacement' if typed else ''), **options})
+            assert result.status_code == 200
+            current = result.json()['connections'][0]
+            assert current['has_api_key'] is present
+            assert current['last_test_status'] == expected
+            assert current['provider_metadata'].get('needs_test') is (True if needs_test else None)
+            return result.json()['tutor_revision']
+
+        first = save(status, not missing, edit in ('replace', 'clear-then-type'), clear_saved_secret=edit == 'clear',
+                     **({'last_test_status': 'failed'} if status == 'failed' else {}))
+        assert save(status, not missing) == first
+        if missing:
+            save('', typed=True)
+        save('passed', last_test_status='passed', last_tested_at='2026-04-27T18:00:00Z')
+        save('passed')
+
+
+def test_chatgpt_ordinary_save_rejects_direct_edits(config):
+    app = create_app(config)
+    with TestClient(app, base_url='http://127.0.0.1:8765', headers=HEADERS) as api:
+        app.state.chatgpt_auth.on_connected(ACCOUNT, MODELS, True)
+        path = '/v1/runtime/settings'
+        before = api.get(path).json()
+        draft = {key: before['connections'][0][key] for key in ('connection_id', 'provider_choice', 'label', 'base_url', 'model')}
+        for changes, clear in [({'model': 'two'}, False), ({'api_key': 'replacement'}, False), ({}, True)]:
+            response = api.put(path, json={'connection': {**draft, **changes}, 'clear_saved_secret': clear})
+            assert response.status_code == 400
+        assert api.get(path).json()['connections'] == before['connections']
+
+
+def test_legacy_sign_in_without_headers_keeps_passing_test(config):
+    app = create_app(config)
+    identity, _ = app.state.openrouter_auth.publish('fixture')
+    prefs = load_workspace_prefs(config.app_data.reports_dir)
+    account = next(c for c in prefs['connections'] if c['connection_id'] == identity)
+    account.update(last_test_status='passed', last_tested_at='2026-04-27T18:00:00Z', default_model='vendor/model')
+    account['provider_metadata'] = {'auth': 'openrouter-pkce'}
+    save_workspace_prefs(config.app_data.reports_dir, prefs)
+    with TestClient(app, base_url='http://127.0.0.1:8765', headers=HEADERS) as api:
+        path = '/v1/runtime/settings'
+        before = api.get(path).json()
+        draft = {key: before['connections'][0][key] for key in ('connection_id', 'provider_choice', 'label',
+                 'base_url', 'model', 'openrouter_http_referer', 'openrouter_app_title')}
+        for _ in range(2):
+            saved = api.put(path, json={'connection': draft}).json()
+            assert saved['connections'][0]['last_test_status'] == 'passed'
+            assert 'needs_test' not in saved['connections'][0]['provider_metadata']
+            assert saved['tutor_revision'] == before['tutor_revision']
+
+
+def test_legacy_clear_and_new_key_together_keeps_replacement(config):
+    seed(config, 'router', [ROUTER])
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8765', headers=HEADERS) as api:
+        draft = {'connection_id': 'router', 'provider_choice': 'openrouter', 'label': 'Router', 'model': 'vendor/model',
+                 'api_key': 'replacement'}
+        response = api.put('/v1/runtime/settings', json={'connection': draft, 'clear_saved_secret': True})
+        assert response.status_code == 200
+        assert response.json()['connections'][0]['has_api_key']
+        connection = _load_persisted_state(config).prefs.connections[0]
+        replaced = get_secret(connection.secret_ref) == 'replacement'
+        assert replaced
 
 
 def test_replacing_sign_in_key_keeps_managed_access_without_sign_in_evidence(config, monkeypatch):
@@ -129,7 +230,7 @@ def test_replacing_sign_in_key_keeps_managed_access_without_sign_in_evidence(con
         assert changed['tutor_revision'] == initial['tutor_revision'] + 1
         metadata = changed['connections'][0]['provider_metadata']
         assert metadata['auth'] == 'openrouter-pkce'
-        assert metadata['key_replaced'] is True
+        assert metadata['needs_test'] is True
         assert changed['connections'][0]['last_test_status'] == ''
         assert api.put(path, json={'connection': draft}).json() == changed
         draft['label'] = 'Renamed'
@@ -144,7 +245,6 @@ def test_replacing_sign_in_key_keeps_managed_access_without_sign_in_evidence(con
             assert current['tutor_revision'] == renamed['tutor_revision']
             assert current['connections'] == renamed['connections']
 
-        assert api.post(access, json=choice).status_code == 200
         assert_selection_unchanged(api.get(path))
         assert_selection_unchanged(api.post(f'{path}/connections/{identity}/default'))
 
@@ -154,8 +254,16 @@ def test_replacing_sign_in_key_keeps_managed_access_without_sign_in_evidence(con
         assert_selection_unchanged(api.put(path, json={'connection': draft}))
         fresh, _ = restarted.state.openrouter_auth.publish('fixture')
         accounts = {c['connection_id']: c for c in api.get(path).json()['connections']}
-        assert 'key_replaced' not in accounts[fresh]['provider_metadata']
+        assert 'needs_test' not in accounts[fresh]['provider_metadata']
         assert accounts[identity]['provider_metadata'] == metadata
+        monkeypatch.setattr('app_backend.cloud_routes.gate_passed_free_tutor_models', lambda: ['fixture:free'])
+        monkeypatch.setattr('app_backend.cloud_routes.free_tutor_model_available', lambda: True)
+        assert api.post(access, json={**choice, 'mode': 'free', 'model': 'fixture:free'}).status_code == 200
+        assert next(c for c in api.get(path).json()['connections'] if c['connection_id'] == identity)['provider_metadata'] == metadata
+        assert api.post(access, json=choice).status_code == 200
+        active = next(c for c in api.get(path).json()['connections'] if c['connection_id'] == identity)
+        assert 'needs_test' not in active['provider_metadata']
+        assert active['provider_metadata']['auth'] == 'openrouter-pkce'
 
 
 @pytest.mark.parametrize('active, lose_key', [('chat', False), ('router', False), ('router', True)])

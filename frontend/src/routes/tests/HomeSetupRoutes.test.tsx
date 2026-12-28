@@ -2025,8 +2025,10 @@ describe("Home and Runtime Setup routes", () => {
         }),
       );
     });
-    // Removing the only key leaves the connection unusable until it is tested again.
-    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    // The test used the old key. A new one is needed before another test can run.
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status"))
+      .toHaveTextContent(createTranslator("en")("first_run.readiness_credential_missing")));
+    expect(screen.queryByTestId("runtime_connection.clear_saved_key_undo")).toBeNull();
   });
 
   for (const locale of ["en", "it"] as const) {
