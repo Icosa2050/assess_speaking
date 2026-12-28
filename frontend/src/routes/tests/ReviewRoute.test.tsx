@@ -36,7 +36,7 @@ vi.mock("@/lib/api/client", () => ({
   },
 }));
 
-import { apiClient } from "@/lib/api/client";
+import { ApiClientError, apiClient } from "@/lib/api/client";
 
 const mockedResumeHistory = vi.mocked(apiClient.resumeHistory);
 const mockedGetAssessmentStatus = vi.mocked(apiClient.getAssessmentStatus);
@@ -211,7 +211,7 @@ describe("Review route", () => {
       requires_api_key: false,
       has_api_key: false,
     });
-    mockedGetAssessmentStatus.mockResolvedValue({
+    mockedGetAssessmentStatus.mockReset().mockResolvedValue({
       assessment_id: "asmt-1",
       status: "running",
       phase: "transcribing",
@@ -1052,27 +1052,40 @@ describe("Review route", () => {
     expect(screen.getByTestId("review-baseline-metric-complexity_index")).toHaveTextContent("Sentence variety");
   });
 
-  it("shows the still-assessing guard when the recording job is still running", async () => {
-    renderWithProviders(<AppFrame />, {
-      initialEntries: ["/review"],
-      locale: "en",
-      appState: {
-        ...validDraftState,
-        recording: {
-          status: "assessing",
-          assessmentState: "running",
-          job: {
-            assessmentId: "asmt-1",
-            status: "running",
-            phase: "transcribing",
-            progress: 0.4,
-            error: "",
-            reportPath: "",
-          },
-        },
-      },
-    });
+  const runningReview = (locale: "en" | "it") => renderWithProviders(<AppFrame />, {
+    initialEntries: ["/review"], locale, appState: { ...validDraftState, recording: {
+      status: "assessing", assessmentState: "running",
+      job: { assessmentId: "asmt-1", status: "running", phase: "transcribing", progress: 0.4, error: "", reportPath: "" },
+    } },
+  });
 
+  it("keeps polling the same job after two 503s and displays the completed report", async () => {
+    const outage = new ApiClientError(503, { code: "runtime_error", detail: "Unavailable" });
+    mockedGetAssessmentStatus.mockRejectedValueOnce(outage).mockRejectedValueOnce(outage).mockResolvedValueOnce({
+      assessment_id: "asmt-1", status: "completed", phase: "completed", progress: 1,
+      error: null, payload: reviewPayload, report_path: "/tmp/report-1.json", summary: null,
+    });
+    const { store } = runningReview("en");
+    await waitFor(() => expect(mockedGetAssessmentStatus).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(store.getState().recording.job.assessmentId).toBe("asmt-1");
+    expect(await screen.findByText(createTranslator("en")("review.poll_retry"))).toBeVisible();
+    expect(await screen.findByTestId("review-summary", {}, { timeout: 8000 })).toBeVisible();
+    expect(mockedGetAssessmentStatus.mock.calls.map(([id]) => id)).toEqual(["asmt-1", "asmt-1", "asmt-1"]);
+    expect(store.getState().review.reportId).toBe("report-1");
+  }, 13000);
+
+  it.each(["en", "it"] as const)("ends polling on 404 and points to saved results (%s)", async locale => {
+    mockedGetAssessmentStatus.mockRejectedValueOnce(new ApiClientError(404, { code: "runtime_error", detail: "Missing" }));
+    const { store } = runningReview(locale);
+    const guard = await screen.findByTestId("review-guard-missing-review");
+    expect(store.getState().recording.job.assessmentId).toBeFalsy();
+    expect(guard).toHaveTextContent(createTranslator(locale)("review.assessment_missing"));
+    expect(within(guard).getByRole("button", { name: createTranslator(locale)("review.view_history") })).toBeVisible();
+    expect(mockedGetAssessmentStatus).toHaveBeenCalledOnce();
+  });
+
+  it("shows the still-assessing guard when the recording job is still running", async () => {
+    runningReview("en");
     expect(await screen.findByTestId("review-guard-still-assessing")).toBeVisible();
     expect(screen.getByRole("button", { name: "Back to Speak" })).toBeVisible();
   });

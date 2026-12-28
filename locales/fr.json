@@ -865,6 +865,8 @@
     "empty_body": "Termine une séance d’expression orale pour retrouver tes résultats ici.",
     "empty_cta": "Commencer une séance",
     "guard_missing_review": "Envoie une réponse orale avant d’ouvrir le bilan.",
+    "poll_retry": "Nous n’avons pas pu vérifier la progression. Nous réessaierons automatiquement.",
+    "assessment_missing": "Nous n’avons pas trouvé cette évaluation. Cherchez le résultat dans l’historique.",
     "guard_still_assessing": "Ton évaluation est toujours en cours. Retourne à la page Parler pour suivre son avancement ou l’annuler.",
     "go_speak": "Aller à la page Parler",
     "go_back_speak": "Retour à la page Parler",

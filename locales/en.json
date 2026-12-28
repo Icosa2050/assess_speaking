@@ -865,6 +865,8 @@
     "empty_body": "Complete a speaking session and your results will appear here.",
     "empty_cta": "Start a session",
     "guard_missing_review": "Submit a speaking attempt before opening the review screen.",
+    "poll_retry": "We couldn’t check your progress. We’ll try again automatically.",
+    "assessment_missing": "We couldn’t find this assessment. Check History for a saved result.",
     "guard_still_assessing": "Your assessment is still processing. Return to Speak to monitor progress or cancel it.",
     "go_speak": "Go to Speak",
     "go_back_speak": "Back to Speak",

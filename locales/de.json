@@ -865,6 +865,8 @@
     "empty_body": "Schließe eine Sprechübung ab, dann erscheinen deine Ergebnisse hier.",
     "empty_cta": "Übung starten",
     "guard_missing_review": "Sende zuerst einen Sprechversuch ab, bevor du die Auswertung öffnest.",
+    "poll_retry": "Der Fortschritt konnte nicht abgerufen werden. Wir versuchen es automatisch erneut.",
+    "assessment_missing": "Wir konnten diese Bewertung nicht finden. Schau im Verlauf nach dem gespeicherten Ergebnis.",
     "guard_still_assessing": "Deine Aufnahme wird noch ausgewertet. Auf der Seite „Sprechen“ kannst du den Fortschritt verfolgen oder die Auswertung abbrechen.",
     "go_speak": "Zum Sprechen",
     "go_back_speak": "Zurück zur Aufnahme",

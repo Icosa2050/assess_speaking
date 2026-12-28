@@ -144,9 +144,12 @@ const GuardCard = ({
   </section>
 );
 
+const temporaryStatusError = (error: unknown) => error instanceof ApiClientError && error.responseStatus >= 500;
+
 export const ReviewRoute = () => {
   const draftRecovery = useDraftRecovery();
   const [resumeError, setResumeError] = useState("");
+  const [missingAssessment, setMissingAssessment] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [resumeConsentPending, setResumeConsentPending] = useState(false);
   const resumeSubmission = useRef<{sessionId: string; requestId: string} | null>(null);
@@ -201,8 +204,10 @@ export const ReviewRoute = () => {
     queryKey: queryKeys.assessment(assessmentId || "review"),
     queryFn: () => apiClient.getAssessmentStatus(assessmentId),
     enabled: shouldPoll,
-    refetchInterval: isStillAssessing || hasRunningJob ? pollingIntervals.assessmentMs : false,
+    refetchInterval: query => isStillAssessing || hasRunningJob || temporaryStatusError(query.state.error)
+      ? pollingIntervals.assessmentMs : false,
   });
+  const retryingPoll = shouldPoll && temporaryStatusError(assessmentQuery.error);
 
   useEffect(() => {
     setCurrentPage("review");
@@ -235,10 +240,15 @@ export const ReviewRoute = () => {
   }, [assessmentQuery.data, locale, queryClient, setRecordingJob, sharingQuery.data?.analysis.provider, updateReview]);
 
   useEffect(() => {
-    if (assessmentQuery.error instanceof ApiClientError) {
-      setRecordingError(assessmentRequestError(assessmentQuery.error, createTranslator(locale), sharingQuery.data?.analysis.provider));
-    }
-  }, [assessmentQuery.error, locale, setRecordingError, sharingQuery.data?.analysis.provider]);
+    const error = assessmentQuery.error;
+    if (!shouldPoll || !(error instanceof ApiClientError) || temporaryStatusError(error)) return;
+    const missing = error.responseStatus === 404;
+    const message = missing ? createTranslator(locale)("review.assessment_missing")
+      : assessmentRequestError(error, createTranslator(locale), sharingQuery.data?.analysis.provider);
+    setMissingAssessment(missing);
+    if (hasReview) setResumeError(message);
+    setRecordingError(message);
+  }, [assessmentQuery.error, hasReview, shouldPoll, locale, setRecordingError, sharingQuery.data?.analysis.provider]);
 
   const summary = useMemo(() => selectReviewSummary(review), [review]);
   const missingTutorFeedback = handoffReport || (interruptedAnalysis && !summary.hasAiCoaching && !intentionallySkipped);
@@ -341,10 +351,10 @@ export const ReviewRoute = () => {
     );
   }
 
-  if (!hasReview && isStillAssessing) {
+  if (!hasReview && (isStillAssessing || retryingPoll)) {
     return (
       <GuardCard
-        body={translate("review.guard_still_assessing")}
+        body={translate(retryingPoll ? "review.poll_retry" : "review.guard_still_assessing")}
         buttonLabel={translate("review.go_back_speak")}
         onClick={() => {
           setReturnTo("review");
@@ -359,11 +369,9 @@ export const ReviewRoute = () => {
   if (!hasReview) {
     return (
       <GuardCard
-        body={translate("review.empty_body")}
-        buttonLabel={translate("review.empty_cta")}
-        onClick={() => {
-          navigate("/session-setup");
-        }}
+        body={translate(missingAssessment ? "review.assessment_missing" : "review.empty_body")}
+        buttonLabel={translate(missingAssessment ? "review.view_history" : "review.empty_cta")}
+        onClick={() => navigate(missingAssessment ? "/history" : "/session-setup")}
         testId="review-guard-missing-review"
         title={translate("review.empty_title")}
       />
@@ -377,6 +385,7 @@ export const ReviewRoute = () => {
       data-testid="review-route"
       data-semantic-id="review-route"
     >
+      {retryingPoll && <p role="status">{translate("review.poll_retry")}</p>}
       {unfinishedAnalysis && <section style={cardStyle}>
         <SharingSummary route={sharingQuery.data} locale={locale}
           jobError={assessmentQuery.data?.error?.code} reports={[retainedReport]} />

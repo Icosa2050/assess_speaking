@@ -865,6 +865,8 @@
     "empty_body": "Completa una sessione orale e i risultati appariranno qui.",
     "empty_cta": "Avvia una sessione",
     "guard_missing_review": "Invia una risposta orale prima di aprire la revisione.",
+    "poll_retry": "Non è stato possibile verificare a che punto è l’analisi. Riproveremo automaticamente.",
+    "assessment_missing": "Non abbiamo trovato questa valutazione. Cerca il risultato nella cronologia.",
     "guard_still_assessing": "La valutazione è ancora in elaborazione. Torna a Parla per controllare l'avanzamento o annullarla.",
     "go_speak": "Vai a Parla",
     "go_back_speak": "Torna a Parla",
