@@ -218,7 +218,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             if money(limit['limit_remaining']) < estimate:
                 raise refusal('Provider-side remaining key budget is insufficient.')
             try:
-                reservation = ledger.reserve(estimate, settings.monthly_budget_usd, connection.connection_id)
+                reservation, original = ledger.reserve_for_send(estimate, settings.monthly_budget_usd, connection.connection_id)
             except SpendingLimitError as exc:
                 # A paid account can select a :free model. Keep the existing
                 # dispatch guard, but a spending change cannot fix a free route.
@@ -233,10 +233,10 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             if reservation and exc.status and 400 <= exc.status < 500 and exc.status != 408:
                 # These are explicit pre-generation rejections. HTTP 200 errors,
                 # timeouts and server failures still have an unknown billing outcome.
-                ledger.reconcile(reservation, 0, source=f'provider_rejected_http_{exc.status}')
+                ledger.record_reply(reservation, original, 0, source=f'provider_rejected_http_{exc.status}')
             raise
         if reservation:
-            ledger.reconcile(reservation, (result.get('usage') or {}).get('cost'))
+            ledger.record_reply(reservation, original, (result.get('usage') or {}).get('cost'))
         from assessment_runtime.llm_client import _extract_assistant_message_text
         return {'text': _extract_assistant_message_text(result), 'provider': 'openrouter', 'model': model,
                 'route': result.get('provider'), 'cost_usd': (result.get('usage') or {}).get('cost'), 'reservation_id': reservation}

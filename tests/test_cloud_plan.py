@@ -1266,3 +1266,65 @@ def test_free_model_on_paid_account_does_not_offer_review_limit(tmp_path, monkey
         complete(root=tmp_path, connection=connection(), api_key='fixture', mode='paid',
                  settings=CloudSettings(), prompt='fixture', schema=None, timeout=1)
     assert getattr(caught.value, 'action', None) != 'review_limit'
+
+
+@pytest.mark.parametrize('outcome', ['reported', 'unknown', 'damaged', 'io', 'rejected'])
+def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, outcome):
+    from datetime import UTC, datetime
+    ledger = SpendingLedger(tmp_path)
+    original = {}
+
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog('vendor/model', '.000001', '.000002'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        original.update(json.loads(ledger.path.read_text())['requests'])
+        if outcome in {'reported', 'unknown'}:
+            ledger.path.write_text('{"version":1,"requests":{}}')
+            class Later(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return datetime(2099, 1, 1, tzinfo=UTC)
+            monkeypatch.setattr('app_core.cloud_policy.datetime', Later)
+        elif outcome == 'io':
+            def fail(*args):
+                raise OSError('private-path')
+            monkeypatch.setattr('app_core.cloud_policy.atomic_json', fail)
+        else:
+            ledger.path.write_text('{')
+        if outcome == 'rejected':
+            return httpx.Response(401)
+        return httpx.Response(200, json={'usage': {} if outcome == 'unknown' else {'cost': .02},
+                                       'choices': [{'message': {'content': 'fixture feedback'}}]})
+
+    transport(monkeypatch, handler)
+    def send():
+        return complete(root=tmp_path, connection=connection('vendor/model'), api_key='fixture', mode='paid',
+                        settings=CloudSettings(), prompt='private-prompt', schema=None, timeout=1)
+    if outcome == 'rejected':
+        with pytest.raises(OpenRouterError) as caught:
+            send()
+        assert caught.value.status == 401
+    else:
+        assert send()['text'] == 'fixture feedback'
+    if outcome in {'damaged', 'rejected', 'io'}:
+        assert 'spending' in caplog.text.lower() and not any(s in caplog.text for s in ('private-', 'fixture'))
+        if outcome != 'io':
+            assert ledger.path.read_text() == '{'
+        else:
+            assert ledger.summary()['reserved_usd'] > 0
+    else:
+        identity, before = next(iter(original.items()))
+        after = json.loads(ledger.path.read_text())['requests'][identity]
+        assert after['month'] == before['month'] and after['connection_id'] == before['connection_id']
+        if outcome == 'unknown':
+            assert after == before
+        else:
+            assert after['status'] == 'reported' and after['amount'] == '0.02'
+
+
+def test_spending_read_io_error_is_retryable(tmp_path, monkeypatch):
+    ledger = SpendingLedger(tmp_path)
+    monkeypatch.setattr(ledger, '_read', Mock(side_effect=PermissionError()))
+    assert ledger.summary() == {'status': 'unavailable'}

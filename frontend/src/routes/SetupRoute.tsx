@@ -746,6 +746,11 @@ export const SetupRoute = () => {
             </StatusBanner>
           ) : null}
           {(cloudDisclosureOpen || cloudPanelOpened) ? <CloudSettingsPanel locale={locale} connections={runtimeSettings?.connections ?? []}
+            onPracticeOnly={() => {
+              setFeedbackMode("chatgpt_handoff"); setSetupComplete(true);
+              if (returningToSettings) returnToSettings(activeConnection?.connection_id);
+              else navigate(returningToSpeak ? "/speak" : returningToReview ? "/review" : "/session-setup");
+            }}
             nextStep={returningToReview ? "review" : "practice"}
             onNextStep={() => {
               if (returningToReview) {

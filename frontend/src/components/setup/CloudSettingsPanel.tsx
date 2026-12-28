@@ -17,7 +17,9 @@ export type CloudSettings = {
   openrouter_modes: Record<string, string>; fallback_connection_id: string; paid_fallback_enabled: boolean;
   monthly_budget_usd: number; max_output_tokens: number;
 };
-type CloudResponse = {settings: CloudSettings; spending: {spent_usd: number; reserved_usd: number; unresolved_requests: string[]}};
+type CloudResponse = { settings: CloudSettings; spending:
+  { status?: "ok"; spent_usd: number; reserved_usd: number; unresolved_requests: string[] } |
+  { status: "unreadable" | "unavailable" } };
 export async function cloudRequest<T>(path = "", method = "GET", body?: object): Promise<T> {
   const response = await fetch(buildApiUrl(`/v1/runtime/cloud${path}`), {
     method, headers: {...desktopSessionHeaders(), "X-Vostavo-Client": "desktop", "Content-Type": "application/json"},
@@ -42,14 +44,16 @@ const recoveryCopy = {
   fr: ["Réessayer le chargement", "Chargement des paramètres…", "Cette connexion est disponible uniquement pour cette session. Reconnectez-la après le redémarrage.", "Un compte sélectionné est indisponible. Choisissez un compte enregistré avant de sauvegarder."],
 };
 const removeAccountLabels: Record<UiLocale, string> = {en:"Remove unavailable accounts", it:"Rimuovi account non disponibili", de:"Nicht verfügbare Konten entfernen", es:"Eliminar cuentas no disponibles", fr:"Retirer les comptes indisponibles"};
-export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessReady, onNextStep, nextStep = "practice"}: {
+export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessReady, onPracticeOnly, onNextStep, nextStep = "practice"}: {
   locale: UiLocale; connections: RuntimeSettingsConnection[];
   onSignedIn?: (id: string) => void; onAccessReady?: (id: string) => void;
-  onNextStep?: () => void; nextStep?: "practice" | "review";
+  onPracticeOnly?: () => void; onNextStep?: () => void; nextStep?: "practice" | "review";
 }) {
   const t = words[locale]; const recovery = recoveryCopy[locale]; const client = useQueryClient();
   const translate = createTranslator(locale);
   const query = useQuery({queryKey:["runtime","cloud"], queryFn: () => cloudRequest<CloudResponse>(), retry:false});
+  const spending = query.data?.spending;
+  const totals = spending && "spent_usd" in spending ? spending : undefined;
   const [settings, setSettings] = useState<CloudSettings | null>(null);
   const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
   const [accessResult, setAccessResult] = useState<{id:string; ready:boolean} | null>(null);
@@ -196,16 +200,24 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
         setMessage(t[14]);
       })}>{t[13]}</Button>
     </fieldset>}
-    {query.data&&<p>{t[19]}: {query.data.spending.spent_usd.toFixed(2)} / {query.data.spending.reserved_usd.toFixed(2)}</p>}
-    {Boolean(query.data?.spending.unresolved_requests.length)&&<p>{t[22]}</p>}
-    {query.data?.spending.unresolved_requests.map(id => <fieldset key={id} disabled={busy}>
+    {totals && <p>{t[19]}: {totals.spent_usd.toFixed(2)} / {totals.reserved_usd.toFixed(2)}</p>}
+    {spending && !totals && <>
+      <p role="alert">{translate("tutor_access.spending_unavailable")}</p>
+      {onPracticeOnly && <Button type="button" disabled={busy} onClick={onPracticeOnly}>{translate("tutor_access.practice_only")}</Button>}
+      {spending.status === "unavailable" && <Button type="button" disabled={busy} onClick={() => void act(async () => {
+        await Promise.all([client.invalidateQueries({queryKey:["runtime"]}),client.invalidateQueries({queryKey:queryKeys.readiness})]);
+      })}>{recovery[0]}</Button>}
+    </>}
+    {Boolean(totals?.unresolved_requests.length)&&<p>{t[22]}</p>}
+    {totals?.unresolved_requests.map(id => <fieldset key={id} disabled={busy}>
       <legend>{id.slice(0, 8)}</legend>
       <label>{t[23]} <input type="number" min="0" step="0.000001" value={costs[id] ?? ""} onChange={e => setCosts(current => ({...current, [id]: e.target.value}))}/></label>
       <label><input type="checkbox" checked={confirmed[id] ?? false} onChange={e => setConfirmed(current => ({...current, [id]: e.target.checked}))}/>{t[24]}</label>
       <Button type="button" disabled={!confirmed[id] || costs[id] === undefined || costs[id] === "" || !Number.isFinite(Number(costs[id])) || Number(costs[id]) < 0}
         onClick={() => void act(async () => {
           await cloudRequest(`/spending/${id}/reconcile`, "POST", {actual_cost_usd: Number(costs[id]), provider_cost_confirmed: true});
-          await client.invalidateQueries({queryKey:["runtime", "cloud"]}); setMessage(t[14]);
+          await Promise.all([client.invalidateQueries({queryKey:["runtime"]}),client.invalidateQueries({queryKey:queryKeys.readiness})]);
+          setMessage(t[14]);
         })}>{t[25]}</Button>
     </fieldset>)}
     {(message||query.isError)&&<p role="status">{message||String(query.error)}</p>}

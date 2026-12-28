@@ -8,9 +8,9 @@ import styles from "./ReviewResult.module.css";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-export function ReviewResult({ summary, translate }: { summary: ReviewDisplaySummary; translate: Translate }) {
+export function ReviewResult({ locale, summary, translate }: { locale: string; summary: ReviewDisplaySummary; translate: Translate }) {
   const hasEstimate = summary.scoreOverall !== null;
-  const score = hasEstimate ? formatDisplayedScore(summary.scoreOverall!) : "";
+  const score = hasEstimate ? formatDisplayedScore(summary.scoreOverall!, locale) : "";
   const speechClarity = summary.dimensions.find((item) => item.key === "pronunciation_intelligibility");
   const methodKey = !hasEstimate ? "method_unavailable"
     : summary.mode === "hybrid" ? "method_hybrid"
@@ -65,7 +65,7 @@ export function ReviewResult({ summary, translate }: { summary: ReviewDisplaySum
         <div>
           <strong>{translate("review.result.clarity_title")}</strong>
           <p>{speechClarity && hasEstimate
-            ? translate("review.result.clarity_score", { score: formatDisplayedScore(speechClarity.score) })
+            ? translate("review.result.clarity_score", { score: formatDisplayedScore(speechClarity.score, locale) })
             : translate("review.result.clarity_unavailable")}</p>
           <p>{translate("review.result.clarity_limit")}</p>
         </div>
@@ -78,7 +78,7 @@ export function ReviewResult({ summary, translate }: { summary: ReviewDisplaySum
             <span>{item.key === "pronunciation_intelligibility"
               ? translate("review.result.clarity_title")
               : translate(`guide.dimension_${item.key}`)}</span>
-            <strong>{formatDisplayedScore(item.score)}/5</strong>
+            <strong>{formatDisplayedScore(item.score, locale)}/5</strong>
             <span>{translate(`review.result.${dimensionMethods[item.method] || "dimension_method_unknown"}`)}</span>
             <span>{translate("review.result.confidence", {
               value: translate(["low", "medium", "high"].includes(item.confidence)

@@ -45,6 +45,7 @@
     "discard_and_switch": "Änderungen verwerfen und wechseln",
     "manual_key_action": "Schlüssel in den Verbindungsdetails eingeben",
     "review_limit": "Limit prüfen",
+    "spending_unavailable": "Kostenpflichtiges Feedback ist pausiert, weil die App deine Ausgaben nicht lesen kann.",
     "limit_blocked": "Dein Ausgabenlimit reicht für diese Anfrage nicht aus oder der Modellpreis konnte nicht bestätigt werden.",
     "limit_kept": "Deine Aufnahme und das Transkript sind gespeichert. Sobald der Preis feststeht und das Limit für diese Anfrage reicht, kannst du sie erneut senden, ohne noch einmal aufzunehmen.",
     "invalid_budget": "Gib ein Monatslimit zwischen 0,01 und 1000 USD ein."
@@ -1048,6 +1049,7 @@
     "goal_value": "Dein Ziel: {goal}",
     "no_goal": "Für diesen Versuch ist kein Ziel festgelegt.",
     "no_numeric_change": "Die Versuche sind vergleichbar, aber es wurde keine Änderung der Gesamtwertung gemeldet.",
+    "no_visible_change": "Keine sichtbare Änderung der Gesamtwertung.",
     "incompatible": "Eine Wertungsänderung ist nicht verfügbar, weil Übungskontext oder Bewertungsmethode nicht als vergleichbar mit dem vorherigen Versuch bestätigt wurden.",
     "not_assessable": "Dieser Versuch konnte nicht bewertet werden. Prüfe die Qualitätshinweise; ein Zielvergleich ist nicht verfügbar."
   },

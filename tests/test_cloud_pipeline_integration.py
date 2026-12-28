@@ -172,3 +172,23 @@ def test_lookup_outage_keeps_assessment_without_limit_action(tmp_path, language,
         assert any(c.get('path', '').endswith('/key' if paid else '/models') for c in app.dispatches())
         assert not any(c['phase'] in {'tutor', 'rubric', 'coaching'} for c in app.dispatches())
         assert not app.request('GET', '/v1/runtime/cloud')['spending']['reserved_usd']
+
+
+def test_unreadable_spending_keeps_settings_editable_and_blocks_paid_fallback(tmp_path):
+    with backend(tmp_path, 'paid-fallback') as app:
+        app.configure(fallback=True)
+        path = tmp_path / 'app/cloud-spending.json'
+        route = '/v1/runtime/cloud'
+        settings = app.request('GET', route)['settings']
+        malformed = {'month': '2000-01', 'amount': '0', 'connection_id': 'source', 'status': 'lost'}
+        for damage in ['{', '{"version":2,"requests":{}}',
+                       json.dumps({'version': 1, 'requests': {'a' * 32: malformed}})]:
+            path.write_text(damage)
+            settings['monthly_budget_usd'] += 1
+            for reply in [app.request('GET', route), app.request('PUT', route, json=settings)]:
+                assert reply['spending'] == {'status': 'unreadable'}
+            assert app.request('GET', route)['settings'] == settings and path.read_text() == damage
+        status = app.wait(app.submit())
+        assert status['error']['code'] == 'review_limit'
+        assert [c['route'] for c in app.dispatches() if c['phase'] == 'tutor'] == ['free']
+        assert path.read_text() == damage

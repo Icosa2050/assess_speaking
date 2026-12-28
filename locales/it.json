@@ -45,6 +45,7 @@
     "discard_and_switch": "Scarta le modifiche e cambia account",
     "manual_key_action": "Inserisci una chiave nei dettagli della connessione",
     "review_limit": "Controlla il limite",
+    "spending_unavailable": "Il feedback a pagamento è sospeso perché l’app non riesce a leggere il registro delle spese.",
     "limit_blocked": "Il limite di spesa non copre questa richiesta, oppure non è stato possibile confermare il prezzo del modello.",
     "limit_kept": "La registrazione e la trascrizione sono salvate. Quando il prezzo è confermato e il limite copre la richiesta, puoi inviare di nuovo senza registrare di nuovo.",
     "invalid_budget": "Inserisci un limite mensile tra 0,01 e 1000 USD."
@@ -1048,6 +1049,7 @@
     "goal_value": "Il tuo obiettivo: {goal}",
     "no_goal": "Nessun obiettivo impostato per questo tentativo.",
     "no_numeric_change": "I tentativi sono confrontabili, ma non è stata riportata una variazione del punteggio complessivo.",
+    "no_visible_change": "Nessuna variazione visibile del punteggio complessivo.",
     "incompatible": "La variazione del punteggio non è disponibile perché il contesto o il metodo di valutazione non sono stati verificati come confrontabili con il tentativo precedente.",
     "not_assessable": "Questo tentativo non può essere valutato. Controlla le note sulla qualità; non è disponibile un confronto dell’obiettivo."
   },
