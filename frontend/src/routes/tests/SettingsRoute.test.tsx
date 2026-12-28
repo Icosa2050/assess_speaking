@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { createTranslator } from "@/lib/i18n";
+import { useTutorChoice } from "@/lib/setup/useTutorStatus";
 import { useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { queryKeys } from "@/lib/query/queryClient";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
@@ -1142,6 +1143,51 @@ describe("Settings route", () => {
 
   function Held() { useTakeGuard(false, true); return null; }
 
+  it.each(["idle", "held", "newer"])("keeps the newest accepted access after failed settings reads (%s)", async scenario => {
+    const key = ["runtime", "settings"];
+    const account = { ...bravoConnection, provider_metadata: { auth: "openrouter-pkce" } };
+    const initial = runtimeSettings({ connections: [account], tutor_intent: "tutor", tutor_revision: 1 });
+    mockedGetRuntimeSettings.mockResolvedValue(initial);
+    mockedPatchRuntimePreferences.mockResolvedValue({ ...initial, tutor_intent: "local", tutor_revision: 2 });
+    let finish!: () => void;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/access")) {
+        await new Promise<void>(resolve => { finish = resolve; });
+        return Response.json({ ready: true, model: "updated", tutor_revision: 3, tutor_intent: "tutor" });
+      }
+      return Response.json({ settings: { openrouter_modes: {}, asr_provider: "local", monthly_budget_usd: 5,
+        max_output_tokens: 4096, paid_fallback_enabled: false }, spending: { unresolved_requests: [] } });
+    }));
+    function Practice() {
+      const choice = useTutorChoice(1);
+      return <button onClick={() => choice.choose("local")}>Choose practice</button>;
+    }
+    const render = (held: boolean) => <><Practice />{held && <Held />}<AppFrame /></>;
+    const { queryClient, store, rerender } = renderWithProviders(render(scenario === "held"), {
+      initialEntries: ["/runtime-setup#runtime-setup-cloud"], locale: "en",
+      queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    });
+    const paid = await screen.findByText("Use paid Tutor feedback");
+    mockedGetRuntimeSettings.mockRejectedValue(new Error("offline"));
+    fireEvent.click(screen.getByText("Choose practice"));
+    await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"));
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
+    expect(queryClient.getQueryData(key)).toMatchObject({ tutor_revision: 2, acceptedChoice: true });
+    fireEvent.click(paid);
+    await waitFor(() => expect(finish).toBeDefined());
+    if (scenario === "newer") act(() => {
+      queryClient.setQueryData(key, { ...initial, tutor_intent: "local", tutor_revision: 4 });
+    });
+    await act(async () => finish());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    const newer = scenario === "newer";
+    expect(store.getState().preferences.feedbackMode).toBe(scenario === "idle" ? "openrouter" : "chatgpt_handoff");
+    expect(queryClient.getQueryData(key)).toMatchObject({ tutor_revision: newer ? 4 : 3, tutor_intent: newer ? "local" : "tutor" });
+    rerender(render(false));
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(newer ? "chatgpt_handoff" : "openrouter"));
+  });
+
+
   it.each(["/settings", "/runtime-setup"])("does not promise deferred feedback with a disabled local account on %s", async path => {
     const disabled = vi.spyOn(capabilities, "LOCAL_TUTOR_ENABLED", "get").mockReturnValue(false);
     try {
@@ -1170,6 +1216,19 @@ describe("Settings route", () => {
       expect(await screen.findByTestId("runtime_connection.connection_label")).toHaveValue(alphaConnection.label);
       await waitFor(() => expect(queryClient.getQueryState(queryKeys.readiness)?.status).toBe("success"));
       expect(screen.queryByText(t("settings.feedback_mode_use_tutor"))).toBeNull();
+    });
+
+    it.each(["/settings", "/runtime-setup"])("shows why a held Tutor choice is blocked on %s (" + locale + ")", async path => {
+      const t = createTranslator(locale);
+      mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ tutor_revision: 7, tutor_intent: "tutor", ui_locale: locale }));
+      mockedGetReadiness.mockImplementation(async (_, mode) => mode === "openrouter"
+        ? { ...readinessWith("ai_tutor", "test_failed"),
+            tutor: { revision: 7, can_request: false, reason: "test_failed", action: "test_connection" } }
+        : readyReadiness);
+      renderWithProviders(<><Held /><AppFrame /></>, { locale,
+        initialEntries: [path], appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+      await waitFor(() => expect(screen.getAllByRole("status").some(el => el.textContent === t("settings.status_test_failed"))).toBe(true));
+      expect(screen.queryByText(t("tutor_access.tutor_after_take"))).toBeNull();
     });
 
     it.each(["/settings", "/runtime-setup"])("explains a deferred Tutor choice on %s (" + locale + ")", async path => {
