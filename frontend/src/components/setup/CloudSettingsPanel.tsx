@@ -131,6 +131,10 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
   const accept = useAcceptTutorChoice(tutorRevision);
   const chooseAccess = (connectionId: string, mode: "paid" | "free", model: string) => void act(async () => {
     if (!settings || !validBudget) return;
+    const choiceChanged = async () => {
+      await refreshTutor(client);
+      setMessage(translate("tutor_access.choice_changed"));
+    };
     let result: {ready:boolean} & Pick<RuntimeSettingsResponse, "tutor_revision" | "tutor_intent">;
     try {
       if (tutorRevision === undefined) throw new Error("Missing Tutor revision");
@@ -138,23 +142,22 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
         mode, model, monthly_budget_usd: settings.monthly_budget_usd, tutor_intent: "tutor", expected_revision: tutorRevision,
       });
     } catch (error) {
-      const stale = error instanceof Error && "responseStatus" in error && error.responseStatus === 409;
-      if (stale || tutorRevision === undefined) await refreshTutor(client);
+      if (error instanceof Error && "responseStatus" in error && error.responseStatus === 409) return choiceChanged();
+      if (tutorRevision === undefined) await refreshTutor(client);
       const code = error instanceof Error && "reason" in error ? error.reason : undefined;
       const detail = error instanceof Error && "serverDetail" in error && typeof error.serverDetail === "string" ? error.serverDetail : "";
-      setMessage(stale ? translate("tutor_access.choice_changed")
-        : typeof code === "string" && accessReasons.has(code) ? translate("tutor_access.access_" + code)
+      setMessage(typeof code === "string" && accessReasons.has(code) ? translate("tutor_access.access_" + code)
         : detail || translate("tutor_access.choice_failed"));
       return;
     }
     const refreshing = accept(result, "tutor", { id: connectionId, model });
-    if (!refreshing) return;
-    onAccessSaved?.(connectionId, result.ready);
     modeEdits.current.delete(connectionId);
-    setSettings(current => current && {...current, openrouter_modes:{...current.openrouter_modes, [connectionId]:mode}});
+    if (!refreshing) return choiceChanged();
     await refreshing;
     const latest = client.getQueryData<RuntimeSettingsResponse>(["runtime", "settings"]);
-    if (result.tutor_revision !== undefined && (latest?.tutor_revision ?? 0) > result.tutor_revision) return;
+    if (result.tutor_revision !== undefined && (latest?.tutor_revision ?? 0) > result.tutor_revision) return choiceChanged();
+    onAccessSaved?.(connectionId, result.ready);
+    setSettings(current => current && {...current, openrouter_modes:{...current.openrouter_modes, [connectionId]:mode}});
     setAccessResult({id:connectionId, ready:result.ready});
     if (result.ready) onAccessReady?.(connectionId);
   });

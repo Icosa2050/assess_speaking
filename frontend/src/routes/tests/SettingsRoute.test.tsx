@@ -1143,19 +1143,27 @@ describe("Settings route", () => {
 
   function Held() { useTakeGuard(false, true); return null; }
 
-  it.each(["idle", "held", "newer"])("keeps the newest accepted access after failed settings reads (%s)", async scenario => {
+  it.each([
+    ["idle", "en"], ["held", "en"], ["newer", "en"], ["newer", "it"],
+    ["newer during refresh", "en"], ["newer during refresh", "it"],
+  ] as const)("keeps the newest accepted access after failed settings reads (%s, %s)", async (scenario, locale) => {
+    const t = createTranslator(locale);
+    const newer = scenario.startsWith("newer");
     const key = ["runtime", "settings"];
     const account = { ...bravoConnection, provider_metadata: { auth: "openrouter-pkce" } };
-    const initial = runtimeSettings({ connections: [account], tutor_intent: "tutor", tutor_revision: 1 });
+    const initial = runtimeSettings({ ui_locale: locale, connections: [account], tutor_intent: "tutor", tutor_revision: 1 });
     mockedGetRuntimeSettings.mockResolvedValue(initial);
     mockedPatchRuntimePreferences.mockResolvedValue({ ...initial, tutor_intent: "local", tutor_revision: 2 });
     let finish!: () => void;
+    const cloudModes: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url.endsWith("/access")) {
         await new Promise<void>(resolve => { finish = resolve; });
         return Response.json({ ready: true, model: "updated", tutor_revision: 3, tutor_intent: "tutor" });
       }
-      return Response.json({ settings: { openrouter_modes: {}, asr_provider: "local", monthly_budget_usd: 5,
+      // The first cloud read can still reflect revision 3 while settings has already reached 4.
+      const current = cloudModes.shift();
+      return Response.json({ settings: { openrouter_modes: current ? { "conn-bravo": current } : {}, asr_provider: "local", monthly_budget_usd: 5,
         max_output_tokens: 4096, paid_fallback_enabled: false }, spending: { unresolved_requests: [] } });
     }));
     function Practice() {
@@ -1164,9 +1172,9 @@ describe("Settings route", () => {
     }
     const render = (held: boolean) => <><Practice />{held && <Held />}<AppFrame /></>;
     const { queryClient, store, rerender } = renderWithProviders(render(scenario === "held"), {
-      initialEntries: ["/runtime-setup#runtime-setup-cloud"], locale: "en",
+      initialEntries: ["/runtime-setup#runtime-setup-cloud"], locale,
     });
-    const paid = await screen.findByText("Use paid Tutor feedback");
+    const paid = await screen.findByText(t("tutor_access.use_paid"));
     mockedGetRuntimeSettings.mockRejectedValue(new Error("offline"));
     fireEvent.click(screen.getByText("Choose practice"));
     await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"), { timeout: 3000 });
@@ -1176,12 +1184,18 @@ describe("Settings route", () => {
     fireEvent.click(paid);
     await waitFor(() => expect(finish).toBeDefined());
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/access"))).toHaveLength(1);
-    if (scenario === "newer") act(() => {
-      queryClient.setQueryData(key, { ...initial, tutor_intent: "local", tutor_revision: 4 });
-    });
+    const latest = { ...initial, tutor_intent: "local" as const, tutor_revision: 4 };
+    if (scenario === "newer") act(() => { queryClient.setQueryData(key, latest); });
+    if (scenario === "newer during refresh") mockedGetRuntimeSettings.mockResolvedValue(latest);
+    if (scenario === "newer during refresh") cloudModes.push("paid");
+    if (newer) cloudModes.push("free");
     await act(async () => finish());
     await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 3000 });
-    const newer = scenario === "newer";
+    if (newer) {
+      expect(await screen.findByText(t("tutor_access.choice_changed"))).toBeVisible();
+      expect(screen.getByRole("combobox", { name: /Bravo runtime/ })).toHaveValue("free");
+      expect(screen.queryByText(t("tutor_access.ready"))).toBeNull();
+    }
     expect(store.getState().preferences.feedbackMode).toBe(scenario === "idle" ? "openrouter" : "chatgpt_handoff");
     expect(queryClient.getQueryData(key)).toMatchObject({ tutor_revision: newer ? 4 : 3, tutor_intent: newer ? "local" : "tutor" });
     if (scenario === "held") expect(screen.queryByText("Tutor feedback is ready.")).toBeNull();
