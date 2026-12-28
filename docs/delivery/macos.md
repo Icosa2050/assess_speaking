@@ -90,7 +90,18 @@ export VOSTAVO_PROVISIONING_PROFILE='/absolute/path/outside/repo/Vostavo-Develop
 The profile is still needed for draft storage. Without a profile, explicitly
 add `--allow-drafts-disabled`; the build report records
 `"draft_storage": "unavailable"`, and the signed DMG is only a signing/runtime
-diagnostic. The DMG name includes `signed-unnotarized`.
+diagnostic. `--local-sign-only` never notarizes or contacts Apple, even when a
+`--notary-profile` is also supplied.
+
+If the default free Tutor model has not passed its quality gate, this command
+produces `Vostavo-<version>-arm64-local-test-unnotarized.dmg` for signed local
+testing only. The app carries `VostavoLocalTestBuild = true` in `Info.plist`,
+and `build-report.json` records `"local_test_build": true` and
+`"free_tutor_gate_passed": false`. Never distribute this marked build. Once the
+default model has passed, local signing keeps the
+`Vostavo-<version>-arm64-signed-unnotarized.dmg` name without the app test marker;
+the report records that the gate passed. Builds for distribution still require
+the default model to pass the gate.
 
 Host the resulting `.build-macos/LGPL-corresponding-source.tar.gz` and verify
 that recipients can retrieve those exact bytes. Capture the local archive's
@@ -181,9 +192,12 @@ all rights reserved: Copyright © 2026 Vostavo.
    and review any proposed owner allow-list entry with its exact declaration
    and justification before building.
 3. Run the `--local-sign-only` build above to produce
-   `.build-macos/LGPL-corresponding-source.tar.gz`. Host that exact archive and
-   verify the hosted bytes have the same SHA-256 as the local archive before the
-   notarized build. Keep the pinned source and build inputs the same for both builds.
+   `.build-macos/LGPL-corresponding-source.tar.gz`. Its archive path is unchanged
+   when the DMG has the `local-test-unnotarized` name; use that marked app only
+   for signed local testing and never distribute it. Host the exact source
+   archive and verify the hosted bytes have the same SHA-256 as the local
+   archive before the notarized build. Keep the pinned source and build inputs
+   the same for both builds.
 4. Once owner credentials and the hosted source URL are available, run the
    notarized release build command above with `--ffmpeg-source-version`,
    `--ffmpeg-source-archive` and `--ffmpeg-source-url`.

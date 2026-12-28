@@ -32,6 +32,7 @@ SYNTHETIC_AUDIO = (
     'tone.webm', 'tone.ogg', 'tone.opus', 'tone.flac', 'tone.aiff',
     'tone.aif', 'tone-vorbis.ogg', 'tone-vorbis.webm', 'tone-alac.m4a',
 )
+LOCAL_TEST_NOTICE = 'Local test build, not for distribution: the free Tutor model has not passed its quality gate.'
 
 
 def run(args, **kwargs):
@@ -42,15 +43,20 @@ def output(args):
     return run(args, capture_output=True, text=True).stdout.strip()
 
 
-def assert_release_free_tutor_gate(root: Path = ROOT) -> None:
-    """Block a release while the primary free Tutor remains an untested candidate."""
+def assert_release_free_tutor_gate(root: Path = ROOT, *, allow_ungated_default: bool = False) -> bool:
+    """Validate the default free Tutor and return whether it passed the gate."""
     try:
         config = json.loads((root / 'app_core/free_tutor_models.json').read_text(encoding='utf-8'))
         if (not isinstance(config['default'], str) or not config['default'].endswith(':free') or
                 config['default'].startswith('openrouter/') or
                 not isinstance(config['allowed'], list) or not isinstance(config['gate_passed'], list) or
-                config['default'] not in config['allowed'] or config['default'] not in config['gate_passed']):
+                config['default'] not in config['allowed'] or
+                not all(isinstance(item, str) and item.endswith(':free') and
+                        not item.startswith('openrouter/') for item in config['allowed']) or
+                not all(isinstance(item, str) and item in config['allowed'] for item in config['gate_passed']) or
+                (config['default'] not in config['gate_passed'] and not allow_ungated_default)):
             raise ValueError('No default free Tutor model passed the gate')
+        return config['default'] in config['gate_passed']
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise RuntimeError('Release blocked: the default free Tutor model has not passed the Tutor gate.') from exc
 
@@ -490,9 +496,14 @@ def main(argv=None):
         if not team:
             raise RuntimeError('Developer ID signing identity must include its Team ID')
         profile_claims = load_profile(profile_source, config['identifier'], team.group(1), signing_cert_sha1)
+    local_test_build = False
+    free_tutor_gate_passed = None
     if release:
-        assert_release_free_tutor_gate(ROOT)
+        free_tutor_gate_passed = assert_release_free_tutor_gate(ROOT, allow_ungated_default=args.local_sign_only)
         assert_release_local_tutor_disabled(ROOT)
+        local_test_build = args.local_sign_only and not free_tutor_gate_passed
+        if local_test_build:
+            print(LOCAL_TEST_NOTICE)
     BUILD.mkdir(exist_ok=True)
     python = BUILD / 'venv/bin/python'
     if not python.exists():
@@ -586,6 +597,8 @@ def main(argv=None):
     evidence['frozen_audio_formats'] = {'unsigned': frozen_audio}
     evidence['lgpl_source_sha256'] = source_sha256
     info = {'CFBundleExecutable': 'vostavo-desktop', 'CFBundleIdentifier': config['identifier'], 'CFBundleName': 'Vostavo', 'CFBundleDisplayName': 'Vostavo', 'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': version, 'CFBundleVersion': version, 'NSHumanReadableCopyright': COPYRIGHT, 'CFBundleIconFile': 'Vostavo.icns', 'LSMinimumSystemVersion': MINIMUM_MACOS, 'NSMicrophoneUsageDescription': microphone['en'], 'NSAppleEventsUsageDescription': 'Vostavo can prepare a support email in Mail with your selected package attached. You review and send the draft.', 'CFBundleLocalizations': list(microphone), 'NSHighResolutionCapable': True}
+    if local_test_build:
+        info['VostavoLocalTestBuild'] = True
     (bundle / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
     # Keep nested bundle's declared minimum consistent with its actual native code.
     helper_info = bundle / 'Contents/Helpers/VostavoBackend.app/Contents/Info.plist'
@@ -609,7 +622,9 @@ def main(argv=None):
     if not evidence['frozen_self_test'].get('ok'):
         raise RuntimeError('Signed frozen helper self-test failed')
     evidence['frozen_audio_formats']['signed'] = validate_frozen_audio(signed_helper, env=smoke_env)
-    suffix = 'arm64-signed-unnotarized' if args.local_sign_only else 'arm64' if release else 'arm64-internal-adhoc'
+    suffix = ('arm64-local-test-unnotarized' if local_test_build else
+              'arm64-signed-unnotarized' if args.local_sign_only else
+              'arm64' if release else 'arm64-internal-adhoc')
     artifact = BUILD / f'Vostavo-{version}-{suffix}.dmg'
     evidence.update(package_dmg(stage, bundle, artifact, release=release, local_sign_only=args.local_sign_only,
                                 profile=args.notary_profile, signing_identity=signing_cert_sha1 if release else '-'))
@@ -624,10 +639,14 @@ def main(argv=None):
                     copyright=COPYRIGHT, minimum_macos=MINIMUM_MACOS, build_commit=build_commit,
                     third_party_notices_sha256=hashlib.sha256(notices.read_bytes()).hexdigest(),
                     artifact=str(artifact), sha256=hashlib.sha256(artifact.read_bytes()).hexdigest(), lock_sha256=hashlib.sha256((ROOT / 'packaging/requirements-macos-arm64.txt').read_bytes()).hexdigest(), python=output([python, '--version']), pyinstaller=output([python, '-m', 'PyInstaller', '--version']), rust=output([cargo, '--version']))
+    if release:
+        evidence.update(local_test_build=local_test_build, free_tutor_gate_passed=free_tutor_gate_passed)
     report = BUILD / 'build-report.json'
     report.write_text(json.dumps(evidence, indent=2))
     (BUILD / (artifact.name + '.sha256')).write_text(f'{evidence["sha256"]}  {artifact.name}\n')
     print(f'Built {artifact}\nEvidence {report}')
+    if local_test_build:
+        print(LOCAL_TEST_NOTICE)
     return 0
 
 if __name__ == '__main__':

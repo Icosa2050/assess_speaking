@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import sys
 import time
@@ -14,6 +15,106 @@ import pytest
 
 from scripts import build_macos
 from scripts import create_dmg
+
+
+TEST_IDENTITY = 'Developer ID Application: Test Team (ABCDEFGHIJ)'
+TEST_MODEL = 'vendor/model:free'
+
+
+def _main_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
+    root = tmp_path / 'repo'
+    build = tmp_path / 'build'
+    (root / 'app_core').mkdir(parents=True)
+    (root / 'app_core/free_tutor_models.json').write_text(json.dumps({
+        'default': TEST_MODEL, 'allowed': [TEST_MODEL], 'gate_passed': [],
+    }))
+    (root / 'app_core/tutor_capabilities.json').write_text('{"local_tutor": false}')
+    tauri = root / 'frontend/src-tauri'
+    tauri.mkdir(parents=True)
+    (tauri / 'tauri.conf.json').write_text(json.dumps({
+        'version': '0.1.0', 'identifier': 'com.vostavo.desktop',
+        'bundle': {'copyright': build_macos.COPYRIGHT,
+                   'macOS': {'minimumSystemVersion': build_macos.MINIMUM_MACOS}},
+    }))
+    (tauri / 'Cargo.toml').write_text('[package]\nversion = "0.1.0"\n')
+    (root / 'packaging').mkdir()
+    (root / 'packaging/requirements-macos-arm64.txt').write_text('locked requirements')
+    monkeypatch.setattr(build_macos, 'ROOT', root)
+    monkeypatch.setattr(build_macos, 'BUILD', build)
+    monkeypatch.setattr(build_macos.sys, 'platform', 'darwin')
+    monkeypatch.setattr(build_macos.platform, 'machine', lambda: 'arm64')
+    monkeypatch.delenv(build_macos.PROFILE_ENV, raising=False)
+    monkeypatch.delenv('VITE_DEV_LOCAL_TUTOR', raising=False)
+    monkeypatch.delenv('VOSTAVO_DEV_LOCAL_TUTOR', raising=False)
+
+    def fake_output(command):
+        if command[0] == 'security':
+            return f'  1) {"A" * 40} "{TEST_IDENTITY}"'
+        if '-c' in command and 'platform.python_version' in command[command.index('-c') + 1]:
+            return build_macos.PYTHON_VERSION + ' arm64'
+        if command[0] == 'git':
+            return 'abcdef123456'
+        return 'mock-version'
+
+    monkeypatch.setattr(build_macos, 'output', fake_output)
+    return root, build, root / 'app_core/free_tutor_models.json'
+
+
+def _mock_completed_build(root: Path, build: Path, monkeypatch: pytest.MonkeyPatch):
+    python = build / 'venv/bin/python'
+    python.parent.mkdir(parents=True)
+    python.write_bytes(b'python')
+    wheels = build / 'lgpl-pyav/wheels'
+    wheels.mkdir(parents=True)
+    (wheels / 'av-14.2.0-mock.whl').write_bytes(b'wheel')
+    helper = build / 'dist/VostavoBackend.app/Contents'
+    (helper / 'MacOS').mkdir(parents=True)
+    (helper / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleShortVersionString': '0.1.0'}))
+    (helper / 'MacOS/vostavo-backend').write_bytes(b'helper')
+    desktop = root / 'frontend/src-tauri/target/release/vostavo-desktop'
+    desktop.parent.mkdir(parents=True)
+    desktop.write_bytes(b'desktop')
+    icon = root / 'frontend/src-tauri/icons/icon.png'
+    icon.parent.mkdir()
+    icon.write_bytes(b'icon')
+    (root / 'frontend/public').mkdir()
+    commands = []
+    marker_at_sign = []
+
+    def fake_run(args, **_kwargs):
+        commands.append([str(arg) for arg in args])
+        name = Path(args[0]).name
+        if name == 'ditto' and len(args) == 3:
+            shutil.copytree(args[1], args[2])
+        elif name == 'package_lgpl_sources.sh':
+            Path(args[2]).write_bytes(b'source archive')
+        elif len(args) > 1 and Path(args[1]).name == 'generate_third_party_notices.py':
+            Path(args[args.index('--output') + 1]).write_text('notices')
+        elif len(args) > 1 and Path(args[1]).name == 'create_dmg.py':
+            Path(args[3]).write_bytes(b'dmg')
+        elif name == 'codesign' and '--sign' in args and Path(args[-1]) == build / 'stage/Vostavo.app':
+            info = plistlib.loads((build / 'stage/Vostavo.app/Contents/Info.plist').read_bytes())
+            marker_at_sign.append(info.get('VostavoLocalTestBuild'))
+        if name in {'xcrun', 'stapler', 'spctl', 'security'}:
+            raise AssertionError(f'Apple service or Keychain access in mocked build: {name}')
+        if '--self-test' in args:
+            return SimpleNamespace(stdout='{"ok": true}')
+        return SimpleNamespace(stdout='')
+
+    monkeypatch.setattr(build_macos, 'run', fake_run)
+    monkeypatch.setattr(build_macos, 'packaging_lock_without_upstream_av', lambda lock: lock)
+    monkeypatch.setattr(build_macos, 'strip_local_wheel_origin', lambda *_: None)
+    monkeypatch.setattr(build_macos, 'relocate_lgpl_ffmpeg', lambda *_: None)
+    monkeypatch.setattr(build_macos, 'strip_pyav_build_symbols', lambda *_: None)
+    monkeypatch.setattr(build_macos, 'ffmpeg_license_report', lambda *_: {'ok': True})
+    monkeypatch.setattr(build_macos, 'validate_frozen_audio', lambda *_, **__: {'wav': True})
+    monkeypatch.setattr(build_macos, 'assert_delivery_feature', lambda *_, **__: None)
+    monkeypatch.setattr(build_macos, 'audit', lambda *_: {'minimum_macos': build_macos.MINIMUM_MACOS})
+    monkeypatch.setattr(build_macos, 'redact_bundled_user_paths', lambda *_: None)
+    monkeypatch.setattr(build_macos, 'assert_no_user_paths', lambda *_: None)
+    monkeypatch.setattr(build_macos, 'verify_helper_relink_entitlement', lambda *_: None)
+    monkeypatch.setattr(build_macos.shutil, 'which', lambda _: 'cargo')
+    return commands, marker_at_sign
 
 
 def test_release_blocks_ungated_free_tutor_candidate(tmp_path: Path) -> None:
@@ -394,6 +495,169 @@ def test_local_sign_only_never_requests_apple_timestamp(tmp_path: Path) -> None:
             assert '--timestamp' not in args
 
 
+def test_distribution_release_still_blocks_ungated_default_before_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, build, _ = _main_inputs(tmp_path, monkeypatch)
+    monkeypatch.setenv(build_macos.PROFILE_ENV, str(root / 'profile'))
+    monkeypatch.setattr(build_macos, 'load_profile', lambda *args: {})
+    monkeypatch.setattr(build_macos, 'run', lambda *args, **kwargs: pytest.fail('build work started'))
+    with pytest.raises(RuntimeError, match='Release blocked: the default free Tutor model has not passed the Tutor gate'):
+        build_macos.main(['--mode', 'release', '--identity', TEST_IDENTITY,
+                          '--notary-profile', 'mock-notary'])
+    assert not build.exists()
+
+
+@pytest.mark.parametrize('local_sign_only', [False, True])
+@pytest.mark.parametrize('invalid', [
+    'missing', 'unreadable', 'malformed', 'missing-default', 'not-allowed',
+    'non-free', 'openrouter', 'wrong-allowed', 'wrong-gate-passed',
+    'allowed-nonstring', 'allowed-non-free', 'allowed-openrouter',
+    'gate-passed-nonstring', 'gate-passed-outside-allowed',
+])
+def test_every_release_rejects_invalid_free_tutor_config_before_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local_sign_only: bool, invalid: str
+) -> None:
+    root, build, model_file = _main_inputs(tmp_path, monkeypatch)
+    config = json.loads(model_file.read_text())
+    if invalid == 'missing':
+        model_file.unlink()
+    elif invalid == 'unreadable':
+        model_file.unlink()
+        model_file.mkdir()
+    elif invalid == 'malformed':
+        model_file.write_text('{')
+    else:
+        if invalid == 'missing-default':
+            del config['default']
+        elif invalid == 'not-allowed':
+            config['allowed'] = []
+        elif invalid == 'non-free':
+            config['default'] = 'vendor/model'
+        elif invalid == 'openrouter':
+            config['default'] = 'openrouter/model:free'
+            config['allowed'] = [config['default']]
+        elif invalid == 'wrong-allowed':
+            config['allowed'] = 'vendor/model:free'
+        elif invalid == 'wrong-gate-passed':
+            config['gate_passed'] = 'vendor/model:free'
+        elif invalid == 'allowed-nonstring':
+            config['allowed'].append(42)
+        elif invalid == 'allowed-non-free':
+            config['allowed'].append('vendor/other')
+        elif invalid == 'allowed-openrouter':
+            config['allowed'].append('openrouter/other:free')
+        elif invalid == 'gate-passed-nonstring':
+            config['gate_passed'] = [42]
+        elif invalid == 'gate-passed-outside-allowed':
+            config['gate_passed'] = ['vendor/other:free']
+        model_file.write_text(json.dumps(config))
+    args = ['--mode', 'release', '--identity', TEST_IDENTITY]
+    if local_sign_only:
+        args += ['--local-sign-only', '--allow-drafts-disabled']
+    else:
+        args += ['--notary-profile', 'mock-notary']
+        monkeypatch.setenv(build_macos.PROFILE_ENV, str(root / 'profile'))
+        monkeypatch.setattr(build_macos, 'load_profile', lambda *values: {})
+    monkeypatch.setattr(build_macos, 'run', lambda *values, **kwargs: pytest.fail('build work started'))
+    with pytest.raises(RuntimeError, match='Release blocked: the default free Tutor model has not passed the Tutor gate'):
+        build_macos.main(args)
+    assert not build.exists()
+
+
+@pytest.mark.parametrize('gate_passed', [False, True])
+def test_local_signed_main_marks_only_ungated_test_build_before_signing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], gate_passed: bool
+) -> None:
+    root, build, model_file = _main_inputs(tmp_path, monkeypatch)
+    if gate_passed:
+        config = json.loads(model_file.read_text())
+        config['gate_passed'] = [TEST_MODEL]
+        model_file.write_text(json.dumps(config))
+    else:
+        profile = tmp_path / 'profile'
+        profile.write_bytes(b'mocked profile')
+        monkeypatch.setenv(build_macos.PROFILE_ENV, str(profile))
+        monkeypatch.setattr(build_macos, 'load_profile', lambda *args: {'mock_claim': True})
+
+        def fake_embed(bundle, source, claims, output):
+            (bundle / 'Contents/embedded.provisionprofile').write_bytes(source.read_bytes())
+            output.write_bytes(plistlib.dumps(claims))
+            return output
+
+        monkeypatch.setattr(build_macos, 'embed_profile', fake_embed)
+        monkeypatch.setattr(build_macos, 'verify_signed_profile_claims', lambda *args: None)
+    commands, marker_at_sign = _mock_completed_build(root, build, monkeypatch)
+    args = ['--mode', 'release', '--identity', TEST_IDENTITY,
+            '--local-sign-only', '--notary-profile', 'mock-notary']
+    if gate_passed:
+        args.append('--allow-drafts-disabled')
+    assert build_macos.main(args) == 0
+    report = json.loads((build / 'build-report.json').read_text())
+    assert report['free_tutor_gate_passed'] is gate_passed
+    assert report['local_test_build'] is not gate_passed
+    suffix = 'arm64-signed-unnotarized' if gate_passed else 'arm64-local-test-unnotarized'
+    artifact = build / f'Vostavo-0.1.0-{suffix}.dmg'
+    assert report['artifact'] == str(artifact)
+    assert artifact.read_bytes() == b'dmg'
+    info = plistlib.loads((build / 'stage/Vostavo.app/Contents/Info.plist').read_bytes())
+    assert info.get('VostavoLocalTestBuild') is (None if gate_passed else True)
+    assert marker_at_sign == [None if gate_passed else True]
+    assert report['provisioning_profile_embedded'] is not gate_passed
+    assert report['draft_storage'] == ('unavailable' if gate_passed else 'device-only')
+    if not gate_passed:
+        assert (build / 'stage/Vostavo.app/Contents/embedded.provisionprofile').read_bytes() == b'mocked profile'
+    assert (build / 'LGPL-corresponding-source.tar.gz').read_bytes() == b'source archive'
+    assert not any(command[0] in {'xcrun', 'stapler', 'spctl', 'security'} for command in commands)
+    assert all('--timestamp' not in command for command in commands)
+    text = capsys.readouterr().out
+    warning = 'Local test build, not for distribution: the free Tutor model has not passed its quality gate.'
+    assert text.count(warning) == (0 if gate_passed else 2)
+    if not gate_passed:
+        assert text.startswith(warning + '\n')
+        assert text.rstrip().endswith(warning)
+
+
+def test_local_test_release_still_blocks_enabled_local_tutor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, build, _ = _main_inputs(tmp_path, monkeypatch)
+    (root / 'app_core/tutor_capabilities.json').write_text('{"local_tutor": true}')
+    monkeypatch.setattr(build_macos, 'run', lambda *args, **kwargs: pytest.fail('build work started'))
+    with pytest.raises(RuntimeError, match='local Tutor must be disabled'):
+        build_macos.main(['--mode', 'release', '--identity', TEST_IDENTITY,
+                          '--local-sign-only', '--allow-drafts-disabled'])
+    assert not build.exists()
+
+
+def test_distribution_release_still_blocks_enabled_local_tutor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, build, model_file = _main_inputs(tmp_path, monkeypatch)
+    config = json.loads(model_file.read_text())
+    config['gate_passed'] = [TEST_MODEL]
+    model_file.write_text(json.dumps(config))
+    (root / 'app_core/tutor_capabilities.json').write_text('{"local_tutor": true}')
+    monkeypatch.setenv(build_macos.PROFILE_ENV, str(root / 'profile'))
+    monkeypatch.setattr(build_macos, 'load_profile', lambda *args: {})
+    monkeypatch.setattr(build_macos, 'run', lambda *args, **kwargs: pytest.fail('build work started'))
+    with pytest.raises(RuntimeError, match='local Tutor must be disabled'):
+        build_macos.main(['--mode', 'release', '--identity', TEST_IDENTITY,
+                          '--notary-profile', 'mock-notary'])
+    assert not build.exists()
+
+
+def test_internal_main_does_not_read_release_model_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _, model_file = _main_inputs(tmp_path, monkeypatch)
+    model_file.unlink()
+    monkeypatch.setattr(build_macos, 'packaging_lock_without_upstream_av', lambda lock: lock)
+    monkeypatch.setattr(build_macos, 'run', lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError('entered build')))
+    with pytest.raises(RuntimeError, match='entered build'):
+        build_macos.main(['--mode', 'internal'])
+
+
 def test_notarized_release_refuses_missing_profile(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -423,7 +687,6 @@ def test_local_signed_release_requires_explicit_disabled_drafts_acknowledgment(
         build_macos.main(args)
     assert exc_info.value.code == 2
     assert '--allow-drafts-disabled' in capsys.readouterr().err
-    monkeypatch.setattr(build_macos, 'assert_release_free_tutor_gate', lambda _root: None)
     with patch.object(build_macos, 'run', side_effect=RuntimeError('reached build')):
         with pytest.raises(RuntimeError, match='reached build'):
             build_macos.main(args + ['--allow-drafts-disabled'])
