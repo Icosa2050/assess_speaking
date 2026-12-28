@@ -572,13 +572,15 @@ export const SetupRoute = () => {
       !connection.api_key &&
       !clearSavedSecret,
     );
-    // A prior success only permits rechecking this unchanged account.
+    // Cloud readiness checks for a saved credential. A typed key needs its own passing test.
     // Verification still needs fresh readiness at the revision returned by Save.
     const needsRefresh = readinessQuery.data?.tutorRefresh !== undefined;
     const priorRevision = queryClient.getQueryData<ReadinessResponse>(queryKeys.readiness)?.tutor?.revision;
+    const signedIn = editingConnection?.provider_choice === "chatgpt" ||
+      editingConnection?.provider_metadata.auth === "openrouter-pkce";
     const unchangedWorkingConnection = Boolean(
       unchangedConnection && feedbackMode !== "chatgpt_handoff" && (tutorReady || needsRefresh) &&
-      editingConnection?.last_test_status !== "failed" &&
+      (editingConnection?.last_test_status === "passed" || (signedIn && editingConnection?.last_test_status !== "failed")) &&
       editingConnection?.connection_id === activeConnection?.connection_id,
     );
     // A test that used the saved key no longer counts once that key is being removed.

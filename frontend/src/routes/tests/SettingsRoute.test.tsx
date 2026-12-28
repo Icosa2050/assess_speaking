@@ -277,6 +277,58 @@ describe("Settings route", () => {
     expect(screen.queryByText(createTranslator("en")("settings.needs_setup_info"))).toBeNull();
   });
 
+  it.each([
+    ["en", "untested"], ["it", "untested"], ["en", "renamed"], ["it", "renamed"], ["en", "passed"], ["it", "passed"],
+  ] as const)(
+    "requires a passing test for a typed key on both saves (%s, %s)", async (locale, scenario) => {
+      const t = createTranslator(locale);
+      const tested = scenario === "passed";
+      const account = { ...bravoConnection, last_test_status: "", last_tested_at: "" };
+      const initial = runtimeSettings({ ui_locale: locale, tutor_revision: 1,
+        connections: [{ ...account, has_api_key: false, secret_state: "missing" }] });
+      mockedGetRuntimeSettings.mockResolvedValue(initial);
+      mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: {
+        openrouter_modes: { "conn-bravo": "paid" }, paid_fallback_enabled: false,
+      } })));
+      const persist: typeof apiClient.putRuntimeSettings = async ({ connection, last_test_status, last_tested_at }) => {
+        account.last_test_status = last_test_status ?? account.last_test_status;
+        account.last_tested_at = last_tested_at ?? account.last_tested_at;
+        const revision = connection.label === account.label ? 2 : 3;
+        const saved = { ...initial, tutor_revision: revision, connections: [{ ...account, label: connection.label }] };
+        mockedGetRuntimeSettings.mockResolvedValue(saved);
+        mockedGetReadiness.mockResolvedValue({ ...readyReadiness,
+          tutor: { revision, reason: "ready", action: "review_send", can_request: true } });
+        return saved;
+      };
+      mockedPutRuntimeSettings.mockImplementationOnce(persist).mockImplementationOnce(persist);
+      renderWithProviders(<AppFrame />, { locale, initialEntries: ["/runtime-setup#runtime-setup-connection"],
+        appState: { preferences: { feedbackMode: "openrouter" } } });
+      fireEvent.change(await screen.findByTestId("runtime_connection.api_key"), { target: { value: "fixture" } });
+      const save = () => screen.getByTestId("runtime_connection.save_connection");
+      if (tested) {
+        mockedPostRuntimeSettingsTestConnection.mockResolvedValueOnce({
+          provider: "openrouter", base_url: account.base_url, service_base_url: account.base_url,
+          health_endpoint: account.base_url + "/models", discovered_models: [account.model],
+          tested_at: bravoConnection.last_tested_at, content_preview: "ok",
+        });
+        fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+        await waitFor(() => expect(save()).toBeEnabled());
+      }
+      const message = t(tested ? "runtime_setup.save_success" : "runtime_setup.save_untested");
+      fireEvent.click(save());
+      expect(await screen.findByText(message)).toBeVisible();
+      await waitFor(() => expect(screen.queryByTestId("runtime_connection.api_key")).toBeNull());
+      if (scenario === "renamed") fireEvent.change(screen.getByTestId("runtime_connection.connection_label"), { target: { value: "Renamed" } });
+      fireEvent.click(save());
+      await waitFor(() => expect(save()).toBeEnabled());
+      expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2);
+      expect(mockedPutRuntimeSettings.mock.calls[1][0].connection.label).toBe(scenario === "renamed" ? "Renamed" : account.label);
+      expect(mockedPostRuntimeSettingsTestConnection).toHaveBeenCalledTimes(tested ? 1 : 0);
+      expect(screen.getByText(message)).toBeVisible();
+      expect(screen.queryByText(t(tested ? "runtime_setup.save_untested" : "runtime_setup.save_success"))).toBeNull();
+    });
+
   const chatAccount = {...bravoConnection, connection_id:"chatgpt-account", provider_key:"chatgpt",
     provider_choice:"chatgpt", provider_label:"ChatGPT", label:"Connected account", model:"gpt-5.2",
     base_url:"https://chatgpt.com", last_test_status:"", last_tested_at:"",
@@ -292,6 +344,7 @@ describe("Settings route", () => {
     ...(["en", "it"] as const).map(locale => ({
       before: "confirmed", edit: "unchanged", after: "success", provider: "openrouter-pkce", locale,
     })),
+    { before: "confirmed", edit: "unchanged", after: "success", provider: "chatgpt", locale: "it" as const },
     { before: "confirmed", edit: "unchanged", after: "other account", provider: "chatgpt", locale: "en" as const },
     { before: "failed", edit: "renamed", after: "success", provider: "openrouter", locale: "it" as const }])(
     "verifies $provider $edit after $before then $after ($locale)", async ({ before, edit, after, provider, locale }) => {
