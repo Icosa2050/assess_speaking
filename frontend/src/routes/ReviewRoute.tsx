@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ReviewSummary, reviewEligibilityState, selectReviewSummary } from "@/components/review/ReviewSummary";
+import { ReviewSummary, reviewEligibilityState, selectReviewSummary, visibleCoachingText } from "@/components/review/ReviewSummary";
 import { ReviewResult } from "@/components/review/ReviewResult";
 import { CompactFixList } from "@/components/review/CompactFixList";
 import { WarningsPanel } from "@/components/review/WarningsPanel";
@@ -248,12 +248,12 @@ export const ReviewRoute = () => {
   const goalOptions = [...new Set([...(summary.legacyFullText?.nextFocus ? [] : [summary.nextFocus]), ...summary.priorities]
     .map(value => value.trim()).filter(Boolean))];
   const followUp = followUpBrief(summary, draft);
-  const coachTakeaway = summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null &&
-    (summary.compactReport !== null || !summary.coachSummary)
+  const safeCoachSummary = visibleCoachingText(summary.compactReport?.summary, summary.coachSummary);
+  const safeCoachNextStep = visibleCoachingText(summary.compactReport?.nextStep, summary.nextFocus);
+  const coachTakeaway = safeCoachSummary || (summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null
     ? translate("review.coaching_unavailable_completed") : summary.compactReport
-    ? summary.compactReport.summary || translate("review.compact_unavailable_summary")
-    : summary.coachSummary || translate("review.coach_takeaway_placeholder");
-  const showCoachTakeaway = !summary.compactReport?.summaryFiltered;
+      ? translate("review.compact_unavailable_summary") : translate("review.coach_takeaway_placeholder"));
+  const showCoachTakeaway = !summary.compactReport?.summaryFiltered || Boolean(safeCoachSummary);
 
   const handleResume = (consentConfirmed = false) => {
     const route = sharingQuery.data;
@@ -399,7 +399,7 @@ export const ReviewRoute = () => {
         </> : null}</p>}
       </section>}
 
-      <ReviewResult summary={summary} translate={translate} />
+      <ReviewResult locale={locale} summary={summary} translate={translate} />
       {missingTutorFeedback && <section style={cardStyle} aria-label={translate(handoffReport ? "tutor_access.review_setup" : "review.try_again")}>
         <p role="status" style={{margin:0}}>{translate(handoffReport ? "tutor_access.review_practice" : "tutor_access.review_missing")}</p>
         {handoffReport && <Button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-cloud", {state:{returnTo:"/review"}})}>
@@ -417,7 +417,7 @@ export const ReviewRoute = () => {
         data-testid="review-next-step-card"
         data-semantic-id="review-next-step-card"
       >
-        {summary.hasAiCoaching && (summary.tutorReport || summary.compactReport?.summary || summary.coachSummary) &&
+        {summary.hasAiCoaching && (summary.tutorReport || summary.compactReport?.summary || summary.compactReport?.fixes.length || summary.coachSummary) &&
           <p style={{ margin: 0, fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
         <div className={styles.coachCardGrid}>
           <div className={styles.coachMain}>
@@ -445,9 +445,10 @@ export const ReviewRoute = () => {
             {summary.compactReport && <CompactFixList fixes={summary.compactReport.fixes}
               practiceLanguage={summary.compactReport.practiceLanguage}
               feedbackLanguage={summary.compactReport.feedbackLanguage} translate={translate} />}
-            {summary.compactReport && !summary.compactReport.nextStepFiltered && <div className={styles.compactNext} data-testid="review-compact-next-step">
+            {summary.compactReport && (!summary.compactReport.nextStepFiltered || safeCoachNextStep) &&
+              <div className={styles.compactNext} data-testid="review-compact-next-step">
               <h3>{translate("review.compact_next_step")}</h3><p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined}>
-                {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")
+                {safeCoachNextStep || (summary.warnings.includes("llm_context_too_long")
                   ? translate("review.compact_context_too_long_step")
                   : translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 }))}
               </p>
@@ -461,6 +462,8 @@ export const ReviewRoute = () => {
                 <span data-testid="review-retry-incompatible">{translate("retry.incompatible")}</span>}
               {summary.eligibilityState === "assessable" && followUp.comparable && followUp.overallChange === null &&
                 <span data-testid="review-retry-no-numeric-change">{translate("retry.no_numeric_change")}</span>}
+              {summary.eligibilityState === "assessable" && followUp.comparable && followUp.overallChange === 0 &&
+                <span data-testid="review-retry-no-visible-change">{translate("retry.no_visible_change")}</span>}
             </p>}
             {!summary.compactReport && <p className={styles.coachHelper}>
               {translate("review.coach_takeaway_body")}
@@ -569,6 +572,7 @@ export const ReviewRoute = () => {
       <ReviewSummary
         hideCoachSummary
         hideNextStep
+        locale={locale}
         summary={summary}
         translate={translate}
         warningsSlot={

@@ -1,5 +1,5 @@
 import { Icon } from "@/components/ui/Icon";
-import { displayedChange } from "@/lib/displayScore";
+import { displayedChange, formatDisplayedScore } from "@/lib/displayScore";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -115,6 +115,8 @@ const deriveDelta = (
   latest: number | null,
   previous: number | null,
   threshold: number,
+  locale: string,
+  rounding: "score" | "fixed",
 ): DeltaState => {
   if (latest === null || previous === null) {
     return { kind: "single", labelValue: null };
@@ -128,12 +130,13 @@ const deriveDelta = (
 
   return {
     kind: delta > 0 ? "up" : "down",
-    labelValue: Math.abs(delta).toFixed(1),
+    labelValue: formatDisplayedScore(Math.abs(delta), locale, 1, rounding),
   };
 };
 
 export const deriveHistoryProgressStory = (
   records: HistoryProgressStoryRecord[],
+  locale: string,
 ): HistoryProgressStoryModel | null => {
   if (records.length === 0) {
     return null;
@@ -171,11 +174,11 @@ export const deriveHistoryProgressStory = (
     noLongerFlagged,
     observedFocus: latest.topPriorities[0] ?? null,
     paceDelta: previous
-      ? deriveDelta(latest.wpm, previous.wpm, WPM_DELTA_THRESHOLD)
+      ? deriveDelta(latest.wpm, previous.wpm, WPM_DELTA_THRESHOLD, locale, "fixed")
       : { kind: "single", labelValue: null },
     previous,
     scoreDelta: previous
-      ? deriveDelta(displayedChange(latest.finalScore, previous.finalScore), 0, SCORE_DELTA_THRESHOLD)
+      ? deriveDelta(displayedChange(latest.finalScore, previous.finalScore), 0, SCORE_DELTA_THRESHOLD, locale, "score")
       : { kind: "single", labelValue: null },
   };
 };
@@ -209,13 +212,15 @@ const paceDeltaText = (delta: DeltaState, translate: Translate): string => {
 };
 
 export const HistoryProgressStory = ({
+  locale,
   records,
   translate,
 }: {
+  locale: string;
   records: HistoryProgressStoryRecord[];
   translate: Translate;
 }) => {
-  const story = deriveHistoryProgressStory(records);
+  const story = deriveHistoryProgressStory(records, locale);
 
   if (!story) {
     return null;

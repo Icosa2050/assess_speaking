@@ -1049,6 +1049,7 @@
     "goal_value": "Tu objetivo: {goal}",
     "no_goal": "No hay un objetivo para este intento.",
     "no_numeric_change": "Los intentos son comparables, pero no se informó de un cambio en la puntuación global.",
+    "no_visible_change": "No hay un cambio visible en la puntuación global.",
     "incompatible": "No se muestra un cambio de puntuación porque no se verificó que el contexto o el método de evaluación fueran comparables con el intento anterior.",
     "not_assessable": "Este intento no se pudo evaluar. Revisa las notas de calidad; no hay comparación del objetivo."
   },

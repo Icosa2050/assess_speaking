@@ -1049,6 +1049,7 @@
     "goal_value": "Votre objectif : {goal}",
     "no_goal": "Aucun objectif défini pour cet essai.",
     "no_numeric_change": "Les essais sont comparables, mais aucune variation du score global n’a été indiquée.",
+    "no_visible_change": "Aucune variation visible du score global.",
     "incompatible": "Aucune variation de score n’est affichée : la comparabilité du contexte ou de la méthode d’évaluation avec l’essai précédent n’a pas été vérifiée.",
     "not_assessable": "Cet essai n’a pas pu être évalué. Consultez les notes de qualité ; aucune comparaison de l’objectif n’est disponible."
   },
