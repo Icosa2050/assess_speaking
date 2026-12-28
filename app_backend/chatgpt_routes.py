@@ -10,6 +10,7 @@ from app_core.chatgpt_auth import ChatGPTAuth, ChatGPTAuthError, access_token, a
 from app_core.runtime_connections import apply_connection_test
 from app_core.services import save_provider_connection, delete_provider_connection
 from app_core.state import ProviderConnection
+from app_core.tutor_status import keep_active_on_sign_in
 from app_core.preference_lock import PREFERENCES_LOCK, synchronized_preferences
 from app_backend.jobs import AssessmentBusyError
 
@@ -66,7 +67,9 @@ def install_chatgpt_routes(app, runtime_config, load_state):
             provider_metadata={'models': models, 'persistent': persistent, 'auth': 'chatgpt-plan'},
         )
         apply_connection_test(previous, connection, credential_changed=True)
-        save_provider_connection(state, connection, persist_draft=False, credential_changed=True)
+        save_provider_connection(state, connection, persist_draft=False, credential_changed=True,
+                                 keep_active=keep_active_on_sign_in(state.prefs))
+        return state.prefs.active_connection_id == connection.connection_id
 
     manager.on_connected = publish
     for account in manager.records['accounts'].values():
@@ -100,7 +103,7 @@ def install_chatgpt_routes(app, runtime_config, load_state):
                 raise ChatGPTAuthError('This account was disconnected or changed. Reconnect before choosing a model.')
             updated = replace(latest, default_model=body.model, provider_metadata={**latest.provider_metadata, 'models': models})
             apply_connection_test(latest, updated)
-            save_provider_connection(current, updated, persist_draft=False)
+            save_provider_connection(current, updated, persist_draft=False, keep_active=True)
         return {'model': body.model, 'models': models}
 
     @router.delete('/connections/{connection_id}')

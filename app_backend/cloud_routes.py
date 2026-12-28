@@ -14,8 +14,8 @@ from app_core.preference_lock import synchronized_preferences
 from app_core.secret_store import delete_secret
 from app_core.services import save_provider_connection, set_default_provider_connection
 from app_core.services import advance_tutor_revision, resolve_log_dir
-from app_core.runtime_resolver import active_connection, resolve_connection_runtime
-from app_core.runtime_providers import requires_api_key
+from app_core.runtime_resolver import resolve_connection_runtime
+from app_core.tutor_status import keep_active_on_sign_in
 from app_core.state import ProviderConnection
 from uuid import uuid4
 from assessment_runtime.theme_library import load_workspace_prefs, restore_workspace_prefs, save_workspace_prefs, workspace_prefs_path
@@ -31,6 +31,8 @@ class SpendingRestart(BaseModel):
 
 
 class OpenRouterAccessChoice(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=0, strict=True)
+    tutor_intent: Literal['tutor'] | None = None
     mode: Literal['free', 'paid']
     model: str
     monthly_budget_usd: float = Field(gt=0, le=1000, allow_inf_nan=False)
@@ -119,9 +121,7 @@ def install_cloud_routes(app, config, load_state):
     @synchronized_preferences
     def publish(key):
         state = load_state(config)
-        previous = active_connection(state.prefs)
-        runtime = resolve_connection_runtime(previous) if previous else None
-        preserve_previous = runtime and runtime.model and (not requires_api_key(runtime.provider) or runtime.api_key)
+        preserve_previous = keep_active_on_sign_in(state.prefs)
         identity = uuid4().hex
         connection = ProviderConnection(connection_id=identity, provider_kind='openrouter', label='OpenRouter',
             base_url='https://openrouter.ai/api/v1', default_model='', auth_mode='bearer', secret_ref='cloud-' + identity,
@@ -129,11 +129,11 @@ def install_cloud_routes(app, config, load_state):
         apply_connection_test(None, connection, credential_changed=True)
         try:
             save_provider_connection(state, connection, api_key=key, persist_draft=False,
-                                     keep_active=bool(preserve_previous))
+                                     keep_active=preserve_previous)
         except Exception:  # quality: allow[broad-except] failed publication cleans up only this new credential
             delete_secret(connection.secret_ref)
             raise
-        return identity
+        return identity, state.prefs.active_connection_id == identity
 
     manager = OpenRouterAuth(publish)
     app.state.openrouter_auth = manager
@@ -169,8 +169,10 @@ def install_cloud_routes(app, config, load_state):
             raise HTTPException(503, detail='Could not check the OpenRouter key limit. Try again.') from None
 
     @synchronized_preferences
-    def access_account(connection_id):
+    def access_account(connection_id, expected_revision):
         state = load_state(config)
+        if expected_revision is not None and state.prefs.tutor_revision != expected_revision:
+            raise HTTPException(409, detail='Tutor settings changed. Check again before saving.')
         connection = next((item for item in state.prefs.connections if item.connection_id == connection_id
                            and item.provider_kind == 'openrouter'), None)
         if connection is None:
@@ -184,7 +186,7 @@ def install_cloud_routes(app, config, load_state):
 
     @router.post('/openrouter/connections/{connection_id}/access')
     def choose_access(connection_id: str, choice: OpenRouterAccessChoice):
-        state, _, key = access_account(connection_id)
+        state, _, key = access_account(connection_id, choice.expected_revision)
         if choice.mode == 'paid':
             if choice.model != PAID_TUTOR_MODEL:
                 raise HTTPException(400, detail='Choose the tested Tutor model.')
@@ -207,7 +209,7 @@ def install_cloud_routes(app, config, load_state):
 
     @synchronized_preferences
     def commit_access(connection_id, choice, revision, checked_key):
-        state, connection, key = access_account(connection_id)
+        state, connection, key = access_account(connection_id, choice.expected_revision)
         if state.prefs.tutor_revision != revision or key != checked_key:
             raise HTTPException(409, detail='Tutor settings changed. Check again before saving.')
         previous_connections = state.prefs.connections
@@ -226,7 +228,7 @@ def install_cloud_routes(app, config, load_state):
         try:
             write_settings(root, settings)
             if not set_default_provider_connection(state, connection_id, persist_draft=False,
-                                                   access_changed=settings != previous_settings):
+                                                   access_changed=settings != previous_settings, tutor_intent=choice.tutor_intent):
                 raise ValueError('This connection is missing. Sign in again.')
         except Exception:  # quality: allow[broad-except] restore the prior access choice on any save failure
             state.prefs.connections = previous_connections

@@ -10,6 +10,7 @@ import math
 import re
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import threading
 from uuid import uuid4
@@ -176,6 +177,14 @@ class SpendingLedger:
                     os.link(backup, self.path)
                 except FileExistsError:
                     pass  # A directory sync failed after the atomic replacement.
+                except (AttributeError, OSError):
+                    # Volumes without hard links still need the unreadable record in place.
+                    if not self.path.exists():
+                        fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                        with os.fdopen(fd, 'wb') as restored, open(backup, 'rb') as damaged:
+                            shutil.copyfileobj(damaged, restored)
+                            restored.flush()
+                            os.fsync(restored.fileno())
                 raise
 
     def _checked_spending(self, month, budget, amount=None):

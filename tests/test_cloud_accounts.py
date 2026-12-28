@@ -231,6 +231,7 @@ def test_success_publishes_without_frontend_polling(tmp_path, manager, monkeypat
     result = client.get('/v1/runtime/settings').json()
     assert len(result['connections']) == 1
     connection = result['connections'][0]
+    assert owner.status(attempt)['became_active'] is True
     assert connection['provider_key'] == 'chatgpt' and connection['has_api_key']
     assert 'private' not in json.dumps(result)
     assert 'private' not in json.dumps(client.get('/v1/runtime').json())

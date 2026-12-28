@@ -383,7 +383,7 @@ def test_settings_refuse_implicit_paid_fallback_and_unknown_schema(tmp_path):
 
 def test_loopback_openrouter_wrong_state_replay_and_backend_only_key(monkeypatch):
     from app_core.openrouter_auth import OpenRouterAuth
-    published = Mock(return_value='new-connection')
+    published = Mock(return_value=('new-connection', False))
     original_client = httpx.Client
     def client(**kwargs):
         def handler(request):
@@ -413,7 +413,8 @@ def test_loopback_openrouter_wrong_state_replay_and_backend_only_key(monkeypatch
             except httpx.TransportError:
                 assert owner.server is None
         published.assert_called_once_with('fixture-key')
-        assert owner.status(attempt['attempt_id']) == {'status':'connected', 'connection_id':'new-connection'}
+        assert owner.status(attempt['attempt_id']) == {
+            'status': 'connected', 'connection_id': 'new-connection', 'became_active': False}
         assert 'fixture-key' not in repr(owner.pending)
     finally:
         owner.close()
@@ -1268,7 +1269,7 @@ def test_free_model_on_paid_account_does_not_offer_review_limit(tmp_path, monkey
     assert getattr(caught.value, 'action', None) != 'review_limit'
 
 
-@pytest.mark.parametrize('outcome', ['reported', 'unknown', 'damaged', 'io', 'rejected'])
+@pytest.mark.parametrize('outcome', ['reported', 'unknown', 'damaged', 'io', 'rejected', 'timeout', 'server-error'])
 def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, outcome):
     from datetime import UTC, datetime
     ledger = SpendingLedger(tmp_path)
@@ -1280,8 +1281,9 @@ def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, 
         if request.url.path.endswith('/key'):
             return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
         original.update(json.loads(ledger.path.read_text())['requests'])
-        if outcome in {'reported', 'unknown'}:
-            ledger.path.write_text('{"version":1,"requests":{}}')
+        if outcome in {'reported', 'unknown', 'timeout', 'server-error'}:
+            ledger.path.write_text('{')
+            ledger.restart()
             class Later(datetime):
                 @classmethod
                 def now(cls, tz=None):
@@ -1295,6 +1297,10 @@ def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, 
             ledger.path.write_text('{')
         if outcome == 'rejected':
             return httpx.Response(401)
+        if outcome == 'timeout':
+            raise httpx.ReadTimeout('no reply')
+        if outcome == 'server-error':
+            return httpx.Response(503)
         return httpx.Response(200, json={'usage': {} if outcome == 'unknown' else {'cost': .02},
                                        'choices': [{'message': {'content': 'fixture feedback'}}]})
 
@@ -1302,10 +1308,11 @@ def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, 
     def send():
         return complete(root=tmp_path, connection=connection('vendor/model'), api_key='fixture', mode='paid',
                         settings=CloudSettings(), prompt='private-prompt', schema=None, timeout=1)
-    if outcome == 'rejected':
+    failures = {'rejected': 401, 'timeout': None, 'server-error': 503}
+    if outcome in failures:
         with pytest.raises(OpenRouterError) as caught:
             send()
-        assert caught.value.status == 401
+        assert caught.value.status == failures[outcome]
     else:
         assert send()['text'] == 'fixture feedback'
     if outcome in {'damaged', 'rejected', 'io'}:
@@ -1318,7 +1325,7 @@ def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, 
         identity, before = next(iter(original.items()))
         after = json.loads(ledger.path.read_text())['requests'][identity]
         assert after['month'] == before['month'] and after['connection_id'] == before['connection_id']
-        if outcome == 'unknown':
+        if outcome in {'unknown', 'timeout', 'server-error'}:
             assert after == before
         else:
             assert after['status'] == 'reported' and after['amount'] == '0.02'
@@ -1382,7 +1389,7 @@ def test_restart_spending_rechecks_after_taking_lock(tmp_path, monkeypatch):
     assert not list(tmp_path.glob('cloud-spending.damaged-*.json'))
 
 
-@pytest.mark.parametrize('failure', ['backup', 'fresh'])
+@pytest.mark.parametrize('failure', ['backup', 'fresh', 'no-links'])
 def test_restart_spending_storage_failure_preserves_damaged_record(tmp_path, monkeypatch, failure):
     from app_core import cloud_policy
     ledger = SpendingLedger(tmp_path)
@@ -1391,6 +1398,8 @@ def test_restart_spending_storage_failure_preserves_damaged_record(tmp_path, mon
         monkeypatch.setattr(cloud_policy.os, 'replace', Mock(side_effect=PermissionError()))
     else:
         monkeypatch.setattr(cloud_policy, 'atomic_json', Mock(side_effect=OSError()))
+        if failure == 'no-links':
+            monkeypatch.setattr(cloud_policy.os, 'link', Mock(side_effect=OSError()))
     with pytest.raises(OSError):
         ledger.restart()
     assert ledger.path.read_bytes() == b'{'

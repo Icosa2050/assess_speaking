@@ -363,10 +363,10 @@ class ChatGPTAuth:
                            'secret_ref': ref, 'models': models, 'persistent': persistent, 'pending_publish': True}
                 self.records['accounts'][p['connection_id']] = account
                 self._save()
-                self.on_connected(account, models, persistent)
+                became_active = self.on_connected(account, models, persistent)
                 committed = True
                 account['pending_publish'] = False
-                p.update(status='connected', account=account, models=models, persistent=persistent)
+                p.update(status='connected', account=account, models=models, persistent=persistent, became_active=became_active)
                 self._save()
                 if record and record['secret_ref'] != ref:
                     previous_session = _read_tokens(record['secret_ref'])
@@ -397,7 +397,7 @@ class ChatGPTAuth:
             p = self.pending.get(attempt)
             if p is None:
                 raise ChatGPTAuthError('Sign-in attempt was not found. Please try again.')
-            return {k: p[k] for k in ('status', 'detail', 'connection_id', 'models', 'persistent') if k in p}
+            return {k: p[k] for k in ('status', 'detail', 'connection_id', 'models', 'persistent', 'became_active') if k in p}
 
     def cancel(self, attempt: str):
         with self.lock:

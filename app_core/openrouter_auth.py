@@ -53,7 +53,7 @@ class OpenRouterAuth:
                             with owner.lock:
                                 if item['status'] != 'processing':
                                     raise ValueError('Authorization was cancelled')
-                                item['connection_id'] = owner.publish(key)
+                                item['connection_id'], item['became_active'] = owner.publish(key)
                                 item['status'] = 'connected'
                             success = True
                         except Exception:  # quality: allow[broad-except] login boundary never exposes exchange or storage errors containing credentials
@@ -94,7 +94,7 @@ class OpenRouterAuth:
                 return {'status': 'failed', 'detail': 'Authorization attempt not found.'}
             if item['status'] == 'waiting' and item['expires'] <= time.time():
                 item['status'] = 'expired'
-            return {key: value for key, value in item.items() if key in {'status', 'detail', 'connection_id'}}
+            return {key: value for key, value in item.items() if key in {'status', 'detail', 'connection_id', 'became_active'}}
 
     def open_browser(self, attempt_id):
         with self.lock:
