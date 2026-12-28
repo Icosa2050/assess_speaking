@@ -1,5 +1,6 @@
-import { act, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { useTutorChoice } from "@/lib/setup/useTutorStatus";
 import { useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { AppAgeGate, AppFrame } from "@/App";
 import { apiClient } from "@/lib/api/client";
@@ -134,3 +135,77 @@ for (const [take, busy, held, unsent, localMode, tutorMode, disabledMode] of [
       expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
     });
 }
+
+function Choice({ intent, recording }: { intent: "local" | "tutor"; recording: boolean }) {
+  useTakeGuard(recording);
+  const choice = useTutorChoice(1);
+  return <button onClick={() => choice.choose(intent)}>Choose</button>;
+}
+
+it.each(["local", "tutor"] as const)("retains accepted %s through a failed refresh and take release", async intent => {
+  const local = intent === "local";
+  recovery.hasUnsentTake = !local;
+  const previous = local ? tutor : practice;
+  const current = { ...settings, active_connection_id: "selected", tutor_intent: local ? "tutor" : "local" } as const;
+  const get = vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue(current);
+  const patch = vi.mocked(apiClient.patchRuntimePreferences).mockResolvedValue({
+    ui_locale: "it", whisper_model: "large", tutor_intent: intent, tutor_revision: 2,
+  });
+  const { queryClient, store, rerender } = renderWithProviders(<><Choice intent={intent} recording={local} /><AppFrame /></>,
+    { locale: "en", initialEntries: ["/guide"], appState: { preferences: { feedbackMode: previous } } });
+  const key = ["runtime", "settings"];
+  await waitFor(() => expect(queryClient.getQueryData(key)).toEqual(current));
+  get.mockRejectedValue(new Error("Settings unavailable"));
+  const button = screen.getByText("Choose");
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"), { timeout: 3000 });
+  expect(patch).toHaveBeenCalledOnce();
+  expect(patch).toHaveBeenCalledWith({ tutor_intent: intent, expected_revision: 1 });
+  expect(store.getState().preferences.feedbackMode).toBe(previous);
+  expect(queryClient.getQueryData(key)).toEqual({ ...current, tutor_intent: intent, tutor_revision: 2, acceptedChoice: true });
+  recovery.hasUnsentTake = local; // Stopping leaves a file. Releasing a recovered take leaves none.
+  rerender(<><Choice intent={intent} recording={false} /><AppFrame /></>);
+  await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(local ? practice : tutor));
+});
+
+it("ignores an older Tutor PATCH after another window changed the account and chose practice only", async () => {
+  const latest = { ...settings, active_connection_id: "other", tutor_revision: 3, tutor_intent: "local" as const };
+  const get = vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue({ ...settings, tutor_intent: "local" });
+  let finish!: () => void;
+  vi.mocked(apiClient.patchRuntimePreferences).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ ...settings, tutor_intent: "tutor", tutor_revision: 2 });
+  }));
+  const { queryClient, store } = renderWithProviders(<><Choice intent="tutor" recording={false} /><AppFrame /></>,
+    { locale: "en", initialEntries: ["/guide"], appState: { preferences: { feedbackMode: practice } } });
+  const key = ["runtime", "settings"];
+  await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("success"));
+  fireEvent.click(screen.getByText("Choose"));
+  await waitFor(() => expect(apiClient.patchRuntimePreferences).toHaveBeenCalledOnce());
+  get.mockResolvedValue(latest);
+  act(() => { queryClient.setQueryData(key, latest); });
+  const changes: string[] = [];
+  store.subscribe((state, last) => {
+    if (state.preferences.feedbackMode !== last.preferences.feedbackMode) changes.push(state.preferences.feedbackMode);
+  });
+  await act(async () => finish());
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+  expect(queryClient.getQueryData(key)).toEqual(latest);
+  expect(changes).toEqual([]);
+});
+
+it("uses the newer settings read instead of a deferred Tutor choice on release", async () => {
+  recovery.hasUnsentTake = true;
+  const latest = { ...settings, active_connection_id: "other", tutor_revision: 3, tutor_intent: "local" as const };
+  vi.mocked(apiClient.getRuntimeSettings).mockResolvedValueOnce({ ...settings, tutor_intent: "local" }).mockResolvedValue(latest);
+  vi.mocked(apiClient.patchRuntimePreferences).mockResolvedValue({ ...settings, tutor_intent: "tutor", tutor_revision: 2 });
+  const { queryClient, store, rerender } = renderWithProviders(<><Choice intent="tutor" recording={false} /><AppFrame /></>,
+    { locale: "en", initialEntries: ["/guide"], appState: { preferences: { feedbackMode: practice } } });
+  const key = ["runtime", "settings"];
+  await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("success"));
+  fireEvent.click(screen.getByText("Choose"));
+  await waitFor(() => expect(queryClient.getQueryData(key)).toEqual(latest));
+  recovery.hasUnsentTake = false;
+  rerender(<>{null}<AppFrame /></>);
+  expect(store.getState().preferences.feedbackMode).toBe(practice);
+});
