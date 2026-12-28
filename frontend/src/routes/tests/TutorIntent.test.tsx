@@ -42,10 +42,13 @@ for (const locale of ["en", "it"] as const) {
     const current = { ...settings, tutor_intent: intent, connections, active_connection_id: "local" };
     vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue(current as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>);
     const { store, queryClient } = renderWithProviders(<AppFrame />, { locale, initialEntries: ["/guide"] });
+    if (intent === "local") localStorage.setItem(storage, "openrouter");
     await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
-    if (intent !== "local") expect(localStorage.getItem(storage)).toBeNull();
+    expect(localStorage.getItem(storage)).toBe(intent === "local" ? "openrouter" : null);
     await act(async () => { queryClient.setQueryData(["runtime","settings"], { ...current, active_connection_id: "cloud", tutor_revision: 2 }); });
-    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(intent === "local" ? "chatgpt_handoff" : "openrouter"));
+    const expected = intent === "local" ? "chatgpt_handoff" : "openrouter";
+    await waitFor(() => expect(localStorage.getItem(storage)).toBe(expected));
+    expect(store.getState().preferences.feedbackMode).toBe(expected);
     expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
   });
 

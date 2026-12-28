@@ -105,8 +105,8 @@ export const AppFrame = () => {
     }
     const mode = current.tutor_intent === "local" ? "chatgpt_handoff" :
       current.tutor_intent === "tutor" ? "openrouter" : unrestrictedMode.current ?? preferences.feedbackMode;
+    if (unrestrictedMode.current !== undefined || preferences.feedbackMode !== mode) setFeedbackMode(mode);
     unrestrictedMode.current = undefined;
-    if (preferences.feedbackMode !== mode) setFeedbackMode(mode);
   }, [current, takeActive, unsent, store]);
   useEffect(() => {
     if (LOCAL_TUTOR_ENABLED || !current?.connections?.some(isLocalTutorConnection)) return;

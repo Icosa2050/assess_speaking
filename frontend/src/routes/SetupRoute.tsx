@@ -27,6 +27,7 @@ import type {
 } from "@/lib/api/types";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
+import { applyModeWhenIdle } from "@/lib/setup/useTakeGuard";
 import { useTutorChoice, refreshTutor } from "@/lib/setup/useTutorStatus";
 import { defaultModelForProvider, describeConnectionError } from "@/lib/setup/localTutor";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
@@ -800,7 +801,7 @@ export const SetupRoute = () => {
               setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true);
             }}
             onAccessSaved={(id, ready) => {
-              setActiveConnectionId(id); setFeedbackMode("openrouter"); setSetupComplete(ready); setShowFeedbackChoice(false);
+              setActiveConnectionId(id); applyModeWhenIdle(setFeedbackMode, "openrouter"); setSetupComplete(ready); setShowFeedbackChoice(false);
             }}
             onAccessReady={(id) => {
               if (returningToSettings) {

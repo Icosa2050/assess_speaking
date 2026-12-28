@@ -304,9 +304,10 @@ export const SpeakRoute = () => {
   const saveInFlight = useRef(false);
   const activeMatches = sameDraftAttempt(draftRecovery.active, draft);
   const readinessBlocked = !speakingChecksPending && !canEnterSpeak(speakingChecks);
-  const ownsTake = recordingActive || Boolean(attachedFile) || Boolean(draftRecovery.recoveredFile) || hasRecordingAttachment(recording) ||
+  const holdsTake = recordingActive || Boolean(attachedFile) || Boolean(draftRecovery.recoveredFile) ||
     isSubmitting || uploadProgress !== null || lifecycleState === "queued" || lifecycleState === "running";
-  useTakeGuard(ownsTake);
+  const ownsTake = holdsTake || hasRecordingAttachment(recording);
+  useTakeGuard(holdsTake && lifecycleState !== "completed");
   const guardTarget = !hasSetupDraft(draft) ? "/session-setup"
     : readinessBlocked && !ownsTake ? "/runtime-setup" : null;
   const blockedReadinessCheck = speakingChecks.find((row) =>
@@ -659,7 +660,8 @@ export const SpeakRoute = () => {
     </Card>;
   }
 
-  if (runtimeQuery.isPending || runtimeSettingsQuery.isPending || speakingChecksPending) {
+  // A mode change after completion must not unmount the player while readiness reloads.
+  if (runtimeQuery.isPending || runtimeSettingsQuery.isPending || (speakingChecksPending && !handoffWaitingForPlayback)) {
     return draft.retryOfSessionId ? <Card as="section" role="status" data-testid="speak-retry-runtime-check">
       <h2>{translate("retry.brief_title")}</h2>
       {draft.retryGoalEligible && <p>{draft.coachingGoal.trim()

@@ -11,6 +11,7 @@ import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
 import { queryKeys } from "@/lib/query/queryClient";
 import { draftAdapterFixture, savedDraftFixture } from "@/test/draftAdapterFixture";
 import { desktopBridge, type SavedDraft } from "@/lib/runtime/desktopBridge";
+import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { DraftStoreError } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
@@ -357,6 +358,31 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.cancel_assessment")).toBeVisible();
     expect(screen.getByTestId("speak.submit")).toBeDisabled();
     expect(store.getState().recording.job.assessmentId).toBe("asmt-1");
+  });
+
+  it("releases a verified startup receipt after failed cleanup and resume", async () => {
+    function RecoveryStatus() {
+      const { hasUnsentTake, recoveredFile } = useDraftRecovery();
+      return <output>{recoveredFile && (hasUnsentTake ? "unsent" : "finished")}</output>;
+    }
+    const drafts = ["one", "two"].map(id => ({
+      ...savedDraftFixture(id, id), status: "assessing" as const, submission: {
+        uploadRequestId: "upload-" + id, audioId: "audio-" + id, assessmentRequestId: id,
+        assessmentId: id, requestFingerprint: "a".repeat(64), lastConfirmedPhase: "assessment" as const,
+        frozenRequestBody: JSON.stringify({ audio_id: "audio-" + id, request_id: id, sharing_fingerprint: "a".repeat(64) }),
+      },
+    }));
+    const adapter = draftAdapterFixture(drafts);
+    adapter.discard.mockRejectedValue(new Error("Local storage unavailable"));
+    vi.mocked(apiClient.getAssessmentByRequest).mockImplementation(async id => ({
+      assessment_id: id, status: "completed", report_id: id,
+    }));
+    vi.mocked(apiClient.getHistoryDetail).mockImplementation(async id =>
+      ({ payload: { report: { session_id: id } } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>));
+    renderWithProviders(<RecoveryStatus />, { initialEntries: ["/"], locale: "en", draftAdapter: adapter });
+    await waitFor(() => expect(adapter.discard).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getAllByRole("button", { name: "Resume" })[0]);
+    expect(await screen.findByText("finished")).toBeVisible();
   });
 
   it.each(["success", "failure"])("releases the completed take after local duplicate cleanup (%s)", async cleanup => {
@@ -2453,7 +2479,7 @@ describe("Speak route", () => {
   });
 
   it("requires reattaching a local file after Speak unmounts", async () => {
-    renderWithProviders(<AppFrame />, {
+    const { queryClient, store } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
       appState: validDraftState,
@@ -2480,6 +2506,8 @@ describe("Speak route", () => {
 
     fireEvent.click(within(statusPanel).getByTestId("speak.submit"));
     expect(mockedUploadAudio).not.toHaveBeenCalled();
+    act(() => queryClient.setQueryData(["runtime","settings"], { connections: [], tutor_intent: "local", tutor_revision: 2 }));
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
   });
 
   it.each([29, 30, 31])("uses the trimmed duration to block a short recorded take (wall estimate: %s)", async (duration) => {
@@ -2829,7 +2857,7 @@ describe("Speak route", () => {
         },
       } as Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>;
 
-    const { rerender, store } = renderWithProviders(<AppFrame />, {
+    const { rerender, store, queryClient } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
       appState: { ...validDraftState, draft: { ...validDraftState.draft,
@@ -2865,7 +2893,9 @@ describe("Speak route", () => {
     const pendingKeys = () => Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
       .filter(key => key.startsWith("vostavo.pending-submission.v1."));
     expect(pendingKeys()).toHaveLength(1);
+    act(() => queryClient.setQueryData(["runtime","settings"], { connections: [], tutor_intent: "local", tutor_revision: 2 }));
     await act(async () => finishAssessment(completedStatus));
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
     expect(await screen.findByText("Your result is ready")).toBeVisible();
     expect(screen.getByTestId("speak.view_result")).toHaveTextContent("View result");
     expect(screen.queryByTestId("review-summary")).not.toBeInTheDocument();

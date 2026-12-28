@@ -5,6 +5,7 @@ import { apiClient } from "@/lib/api/client";
 import type { FeedbackMode, ReadinessResponse, RuntimeSettingsResponse } from "@/lib/api/types";
 import { queryKeys } from "@/lib/query/queryClient";
 import { useAppStore } from "@/lib/state/appStore";
+import { applyModeWhenIdle } from "./useTakeGuard";
 import type { SetupReadinessInput } from "./readiness";
 
 type Selection = Pick<RuntimeSettingsResponse, "active_connection_id" | "tutor_revision">;
@@ -31,7 +32,7 @@ export function useTutorChoice(revision?: number) {
       return apiClient.patchRuntimePreferences({ tutor_intent: intent, expected_revision: revision });
     },
     onSuccess: (_, intent) => {
-      setMode(intent === "local" ? "chatgpt_handoff" : "openrouter");
+      applyModeWhenIdle(setMode, intent === "local" ? "chatgpt_handoff" : "openrouter");
       setComplete(true);
       void refreshTutor(client);
     },
