@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app_backend.app import _load_persisted_state, create_app
 from app_backend.config import build_backend_runtime_config
 from app_core.cloud_policy import CloudSettings, SpendingLedger, read_settings, write_settings
-from app_core.secret_store import set_secret
+from app_core.secret_store import delete_secret, set_secret
 from assessment_runtime.theme_library import load_workspace_prefs, save_workspace_prefs
 from scripts.journey_keyring import MemoryKeyring
 
@@ -79,8 +79,8 @@ def test_sign_in_keeps_a_usable_active_account(config, flow, case):
     assert sum(c['connection_id'] == identity for c in prefs['connections']) == 1
 
 
-@pytest.mark.parametrize('active', ['chat', 'router'])
-def test_chatgpt_reconnect_restart_and_model_preserve_selection(config, monkeypatch, active):
+@pytest.mark.parametrize('active, lose_key', [('chat', False), ('router', False), ('router', True)])
+def test_chatgpt_reconnect_restart_and_model_preserve_selection(config, monkeypatch, active, lose_key):
     seed(config, active, [CHAT, ROUTER])
     app = create_app(config)
     auth = app.state.chatgpt_auth
@@ -89,12 +89,15 @@ def test_chatgpt_reconnect_restart_and_model_preserve_selection(config, monkeypa
     auth._save()
     restarted = create_app(config)
     assert _load_persisted_state(config).prefs.active_connection_id == active
+    if lose_key:
+        delete_secret('router-ref')
     monkeypatch.setattr('app_backend.chatgpt_routes.access_token', lambda _: 'fixture')
     monkeypatch.setattr('app_backend.chatgpt_routes.account_models', lambda _: MODELS)
     with TestClient(restarted, base_url='http://127.0.0.1:8765', headers=HEADERS) as client:
         assert client.put('/v1/runtime/chatgpt/connections/chat/model', json={'model': 'two'}).status_code == 200
         saved = client.get('/v1/runtime/settings').json()
-        assert saved['active_connection_id'] == active and saved['tutor_intent'] == 'local'
+        assert saved['active_connection_id'] == ('chat' if lose_key else active)
+        assert saved['tutor_intent'] == 'local'
         assert next(c for c in saved['connections'] if c['connection_id'] == 'chat')['model'] == 'two'
 
 

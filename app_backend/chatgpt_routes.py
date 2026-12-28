@@ -103,7 +103,8 @@ def install_chatgpt_routes(app, runtime_config, load_state):
                 raise ChatGPTAuthError('This account was disconnected or changed. Reconnect before choosing a model.')
             updated = replace(latest, default_model=body.model, provider_metadata={**latest.provider_metadata, 'models': models})
             apply_connection_test(latest, updated)
-            save_provider_connection(current, updated, persist_draft=False, keep_active=True)
+            save_provider_connection(current, updated, persist_draft=False,
+                                     keep_active=keep_active_on_sign_in(current.prefs))
         return {'model': body.model, 'models': models}
 
     @router.delete('/connections/{connection_id}')
