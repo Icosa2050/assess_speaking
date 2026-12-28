@@ -1165,28 +1165,30 @@ describe("Settings route", () => {
     const render = (held: boolean) => <><Practice />{held && <Held />}<AppFrame /></>;
     const { queryClient, store, rerender } = renderWithProviders(render(scenario === "held"), {
       initialEntries: ["/runtime-setup#runtime-setup-cloud"], locale: "en",
-      queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
     });
     const paid = await screen.findByText("Use paid Tutor feedback");
     mockedGetRuntimeSettings.mockRejectedValue(new Error("offline"));
     fireEvent.click(screen.getByText("Choose practice"));
-    await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"));
+    await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe("error"), { timeout: 3000 });
     await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
     expect(queryClient.getQueryData(key)).toMatchObject({ tutor_revision: 2, acceptedChoice: true });
     fireEvent.click(paid);
+    fireEvent.click(paid);
     await waitFor(() => expect(finish).toBeDefined());
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/access"))).toHaveLength(1);
     if (scenario === "newer") act(() => {
       queryClient.setQueryData(key, { ...initial, tutor_intent: "local", tutor_revision: 4 });
     });
     await act(async () => finish());
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 3000 });
     const newer = scenario === "newer";
     expect(store.getState().preferences.feedbackMode).toBe(scenario === "idle" ? "openrouter" : "chatgpt_handoff");
     expect(queryClient.getQueryData(key)).toMatchObject({ tutor_revision: newer ? 4 : 3, tutor_intent: newer ? "local" : "tutor" });
+    if (scenario === "held") expect(screen.queryByText("Tutor feedback is ready.")).toBeNull();
     rerender(render(false));
     await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(newer ? "chatgpt_handoff" : "openrouter"));
+    if (scenario === "held") expect(await screen.findByText("Tutor feedback is ready.")).toBeVisible();
   });
-
 
   it.each(["/settings", "/runtime-setup"])("does not promise deferred feedback with a disabled local account on %s", async path => {
     const disabled = vi.spyOn(capabilities, "LOCAL_TUTOR_ENABLED", "get").mockReturnValue(false);
@@ -1218,16 +1220,18 @@ describe("Settings route", () => {
       expect(screen.queryByText(t("settings.feedback_mode_use_tutor"))).toBeNull();
     });
 
-    it.each(["/settings", "/runtime-setup"])("shows why a held Tutor choice is blocked on %s (" + locale + ")", async path => {
+    it.each((["/settings", "/runtime-setup"] as const).flatMap(path => [
+      { path, reason: "test_failed", action: "test_connection", detail: "settings.status_test_failed" },
+      { path, reason: "credential_missing", action: "edit_connection", detail: "first_run.readiness_credential_missing" },
+    ] as const))("shows why a held Tutor choice is blocked on $path for $reason (" + locale + ")", async ({ path, reason, action, detail }) => {
       const t = createTranslator(locale);
       mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ tutor_revision: 7, tutor_intent: "tutor", ui_locale: locale }));
       mockedGetReadiness.mockImplementation(async (_, mode) => mode === "openrouter"
-        ? { ...readinessWith("ai_tutor", "test_failed"),
-            tutor: { revision: 7, can_request: false, reason: "test_failed", action: "test_connection" } }
+        ? { ...readinessWith("ai_tutor", reason), tutor: { revision: 7, can_request: false, reason, action } }
         : readyReadiness);
       renderWithProviders(<><Held /><AppFrame /></>, { locale,
         initialEntries: [path], appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
-      await waitFor(() => expect(screen.getAllByRole("status").some(el => el.textContent === t("settings.status_test_failed"))).toBe(true));
+      await waitFor(() => expect(screen.getAllByRole("status").some(el => el.textContent === t(detail))).toBe(true));
       expect(screen.queryByText(t("tutor_access.tutor_after_take"))).toBeNull();
     });
 

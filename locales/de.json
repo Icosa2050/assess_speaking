@@ -22,7 +22,7 @@
     "access_paid_model": "Wähle das geprüfte Tutor-Modell und versuche es erneut.",
     "access_free_model": "Derzeit ist kein kostenloses Tutor-Modell verfügbar. Du kannst ohne Feedback üben.",
     "access_free_check_failed": "Ob kostenloses Feedback verfügbar ist, konnte nicht geprüft werden. Versuche es später erneut.",
-    "tutor_after_take": "Das Tutor-Feedback wird nach der aktuellen Aufnahme aktiviert.",
+    "tutor_after_take": "Du erhältst ab der nächsten Aufnahme Tutor-Feedback. Sende oder verwirf zuerst diese Aufnahme.",
     "choice_failed": "Deine Auswahl konnte nicht gespeichert werden. Versuche es erneut.",
     "choice_title": "Übung auswählen",
     "choice_body": "Tutor-Feedback ist noch nicht bereit. Wähle den nächsten Schritt.",

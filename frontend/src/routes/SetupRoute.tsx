@@ -27,8 +27,7 @@ import type {
 } from "@/lib/api/types";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
-import { applyModeWhenIdle } from "@/lib/setup/useTakeGuard";
-import { canRequestTutor, useTutorChoice, refreshTutor } from "@/lib/setup/useTutorStatus";
+import { canRequestTutor, deferredTutorText, useTutorChoice, refreshTutor } from "@/lib/setup/useTutorStatus";
 import { defaultModelForProvider, describeConnectionError } from "@/lib/setup/localTutor";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { HAS_GATED_FREE_TUTOR, PRIMARY_TUTOR_ROUTE } from "@/lib/setup/primaryTutorRoute";
@@ -178,7 +177,6 @@ export const SetupRoute = () => {
   const draft = useAppStore((state) => state.draft);
   const setActiveConnectionId = useAppStore((state) => state.setActiveConnectionId);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
-  const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
   const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
 
   const translate = createTranslator(locale);
@@ -695,7 +693,7 @@ export const SetupRoute = () => {
         {selectAccount.isError && <p role="alert">{translate("tutor_access.choice_failed")}</p>}
         <Button type="button" disabled={selectAccount.isPending || choice.pending}
           onClick={() => selectAccount.mutate(secondary.connection_id)}>{translate("tutor_access.use_account")}</Button>
-      </div> : choice.deferred ? <p role="status">{translate("tutor_access.tutor_after_take")}</p>
+      </div> : choice.deferred ? <p role="status">{deferredTutorText(tutorReadinessQuery, translate)}</p>
         : offerTutor && activeConnection ? <div>
         <p>{translate("tutor_access.practice_still_on")}</p>
         <Button type="button" disabled={choice.pending} onClick={() =>
@@ -752,7 +750,7 @@ export const SetupRoute = () => {
             </StatusBanner>
           ) : null}
           {(cloudDisclosureOpen || cloudPanelOpened) ? <CloudSettingsPanel locale={locale} connections={runtimeSettings?.connections ?? []}
-            secondaryId={secondary ? secondary.connection_id : undefined} choicePending={choice.pending} tutorRevision={runtimeSettings?.tutor_revision}
+            secondaryId={secondary ? secondary.connection_id : undefined} choicePending={choice.pending} choiceDeferred={choice.deferred} tutorRevision={runtimeSettings?.tutor_revision}
             onPracticeOnly={() => choice.choose("local", { onSuccess: () => {
               if (returningToSettings) returnToSettings(activeConnection?.connection_id);
               else navigate(returningToSpeak ? "/speak" : returningToReview ? "/review" : "/session-setup");
@@ -769,7 +767,7 @@ export const SetupRoute = () => {
               setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true);
             }}
             onAccessSaved={(id) => {
-              setActiveConnectionId(id); applyModeWhenIdle(setFeedbackMode, "openrouter"); setShowFeedbackChoice(false);
+              setActiveConnectionId(id); setShowFeedbackChoice(false);
             }}
             onAccessReady={(id) => {
               if (returningToSettings) {

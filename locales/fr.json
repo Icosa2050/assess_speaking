@@ -22,7 +22,7 @@
     "access_paid_model": "Choisissez le modèle de Tuteur déjà testé et réessayez.",
     "access_free_model": "Aucun modèle de Tuteur gratuit n’est disponible. Vous pouvez vous entraîner sans retour.",
     "access_free_check_failed": "Impossible de vérifier si les retours gratuits sont disponibles. Réessayez plus tard.",
-    "tutor_after_take": "Les retours du Tuteur seront activés après l’enregistrement en cours.",
+    "tutor_after_take": "Vous recevrez les retours du Tuteur à partir du prochain enregistrement. Envoyez ou supprimez d’abord celui-ci.",
     "choice_failed": "Votre choix n’a pas pu être enregistré. Réessayez.",
     "choice_title": "Choisir comment s’entraîner",
     "choice_body": "Les commentaires du Tutor ne sont pas encore prêts. Choisissez la suite.",
