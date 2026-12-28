@@ -46,7 +46,6 @@ const validDraftState = {
   },
   preferences: {
     activeConnectionId: "conn-primary",
-    setupComplete: true,
   },
 };
 

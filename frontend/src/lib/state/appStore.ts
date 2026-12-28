@@ -73,7 +73,6 @@ export interface AppStoreActions {
   setAppearance: (appearance: Appearance) => void;
   setPalette: (palette: Palette) => void;
   setActiveConnectionId: (connectionId: string) => void;
-  setSetupComplete: (setupComplete: boolean) => void;
   setFeedbackMode: (mode: AppPreferencesState["feedbackMode"]) => void;
   setCurrentPage: (pageId: string) => void;
   setReturnTo: (pageId: string) => void;
@@ -161,13 +160,6 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
         preferences: {
           ...state.preferences,
           activeConnectionId: String(connectionId || "").trim(),
-        },
-      })),
-    setSetupComplete: (setupComplete) =>
-      set((state) => ({
-        preferences: {
-          ...state.preferences,
-          setupComplete: Boolean(setupComplete),
         },
       })),
     setFeedbackMode: (mode) => {

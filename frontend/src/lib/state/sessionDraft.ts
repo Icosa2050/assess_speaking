@@ -51,7 +51,6 @@ export interface AppPreferencesState {
   appearance: Appearance;
   palette: Palette;
   activeConnectionId: string;
-  setupComplete: boolean;
   feedbackMode: "openrouter" | "chatgpt_handoff";
 }
 
@@ -126,7 +125,6 @@ export const buildAppPreferences = (
   appearance: overrides.appearance ?? readAppearance(),
   palette: overrides.palette ?? readPalette(),
   activeConnectionId: overrides.activeConnectionId ?? "",
-  setupComplete: overrides.setupComplete ?? false,
   feedbackMode: overrides.feedbackMode ?? readFeedbackMode(),
 });
 

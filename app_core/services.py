@@ -198,6 +198,13 @@ def build_provider_connection(
         if (existing_connection is not None and existing_connection.provider_kind == "openrouter"
                 and existing_connection.provider_metadata.get("auth") == "openrouter-pkce"):
             metadata["auth"] = "openrouter-pkce"
+            if existing_connection.provider_metadata.get("needs_test"):
+                metadata["needs_test"] = True
+            # Older sign-ins omitted the defaults. Don't advance the revision just to spell them out.
+            for name, default in (("http_referer", normalize_openrouter_http_referer(None)),
+                                  ("app_title", normalize_openrouter_app_title(None))):
+                if name not in existing_connection.provider_metadata and metadata[name] == default:
+                    del metadata[name]
     elif connection.provider_kind == "ollama":
         metadata = {"deployment": "local" if provider_choice == "ollama_local" or connection.is_local else "cloud"}
     elif connection.provider_kind == "lmstudio":

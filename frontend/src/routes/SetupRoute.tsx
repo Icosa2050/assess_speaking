@@ -178,10 +178,8 @@ export const SetupRoute = () => {
   const draft = useAppStore((state) => state.draft);
   const setActiveConnectionId = useAppStore((state) => state.setActiveConnectionId);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
-  const setSetupComplete = useAppStore((state) => state.setSetupComplete);
   const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
   const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
-  const setupComplete = useAppStore((state) => state.preferences.setupComplete);
 
   const translate = createTranslator(locale);
   const microphoneTest = useMicrophoneTest();
@@ -297,8 +295,8 @@ export const SetupRoute = () => {
     target.scrollIntoView?.({ block: modelRequested ? "center" : "start" });
   }, [returningToSettings, requestedConnectionId, hash, runtimeSettings, missingRequestedConnection, location.key, otherWaysOpen]);
   const returnToSettings = (focusConnectionId?: string, saveNotice?: "session-only", connectionNotice?: string,
-    saveVerified?: boolean, savedSecondary = false) => navigate("/settings", {
-    state: { from: navigation?.settingsFrom, focusConnectionId, fromSetup: true, saveNotice, connectionNotice, saveVerified, savedSecondary },
+    savedSecondary = false) => navigate("/settings", {
+    state: { from: navigation?.settingsFrom, focusConnectionId, fromSetup: true, saveNotice, connectionNotice, savedSecondary },
   });
   const whisperMessageFromDiagnostics =
     renderDiagnosticText(whisperItem, translate) ?? translate("runtime_setup.cache_missing");
@@ -479,7 +477,6 @@ export const SetupRoute = () => {
       setShowFeedbackChoice(true);
       return;
     }
-    if (connectIfNeeded && feedbackMode === "chatgpt_handoff") setSetupComplete(true);
     navigate(target);
   };
 
@@ -575,16 +572,15 @@ export const SetupRoute = () => {
       !connection.api_key &&
       !clearSavedSecret,
     );
-    // A save counts as working setup when this draft passed a test, or readiness
-    // confirms an unchanged active connection with prior passing evidence.
-    // Temporary until setupComplete is removed. A previous success only
-    // qualifies this save for a fresh check, even if a refresh failed.
+    // Cloud readiness checks for a saved credential. A typed key needs its own passing test.
+    // Verification still needs fresh readiness at the revision returned by Save.
     const needsRefresh = readinessQuery.data?.tutorRefresh !== undefined;
     const priorRevision = queryClient.getQueryData<ReadinessResponse>(queryKeys.readiness)?.tutor?.revision;
+    const signedIn = editingConnection?.provider_choice === "chatgpt" ||
+      (editingConnection?.provider_metadata.auth === "openrouter-pkce" && !editingConnection.provider_metadata.needs_test);
     const unchangedWorkingConnection = Boolean(
       unchangedConnection && feedbackMode !== "chatgpt_handoff" && (tutorReady || needsRefresh) &&
-      (setupComplete || editingConnection?.last_test_status === "passed") &&
-      editingConnection?.last_test_status !== "failed" &&
+      (editingConnection?.last_test_status === "passed" || (signedIn && editingConnection?.last_test_status !== "failed")) &&
       editingConnection?.connection_id === activeConnection?.connection_id,
     );
     // A test that used the saved key no longer counts once that key is being removed.
@@ -655,9 +651,10 @@ export const SetupRoute = () => {
         active.model === connection.model && active.has_api_key === editingConnection?.has_api_key &&
         active.secret_state === editingConnection.secret_state && active.last_test_status !== "failed");
       const verifiedWorking = working && !checkFailed && (!savedIsActive || activeTutorReady) && !needsAccessChoice && confirmed;
-      setSetupComplete((savedIsActive ? verifiedWorking : activeTutorReady) && response.connections.length > 0);
       setFormStatus(verifiedWorking ? "saved" : "saved-untested");
-      const saveMessage = checkFailed ? "runtime_setup.save_readiness_unavailable"
+      const missingKey = saved?.provider_choice === "openrouter" && !saved.has_api_key;
+      const saveMessage = missingKey ? "first_run.readiness_credential_missing"
+        : checkFailed ? "runtime_setup.save_readiness_unavailable"
         : needsAccessChoice ? "tutor_access.save_missing"
         : !verifiedWorking ? "runtime_setup.save_untested"
         : sessionOnly ? "settings.session_only_saved_notice"
@@ -665,8 +662,9 @@ export const SetupRoute = () => {
       setFormStatusMessage(saveMessage ? translate(saveMessage) : "");
       if (needsAccessChoice) { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }
       if (returningToSettings && !needsAccessChoice) returnToSettings(savedConnectionId, sessionOnly ? "session-only" : undefined,
-        checkFailed ? translate("runtime_setup.save_readiness_unavailable")
-            : verifiedWorking ? undefined : translate("runtime_setup.save_untested"), savedIsActive ? verifiedWorking : undefined, savedSecondary);
+        missingKey ? translate("first_run.readiness_credential_missing")
+          : checkFailed ? translate("runtime_setup.save_readiness_unavailable")
+          : verifiedWorking ? undefined : translate("runtime_setup.save_untested"), savedSecondary);
     } catch (caught) {
       const detail = caught instanceof Error ? caught.message : String(caught);
       setFormStatus("save-failed");
@@ -726,7 +724,7 @@ export const SetupRoute = () => {
           {translate("tutor_access.return_review")}</Button> : null}
         {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <PrimaryTutorConnection locale={locale}
           onWorkingChange={setPrimaryConnecting}
-          onConnected={(id) => { setActiveConnectionId(id); setSetupComplete(false); }} /> : null}
+          onConnected={setActiveConnectionId} /> : null}
         {whisperDownload.isBusy || whisperDownloadView.phase === "failed" || whisperStatusQuery.isError ? <div className={styles.primaryDownload}>
           <p role={whisperDownloadView.phase === "failed" || whisperStatusQuery.isError ? "alert" : "status"}>
             {whisperStatusQuery.isError ? translate("primary_setup.speech_status_failed") : whisperStatusMessage}
@@ -770,8 +768,8 @@ export const SetupRoute = () => {
               setSecondaryId(becameActive === false ? id : "");
               setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true);
             }}
-            onAccessSaved={(id, ready) => {
-              setActiveConnectionId(id); applyModeWhenIdle(setFeedbackMode, "openrouter"); setSetupComplete(ready); setShowFeedbackChoice(false);
+            onAccessSaved={(id) => {
+              setActiveConnectionId(id); applyModeWhenIdle(setFeedbackMode, "openrouter"); setShowFeedbackChoice(false);
             }}
             onAccessReady={(id) => {
               if (returningToSettings) {
@@ -813,7 +811,6 @@ export const SetupRoute = () => {
               try {
                 const connected = await apiClient.getRuntimeSettings();
                 setActiveConnectionId(connected.active_connection_id);
-                setSetupComplete(connected.connections.length > 0);
                 await handleInvalidateRuntime();
                 const sessionOnly = connected.connections.find(c => c.connection_id === id)?.provider_metadata.persistent === false;
                 returnToSettings(id, sessionOnly ? "session-only" : undefined);

@@ -72,7 +72,7 @@ describe("Session Setup route", () => {
     const adapter = draftAdapterFixture([saved]);
     adapter.replaceSetup.mockRejectedValue(new Error("disk unavailable"));
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en", draftAdapter: adapter,
-      appState: { draft: saved.setup, preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
+      appState: { draft: saved.setup, preferences: { activeConnectionId: "conn-primary" } } });
     fireEvent.click(await screen.findByRole("button", { name: "Continue without resuming" }));
     fireEvent.click(await screen.findByTestId("setup.recommended_start"));
     fireEvent.click(await screen.findByRole("button", { name: /^(Start speaking|Continue with upload)$/ }));
@@ -90,7 +90,7 @@ describe("Session Setup route", () => {
     const seedAdapter = draftAdapterFixture();
     const first = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en",
       draftAdapter: seedAdapter, appState: { draft: { speakerId: "Alex" },
-        preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
+        preferences: { activeConnectionId: "conn-primary" } } });
     fireEvent.change(await screen.findByLabelText(PRACTICE_LANGUAGE), { target: { value: "it" } });
     fireEvent.click(screen.getByTestId("setup.recommended_start"));
     // Readiness can still be pending after the practice step appears.
@@ -105,7 +105,7 @@ describe("Session Setup route", () => {
     const adapter = draftAdapterFixture([saved]);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en",
       draftAdapter: adapter, appState: { draft: retrySetup,
-        preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
+        preferences: { activeConnectionId: "conn-primary" } } });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     fireEvent.click(await screen.findByRole("link", { name: "Session Setup" }));
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "alex" } });
@@ -128,7 +128,7 @@ describe("Session Setup route", () => {
     const saved: SavedDraft = { ...savedDraftFixture("Alex", setup.sessionId), setup };
     const adapter = draftAdapterFixture([saved]);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en", draftAdapter: adapter,
-      appState: { draft: setup, preferences: { activeConnectionId: "conn-primary", setupComplete: true } } });
+      appState: { draft: setup, preferences: { activeConnectionId: "conn-primary" } } });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     fireEvent.click(await screen.findByRole("link", { name: "Session Setup" }));
     fireEvent.click(await screen.findByTestId("setup.recommended_start"));
@@ -209,7 +209,7 @@ describe("Session Setup route", () => {
       base_url: "http://localhost:11434", requires_api_key: false, has_api_key: false });
     renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en", appState: {
       retryRestorePending: true,
-      preferences: { activeConnectionId: "conn-primary", setupComplete: true },
+      preferences: { activeConnectionId: "conn-primary" },
       draft: { speakerId: "private learner", learningLanguage: "it", themeId: "private-theme",
         themeLabel: "Private task", promptText: "Private prompt", retryOfSessionId: "first",
         coachingGoal: "Private goal", retryGoalEligible: true },
@@ -301,7 +301,6 @@ describe("Session Setup route", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });
@@ -396,7 +395,7 @@ describe("Session Setup route", () => {
     const { rerender } = renderWithProviders(<></>, {
       initialEntries: ["/session-setup"],
       locale: "de",
-      appState: { preferences: { activeConnectionId: "conn-primary", setupComplete: true } },
+      appState: { preferences: { activeConnectionId: "conn-primary" } },
     });
     window.localStorage.setItem("assess-speaking.session-setup.practice-language", "en");
     rerender(<AppFrame />);
@@ -422,7 +421,7 @@ describe("Session Setup route", () => {
       initialEntries: ["/session-setup"], locale: "en",
       appState: {
         microphoneStatus: "ready", microphoneSetupPassed: true,
-        preferences: { activeConnectionId: "cloud-connection", setupComplete: true },
+        preferences: { activeConnectionId: "cloud-connection" },
       },
     });
 
@@ -463,7 +462,7 @@ describe("Session Setup route", () => {
     });
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/session-setup"], locale: "en",
-      appState: { preferences: { activeConnectionId: "old-connection", setupComplete: true } },
+      appState: { preferences: { activeConnectionId: "old-connection" } },
     });
 
     fireEvent.change(await screen.findByLabelText("Learner name or nickname"), { target: { value: "maria" } });
@@ -502,7 +501,6 @@ describe("Session Setup route", () => {
         },
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });
@@ -564,7 +562,6 @@ describe("Session Setup route", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });
@@ -636,7 +633,6 @@ describe("Session Setup route", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });
@@ -749,7 +745,6 @@ describe("Session Setup route", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });
@@ -816,7 +811,6 @@ describe("Session Setup route", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });
@@ -864,7 +858,6 @@ describe("Session Setup route", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });
@@ -909,7 +902,6 @@ describe("Session Setup route", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });

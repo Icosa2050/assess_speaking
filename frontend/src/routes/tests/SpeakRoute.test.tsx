@@ -146,7 +146,6 @@ const validDraftState = {
   },
   preferences: {
     activeConnectionId: "conn-primary",
-    setupComplete: true,
   },
 };
 
@@ -2144,7 +2143,6 @@ describe("Speak route", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });

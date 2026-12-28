@@ -231,7 +231,9 @@ def install_cloud_routes(app, config, load_state):
         prefs_dir = resolve_log_dir(state.prefs.log_dir)
         prefs_path = workspace_prefs_path(prefs_dir)
         previous_prefs = prefs_path.read_bytes() if prefs_path.exists() else None
-        updated = replace(connection, default_model=choice.model)
+        updated = replace(connection, default_model=choice.model, provider_metadata=connection.provider_metadata.copy())
+        if choice.mode == 'paid':  # Only this choice checked the saved key and selected the tested model.
+            updated.provider_metadata.pop('needs_test', None)
         apply_connection_test(connection, updated,
                               mode_changed=previous_settings.openrouter_modes.get(connection_id) != choice.mode)
         state.prefs.connections = [updated if c is connection else replace(c) for c in previous_connections]

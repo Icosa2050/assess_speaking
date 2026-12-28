@@ -85,7 +85,7 @@ from app_core.runtime_providers import (
     runtime_base_url,
 )
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
-from app_core.runtime_connections import apply_connection_test, connection_needs_no_secret, deserialize_connections
+from app_core.runtime_connections import apply_connection_test, connection_needs_no_secret, connection_test_identity, deserialize_connections
 from app_core.services import (
     KeyStorageError,
     build_provider_connection,
@@ -363,6 +363,10 @@ def _save_runtime_settings(state, request: RuntimeSettingsSaveRequest):
         existing_connection=replace(existing_connection) if existing_connection else None,
     )
     credential_changed = not preserve_existing_secret
+    # Keep managed access. Sign-in alone cannot verify subsequent manual changes.
+    if (existing_connection and connection.provider_metadata.get("auth") == "openrouter-pkce"
+            and (credential_changed or connection_test_identity(existing_connection) != connection_test_identity(connection))):
+        connection.provider_metadata["needs_test"] = True
     apply_connection_test(existing_connection, connection, credential_changed=credential_changed,
                           status=request.last_test_status, tested_at=request.last_tested_at)
     save_provider_connection(

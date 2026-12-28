@@ -136,7 +136,7 @@ describe("Home and Runtime Setup routes", () => {
         fireEvent.click(use);
         await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"));
         expect(patch).toHaveBeenLastCalledWith({tutor_intent:"tutor", expected_revision:stale ? 8 : 7});
-        expect(store.getState().preferences.setupComplete).toBe(true);
+        expect(screen.queryByText(t(stale ? "tutor_access.choice_changed" : "tutor_access.choice_failed"))).toBeNull();
       });
   }
   it.each([true, false])("keeps a direct practice-only exit when Tutor is ready (online %s)", async online => {
@@ -160,7 +160,7 @@ describe("Home and Runtime Setup routes", () => {
       monthly_budget_usd:5, max_output_tokens:4096,
     }, spending:{spent_usd:0, reserved_usd:0, unresolved_requests:[]}}))));
     const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup"], locale:"en",
-      appState:{preferences:{feedbackMode:"openrouter", activeConnectionId:"paid", setupComplete:true}}});
+      appState:{preferences:{feedbackMode:"openrouter", activeConnectionId:"paid"}}});
     const practice = await screen.findByRole("button", {name:"Practise without feedback"});
     onlineManager.setOnline(online);
     fireEvent.click(practice);
@@ -305,7 +305,7 @@ describe("Home and Runtime Setup routes", () => {
       requires_api_key: false, has_api_key: false });
     mockedGetReadiness.mockResolvedValue(optionalTutorReadiness());
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
-      appState: { preferences: { feedbackMode: "chatgpt_handoff", setupComplete: true },
+      appState: { preferences: { feedbackMode: "chatgpt_handoff" },
         microphoneStatus: "ready", microphoneSetupPassed: true } });
     fireEvent.click(await screen.findByRole("button", { name: "Choose a practice task" }));
     expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
@@ -442,11 +442,6 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/"],
       locale: "en",
-      appState: {
-        preferences: {
-          setupComplete: true,
-        },
-      },
     });
 
     const startNewButton = await screen.findByTestId("home.start_new");
@@ -531,7 +526,6 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/"],
       locale: "en",
-      appState: { preferences: { setupComplete: true } },
     });
 
     const rehearsalLink = await screen.findByRole("link", { name: "Timed speaking rehearsal" });
@@ -601,7 +595,7 @@ describe("Home and Runtime Setup routes", () => {
     ] });
 
     renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: {
-      preferences: { setupComplete: true, activeConnectionId: "old-connection" },
+      preferences: { activeConnectionId: "old-connection" },
       microphoneStatus: "ready", microphoneSetupPassed: true,
     } });
 
@@ -775,9 +769,6 @@ describe("Home and Runtime Setup routes", () => {
       appState: {
         microphoneStatus: "ready",
         microphoneSetupPassed: true,
-        preferences: {
-          setupComplete: true,
-        },
       },
     });
 
@@ -851,9 +842,6 @@ describe("Home and Runtime Setup routes", () => {
       appState: {
         microphoneStatus: "ready",
         microphoneSetupPassed: true,
-        preferences: {
-          setupComplete: true,
-        },
       },
     });
 
@@ -906,7 +894,7 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/"],
       locale,
-      appState: { microphoneStatus: "ready", microphoneSetupPassed: true, preferences: { setupComplete: true } },
+      appState: { microphoneStatus: "ready", microphoneSetupPassed: true },
     });
 
     expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
@@ -927,11 +915,6 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/"],
       locale: "en",
-      appState: {
-        preferences: {
-          setupComplete: true,
-        },
-      },
     });
 
     expect(await screen.findByRole("button", { name: "Start new session" })).toBeVisible();
@@ -954,11 +937,6 @@ describe("Home and Runtime Setup routes", () => {
     renderWithProviders(<AppFrame />, {
       initialEntries: ["/"],
       locale: "en",
-      appState: {
-        preferences: {
-          setupComplete: true,
-        },
-      },
     });
 
     const nav = screen.getByRole("navigation", { name: "Main navigation" });
@@ -1924,6 +1902,7 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("preserves saved-secret clear confirmation and save flow for existing connections", async () => {
+    stubLocalCloudSettings();
     mockedGetRuntime.mockResolvedValue({
       configured: true,
       provider: "openrouter",
@@ -2006,7 +1985,6 @@ describe("Home and Runtime Setup routes", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-primary",
-          setupComplete: true,
         },
       },
     });
@@ -2047,8 +2025,10 @@ describe("Home and Runtime Setup routes", () => {
         }),
       );
     });
-    // Removing the only key leaves the connection unusable until it is tested again.
-    expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
+    // The test used the old key. A new one is needed before another test can run.
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status"))
+      .toHaveTextContent(createTranslator("en")("first_run.readiness_credential_missing")));
+    expect(screen.queryByTestId("runtime_connection.clear_saved_key_undo")).toBeNull();
   });
 
   for (const locale of ["en", "it"] as const) {
@@ -2111,13 +2091,14 @@ describe("Home and Runtime Setup routes", () => {
     mockedGetRuntimeSettings.mockResolvedValue(settings);
     mockedPutRuntimeSettings.mockResolvedValue(settings);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}")));
-    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
-      appState: { preferences: { activeConnectionId: "chatgpt-1", setupComplete: true } } });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "chatgpt-1" } } });
+    await openOtherWays();
     const account = await screen.findByRole("region", { name: "ChatGPT" });
     fireEvent.click(within(account).getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
     expect(mockedPutRuntimeSettings.mock.calls[0][0]).not.toHaveProperty("last_test_status");
-    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+    expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
     expect(screen.queryByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).not.toBeInTheDocument();
   });
 
@@ -2244,14 +2225,14 @@ describe("Home and Runtime Setup routes", () => {
     mockedGetRuntimeSettings.mockResolvedValue(settings);
     mockedPutRuntimeSettings.mockResolvedValue(settings);
     mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "local_service_unreachable"));
-    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
-      appState: { preferences: { activeConnectionId: "local-1", setupComplete: true } } });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
+      appState: { preferences: { activeConnectionId: "local-1" } } });
     await openOtherWays();
 
     const save = await screen.findByTestId("runtime_connection.save_connection");
     fireEvent.click(save);
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
-    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(false));
+    expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "setup");
 
     mockedGetReadiness.mockResolvedValue(readyReadiness);
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
@@ -2259,7 +2240,7 @@ describe("Home and Runtime Setup routes", () => {
     await waitFor(() => expect(screen.getByTestId("runtime_connection.save_connection")).toBeEnabled());
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     expect(await screen.findByText("Connection saved and set as active.")).toBeVisible();
-    await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
+    expect(screen.queryByText(/Saved, but not working yet/)).toBeNull();
     expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2);
     expect(mockedPutRuntimeSettings.mock.calls[1][0]).not.toHaveProperty("last_test_status");
     expect(mockedPostRuntimeSettingsTestConnection.mock.calls.every(([request]) => request.discover_only)).toBe(true);
@@ -2283,12 +2264,12 @@ describe("Home and Runtime Setup routes", () => {
     mockedGetRuntimeSettings.mockResolvedValue(settings);
     mockedPutRuntimeSettings.mockResolvedValue(settings);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
-      appState: { preferences: { activeConnectionId: "local-1", feedbackMode: "chatgpt_handoff", setupComplete: true } } });
+      appState: { preferences: { activeConnectionId: "local-1", feedbackMode: "chatgpt_handoff" } } });
     await openOtherWays();
     fireEvent.click(await screen.findByTestId("runtime_connection.save_connection"));
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
     expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
-    expect(store.getState().preferences.setupComplete).toBe(false);
+    expect(screen.queryByText("Connection saved and set as active.")).toBeNull();
   });
 
   it("does not reuse a saved-key test after replacing that key and saving again", async () => {
@@ -2314,7 +2295,7 @@ describe("Home and Runtime Setup routes", () => {
       return settings();
     });
     renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
-      appState: { preferences: { activeConnectionId: "cloud-1", setupComplete: true } } });
+      appState: { preferences: { activeConnectionId: "cloud-1" } } });
     fireEvent.click(await screen.findByRole("button", { name: "Replace saved key" }));
     fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
     await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent("succeeded"));
@@ -2529,6 +2510,7 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("counts an empty-model test as passed for the model the service answered with", async () => {
+    stubLocalCloudSettings();
     mockedGetRuntime.mockResolvedValue({
       configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false,
     });
@@ -2629,7 +2611,7 @@ describe("Home and Runtime Setup routes", () => {
 
     const first = renderWithProviders(<AppFrame />, {
       initialEntries: ["/runtime-setup"], locale: "en",
-      appState: { preferences: { activeConnectionId: "conn-cloud", setupComplete: true } },
+      appState: { preferences: { activeConnectionId: "conn-cloud" } },
     });
     await openOtherWays();
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
@@ -2645,19 +2627,19 @@ describe("Home and Runtime Setup routes", () => {
     expect(mockedPutRuntimeSettings.mock.calls[0][0].last_test_status).toBe("failed");
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
     expect(screen.queryByText("Connection saved and set as active.")).not.toBeInTheDocument();
-    expect(first.store.getState().preferences.setupComplete).toBe(false);
+    expect(first.store.getState().preferences.activeConnectionId).toBe("conn-cloud");
 
     await waitFor(() => expect(screen.getByTestId("runtime_connection.save_connection")).toBeEnabled());
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(2));
     expect(mockedPutRuntimeSettings.mock.calls[1][0].last_test_status).toBe("failed");
-    expect(first.store.getState().preferences.setupComplete).toBe(false);
+    expect(screen.queryByText("Connection saved and set as active.")).toBeNull();
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
 
     first.unmount();
-    const reopened = renderWithProviders(<AppFrame />, {
+    renderWithProviders(<AppFrame />, {
       initialEntries: ["/runtime-setup"], locale: "en",
-      appState: { preferences: { activeConnectionId: "conn-cloud", setupComplete: true } },
+      appState: { preferences: { activeConnectionId: "conn-cloud" } },
     });
     await openOtherWays();
     await waitFor(() => expect(screen.getByTestId("runtime_connection.custom_model")).toHaveValue(savedCloud.model));
@@ -2665,7 +2647,7 @@ describe("Home and Runtime Setup routes", () => {
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledTimes(3));
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
-    expect(reopened.store.getState().preferences.setupComplete).toBe(false);
+    expect(screen.queryByText("Connection saved and set as active.")).toBeNull();
   });
 
   it.each(["cloud", "readiness"] as const)("keeps a saved connection and returns to Settings when the %s check fails", async failure => {
@@ -2696,16 +2678,16 @@ describe("Home and Runtime Setup routes", () => {
         monthly_budget_usd:5, max_output_tokens:4096,
       }, spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]} }));
     }));
-    const {store} = renderWithProviders(<AppFrame />, {
+    renderWithProviders(<AppFrame />, {
       initialEntries: [{pathname:"/runtime-setup", state:{returnTo:"/settings", connectionId:"signed-in"}}],
-      locale:"en", appState:{preferences:{activeConnectionId:"signed-in", setupComplete:true}},
+      locale:"en", appState:{preferences:{activeConnectionId:"signed-in"}},
     });
     fireEvent.click(await screen.findByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
     expect(await screen.findByRole("heading", {name:"Saved connections"}, {timeout: 5000})).toBeVisible();
     expect(screen.getByText("Connection saved, but Tutor readiness could not be checked. Open Setup and choose Check again.")).toBeVisible();
     expect(screen.queryByText("Connection could not be saved.")).not.toBeInTheDocument();
-    expect(store.getState().preferences.setupComplete).toBe(false);
+    expect(screen.getByTestId("settings.connection_id")).toHaveValue("signed-in");
   });
 
   it("keeps a tested non-default connection verified without changing the active connection", async () => {
@@ -2725,7 +2707,7 @@ describe("Home and Runtime Setup routes", () => {
     mockedPutRuntimeSettings.mockResolvedValue(original);
     const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/runtime-setup",
       state:{returnTo:"/settings", connectionId:"edited"}}], locale:"en",
-      appState:{preferences:{activeConnectionId:"active", setupComplete:true}}});
+      appState:{preferences:{activeConnectionId:"active"}}});
     fireEvent.click(await screen.findByTestId("runtime_connection.test_connection"));
     await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent("succeeded"));
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
@@ -2734,7 +2716,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByRole("heading", {name:"Saved connections"}, {timeout:5000})).toBeVisible();
     expect(screen.queryByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).not.toBeInTheDocument();
     expect(screen.queryByText(/Tutor readiness could not be checked/)).not.toBeInTheDocument();
-    expect(store.getState().preferences.setupComplete).toBe(false);
+    expect(store.getState().preferences.activeConnectionId).toBe("active");
   });
 });
 
