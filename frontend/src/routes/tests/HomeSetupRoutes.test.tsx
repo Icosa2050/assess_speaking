@@ -180,7 +180,7 @@ describe("Home and Runtime Setup routes", () => {
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
       appState: { microphoneStatus: "ready", microphoneSetupPassed: true,
         preferences: { activeConnectionId: "chatgpt-account", feedbackMode: savedMode } } });
-    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith(undefined, "openrouter"));
+    await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith({ signal: expect.any(AbortSignal) }, "openrouter"));
     await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
     fireEvent.click(screen.getByTestId("primary_setup.continue"));
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
@@ -1941,7 +1941,13 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).not.toBeInTheDocument();
   });
 
+  const stubLocalCloudSettings = () => vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (!url.endsWith("/v1/runtime/cloud")) throw new Error("Unexpected request");
+    return Response.json({ settings: { openrouter_modes: {}, paid_fallback_enabled: false } });
+  }));
+
   it("recovers a previously passed local connection after readiness returns", async () => {
+    stubLocalCloudSettings();
     const settings = {
       ui_locale: "en", whisper_model: "small", active_connection_id: "local-1", asr_provider: "local",
       connections: [{
@@ -1980,6 +1986,7 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("does not reuse handoff readiness when saving an untested Tutor", async () => {
+    stubLocalCloudSettings();
     const settings = {
       ui_locale: "en", whisper_model: "small", active_connection_id: "local-1", asr_provider: "local",
       connections: [{

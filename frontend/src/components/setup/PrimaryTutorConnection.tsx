@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
-import { queryKeys } from "@/lib/query/queryClient";
+import { refreshTutor } from "@/lib/setup/useTutorStatus";
 import { PRIMARY_TUTOR_ROUTE } from "@/lib/setup/primaryTutorRoute";
 import { cloudRequest, type CloudSettings } from "@/components/setup/CloudSettingsPanel";
 import type { UiLocale } from "@/lib/state/sessionDraft";
@@ -90,13 +90,7 @@ export function PrimaryTutorConnection({ locale, onConnected, onWorkingChange, s
       fallback_connection_id: '',
     });
     if (!current()) return;
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["runtime", "settings"] }),
-      queryClient.invalidateQueries({ queryKey: ["runtime", "cloud"] }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.runtime }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.readiness }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.diagnostics }),
-    ]);
+    await refreshTutor(queryClient);
     if (!current()) return;
     connectedCallback.current(created.connection_id);
     setRetryConnection(null);

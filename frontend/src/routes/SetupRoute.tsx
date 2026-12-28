@@ -19,12 +19,15 @@ import { apiClient, ApiClientError } from "@/lib/api/client";
 import type {
   ConnectionSecretState,
   DiagnosticItem,
+  ReadinessResponse,
   RuntimeConnectionDraft,
   RuntimeSettingsConnection,
+  RuntimeSettingsResponse,
   RuntimeSettingsSaveRequest,
 } from "@/lib/api/types";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
+import { refreshTutor } from "@/lib/setup/useTutorStatus";
 import { defaultModelForProvider, describeConnectionError } from "@/lib/setup/localTutor";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { decideSetupContinue } from "@/lib/setup/continuePolicy";
@@ -382,16 +385,10 @@ export const SetupRoute = () => {
   });
   const initialSecretState = (editingConnection?.secret_state || "absent") as ConnectionSecretState;
 
-  const handleInvalidateRuntime = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.runtime }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.diagnostics }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.readiness }),
-      queryClient.invalidateQueries({ queryKey: ["runtime", "settings"] }),
-      queryClient.invalidateQueries({ queryKey: ["runtime", "whisper", selectedWhisperModel] }),
-      queryClient.invalidateQueries({ queryKey: ["ollama-setup-probe"] }),
-    ]);
-  };
+  const handleInvalidateRuntime = () => Promise.all([
+    refreshTutor(queryClient),
+    queryClient.invalidateQueries({ queryKey: ["ollama-setup-probe"] }),
+  ]);
 
   const handleOllamaReady = (models: string[], afterLaunch: boolean) => {
     setDetectedModels(models);
@@ -594,8 +591,11 @@ export const SetupRoute = () => {
     );
     // A save counts as working setup when this draft passed a test, or readiness
     // confirms an unchanged active connection with prior passing evidence.
+    // Temporary until setupComplete is removed. A background recheck is
+    // not a failed test. Only fresh evidence for this same save counts below.
+    const rechecking = readinessQuery.rechecking;
     const unchangedWorkingConnection = Boolean(
-      unchangedConnection && feedbackMode !== "chatgpt_handoff" && aiTutorReady &&
+      unchangedConnection && feedbackMode !== "chatgpt_handoff" && (aiTutorReady || rechecking) &&
       (setupComplete || editingConnection?.last_test_status === "passed") &&
       editingConnection?.last_test_status !== "failed" &&
       editingConnection?.connection_id === activeConnection?.connection_id,
@@ -628,13 +628,16 @@ export const SetupRoute = () => {
       setFeedbackMode("openrouter");
       const saved = response.connections.find(c => c.connection_id === savedConnectionId);
       const sessionOnly = saved?.provider_metadata.persistent === false;
+      const needsFreshCheck = rechecking && unchangedWorkingConnection && !matchingTest;
+      const before = queryClient.getQueryState(queryKeys.readiness)?.dataUpdateCount ?? 0;
       await handleInvalidateRuntime();
+      const refreshed = queryClient.getQueryState<ReadinessResponse>(queryKeys.readiness);
       const needsManagedCheck = connection.provider_choice === "openrouter" && saved?.has_api_key &&
         saved.provider_metadata.auth === "openrouter-pkce";
       const savedIsActive = savedConnectionId === activeAfterSave;
       const [cloudCheck, readinessCheck] = await Promise.allSettled([
         needsManagedCheck ? cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : Promise.resolve(null),
-        apiClient.getReadiness(undefined, "openrouter"),
+        needsFreshCheck ? Promise.resolve(refreshed?.data) : apiClient.getReadiness(undefined, "openrouter"),
       ]);
       const checkFailed = cloudCheck.status === "rejected" || savedIsActive && readinessCheck.status === "rejected";
       const currentCloud = cloudCheck.status === "fulfilled" ? cloudCheck.value : null;
@@ -645,7 +648,14 @@ export const SetupRoute = () => {
       const activeTutorReady = readinessCheck.status === "fulfilled" &&
         Boolean(readinessCheck.value?.checks.some(check => check.key === "ai_tutor" && check.state === "available"));
       const tutorReadyAfterSave = !savedIsActive || activeTutorReady;
-      const verifiedWorking = working && !checkFailed && tutorReadyAfterSave && !needsAccessChoice;
+      const current = queryClient.getQueryState<RuntimeSettingsResponse>(["runtime", "settings"]);
+      const revision = runtimeSettings?.tutor_revision;
+      const confirmed = !needsFreshCheck || (savedIsActive && current?.status === "success" &&
+        refreshed?.status === "success" && refreshed.dataUpdateCount > before && !refreshed.isInvalidated &&
+        current.fetchStatus === "idle" && current.data?.active_connection_id === savedConnectionId &&
+        current.data.tutor_revision === revision && response.tutor_revision === revision &&
+        refreshed.data?.tutor?.revision === revision && refreshed.data?.tutor?.can_request !== false);
+      const verifiedWorking = working && !checkFailed && tutorReadyAfterSave && !needsAccessChoice && confirmed;
       setSetupComplete((savedIsActive ? verifiedWorking : activeTutorReady) && response.connections.length > 0);
       setFormStatus(verifiedWorking ? "saved" : "saved-untested");
       setFormStatusMessage(translate(checkFailed ? "runtime_setup.save_readiness_unavailable" : needsAccessChoice ? "tutor_access.save_missing" : !verifiedWorking

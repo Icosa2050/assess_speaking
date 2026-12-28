@@ -88,7 +88,21 @@ export interface ReadinessCheck {
   detail_args: Record<string, string>;
 }
 
+export type TutorIntent = "unset" | "local" | "tutor";
+export type FeedbackMode = "openrouter" | "chatgpt_handoff";
+export interface TutorStatus {
+  revision: number;
+  can_request: boolean;
+  reason: "ready" | "practice_only" | "route_disabled" | "connection_missing" | "credential_missing" |
+    "access_missing" | "model_not_selected" | "model_unavailable" | "test_failed" | "spending_limit" |
+    "local_service_not_running" | "local_service_timeout" | "local_service_http_error" | "local_service_unexpected_answer";
+  action: "review_send" | "use_tutor" | "keep_practising" | "sign_in" | "edit_connection" |
+    "choose_access" | "check_again" | "test_connection" | "review_limit";
+}
+
 export interface ReadinessResponse {
+  tutor?: TutorStatus;
+  tutor_intent?: TutorIntent;
   checks: ReadinessCheck[];
   ready: boolean;
 }
@@ -123,6 +137,8 @@ export interface RuntimeSettingsConnection {
 }
 
 export interface RuntimeSettingsResponse {
+  tutor_intent?: TutorIntent;
+  tutor_revision?: number;
   key_cleanup_pending?: boolean;
   asr_provider?: string;
   asr_model?: string;
@@ -151,6 +167,8 @@ export interface RuntimeConnectionDraft {
 }
 
 export interface RuntimeSettingsSaveRequest {
+  expected_revision?: number;
+  keep_active?: boolean;
   ui_locale: string;
   whisper_model: string;
   clear_saved_secret?: boolean;
@@ -160,10 +178,14 @@ export interface RuntimeSettingsSaveRequest {
 }
 
 export interface RuntimePreferencesPatchRequest {
+  tutor_intent?: TutorIntent;
+  expected_revision?: number;
   ui_locale?: string;
 }
 
 export interface RuntimePreferencesResponse {
+  tutor_intent?: TutorIntent;
+  tutor_revision?: number;
   ui_locale: string;
   whisper_model: string;
 }

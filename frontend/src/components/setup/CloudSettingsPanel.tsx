@@ -2,7 +2,7 @@ import { CurrentSharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buildApiUrl, desktopSessionHeaders } from "@/lib/runtime/environment";
-import { queryKeys } from "@/lib/query/queryClient";
+import { refreshTutor } from "@/lib/setup/useTutorStatus";
 import type { RuntimeSettingsConnection } from "@/lib/api/types";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 import { createTranslator } from "@/lib/i18n";
@@ -86,11 +86,7 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
       if(["waiting","processing"].includes(result.status)) {timer=setTimeout(()=>void poll(),1500);return;}
         setAttempt("");setUrl("");setMessage(result.status==="connected"?translate("tutor_access.signed_in"):result.detail||result.status);
         if (result.status === "connected" && result.connection_id) signedInCallback.current?.(result.connection_id);
-      await Promise.all([
-        client.invalidateQueries({queryKey:["runtime"]}),
-        client.invalidateQueries({queryKey:queryKeys.diagnostics}),
-        client.invalidateQueries({queryKey:queryKeys.readiness}),
-      ]);
+      await refreshTutor(client);
     } catch(error) {if(!stopped){setMessage(String(error));setAttempt("");}}}; void poll();
     return()=>{stopped=true;clearTimeout(timer);};
     },[attempt, client, locale]);
@@ -121,12 +117,7 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
     const result = await cloudRequest<{ready:boolean;reason:string}>(`/openrouter/connections/${connectionId}/access`, "POST", {mode, model, monthly_budget_usd: settings.monthly_budget_usd});
     modeEdits.current.delete(connectionId);
     setSettings(current => current && {...current, openrouter_modes:{...current.openrouter_modes, [connectionId]:mode}});
-    await Promise.all([
-      client.invalidateQueries({queryKey:["runtime"]}),
-      client.invalidateQueries({queryKey:["runtime", "cloud"]}),
-      client.invalidateQueries({queryKey:queryKeys.diagnostics}),
-      client.invalidateQueries({queryKey:queryKeys.readiness}),
-    ]);
+    await refreshTutor(client);
     setAccessResult({id:connectionId, ready:result.ready});
     if (result.ready) onAccessReady?.(connectionId);
   });
@@ -201,7 +192,7 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
         modeEdits.current.clear();
         fallbackEdited.current = false;
         setSettings(saved.settings);
-        await Promise.all([client.invalidateQueries({queryKey:["runtime"]}),client.invalidateQueries({queryKey:queryKeys.readiness})]);
+        await refreshTutor(client);
         setMessage(t[14]);
       })}>{t[13]}</Button>
     </fieldset>}

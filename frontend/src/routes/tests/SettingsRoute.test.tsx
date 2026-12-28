@@ -252,32 +252,52 @@ describe("Settings route", () => {
     await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
   });
 
-  it("keeps a ready ChatGPT sign-in complete through an unchanged Settings save", async () => {
+  it.each(["unchanged", "failed", "cancelled", "access edited", "signed out", "old reply"] as const)(
+    "rechecks a previously ready ChatGPT account saved during a pending check (%s)", async scenario => {
     const account = {...bravoConnection, connection_id:"chatgpt-account", provider_key:"chatgpt",
       provider_choice:"chatgpt", provider_label:"ChatGPT", label:"Connected account", model:"gpt-5.2",
       base_url:"https://chatgpt.com", last_test_status:"", last_tested_at:"",
       openrouter_http_referer:"", openrouter_app_title:"",
       provider_metadata:{auth:"chatgpt-plan", persistent:true,
         models:[{slug:"gpt-5.2", display_name:"GPT 5.2"}]}} as RuntimeSettingsConnection;
-    const settings = runtimeSettings({active_connection_id:"chatgpt-account", connections:[account]});
+    const settings = runtimeSettings({active_connection_id:"chatgpt-account", connections:[account], tutor_revision: 3});
+    const ready = (revision: number) => ({ ...readyReadiness,
+      tutor: { revision, reason: "ready", action: "review_send", can_request: true } as const });
+    mockedGetReadiness.mockResolvedValue(ready(3));
     mockedGetRuntime.mockResolvedValue({configured:true, provider:"chatgpt", model:"gpt-5.2",
       base_url:"https://chatgpt.com", requires_api_key:true, has_api_key:true});
     mockedGetRuntimeSettings.mockResolvedValue(settings);
-    mockedPutRuntimeSettings.mockResolvedValue(settings);
+    mockedPutRuntimeSettings.mockImplementationOnce(async () => {
+      const saved = scenario === "access edited" ? { ...settings, tutor_revision: 4 } : settings;
+      mockedGetRuntimeSettings.mockResolvedValue(scenario === "signed out"
+        ? { ...settings, tutor_revision: 4, active_connection_id: "", connections: [] } : saved);
+      if (scenario === "failed") mockedGetReadiness.mockRejectedValue(new Error("offline"));
+      else mockedGetReadiness.mockResolvedValue(ready(scenario === "old reply" ? 2 : saved.tutor_revision!));
+      if (scenario === "cancelled") mockedGetReadiness.mockImplementationOnce(() => {
+        queueMicrotask(() => void queryClient.cancelQueries({ queryKey: queryKeys.readiness }));
+        return pending.promise;
+      });
+      return saved;
+    });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}")));
-    const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
+    const {store, queryClient} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/settings",
       state:{fromSetup:true, focusConnectionId:"chatgpt-account"}}], locale:"en",
       appState:{preferences:{feedbackMode:"openrouter", setupComplete:true}}});
     await screen.findByRole("heading", {name:"Saved connections"});
     await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
     fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
     const panel = await screen.findByRole("region", {name:"ChatGPT"});
+    const pending = createDeferred<typeof readyReadiness>();
+    mockedGetReadiness.mockReturnValue(pending.promise);
+    act(() => { void queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+    await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "loading"));
     fireEvent.click(within(panel).getByRole("button", {name:"Save settings"}));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
     expect(mockedPutRuntimeSettings.mock.calls[0][0]).not.toHaveProperty("last_test_status");
-    await waitFor(() => expect(screen.getByRole("heading", {name:"Saved connections"})).toBeVisible());
-    expect(store.getState().preferences.setupComplete).toBe(true);
-    expect(screen.queryByText(/Saved, but not working yet/)).not.toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Saved connections" }, { timeout: 5000 });
+    await act(async () => pending.resolve(ready(3)));
+    expect(store.getState().preferences.setupComplete).toBe(scenario === "unchanged");
+    if (scenario === "unchanged") expect(screen.queryByText(/Saved, but not working yet/)).not.toBeInTheDocument();
   });
 
   it("keeps ready typed-key completion after cancelling an untested edit", async () => {
