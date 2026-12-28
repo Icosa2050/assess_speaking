@@ -17,7 +17,7 @@ from app_core.services import save_provider_connection, set_default_provider_con
 from app_core.services import advance_tutor_revision, resolve_log_dir
 from app_core.runtime_resolver import resolve_connection_runtime
 from app_core.tutor_status import keep_active_on_sign_in
-from app_core.state import ProviderConnection
+from app_core.state import ProviderConnection, normalize_openrouter_app_title, normalize_openrouter_http_referer
 from uuid import uuid4
 from assessment_runtime.theme_library import load_workspace_prefs, restore_workspace_prefs, save_workspace_prefs, workspace_prefs_path
 
@@ -136,7 +136,9 @@ def install_cloud_routes(app, config, load_state):
         identity = uuid4().hex
         connection = ProviderConnection(connection_id=identity, provider_kind='openrouter', label='OpenRouter',
             base_url='https://openrouter.ai/api/v1', default_model='', auth_mode='bearer', secret_ref='cloud-' + identity,
-            provider_metadata={'auth': 'openrouter-pkce', 'requires_model_selection': True})
+            provider_metadata={'auth': 'openrouter-pkce',
+                               'http_referer': normalize_openrouter_http_referer(None),
+                               'app_title': normalize_openrouter_app_title(None)})
         apply_connection_test(None, connection, credential_changed=True)
         try:
             save_provider_connection(state, connection, api_key=key, persist_draft=False,

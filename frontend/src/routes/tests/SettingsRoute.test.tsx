@@ -281,12 +281,17 @@ describe("Settings route", () => {
       (edit === "renamed" ? ["openrouter"] : ["openrouter", "chatgpt"]).map(provider =>
         ({ before, edit, after, provider, locale: "en" as const })))));
   it.each([...saves,
+    ...(["en", "it"] as const).map(locale => ({
+      before: "confirmed", edit: "unchanged", after: "success", provider: "openrouter-pkce", locale,
+    })),
     { before: "confirmed", edit: "unchanged", after: "other account", provider: "chatgpt", locale: "en" as const },
     { before: "failed", edit: "renamed", after: "success", provider: "openrouter", locale: "it" as const }])(
     "verifies $provider $edit after $before then $after ($locale)", async ({ before, edit, after, provider, locale }) => {
       const t = createTranslator(locale);
       const chat = provider === "chatgpt";
-      const account = chat ? chatAccount : bravoConnection;
+      const account = chat ? chatAccount : provider === "openrouter-pkce"
+        ? { ...bravoConnection, last_test_status: "", last_tested_at: "",
+            provider_metadata: { ...bravoConnection.provider_metadata, auth: provider } } : bravoConnection;
       const settings = runtimeSettings({ ui_locale: locale, active_connection_id: account.connection_id,
         connections: [account], tutor_revision: 3 });
       const ready = (revision: number) => ({ ...readyReadiness,
@@ -337,6 +342,7 @@ describe("Settings route", () => {
       const verified = before !== "blocked" && after === "success";
       const message = verified ? "runtime_setup.save_success" : after === "failure" ? "runtime_setup.save_readiness_unavailable" : "runtime_setup.save_untested";
       await screen.findByText(t(message));
+      if (verified) expect(screen.queryByText(t("runtime_setup.save_untested"))).toBeNull();
       expect(store.getState().preferences.setupComplete).toBe(verified);
       expect(mockedPutRuntimeSettings.mock.calls[0][0].connection.label).toBe(edit === "renamed" ? "Renamed" : account.label);
       await act(async () => pending.resolve(ready(3)));

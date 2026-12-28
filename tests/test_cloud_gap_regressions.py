@@ -575,7 +575,9 @@ def test_pkce_preserves_prior_key_then_blank_model_update_and_inference(tmp_path
         new = next(c for c in settings['connections'] if c['connection_id'] != previous)
         assert new['model'] == '' and new['has_api_key']
         assert new['provider_metadata']['persistent'] is persistent
-        assert new['provider_metadata']['requires_model_selection']
+        assert new['provider_metadata']['auth'] == 'openrouter-pkce'
+        assert new['provider_metadata']['http_referer'] == new['openrouter_http_referer']
+        assert new['provider_metadata']['app_title'] == new['openrouter_app_title']
         with TestClient(create_app(config), base_url='http://127.0.0.1:8860') as reloaded:
             assert next(c for c in reloaded.get('/v1/runtime/settings').json()['connections'] if c['connection_id'] == new['connection_id'])['has_api_key']
         state = _load_persisted_state(config)
