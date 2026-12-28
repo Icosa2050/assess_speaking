@@ -16,6 +16,7 @@ import { DraftStoreError } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
+import * as capabilities from "@/lib/setup/tutorCapabilities";
 import { cloudConsentKey } from "@/lib/setup/sharing";
 import { capturedAudioSeconds, trimRecordedTake } from "@/lib/setup/audioCapture";
 
@@ -1130,6 +1131,34 @@ describe("Speak route", () => {
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(2));
     expect(mockedCreateAssessment.mock.calls[1][0]).toEqual(mockedCreateAssessment.mock.calls[0][0]);
     expect(mockedUploadAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it("submits a resumed take for transcription with a disabled local Tutor", async () => {
+    const disabled = vi.spyOn(capabilities, "LOCAL_TUTOR_ENABLED", "get").mockReturnValue(false);
+    try {
+      mockedGetRuntimeSettings.mockResolvedValue({
+        ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "local", tutor_intent: "unset",
+        connections: [{ connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+          provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b", base_url: "http://localhost:11434",
+          is_default: true, is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent",
+          last_test_status: "", last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {} }],
+      });
+      vi.mocked(apiClient.getSharingRoute).mockImplementation(async selection => ({
+        version: 1, available: selection?.provider === "chatgpt_handoff", fingerprint: "a".repeat(64),
+        audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+        analysis: { provider: selection?.provider ?? "", model: "", connection_id: "", host: "", local: true, mode: "" },
+        fallback: null,
+      }));
+      const adapter = draftAdapterFixture([savedDraftFixture()]);
+      renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+      fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+      await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+      fireEvent.click(screen.getByTestId("speak.submit"));
+      await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
+        provider: "chatgpt_handoff", audio_id: "audio-1",
+      })));
+      expect(localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBeNull();
+    } finally { disabled.mockRestore(); }
   });
 
   it("commits the upload and assessment receipts before their POSTs", async () => {

@@ -17,7 +17,7 @@ vi.mock("@/lib/state/DraftRecoveryProvider", () => ({ useDraftRecovery: () => re
 
 const settings = { connections: [], active_connection_id: "", whisper_model: "small", ui_locale: "en", tutor_revision: 1 };
 const storage = "vostavo.tutor.feedback-mode.v1";
-beforeEach(() => { vi.clearAllMocks(); saveAgeBand("18_plus"); });
+beforeEach(() => { vi.clearAllMocks(); recovery.hasUnsentTake = false; saveAgeBand("18_plus"); });
 
 for (const locale of ["en", "it"] as const) {
   it.each([
@@ -81,6 +81,27 @@ it("applies only the latest answer when the route owning a take unmounts", async
   expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
   act(() => { queryClient.setQueryData(["runtime", "settings"], { ...settings, tutor_intent: "tutor", tutor_revision: 3 }); });
   await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"));
+});
+
+it.each(["unset", "tutor"] as const)("resumes with disabled local Tutor before applying %s after release", async intent => {
+  recovery.hasUnsentTake = true;
+  const current = { ...settings, tutor_intent: intent, active_connection_id: "local",
+    connections: [{ connection_id: "local", is_local: true }, { connection_id: "cloud", is_local: false }] };
+  vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue(current as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>);
+  const { store, queryClient, rerender } = renderWithProviders(<AppFrame />, { locale: "en", initialEntries: ["/guide"] });
+  await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
+  expect(localStorage.getItem(storage)).toBeNull();
+
+  await act(async () => {
+    queryClient.setQueryData(["runtime", "settings"], { ...current, active_connection_id: "cloud", tutor_revision: 2 });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+  expect(localStorage.getItem(storage)).toBeNull();
+  recovery.hasUnsentTake = false;
+  rerender(<AppFrame />);
+  await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"));
+  expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
 });
 
 it("waits for the recovery provider to release an unsent take on another screen", async () => {

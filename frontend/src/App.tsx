@@ -91,8 +91,7 @@ export const AppFrame = () => {
   });
   const current = runtimeSettings.isSuccess && !runtimeSettings.isFetching ? runtimeSettings.data : undefined;
   useLayoutEffect(() => {
-    // A child can claim a recording in this same commit, before the subscription updates.
-    if (!current || takeActive || hasTake() || unsent) return;
+    if (!current) return;
     const active = current.connections?.find(c => c.connection_id === current.active_connection_id) ??
       current.connections?.find(c => c.is_default);
     const { preferences, setFeedbackMode } = store.getState();
@@ -103,6 +102,8 @@ export const AppFrame = () => {
       }
       return;
     }
+    // A resumed take still needs the release restriction above. Defer ordinary intent changes.
+    if (takeActive || hasTake() || unsent) return;
     const mode = current.tutor_intent === "local" ? "chatgpt_handoff" :
       current.tutor_intent === "tutor" ? "openrouter" : unrestrictedMode.current ?? preferences.feedbackMode;
     if (unrestrictedMode.current !== undefined || preferences.feedbackMode !== mode) setFeedbackMode(mode);
