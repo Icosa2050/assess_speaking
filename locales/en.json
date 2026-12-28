@@ -19,6 +19,7 @@
     "access_limit_check_failed": "We couldn’t check your spending limit. Try again.",
     "access_reconnect": "Sign in to OpenRouter again to use this account.",
     "access_manual_account": "Edit this account in Connection details to choose a model.",
+    "access_price_unavailable": "This Tutor model can’t be used right now. Try again later or practise without feedback.",
     "access_paid_model": "Choose the tested Tutor model and try again.",
     "access_free_model": "No free Tutor model is available. You can practise without feedback.",
     "access_free_check_failed": "We couldn’t check whether free feedback is available. Try again later.",

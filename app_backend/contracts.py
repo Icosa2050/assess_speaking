@@ -88,6 +88,7 @@ LOCAL_RUNTIME_MANAGEMENT_ROUTES: tuple[str, ...] = (
     "/v1/runtime/cloud/openrouter/sign-in",
     "/v1/runtime/cloud/openrouter/attempts/{attempt_id}",
     "/v1/runtime/cloud/openrouter/attempts/{attempt_id}/open-browser",
+    "/v1/runtime/cloud/openrouter/key-settings/open-browser",
     "/v1/runtime/cloud/openrouter/cancel",
     "/v1/runtime/chatgpt/sign-in",
     "/v1/runtime/chatgpt/pending",

@@ -79,7 +79,8 @@ class OpenRouterAuth:
             callback = f'http://127.0.0.1:{server.server_port}/callback'
             challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
             url = 'https://openrouter.ai/auth?' + urlencode({'callback_url': callback, 'code_challenge': challenge,
-                                                          'code_challenge_method': 'S256', 'state': state})
+                                                          'code_challenge_method': 'S256', 'state': state,
+                                                          'limit': 5, 'key_label': 'Vostavo'})
             self.pending[attempt_id] = {'status': 'waiting', 'expires': time.time() + 600, 'authorization_url': url}
             threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.2}, daemon=True).start()
             self.timer = threading.Timer(600, self._expire, args=(attempt_id, server))
@@ -96,7 +97,9 @@ class OpenRouterAuth:
                 item['status'] = 'expired'
             return {key: value for key, value in item.items() if key in {'status', 'detail', 'connection_id', 'became_active'}}
 
-    def open_browser(self, attempt_id):
+    def open_browser(self, attempt_id=None):
+        if attempt_id is None:
+            return webbrowser.open('https://openrouter.ai/settings/keys')
         with self.lock:
             item = self.pending.get(attempt_id)
             if not item or self.status(attempt_id)['status'] != 'waiting':

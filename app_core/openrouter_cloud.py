@@ -5,12 +5,15 @@ from contextlib import contextmanager
 from decimal import Decimal
 import json
 from pathlib import Path
+import re
+from typing import NamedTuple
 
 import httpx
 
 from app_core.cloud_policy import CloudPolicyError, SpendingLedger, SpendingLimitError, money
 
 BASE = 'https://openrouter.ai/api/v1'
+PAID_TUTOR_MODEL = 'google/gemini-4-hydrogen'
 FREE_TUTOR_MODELS_PATH = Path(__file__).with_name('free_tutor_models.json')
 PRIVATE_PROVIDER_POLICY = {'zdr': True, 'data_collection': 'deny'}
 GUARDRAIL_URL = 'https://openrouter.ai/workspaces/default/guardrails'
@@ -26,6 +29,82 @@ class OpenRouterError(CloudPolicyError):
 
 class OpenRouterLimitError(OpenRouterError):
     action = 'review_limit'
+
+
+class TextPrices(NamedTuple):
+    prompt: Decimal
+    completion: Decimal
+    request: Decimal
+
+    def max_price(self):
+        return {'prompt': float(self.prompt * 1_000_000), 'completion': float(self.completion * 1_000_000),
+                'request': float(self.request)}
+
+
+_INPUT = {'prompt', 'input_cache_read', 'input_cache_write', 'input_cache_write_1h'}
+_OUTPUT = {'completion', 'internal_reasoning'}
+# This payload contains just text, without attachments, tools or search plugins.
+_NON_TEXT = {'image', 'image_output', 'image_token', 'audio', 'audio_output', 'input_audio_cache', 'web_search'}
+
+
+def _tier_prices(tier):
+    if not isinstance(tier, dict):
+        raise CloudPolicyError('Invalid price tier.')
+    fields = tier.copy()
+    if 'min_prompt_tokens' in fields:
+        threshold = fields.pop('min_prompt_tokens')
+        if type(threshold) is not int or threshold < 0 or {'utc_start', 'utc_end'} & fields.keys():
+            raise CloudPolicyError('Invalid token threshold.')
+    else:
+        for name in ('utc_start', 'utc_end'):
+            clock = fields.pop(name, None)
+            if type(clock) is not int or not 0 <= clock < 2400 or clock % 100 >= 60:
+                raise CloudPolicyError('Invalid price window.')
+    return fields
+
+
+def text_prices(pricing) -> TextPrices:
+    """Bound each text charge independently, even across token and time tiers."""
+    if not isinstance(pricing, dict) or not {'prompt', 'completion'} <= pricing.keys():
+        raise CloudPolicyError('Missing text prices.')
+    base = pricing.copy()
+    tiers = base.pop('overrides', [])
+    if not isinstance(tiers, list):
+        raise CloudPolicyError('Invalid price tiers.')
+    prompt = completion = request = Decimal(0)
+    # Including the base in every maximum accounts for omitted (inherited) fields.
+    for fields in [base, *map(_tier_prices, tiers)]:
+        for name, value in fields.items():
+            if name == 'overrides' or not re.fullmatch(r'(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?', str(value)):
+                raise CloudPolicyError('Invalid price.')
+            rate = money(value)
+            if rate and not -324 <= rate.adjusted() <= 308:
+                raise CloudPolicyError('Price out of range.')
+            if name in _INPUT:
+                prompt = max(prompt, rate)
+            elif name in _OUTPUT:
+                completion = max(completion, rate)
+            elif name == 'request':
+                request = max(request, rate)
+            elif name not in _NON_TEXT and rate:
+                raise CloudPolicyError('Unknown text charge.')
+    result = TextPrices(prompt, completion, request)
+    # Never round a routing cap away from the amount used to reserve spending.
+    caps = result.max_price()
+    if (money(caps['prompt']) / 1_000_000, money(caps['completion']) / 1_000_000, money(caps['request'])) != result:
+        raise CloudPolicyError('Cannot represent the price cap.')
+    return result
+
+
+def _check_free_prices(prices):
+    try:
+        if 'overrides' in prices:
+            raise CloudPolicyError('Tiered free pricing.')
+        is_paid = any(money(value) != 0 for value in prices.values())
+    except CloudPolicyError as exc:
+        raise OpenRouterError('Could not verify free pricing. Try again later or choose Other ways.') from exc
+    if is_paid:
+        raise OpenRouterError('This feedback model is no longer free. Choose Other ways.')
 
 
 def _free_tutor_config() -> tuple[str, list[str]]:
@@ -77,12 +156,7 @@ def free_tutor_model_available() -> str:
     prices = item.get('pricing') if isinstance(item, dict) else None
     if not isinstance(prices, dict) or not {'prompt', 'completion'} <= prices.keys():
         raise OpenRouterError('This free feedback model is unavailable. Try again later or choose Other ways.')
-    try:
-        is_paid = any(money(value) != 0 for value in prices.values())
-    except CloudPolicyError as exc:
-        raise OpenRouterError('Could not verify free pricing. Try again later or choose Other ways.') from exc
-    if is_paid:
-        raise OpenRouterError('This feedback model is no longer free. Choose Other ways.')
+    _check_free_prices(prices)
     return model
 
 
@@ -147,9 +221,23 @@ def paid_key_limit_status(api_key: str) -> str:
     try:
         if not isinstance(limit, dict) or limit.get('limit') is None or limit.get('limit_remaining') is None or money(limit['limit']) <= 0:
             return 'limit_required'
-        return 'ready' if money(limit['limit_remaining']) > 0 else 'limit_exhausted'
+        if money(limit['limit_remaining']) <= 0:
+            return 'limit_exhausted'
     except CloudPolicyError:
         raise OpenRouterError('OpenRouter key limit could not be verified.') from None
+    # This optional public lookup never receives the key. Dispatch checks again.
+    try:
+        with httpx.Client(timeout=4, follow_redirects=False) as client:
+            entries = request_json(client, 'GET', BASE + '/models', timeout=4).get('data')
+    except OpenRouterError:
+        return 'ready'
+    if isinstance(entries, list) and all(isinstance(row, dict) for row in entries):
+        item = next((row for row in entries if row.get('id') == PAID_TUTOR_MODEL), {})
+        try:
+            text_prices(item.get('pricing'))
+        except CloudPolicyError:
+            return 'price_unavailable'
+    return 'ready'
 
 
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
@@ -172,19 +260,21 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
         prices = item.get('pricing')
         if not isinstance(prices, dict) or not {'prompt', 'completion'} <= prices.keys():
             raise refusal('The selected model price could not be verified.')
-        if mode == 'free' and any(money(value) != 0 for value in prices.values()):
-            raise OpenRouterError('The selected route is no longer free.')
+        if free_model:
+            _check_free_prices(prices)
+        try:
+            rates = text_prices(prices)
+        except CloudPolicyError as exc:
+            raise refusal('The selected model price could not be verified.') from exc
         if 'response_format' not in item.get('supported_parameters', []) and (schema or json_object):
             raise OpenRouterError('The selected model does not advertise structured-output support.')
         payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': settings.max_output_tokens,
                    'provider': {'allow_fallbacks': False, 'require_parameters': True}, 'usage': {'include': True}}
-        if model == 'google/gemini-4-hydrogen' and tutor_temperature is not None and 'temperature' in item.get('supported_parameters', []):
+        if model == PAID_TUTOR_MODEL and tutor_temperature is not None and 'temperature' in item.get('supported_parameters', []):
             payload['temperature'] = tutor_temperature
         if mode == 'paid' and not free_model:
             payload['provider'].update(PRIVATE_PROVIDER_POLICY)
-        payload['provider']['max_price'] = {'prompt': float(money(prices['prompt']) * 1_000_000),
-                                             'completion': float(money(prices['completion']) * 1_000_000),
-                                             'request': float(money(prices.get('request', 0))), 'image': 0}
+        payload['provider']['max_price'] = rates.max_price()
         if schema:
             payload['response_format'] = {'type': 'json_schema', 'json_schema': schema}
         elif json_object:
@@ -212,9 +302,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 raise OpenRouterError('OpenRouter key limit could not be verified.')
             # UTF-8 bytes conservatively bound token count without a provider-specific tokenizer.
             inputs = len(json.dumps(payload, ensure_ascii=False).encode('utf-8')) + 1024
-            estimate = (money(prices['prompt']) * inputs + money(prices['completion']) * settings.max_output_tokens + money(prices.get('request', 0))) * Decimal('1.1')
-            if any(money(value) for name, value in prices.items() if name not in {'prompt', 'completion', 'request', 'input_cache_read'}) or money(prices.get('input_cache_read', 0)) > money(prices['prompt']):
-                raise refusal('This paid model has additional pricing that is not supported by the budget estimator.')
+            estimate = (rates.prompt * inputs + rates.completion * settings.max_output_tokens + rates.request) * Decimal('1.1')
             if money(limit['limit_remaining']) < estimate:
                 raise refusal('Provider-side remaining key budget is insufficient.')
             try:

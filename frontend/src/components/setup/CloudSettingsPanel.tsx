@@ -2,6 +2,7 @@ import { CurrentSharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buildApiUrl, desktopSessionHeaders } from "@/lib/runtime/environment";
+import { isDesktopRuntime } from "@/lib/runtime/desktopBridge";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { refreshTutor, useAcceptTutorChoice } from "@/lib/setup/useTutorStatus";
 import type { RuntimeSettingsConnection, RuntimeSettingsResponse } from "@/lib/api/types";
@@ -21,7 +22,7 @@ export type CloudSettings = {
 type CloudResponse = { settings: CloudSettings; spending:
   { status?: "ok"; spent_usd: number; reserved_usd: number; unresolved_requests: string[] } |
   { status: "unreadable" | "unavailable" } };
-const accessReasons = new Set(["limit_required", "limit_exhausted", "limit_check_failed", "reconnect",
+const accessReasons = new Set(["limit_required", "limit_exhausted", "price_unavailable", "limit_check_failed", "reconnect",
   "manual_account", "paid_model", "free_model", "free_check_failed"]);
 export async function cloudRequest<T>(path = "", method = "GET", body?: object): Promise<T> {
   const response = await fetch(buildApiUrl(`/v1/runtime/cloud${path}`), {
@@ -36,6 +37,16 @@ export async function cloudRequest<T>(path = "", method = "GET", body?: object):
   }
   return value as T;
 }
+function KeySettingsLink({ label }: { label: string }) {
+  const [showAddress, setShowAddress] = useState(false);
+  const address = "https://openrouter.ai/settings/keys";
+  return <a href={address} target="_blank" rel="noopener noreferrer" onClick={event => {
+    if (showAddress || !isDesktopRuntime()) return;
+    event.preventDefault();
+    void cloudRequest("/openrouter/key-settings/open-browser", "POST").catch(() => setShowAddress(true));
+  }}>{showAddress ? address : label}</a>;
+}
+
 const words: Record<UiLocale, string[]> = {
   en: ["Cloud services", "Transcription", "Local Whisper", "Groq cloud transcription", "Groq account", "Speech model", "OpenRouter access", "Current settings", "Free models only", "Paid, with spending controls", "Allow paid fallback", "Fallback account", "Monthly OpenRouter app budget (USD)", "Save cloud settings", "Saved", "Connect OpenRouter", "Continue in your browser", "Cancel", "Groq is free only on its Free plan. Managed paid OpenRouter requests require a provider key limit. Disconnect removes the local key; revoke it separately in OpenRouter.", "Spent / reserved (USD)", "Select a saved connection", "Choose an OpenRouter model in the connection form after login.", "Verify uncertain spending in the provider dashboard before retrying paid requests.", "Provider-confirmed cost (USD)", "I checked the actual charge in the provider dashboard", "Reconcile spending", "Spending controls apply to OpenRouter connections set to Paid. Current settings retains the connection’s existing billing behavior."],
   it: ["Servizi cloud", "Trascrizione", "Whisper locale", "Trascrizione cloud Groq", "Account Groq", "Modello vocale", "Accesso OpenRouter", "Impostazioni attuali", "Solo modelli gratuiti", "A pagamento, con limiti di spesa", "Consenti alternativa a pagamento", "Account alternativo", "Budget mensile OpenRouter dell’app (USD)", "Salva impostazioni cloud", "Salvato", "Collega OpenRouter", "Continua nel browser", "Annulla", "Groq è gratuito solo con il piano Free. Le richieste OpenRouter con limiti di spesa richiedono un limite sulla chiave. La disconnessione rimuove la chiave locale; revocala anche in OpenRouter.", "Speso / riservato (USD)", "Scegli una connessione salvata", "Dopo l’accesso, scegli un modello OpenRouter nel modulo della connessione.", "Verifica le spese incerte nel pannello del servizio prima di riprovare.", "Costo confermato dal servizio (USD)", "Ho verificato l’addebito effettivo nel pannello del servizio", "Riconcilia spesa", "I limiti di spesa si applicano alle connessioni OpenRouter impostate a pagamento. Impostazioni attuali mantiene il comportamento di fatturazione esistente."],
@@ -67,6 +78,7 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
   const busy = working || choicePending;
   const [restartFailed, setRestartFailed] = useState(false);
   const [accessResult, setAccessResult] = useState<{id:string; ready:boolean} | null>(null);
+  const [accessError, setAccessError] = useState<{id: string; reason: string} | null>(null);
   const [costs, setCosts] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [attempt, setAttempt] = useState(""); const [url, setUrl] = useState("");
@@ -106,7 +118,7 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
     } catch(error) {if(!stopped){setMessage(String(error));setAttempt("");}}}; void poll();
     return()=>{stopped=true;clearTimeout(timer);};
     },[attempt, client, locale]);
-  const act=async(action:()=>Promise<void>)=>{setBusy(true);setMessage("");try{await action();}catch(error){setMessage(error instanceof Error?error.message:String(error));}finally{setBusy(false);}};
+  const act=async(action:()=>Promise<void>)=>{setBusy(true);setMessage("");setAccessError(null);try{await action();}catch(error){setMessage(error instanceof Error?error.message:String(error));}finally{setBusy(false);}};
   const update = (patch: Partial<CloudSettings>) => setSettings(current => {
     if (!current) return current;
     if ("fallback_connection_id" in patch || "paid_fallback_enabled" in patch) fallbackEdited.current = true;
@@ -146,8 +158,8 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
       if (tutorRevision === undefined) await refreshTutor(client);
       const code = error instanceof Error && "reason" in error ? error.reason : undefined;
       const detail = error instanceof Error && "serverDetail" in error && typeof error.serverDetail === "string" ? error.serverDetail : "";
-      setMessage(typeof code === "string" && accessReasons.has(code) ? translate("tutor_access.access_" + code)
-        : detail || translate("tutor_access.choice_failed"));
+      if (typeof code === "string" && accessReasons.has(code)) setAccessError({ id: connectionId, reason: code });
+      else setMessage(detail || translate("tutor_access.choice_failed"));
       return;
     }
     const refreshing = accept(result, "tutor", { id: connectionId, model });
@@ -198,6 +210,11 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
             {c.base_url === HYDROGEN_GLOBAL_BASE_URL ? <p>{translate("tutor_access.estimated_price", {cents:HYDROGEN_ESTIMATED_COST_CENTS})}</p> : null}
             <Button type="button" disabled={busy || !c.has_api_key || !validBudget} onClick={() => chooseAccess(c.connection_id, "paid", PAID_TUTOR_MODEL)}>
               {translate("tutor_access.use_paid")}</Button>
+            {accessError?.id === c.connection_id && <div role="status">
+              <p>{translate("tutor_access.access_" + accessError.reason)}</p>
+              {(accessError.reason === "limit_required" || accessError.reason === "limit_exhausted") &&
+                <KeySettingsLink label={translate("primary_setup.open_key_settings")} />}
+            </div>}
             {HAS_GATED_FREE_TUTOR ? <><p>{translate("tutor_access.free_explain", {model:GATED_FREE_TUTOR_MODEL})}</p>
               <Button type="button" disabled={busy || !c.has_api_key || !validBudget} onClick={() => chooseAccess(c.connection_id, "free", GATED_FREE_TUTOR_MODEL)}>
                 {translate("tutor_access.use_free")}</Button></> : settings.openrouter_modes[c.connection_id] === "free" ? null : <p>{translate("tutor_access.free_unavailable")}</p>}

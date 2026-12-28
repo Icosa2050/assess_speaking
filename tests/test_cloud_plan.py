@@ -183,13 +183,100 @@ def test_paid_route_enforces_private_provider_policy_with_price_caps(tmp_path, m
         assert body['provider'] == {
             'allow_fallbacks': False, 'require_parameters': True,
             'zdr': True, 'data_collection': 'deny',
-            'max_price': {'prompt': 1.0, 'completion': 2.0, 'request': 0.0, 'image': 0},
+            'max_price': {'prompt': 1.0, 'completion': 2.0, 'request': 0.0},
         }
         return httpx.Response(200, json={'usage': {'cost': .001}, 'choices': [{'message': {'content': '{}'}}]})
     transport(monkeypatch, handler)
     result = complete(root=tmp_path, connection=connection('vendor/model'), api_key=first, mode='paid', read_key=lambda: replacement,
                       settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2)
     assert result['text'] == '{}' and sent == [True, True, True]
+
+
+@pytest.mark.parametrize('model,prompt_cap,completion_cap,reservation', [
+    ('google/gemini-4-hydrogen', 1.5, 7.5, '0.03600795'),
+    ('openai/gpt-6-luna', 0.25, 0.75, '0.00374715'),
+])
+def test_catalog_text_prices_bound_post_and_reservation(tmp_path, monkeypatch, model, prompt_cap, completion_cap, reservation):
+    prices = json.loads((Path(__file__).parent / 'fixtures/openrouter_text_prices.json').read_text())[model]
+
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            assert 'authorization' not in request.headers
+            return httpx.Response(200, json={'data': [{'id': model, 'pricing': prices}]})
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        assert request.method == 'POST' and request.url.path.endswith('/chat/completions')
+        provider = json.loads(request.content)['provider']
+        assert provider['max_price'] == {'prompt': prompt_cap, 'completion': completion_cap, 'request': 0}
+        assert provider['zdr'] and provider['data_collection'] == 'deny'
+        row, = json.loads(SpendingLedger(tmp_path).path.read_text())['requests'].values()
+        assert row['status'] == 'pending' and Decimal(row['amount']) == Decimal(reservation)
+        return httpx.Response(200, json={'usage': {'cost': .001}, 'choices': [{'message': {'content': '{}'}}]})
+
+    transport(monkeypatch, handler)
+    result = complete(root=tmp_path, connection=connection(model), api_key='fixture', mode='paid',
+                      settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2)
+    assert result['text'] == '{}'
+
+
+@pytest.mark.parametrize('extra,caps', [
+    ({'input_cache_read': '.000003', 'internal_reasoning': '.000004'}, (3, 4, 0)),
+    ({'input_cache_write_1h': '.000007', 'request': '.01'}, (7, 2, .01)),
+    ({'image': 1, 'image_output': 1, 'image_token': 1, 'audio': 1, 'audio_output': 1,
+      'input_audio_cache': 1, 'web_search': 1, 'unknown': 0}, (1, 2, 0)),
+    ({'overrides': [{'min_prompt_tokens': 10}, {'min_prompt_tokens': 12, 'unknown': '0'}]}, (1, 2, 0)),
+    ({'overrides': [{'utc_start': 1500, 'utc_end': 100, 'prompt': '.000004', 'completion': '0'},
+                    {'utc_start': 100, 'utc_end': 1500, 'input_cache_write': '.000003', 'request': '.02'}]}, (4, 2, .02)),
+    ({'overrides': [{'min_prompt_tokens': 5, 'internal_reasoning': '.000006', 'input_cache_write_1h': '.000005'}]}, (5, 6, 0)),
+])
+def test_text_price_maxima(extra, caps):
+    from app_core.openrouter_cloud import text_prices
+    prices = text_prices({'prompt': '.000001', 'completion': '.000002', **extra})
+    assert prices.max_price() == dict(zip(('prompt', 'completion', 'request'), caps))
+
+
+@pytest.mark.parametrize('extra', [
+    {'unknown': '.01'}, {'input_cache_read': -1}, {'audio': 'NaN'}, {'prompt': None}, {'completion': 'inf'},
+    {'request': '1_0'}, {'overrides': {}}, {'overrides': [1]}, {'overrides': [{'prompt': '.1'}]},
+    {'overrides': [{'min_prompt_tokens': -1}]}, {'overrides': [{'min_prompt_tokens': True}]},
+    {'overrides': [{'utc_start': 1200}]}, {'overrides': [{'utc_start': 1260, 'utc_end': 1800}]},
+    {'overrides': [{'min_prompt_tokens': 10, 'unknown': 1}]}, {'overrides': [{'min_prompt_tokens': 1, 'overrides': []}]},
+    {'overrides': [{'min_prompt_tokens': 100, 'input_cache_write': 'bad'}]},
+])
+def test_bad_text_price_blocks_choice_and_send_without_reservation(tmp_path, monkeypatch, extra):
+    model = 'google/gemini-4-hydrogen'
+    def handler(request):
+        assert request.method == 'GET'
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        assert 'authorization' not in request.headers
+        prices = {'prompt': '.000001', 'completion': '.000002', **extra}
+        return httpx.Response(200, json={'data': [{'id': model, 'pricing': prices}]})
+
+    transport(monkeypatch, handler)
+    assert paid_key_limit_status('fixture') == 'price_unavailable'
+    with pytest.raises(OpenRouterError, match='price'):
+        complete(root=tmp_path, connection=connection(model), api_key='fixture', mode='paid',
+                 settings=CloudSettings(), prompt='fixture', schema=None, timeout=1)
+    assert not SpendingLedger(tmp_path).path.exists()
+
+
+@pytest.mark.parametrize('extra', [{'overrides': []}, {'overrides': [{'min_prompt_tokens': 1, 'prompt': '0'}]}, {'image': 1}])
+def test_free_price_refuses_tiers_and_nonzero_fees(tmp_path, monkeypatch, extra):
+    model = gated_fixture(monkeypatch, tmp_path)
+    def handler(request):
+        assert request.url.path.endswith('/models')
+        data = catalog(model)
+        data['data'][0]['pricing'].update(extra)
+        return httpx.Response(200, json=data)
+    transport(monkeypatch, handler)
+    with pytest.raises(OpenRouterError, match='free'):
+        free_tutor_model_available()
+    for mode in ('paid', 'free'):
+        with pytest.raises(OpenRouterError, match='free'):
+            complete(root=tmp_path, connection=connection(model), api_key='fixture', mode=mode,
+                     settings=CloudSettings(), prompt='fixture', schema=None, timeout=1)
+    assert not SpendingLedger(tmp_path).path.exists()
 
 
 def test_paid_access_with_free_model_keeps_private_policy_unset(tmp_path, monkeypatch):
@@ -397,6 +484,7 @@ def test_loopback_openrouter_wrong_state_replay_and_backend_only_key(monkeypatch
     try:
         attempt = owner.start()
         query = parse_qs(urlsplit(attempt['authorization_url']).query)
+        assert query['limit'] == ['5'] and query['key_label'] == ['Vostavo']
         callback = query['callback_url'][0]
         with original_client(timeout=2) as real:
             assert real.get(callback, params={'state':'wrong','code':'fixture-code'}).status_code == 400
@@ -432,6 +520,46 @@ def test_paid_key_limit_check_matches_managed_route(monkeypatch, limit, remainin
     assert paid_key_limit_status('fixture-key') == expected
     assert str(requests[0].url) == 'https://openrouter.ai/api/v1/key'
     assert requests[0].headers['Authorization'] == 'Bearer fixture-key'
+
+
+@pytest.mark.parametrize('outcome', ['timeout', 'unavailable', 'valid'])
+def test_paid_choice_catalog_is_public_and_outage_does_not_block(monkeypatch, outcome):
+    calls = []
+    def handler(request):
+        calls.append(request.url.path)
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        assert 'authorization' not in request.headers
+        if outcome == 'timeout':
+            raise httpx.ReadTimeout('timeout')
+        if outcome == 'unavailable':
+            return httpx.Response(503)
+        return httpx.Response(200, json=catalog('google/gemini-4-hydrogen', '.000001', '.000002'))
+    transport(monkeypatch, handler)
+    assert paid_key_limit_status('fixture') == 'ready'
+    assert calls == ['/api/v1/key', '/api/v1/models']
+
+
+def test_key_settings_opener_requires_local_session_and_origin(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app
+    from app_backend.config import build_backend_runtime_config
+    from app_backend.desktop_session import TOKEN_ENV, TOKEN_HEADER
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8860)
+    monkeypatch.setenv(TOKEN_ENV, 'test-session')
+    opener = Mock(return_value=True)
+    monkeypatch.setattr('app_core.openrouter_auth.webbrowser.open', opener)
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8860') as client:
+        path = '/v1/runtime/cloud/openrouter/key-settings/open-browser'
+        headers = {'X-Vostavo-Client': 'desktop', TOKEN_HEADER: 'test-session'}
+        assert client.post(path, headers={'X-Vostavo-Client': 'desktop'}).status_code == 401
+        assert client.post(path, headers={TOKEN_HEADER: 'test-session'}).status_code == 403
+        assert client.post(path, headers={**headers, 'Origin': 'https://other.invalid'}).status_code == 403
+        opener.assert_not_called()
+        assert client.post(path, headers=headers, json={'url': 'https://other.invalid'}).json() == {'opened': True}
+        opener.assert_called_once_with('https://openrouter.ai/settings/keys')
+        opener.return_value = False
+        assert client.post(path, headers=headers).status_code == 400
 
 
 def test_paid_key_limit_route_uses_saved_connection_without_exposing_key(tmp_path, monkeypatch):
