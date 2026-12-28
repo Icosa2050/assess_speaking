@@ -1,8 +1,31 @@
 """Verify exact file/project/parameterized-title identities and first-pass execution."""
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
 import sys
+
+
+ORIGINAL_DEFAULT_IDENTITIES_SHA256 = '6d0c3a3fa6f476417ae7f8380da7e7efd860cfc19d85114840cc3791c591a125'
+
+
+def verify_default_partition(manifest=None, e2e_dir=None):
+    root = Path(__file__).resolve().parents[1]
+    manifest = Path(manifest) if manifest else root / 'frontend/tests/browser-identities.json'
+    e2e_dir = Path(e2e_dir) if e2e_dir else root / 'frontend/tests/e2e'
+    lanes = json.loads(manifest.read_text())
+    core = [tuple(row) for row in lanes['default-core']]
+    visual = [tuple(row) for row in lanes['default-visual']]
+    if len(core) + len(visual) != 97 or len(set(core + visual)) != 97:
+        raise ValueError('Default browser partition has overlap or does not contain 97 unique identities')
+    baseline = json.dumps(sorted(core + visual), ensure_ascii=False, separators=(',', ':')).encode()
+    if hashlib.sha256(baseline).hexdigest() != ORIGINAL_DEFAULT_IDENTITIES_SHA256:
+        raise ValueError('Default browser partition differs from the original 97-identity baseline')
+    assigned = {row[0] for cases in lanes.values() for row in cases if row[0].startswith('e2e/')}
+    discovered = {f'e2e/{path.name}' for path in e2e_dir.glob('*.spec.ts')}
+    if assigned != discovered:
+        raise ValueError(f'Unassigned or stale e2e spec files: {sorted(discovered - assigned)} / {sorted(assigned - discovered)}')
+    print(f'Default browser partition: {len(core)} core + {len(visual)} visual = 97 exact identities')
 
 
 def cases(report):
@@ -43,4 +66,7 @@ def verify(lane, path, manifest=None):
 
 
 if __name__ == '__main__':
-    verify(sys.argv[1], sys.argv[2])
+    if sys.argv[1:] == ['--check-default-partition']:
+        verify_default_partition()
+    else:
+        verify(sys.argv[1], sys.argv[2])
