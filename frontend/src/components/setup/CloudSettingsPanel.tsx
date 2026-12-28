@@ -2,6 +2,7 @@ import { CurrentSharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buildApiUrl, desktopSessionHeaders } from "@/lib/runtime/environment";
+import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { queryKeys } from "@/lib/query/queryClient";
 import type { RuntimeSettingsConnection } from "@/lib/api/types";
 import type { UiLocale } from "@/lib/state/sessionDraft";
@@ -56,6 +57,7 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
   const totals = spending && "spent_usd" in spending ? spending : undefined;
   const [settings, setSettings] = useState<CloudSettings | null>(null);
   const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
+  const [restartFailed, setRestartFailed] = useState(false);
   const [accessResult, setAccessResult] = useState<{id:string; ready:boolean} | null>(null);
   const [costs, setCosts] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
@@ -213,9 +215,23 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
     {spending && !totals && <>
       <p role="alert">{translate("tutor_access.spending_unavailable")}</p>
       {onPracticeOnly && <Button type="button" disabled={busy} onClick={onPracticeOnly}>{translate("tutor_access.practice_only")}</Button>}
-      {spending.status === "unavailable" && <Button type="button" disabled={busy} onClick={() => void act(async () => {
+      {spending.status === "unreadable" && !restartFailed ? <Button type="button" disabled={busy} onClick={async event => {
+        const accept = translate("tutor_access.restart_spending");
+        if (!await confirmLocalDraft(translate("tutor_access.restart_spending_confirm"), event.currentTarget,
+          { cancel: translate("common.cancel"), accept })) return;
+        await act(async () => {
+          try {
+            await cloudRequest("/spending/restart", "POST", { confirmed: true });
+          } catch {
+            setRestartFailed(true);
+          }
+          await Promise.all([client.invalidateQueries({queryKey:["runtime"]}),client.invalidateQueries({queryKey:queryKeys.readiness})]);
+        });
+      }}>{translate("tutor_access.restart_spending")}</Button> : <Button type="button" disabled={busy} onClick={() => void act(async () => {
         await Promise.all([client.invalidateQueries({queryKey:["runtime"]}),client.invalidateQueries({queryKey:queryKeys.readiness})]);
+        setRestartFailed(false);
       })}>{recovery[0]}</Button>}
+      {restartFailed && <p role="status">{translate("tutor_access.restart_spending_failed")}</p>}
     </>}
     {Boolean(totals?.unresolved_requests.length)&&<p>{t[22]}</p>}
     {totals?.unresolved_requests.map(id => <fieldset key={id} disabled={busy}>

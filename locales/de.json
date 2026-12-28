@@ -46,8 +46,11 @@
     "manual_key_action": "Schlüssel in den Verbindungsdetails eingeben",
     "review_limit": "Limit prüfen",
     "spending_unavailable": "Kostenpflichtiges Feedback ist pausiert, weil die App deine Ausgaben nicht lesen kann.",
+    "restart_spending": "Neue Ausgabenübersicht beginnen",
+    "restart_spending_confirm": "Bisherige Ausgaben in diesem Monat werden nicht mehr auf das Limit der App angerechnet. Die tatsächlichen Kosten siehst du im Kundenbereich deines Anbieters.",
+    "restart_spending_failed": "Die App konnte keine neue Ausgabenübersicht anlegen. Prüfe, ob die App Dateien speichern kann, und versuche es erneut.",
     "limit_blocked": "Dein Ausgabenlimit reicht für diese Anfrage nicht aus oder der Modellpreis konnte nicht bestätigt werden.",
-    "limit_kept": "Deine Aufnahme und das Transkript sind gespeichert. Sobald der Preis feststeht und das Limit für diese Anfrage reicht, kannst du sie erneut senden, ohne noch einmal aufzunehmen.",
+    "limit_kept": "Deine Aufnahme ist gespeichert, zusammen mit dem Transkript, falls es schon vorliegt. Sobald der Preis feststeht und das Limit für diese Anfrage reicht, kannst du sie erneut senden, ohne noch einmal aufzunehmen.",
     "invalid_budget": "Gib ein Monatslimit zwischen 0,01 und 1000 USD ein."
   },
   "nav": {

@@ -124,8 +124,8 @@ describe("spending recovery", () => {
       const action = screen.getByRole("link", { name: locale === "it" ? "Controlla il limite" : "Review limit" });
       expect(action).toHaveAttribute("href", "/runtime-setup#runtime-setup-cloud");
       expect(screen.getByRole("alert")).toHaveTextContent(locale === "it"
-        ? /registrazione e la trascrizione.*inviare.*senza registrare di nuovo/i
-        : /recording and transcript.*send again.*without recording again/i);
+        ? /registrazione è salvata.*trascrizione.*se disponibile.*senza registrare di nuovo/i
+        : /recording is saved.*transcript.*if available.*without recording again/i);
       expect(screen.queryByText(/review_limit/)).toBeNull();
     });
   }
