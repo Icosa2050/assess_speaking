@@ -21,7 +21,7 @@ export async function chatGPTRequest<T>(path: string, method = "GET", body?: obj
 const button = { padding: ".7rem 1rem", minHeight: 44, cursor: "pointer", borderRadius: 8 };
 
 export function ChatGPTConnection({ connectionId = "", locale, onConnected, onTest, onSave, testMessage, busy = false }: {
-  connectionId?: string; locale: UiLocale; onConnected?: (id: string, notice?: string) => void;
+  connectionId?: string; locale: UiLocale; onConnected?: (id: string, notice?: string, becameActive?: boolean) => void;
   onTest: (draft: RuntimeConnectionDraft) => void; onSave: (draft: RuntimeConnectionDraft) => void; testMessage: string; busy?: boolean;
 }) {
   const t = createTranslator(locale);
@@ -29,7 +29,6 @@ export function ChatGPTConnection({ connectionId = "", locale, onConnected, onTe
   translate.current = t;
   const queryClient = useQueryClient();
   const [id, setId] = useState(connectionId);
-  const [secondary, setSecondary] = useState("");
   const [attempt, setAttempt] = useState("");
   const [url, setUrl] = useState("");
   const [message, setMessage] = useState("");
@@ -38,7 +37,6 @@ export function ChatGPTConnection({ connectionId = "", locale, onConnected, onTe
   latestConnected.current = onConnected;
   const settings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
   const connection = settings.data?.connections.find(c => c.connection_id === id && c.provider_key === "chatgpt");
-  const active = settings.data?.connections.find(c => c.connection_id === settings.data.active_connection_id);
   const models = (connection?.provider_metadata.models || []) as { slug: string; display_name: string }[];
   const refresh = () => refreshTutor(queryClient);
   useEffect(() => { setId(connectionId); }, [connectionId]);
@@ -67,10 +65,9 @@ export function ChatGPTConnection({ connectionId = "", locale, onConnected, onTe
         setAttempt(""); setUrl("");
         if (result.status === "connected" && result.connection_id) {
           setId(result.connection_id);
-          setSecondary(result.became_active === false ? result.connection_id : "");
-          setMessage([translate.current(result.persistent ? "chatgpt.connected" : "chatgpt.session_only"), result.detail].filter(Boolean).join(" "));
+          setMessage(result.became_active === false ? "" : [translate.current(result.persistent ? "chatgpt.connected" : "chatgpt.session_only"), result.detail].filter(Boolean).join(" "));
           await refresh();
-          if (result.became_active !== false) latestConnected.current?.(result.connection_id);
+          latestConnected.current?.(result.connection_id, undefined, result.became_active);
         } else setMessage(result.detail || translate.current("chatgpt.cancelled"));
       } catch (error) {
         if (!stopped) {
@@ -109,15 +106,6 @@ export function ChatGPTConnection({ connectionId = "", locale, onConnected, onTe
         await chatGPTRequest(`attempts/${attempt}/cancel`, "POST"); setAttempt(""); setUrl(""); setMessage(t("chatgpt.cancelled"));
       })}>{t("chatgpt.cancel")}</button>
     </>}
-    {connection && secondary === id && active && active.connection_id !== id ? <>
-      <p role="status">{t("tutor_access.other_active", { connected: connection.label, active: active.label })}</p>
-      <button type="button" style={button} disabled={busy || working} onClick={() => void act(async () => {
-        await apiClient.postRuntimeSettingsSetDefault(id);
-        await refresh();
-        setSecondary("");
-        latestConnected.current?.(id);
-      })}>{t("tutor_access.use_account")}</button>
-    </> : null}
     {connection ? <>
       <label>{t("settings.model")} <select aria-label={t("settings.model")} value={connection.model} disabled={working} onChange={event => {
         const model = event.target.value;

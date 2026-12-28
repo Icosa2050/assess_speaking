@@ -42,7 +42,8 @@ async function checkSetupPath(scenario: typeof setupCases[number]) {
 
   switch (entry) {
     case "home":
-      fireEvent.click(await screen.findByTestId(/^home\.(runtime_setup_button|setup_guide_button)$/));
+      // During startup the first Setup button becomes Start new when Tutor is ready.
+      fireEvent.click(await screen.findByTestId(local || tutor === "ready" ? "home.setup_guide_button" : "home.runtime_setup_button"));
       break;
     case "task": {
       fireEvent.change(await screen.findByTestId("setup.duration"), { target: { value: "120" } });

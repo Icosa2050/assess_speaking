@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
@@ -21,8 +21,11 @@ export function useTutorChoice(revision?: number) {
   const client = useQueryClient();
   const setMode = useAppStore(state => state.setFeedbackMode);
   const setComplete = useAppStore(state => state.setSetupComplete);
+  const submitting = useRef(false);
+  const trigger = useRef<HTMLElement | null>(null);
   const mutation = useMutation({
     retry: false,
+    onSettled: () => { submitting.current = false; },
     mutationFn: async (intent: "tutor" | "local") => {
       if (revision === undefined) throw new Error("Missing Tutor revision");
       return apiClient.patchRuntimePreferences({ tutor_intent: intent, expected_revision: revision });
@@ -37,7 +40,16 @@ export function useTutorChoice(revision?: number) {
     },
   });
   const error = mutation.error;
-  return { choose: mutation.mutate, pending: mutation.isPending, message: error &&
+  useEffect(() => {
+    if (!mutation.isPending && error && document.activeElement === document.body) trigger.current?.focus();
+  }, [mutation.isPending, error]);
+  const choose: typeof mutation.mutate = (intent, options) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    trigger.current = document.activeElement as HTMLElement | null;
+    mutation.mutate(intent, options);
+  };
+  return { choose, pending: mutation.isPending, message: error &&
     ("responseStatus" in error && error.responseStatus === 409 ? "tutor_access.choice_changed" : "tutor_access.choice_failed") };
 }
 

@@ -13,6 +13,7 @@
   },
   "tutor_access": {
     "choice_changed": "Your Tutor settings changed. Check them and choose again.",
+    "practice_still_on": "You’re still practising without feedback.",
     "choice_failed": "Your choice could not be saved. Try again.",
     "choice_title": "Choose how to practise",
     "choice_body": "Tutor feedback is not ready yet. Choose a next step.",

@@ -13,6 +13,7 @@
   },
   "tutor_access": {
     "choice_changed": "Les réglages du Tutor ont changé. Vérifiez-les et choisissez à nouveau.",
+    "practice_still_on": "Vous continuez à vous entraîner sans retour du tuteur.",
     "choice_failed": "Votre choix n’a pas pu être enregistré. Réessayez.",
     "choice_title": "Choisir comment s’entraîner",
     "choice_body": "Les commentaires du Tutor ne sont pas encore prêts. Choisissez la suite.",

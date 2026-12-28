@@ -13,6 +13,7 @@
   },
   "tutor_access": {
     "choice_changed": "Die Tutor-Einstellungen haben sich geändert. Prüfe sie und wähle erneut.",
+    "practice_still_on": "Du übst weiterhin ohne Feedback.",
     "choice_failed": "Deine Auswahl konnte nicht gespeichert werden. Versuche es erneut.",
     "choice_title": "Übung auswählen",
     "choice_body": "Tutor-Feedback ist noch nicht bereit. Wähle den nächsten Schritt.",

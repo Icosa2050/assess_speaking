@@ -13,6 +13,7 @@
   },
   "tutor_access": {
     "choice_changed": "La configuración del Tutor ha cambiado. Revísala y vuelve a elegir.",
+    "practice_still_on": "Sigues practicando sin comentarios del tutor.",
     "choice_failed": "No se pudo guardar tu elección. Inténtalo de nuevo.",
     "choice_title": "Elige cómo practicar",
     "choice_body": "Los comentarios del Tutor aún no están listos. Elige cómo continuar.",

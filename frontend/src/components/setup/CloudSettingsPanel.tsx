@@ -45,10 +45,10 @@ const recoveryCopy = {
   fr: ["Réessayer le chargement", "Chargement des paramètres…", "Cette connexion est disponible uniquement pour cette session. Reconnectez-la après le redémarrage.", "Un compte sélectionné est indisponible. Choisissez un compte enregistré avant de sauvegarder."],
 };
 const removeAccountLabels: Record<UiLocale, string> = {en:"Remove unavailable accounts", it:"Rimuovi account non disponibili", de:"Nicht verfügbare Konten entfernen", es:"Eliminar cuentas no disponibles", fr:"Retirer les comptes indisponibles"};
-export function CloudSettingsPanel({locale, connections, tutorRevision, onSignedIn, onAccessReady, onAccessSaved, onPracticeOnly, onNextStep, nextStep = "practice"}: {
-  tutorRevision?: number; onAccessSaved?: (id: string, ready: boolean) => void;
+export function CloudSettingsPanel({locale, connections, secondaryId, choicePending, tutorRevision, onSignedIn, onAccessReady, onAccessSaved, onPracticeOnly, onNextStep, nextStep = "practice"}: {
+  secondaryId?: string; choicePending?: boolean; tutorRevision?: number; onAccessSaved?: (id: string, ready: boolean) => void;
   locale: UiLocale; connections: RuntimeSettingsConnection[];
-  onSignedIn?: (id: string) => void; onAccessReady?: (id: string) => void;
+  onSignedIn?: (id: string, becameActive?: boolean) => void; onAccessReady?: (id: string) => void;
   onPracticeOnly?: () => void; onNextStep?: () => void; nextStep?: "practice" | "review";
 }) {
   const t = words[locale]; const recovery = recoveryCopy[locale]; const client = useQueryClient();
@@ -57,11 +57,10 @@ export function CloudSettingsPanel({locale, connections, tutorRevision, onSigned
   const spending = query.data?.spending;
   const totals = spending && "spent_usd" in spending ? spending : undefined;
   const [settings, setSettings] = useState<CloudSettings | null>(null);
-  const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(""); const [working, setBusy] = useState(false);
+  const busy = working || choicePending;
   const [restartFailed, setRestartFailed] = useState(false);
   const [accessResult, setAccessResult] = useState<{id:string; ready:boolean} | null>(null);
-  const [secondary, setSecondary] = useState("");
-  const active = connections.find(c => c.is_default);
   const [costs, setCosts] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [attempt, setAttempt] = useState(""); const [url, setUrl] = useState("");
@@ -93,10 +92,9 @@ export function CloudSettingsPanel({locale, connections, tutorRevision, onSigned
         const result=await cloudRequest<{status:string;detail?:string;connection_id?:string;became_active?:boolean}>(`/openrouter/attempts/${attempt}`);
       if(stopped)return;
       if(["waiting","processing"].includes(result.status)) {timer=setTimeout(()=>void poll(),1500);return;}
-        setAttempt("");setUrl("");setMessage(result.status==="connected"?translate("tutor_access.signed_in"):result.detail||result.status);
+        setAttempt("");setUrl("");setMessage(result.became_active === false ? "" : result.status==="connected"?translate("tutor_access.signed_in"):result.detail||result.status);
         if (result.status === "connected" && result.connection_id) {
-          setSecondary(result.became_active === false ? result.connection_id : "");
-          signedInCallback.current?.(result.connection_id);
+          signedInCallback.current?.(result.connection_id, result.became_active);
         }
       await refreshTutor(client);
     } catch(error) {if(!stopped){setMessage(String(error));setAttempt("");}}}; void poll();
@@ -165,14 +163,11 @@ export function CloudSettingsPanel({locale, connections, tutorRevision, onSigned
     {url&&<a href={url} target="_blank" rel="noopener noreferrer">{t[16]}</a>}
     {attempt&&<Button type="button" onClick={()=>void act(async()=>{await cloudRequest("/openrouter/cancel","POST");setAttempt("");setUrl("");})}>{t[17]}</Button>}
       {settings && connections.filter(c => c.provider_key === "openrouter" && c.provider_metadata.auth === "openrouter-pkce" &&
-        (accessResult?.id === c.connection_id || !c.model || !query.data?.settings.openrouter_modes[c.connection_id] || query.data.settings.openrouter_modes[c.connection_id] === "free" &&
+        c.connection_id !== secondaryId && (accessResult?.id === c.connection_id || !c.model || !query.data?.settings.openrouter_modes[c.connection_id] || query.data.settings.openrouter_modes[c.connection_id] === "free" &&
           !(FREE_TUTOR_MODELS.gate_passed as string[]).includes(c.model))).map(c =>
         <section key={c.connection_id} aria-label={translate("tutor_access.access_title", {label:c.label})}>
           <h3>{translate("tutor_access.access_title", {label:c.label})}</h3>
-          {secondary === c.connection_id && active && active.connection_id !== secondary ? <>
-            <p role="status">{translate("tutor_access.other_active", { connected:c.label, active:active.label })}</p>
-            <Button type="button" onClick={() => setSecondary("")}>{translate("tutor_access.use_account")}</Button>
-          </> : accessResult?.id === c.connection_id ? <>
+          {accessResult?.id === c.connection_id ? <>
             <p role="status">{translate(accessResult.ready ? "tutor_access.ready" : "tutor_access.not_ready")}</p>
             {accessResult.ready && onNextStep ? <Button type="button" variant="primary" onClick={onNextStep}>
               {translate(nextStep === "review" ? "tutor_access.return_review" : "tutor_access.start_practising")}</Button> : null}

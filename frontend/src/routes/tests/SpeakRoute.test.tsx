@@ -168,6 +168,30 @@ const stopRecordedTake = async () => {
 };
 
 describe("Speak route", () => {
+  it.each(["local", "tutor"] as const)("syncs %s on Speak only after the take is discarded", async intent => {
+    const previous = intent === "local" ? "openrouter" : "chatgpt_handoff";
+    const current = { ui_locale: "en", whisper_model: "small", connections: [], active_connection_id: "conn-primary",
+      tutor_intent: intent === "local" ? "tutor" as const : "local" as const, tutor_revision: 1 };
+    mockedGetRuntimeSettings.mockResolvedValue(current);
+    const { store, queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
+      appState: { ...validDraftState, preferences: { ...validDraftState.preferences, feedbackMode: intent === "local" ? "chatgpt_handoff" : "openrouter" } } });
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(previous));
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    const remove = await screen.findByTestId("speak.remove_recording");
+    const changes: string[] = [];
+    store.subscribe((state, last) => {
+      if (state.preferences.feedbackMode !== last.preferences.feedbackMode) changes.push(state.preferences.feedbackMode);
+    });
+    await act(async () => {
+      queryClient.setQueryData(["runtime","settings"], { ...current, tutor_intent: intent, tutor_revision: 2 });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(changes).toEqual([]);
+    fireEvent.click(remove);
+    await waitFor(() => expect(changes).toEqual([intent === "local" ? "chatgpt_handoff" : "openrouter"]));
+  });
+
   afterEach(() => vi.unstubAllGlobals());
 
   it("rejects a 2.93-second selected upload before Submit and keeps Record incomplete", async () => {

@@ -1,3 +1,4 @@
+import { useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
@@ -305,6 +306,7 @@ export const SpeakRoute = () => {
   const readinessBlocked = !speakingChecksPending && !canEnterSpeak(speakingChecks);
   const ownsTake = recordingActive || Boolean(attachedFile) || Boolean(draftRecovery.recoveredFile) || hasRecordingAttachment(recording) ||
     isSubmitting || uploadProgress !== null || lifecycleState === "queued" || lifecycleState === "running";
+  useTakeGuard(ownsTake);
   const guardTarget = !hasSetupDraft(draft) ? "/session-setup"
     : readinessBlocked && !ownsTake ? "/runtime-setup" : null;
   const blockedReadinessCheck = speakingChecks.find((row) =>

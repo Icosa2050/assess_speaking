@@ -17,6 +17,7 @@ it.each(["en", "it"] as const)("keeps the active account and budget until a curr
   const accounts = [{ ...record("Personal", "openrouter"), is_default: true },
     { ...record("School", "openrouter"), model: "", is_default:false, provider_metadata: {auth:"openrouter-pkce"} }];
   const requests: unknown[] = [];
+  const signedIn = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/sign-in")) return Response.json({attempt_id:"login", authorization_url:"https://openrouter.ai/auth"});
     if (url.endsWith("/attempts/login")) return Response.json({status:"connected", connection_id:"School", became_active:false});
@@ -27,11 +28,11 @@ it.each(["en", "it"] as const)("keeps the active account and budget until a curr
     return Response.json({settings});
   }));
   const ready = vi.fn();
-  const panel = (revision: number) => <CloudSettingsPanel connections={accounts} locale={locale} tutorRevision={revision} onAccessReady={ready} />;
+  const panel = (revision: number) => <CloudSettingsPanel connections={accounts} locale={locale} tutorRevision={revision} onSignedIn={signedIn} onAccessReady={ready} />;
   const view = renderWithProviders(panel(7));
   fireEvent.click(await screen.findByText(locale === "en" ? "Connect OpenRouter" : "Collega OpenRouter"));
-  await screen.findByText(t("tutor_access.other_active", { connected:"School", active:"Personal" }));
-  fireEvent.click(screen.getByText(t("tutor_access.use_account")));
+  await waitFor(() => expect(signedIn).toHaveBeenCalledWith("School", false));
+  await screen.findByText(t("tutor_access.use_paid"));
   expect(requests).toEqual([]);
   fireEvent.change(screen.getByRole("spinbutton"), {target:{value:"3"}});
   fireEvent.click(screen.getByText(t("tutor_access.use_paid")));

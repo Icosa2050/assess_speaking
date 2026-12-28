@@ -1008,11 +1008,9 @@ describe("Settings route", () => {
   });
 
   it("edits a chosen connection in Setup and returns to Settings after saving", async () => {
-    const edited = runtimeSettings({active_connection_id: "conn-alpha", connections: [{...alphaConnection, model: "new-local-model", is_default: true}, {...bravoConnection, is_default: false}]});
     const restored = runtimeSettings({connections: [{...alphaConnection, model: "new-local-model"}, bravoConnection]});
     mockedGetRuntimeSettings.mockResolvedValueOnce(runtimeSettings()).mockResolvedValue(restored);
-    mockedPutRuntimeSettings.mockResolvedValue(edited);
-    mockedPostRuntimeSettingsSetDefault.mockResolvedValue(restored);
+    mockedPutRuntimeSettings.mockResolvedValue(restored);
     const { store } = renderWithProviders(<AppFrame />, {initialEntries: [{pathname: "/settings", state: {from: "home"}}], locale: "en"});
     const edit = await screen.findAllByTestId("settings.connection_row_edit");
     fireEvent.click(edit[1]);
@@ -1023,7 +1021,8 @@ describe("Settings route", () => {
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
       connection: expect.objectContaining({connection_id: "conn-alpha", model: "new-local-model"}),
     })));
-    await waitFor(() => expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("conn-bravo"));
+    expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({ keep_active: true }));
+    expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
     expect(store.getState().preferences.activeConnectionId).toBe("conn-bravo");
     await waitFor(() => expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-alpha"));
     await waitFor(() => expect(screen.getByRole("heading", {name: "Saved connections"})).toHaveFocus());
@@ -1093,23 +1092,23 @@ describe("Settings route", () => {
     })));
   });
 
-  it("reports a saved edit when the previous active connection cannot be restored", async () => {
-    const edited = runtimeSettings({ active_connection_id: "conn-alpha", connections: [
-      { ...alphaConnection, model: "new-local-model", is_default: true },
-      { ...bravoConnection, is_default: false },
+  it("does not undo a concurrent active account change while saving a secondary account", async () => {
+    const changed = runtimeSettings({ active_connection_id: "conn-alpha", connections: [
+      { ...alphaConnection, model: "new-local-model", is_default: true }, { ...bravoConnection, is_default: false },
     ] });
-    mockedGetRuntimeSettings.mockResolvedValueOnce(runtimeSettings()).mockResolvedValue(edited);
-    mockedPutRuntimeSettings.mockResolvedValue(edited);
-    mockedPostRuntimeSettingsSetDefault.mockRejectedValue(new Error("backend busy"));
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings());
+    mockedPutRuntimeSettings.mockImplementationOnce(async () => {
+      mockedGetRuntimeSettings.mockResolvedValue(changed);
+      return changed;
+    });
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     fireEvent.click((await screen.findAllByTestId("settings.connection_row_edit"))[1]);
     fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "new-local-model" } });
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-alpha"));
-    expect(screen.getByText("Connection saved, but the previous active connection could not be restored. Choose it again in Settings.")).toBeVisible();
-    expect(screen.queryByText(/Connection could not be saved/)).not.toBeInTheDocument();
+    expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({ keep_active: true }));
     expect(store.getState().preferences.activeConnectionId).toBe("conn-alpha");
-    expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("conn-bravo");
+    expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
   });
 
   it("shows a session-only warning after returning from Setup", async () => {

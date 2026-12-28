@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { AppFrame } from "@/App";
 import { RehearsalRoute } from "../RehearsalRoute";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { createRehearsal } from "@/lib/rehearsal/session";
@@ -24,6 +25,7 @@ vi.mock("@/lib/rehearsal/storage", async importOriginal => ({
   getRehearsal: vi.fn(),
   loadPartRecording: vi.fn(),
   saveRehearsal: vi.fn(),
+  savePartRecording: vi.fn(async session => session),
   stageRehearsals: vi.fn(),
   commitRehearsals: vi.fn(),
   clearRehearsalMaintenance: vi.fn(),
@@ -299,6 +301,27 @@ it("rechecks consent against a reloaded rehearsal before a cross-tab upload", as
   fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
   await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true })));
   expect(apiClient.uploadAudio).toHaveBeenCalledTimes(1);
+});
+
+it.each(["local", "tutor"] as const)("syncs %s only after saving the rehearsal take", async intent => {
+  const { store, queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/rehearsal"], locale: "en",
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true,
+      preferences: { feedbackMode: intent === "local" ? "openrouter" : "chatgpt_handoff" } } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Finish first take" }));
+  const save = await screen.findByTestId("rehearsal-save-part");
+  await waitFor(() => expect(save).toBeEnabled());
+  const changes: string[] = [];
+  store.subscribe((state, last) => {
+    if (state.preferences.feedbackMode !== last.preferences.feedbackMode) changes.push(state.preferences.feedbackMode);
+  });
+  await act(async () => {
+    queryClient.setQueryData(["runtime","settings"], { connections: [], tutor_intent: intent, tutor_revision: 2 });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(changes).toEqual([]);
+  fireEvent.click(save);
+  await waitFor(() => expect(changes).toEqual([intent === "local" ? "chatgpt_handoff" : "openrouter"]));
 });
 
 it("keeps an old rehearsal part while replacement recording is in progress", async () => {
