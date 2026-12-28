@@ -9,6 +9,7 @@ import type {
   UploadRequestLookupResponse,
   AssessmentStatusResponse,
   DiagnosticsResponse,
+  FeedbackMode,
   ReadinessResponse,
   ErrorCode,
   ErrorResponse,
@@ -185,7 +186,7 @@ export const createApiClient = (baseUrl?: string) => ({
 
   getDiagnostics: (options?: ClientOptions) =>
     requestJson<DiagnosticsResponse>("/v1/diagnostics", { method: "GET" }, { ...options, baseUrl }),
-  getReadiness: (options?: ClientOptions, feedbackMode?: "openrouter" | "chatgpt_handoff") =>
+  getReadiness: (options?: ClientOptions, feedbackMode?: FeedbackMode) =>
     requestJson<ReadinessResponse>(
       feedbackMode === undefined ? "/v1/readiness" : `/v1/readiness?feedback_mode=${feedbackMode}`,
       { method: "GET" },

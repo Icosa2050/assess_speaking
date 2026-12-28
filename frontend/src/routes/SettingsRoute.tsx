@@ -11,8 +11,8 @@ import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS, uiLocaleNativeName } from "@/lib/i18n";
 import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
+import { refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
 import { buildSetupReadinessRows, canEnterSpeak } from "@/lib/setup/readiness";
-import { useReadiness } from "@/lib/setup/useReadiness";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { displayWhisperCachePath, LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
@@ -103,7 +103,7 @@ export const SettingsRoute = () => {
 
   const runtimeQuery = useQuery({ queryKey: queryKeys.runtime, queryFn: () => apiClient.getRuntime() });
   const runtimeSettingsQuery = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
-  const readinessQuery = useReadiness();
+  const readinessQuery = useTutorStatus({ feedbackMode: preferences.feedbackMode });
   const whisperDownload = useWhisperModelDownload(selectedWhisperModel);
   const whisperStatusQuery = whisperDownload.statusQuery;
   const whisperDownloadView = whisperDownload.view;
@@ -166,9 +166,9 @@ export const SettingsRoute = () => {
   }, [runtimeQuery.data, runtimeSettingsQuery.data, readinessQuery.data, preferences.feedbackMode, preferences.setupComplete, location.state, setActiveConnectionId, setSetupComplete]);
 
   const runtimeReady = canEnterSpeak(buildSetupReadinessRows({
-    readiness: readinessQuery.data,
-    readinessError: readinessQuery.isError && !readinessQuery.data,
-    readinessPending: readinessQuery.isPending,
+    readiness: readinessQuery.recording,
+    readinessError: readinessQuery.isError && !readinessQuery.recording,
+    readinessPending: readinessQuery.isPending && !readinessQuery.recording,
   }));
   const candidateReturnOrigin = (location.state as SettingsLocationState | null)?.from;
   const returnOrigin = candidateReturnOrigin && candidateReturnOrigin in returnPathMap ? candidateReturnOrigin : undefined;
@@ -183,15 +183,7 @@ export const SettingsRoute = () => {
     state: { connectionId, returnTo: "/settings", settingsFrom: returnOrigin, from: returnOrigin },
   });
 
-  const handleInvalidateRuntime = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.runtime }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.diagnostics }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.readiness }),
-      queryClient.invalidateQueries({ queryKey: ["runtime", "settings"] }),
-      queryClient.invalidateQueries({ queryKey: ["runtime", "whisper", selectedWhisperModel] }),
-    ]);
-  };
+  const handleInvalidateRuntime = () => refreshTutor(queryClient);
   const handleSavePreferences = async () => {
     setIsBusy(true);
     setPreferencesMessage("");

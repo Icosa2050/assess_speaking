@@ -21,7 +21,7 @@ export type SetupReadinessRow = {
 };
 
 export type SetupReadinessInput = {
-  readiness?: ReadinessResponse;
+  readiness?: ReadinessResponse & { tutorRefresh?: "loading" | "unavailable" };
   readinessError?: boolean;
   readinessPending?: boolean;
   speechDownloadActive?: boolean;
@@ -125,9 +125,10 @@ export const buildSetupReadinessRows = ({
     const meta = rowMeta[key];
     const cloudSpeech = key === "speech_recognition" && check?.detail_args.provider === "groq";
     const downloadingSpeech = key === "speech_recognition" && !cloudSpeech && speechDownloadActive;
-    const status: SetupReadinessStatus = downloadingSpeech ? "setup" : !readiness && readinessPending ? "loading"
+    const tutorRefresh = key === "ai_tutor" ? readiness?.tutorRefresh : undefined;
+    const status: SetupReadinessStatus = tutorRefresh ?? (downloadingSpeech ? "setup" : !readiness && readinessPending ? "loading"
       : !readiness && readinessError ? "unavailable"
-        : check?.state === "available" ? "ready" : "setup";
+        : check?.state === "available" ? "ready" : "setup");
     const copy = check ? reasonCopy[check.reason] : undefined;
     const localProvider = key === "ai_tutor" && check?.reason !== "test_failed" && check?.detail_args.connection_scope === "local" && ["ollama", "lmstudio"].includes(check?.detail_args.provider || "")
       ? check?.detail_args.provider as "ollama" | "lmstudio" : undefined;
@@ -139,7 +140,7 @@ export const buildSetupReadinessRows = ({
       address: localProvider ? check?.detail_args.address : undefined,
       model: localProvider ? check?.detail_args.model : undefined,
       localProvider, reason: check?.reason,
-      backendReady: downloadingSpeech ? false : backendReady, blocking: check?.blocking ?? true,
+      backendReady: downloadingSpeech ? false : backendReady, blocking: tutorRefresh ? false : check?.blocking ?? true,
       titleKey: meta.title,
       detailKey: downloadingSpeech ? "runtime_setup.whisper_downloading" : practiceOnly ? "runtime_setup.setup_guide_ai_practice_only" : status === "ready" ? cloudSpeech ? "first_run.cloud_speech_ready" : meta.ready : status === "loading"
         ? "runtime_setup.setup_guide_loading" : status === "unavailable"
@@ -150,7 +151,8 @@ export const buildSetupReadinessRows = ({
       rescueKey: downloadingSpeech ? undefined : status === "setup" ? (localFailure || localModelIssue) ? undefined : cloudSpeech
         ? "first_run.rescue_cloud_speech" : copy?.rescue || "first_run.readiness_configure"
         : status === "unavailable" ? "first_run.readiness_retry_backend" : undefined,
-      actionKey: check?.reason === "spending_limit" ? "tutor_access.review_limit" : cloudSpeech ? status === "ready"
+      actionKey: tutorRefresh === "unavailable" ? "first_run.check_readiness"
+        : check?.reason === "spending_limit" ? "tutor_access.review_limit" : cloudSpeech ? status === "ready"
         ? "first_run.readiness_manage_cloud_speech" : "first_run.readiness_configure_cloud_speech" : meta.action,
       disabled: status === "loading" || downloadingSpeech,
     };

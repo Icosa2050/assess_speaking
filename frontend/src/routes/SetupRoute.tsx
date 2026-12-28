@@ -19,12 +19,15 @@ import { apiClient, ApiClientError } from "@/lib/api/client";
 import type {
   ConnectionSecretState,
   DiagnosticItem,
+  ReadinessResponse,
   RuntimeConnectionDraft,
   RuntimeSettingsConnection,
+  RuntimeSettingsResponse,
   RuntimeSettingsSaveRequest,
 } from "@/lib/api/types";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
+import { refreshTutor } from "@/lib/setup/useTutorStatus";
 import { defaultModelForProvider, describeConnectionError } from "@/lib/setup/localTutor";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { decideSetupContinue } from "@/lib/setup/continuePolicy";
@@ -214,11 +217,6 @@ export const SetupRoute = () => {
     queryKey: ["runtime", "settings"],
     queryFn: () => apiClient.getRuntimeSettings(),
   });
-  const cloudSettingsQuery = useQuery({
-    queryKey: ["runtime", "cloud"],
-    queryFn: () => cloudRequest<{ settings: { openrouter_modes: Record<string, string>; paid_fallback_enabled: boolean } }>(),
-    enabled: !returningToSettings && mayUseAccountRoutes(ageBand),
-  });
 
   const runtime = runtimeQuery.data;
   const runtimeSettings = runtimeSettingsQuery.data;
@@ -234,6 +232,12 @@ export const SetupRoute = () => {
       null
     );
   }, [runtimeSettings]);
+  const cloudSettingsQuery = useQuery({
+    queryKey: ["runtime", "cloud"],
+    queryFn: () => cloudRequest<{ settings: { openrouter_modes: Record<string, string>; paid_fallback_enabled: boolean } }>(),
+    enabled: mayUseAccountRoutes(ageBand) && (!returningToSettings || (activeConnection?.provider_choice === "openrouter" &&
+      (!requestedConnectionId || requestedConnectionId === activeConnection.connection_id))),
+  });
   const primaryConnected = HAS_GATED_FREE_TUTOR && activeConnection?.provider_choice === PRIMARY_TUTOR_ROUTE.providerChoice &&
     activeConnection.has_api_key && activeConnection.secret_state === "present" &&
     activeConnection.model === PRIMARY_TUTOR_ROUTE.model &&
@@ -346,6 +350,8 @@ export const SetupRoute = () => {
   const setupReady = canRecord(requiredRows);
   const setupCanContinue = canEnterSpeak(requiredRows);
   const aiTutorReady = readinessRows.some((row) => row.key === "ai_tutor" && row.status === "ready");
+  const tutorRecheckFailed = readinessQuery.data?.tutorRefresh === "unavailable";
+  const retryTutor = tutorRecheckFailed && feedbackMode !== "chatgpt_handoff" && ageBand === "18_plus";
   const tutorAvailable = (checks: typeof readinessQuery.data) =>
     checks?.checks.some((check) => check.key === "ai_tutor" && check.state === "available") ?? false;
   const getContinueDecision = (target: string, connectIfNeeded = false) => decideSetupContinue({
@@ -354,9 +360,9 @@ export const SetupRoute = () => {
     activeConnectionIsLocal: isLocalTutorConnection(activeConnection),
     cloudSettingsPending: cloudSettingsQuery.isPending,
     savedTutorReady: tutorAvailable(readinessQuery.data),
-    savedTutorPending: readinessQuery.isPending,
+    savedTutorPending: readinessQuery.tutorPending,
     normalTutorReady: tutorAvailable(tutorReadinessQuery.data),
-    normalTutorPending: tutorReadinessQuery.isPending,
+    normalTutorPending: tutorReadinessQuery.tutorPending,
     hasGatedFreeTutor: HAS_GATED_FREE_TUTOR,
     primaryConnected: Boolean(primaryConnected),
     connectIfNeeded,
@@ -382,16 +388,10 @@ export const SetupRoute = () => {
   });
   const initialSecretState = (editingConnection?.secret_state || "absent") as ConnectionSecretState;
 
-  const handleInvalidateRuntime = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.runtime }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.diagnostics }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.readiness }),
-      queryClient.invalidateQueries({ queryKey: ["runtime", "settings"] }),
-      queryClient.invalidateQueries({ queryKey: ["runtime", "whisper", selectedWhisperModel] }),
-      queryClient.invalidateQueries({ queryKey: ["ollama-setup-probe"] }),
-    ]);
-  };
+  const handleInvalidateRuntime = () => Promise.all([
+    refreshTutor(queryClient),
+    queryClient.invalidateQueries({ queryKey: ["ollama-setup-probe"] }),
+  ]);
 
   const handleOllamaReady = (models: string[], afterLaunch: boolean) => {
     setDetectedModels(models);
@@ -507,6 +507,7 @@ export const SetupRoute = () => {
       if (microphoneTest.phase === "idle") void microphoneTest.start();
       return;
     }
+    if (key === "ai_tutor" && tutorRecheckFailed) { void readinessQuery.refetch(); return; }
     if (key === "ai_tutor" && readinessQuery.data?.checks.some(check => check.key === key && check.reason === "spending_limit")) {
       setCloudOptionsOpen(true);
       setCloudPanelOpened(true);
@@ -594,8 +595,12 @@ export const SetupRoute = () => {
     );
     // A save counts as working setup when this draft passed a test, or readiness
     // confirms an unchanged active connection with prior passing evidence.
+    // Temporary until setupComplete is removed. A previous success only
+    // qualifies this save for a fresh check, even if a refresh failed.
+    const needsRefresh = readinessQuery.data?.tutorRefresh !== undefined;
+    const priorRevision = queryClient.getQueryData<ReadinessResponse>(queryKeys.readiness)?.tutor?.revision;
     const unchangedWorkingConnection = Boolean(
-      unchangedConnection && feedbackMode !== "chatgpt_handoff" && aiTutorReady &&
+      unchangedConnection && feedbackMode !== "chatgpt_handoff" && (aiTutorReady || needsRefresh) &&
       (setupComplete || editingConnection?.last_test_status === "passed") &&
       editingConnection?.last_test_status !== "failed" &&
       editingConnection?.connection_id === activeConnection?.connection_id,
@@ -628,24 +633,46 @@ export const SetupRoute = () => {
       setFeedbackMode("openrouter");
       const saved = response.connections.find(c => c.connection_id === savedConnectionId);
       const sessionOnly = saved?.provider_metadata.persistent === false;
+      const needsFreshCheck = needsRefresh && unchangedWorkingConnection && !matchingTest;
+      const before = queryClient.getQueryState(queryKeys.readiness)?.dataUpdateCount ?? 0;
       await handleInvalidateRuntime();
       const needsManagedCheck = connection.provider_choice === "openrouter" && saved?.has_api_key &&
         saved.provider_metadata.auth === "openrouter-pkce";
       const savedIsActive = savedConnectionId === activeAfterSave;
       const [cloudCheck, readinessCheck] = await Promise.allSettled([
-        needsManagedCheck ? cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : Promise.resolve(null),
-        apiClient.getReadiness(undefined, "openrouter"),
+        needsManagedCheck || (needsFreshCheck && connection.provider_choice === "openrouter")
+          ? cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : Promise.resolve(null),
+        needsFreshCheck ? undefined : apiClient.getReadiness(undefined, "openrouter"),
       ]);
+      const refreshed = queryClient.getQueryState<ReadinessResponse>(queryKeys.readiness);
       const checkFailed = cloudCheck.status === "rejected" || savedIsActive && readinessCheck.status === "rejected";
       const currentCloud = cloudCheck.status === "fulfilled" ? cloudCheck.value : null;
       const needsAccessChoice = connection.provider_choice === "openrouter" && saved?.has_api_key &&
         saved.provider_metadata.auth === "openrouter-pkce" &&
         !checkFailed &&
         !currentCloud?.settings.openrouter_modes[savedConnectionId];
-      const activeTutorReady = readinessCheck.status === "fulfilled" &&
-        Boolean(readinessCheck.value?.checks.some(check => check.key === "ai_tutor" && check.state === "available"));
+      const readiness = needsFreshCheck ? refreshed?.data : readinessCheck.status === "fulfilled" ? readinessCheck.value : undefined;
+      const activeTutorReady = Boolean(readiness?.checks.some(check => check.key === "ai_tutor" && check.state === "available"));
       const tutorReadyAfterSave = !savedIsActive || activeTutorReady;
-      const verifiedWorking = working && !checkFailed && tutorReadyAfterSave && !needsAccessChoice;
+      const current = queryClient.getQueryState<RuntimeSettingsResponse>(["runtime", "settings"]);
+      const revision = response.tutor_revision;
+      const active = current?.data?.connections.find(c => c.connection_id === savedConnectionId);
+      // A label change advances the revision without changing what was tested.
+      const renamed = saved?.label !== editingConnection?.label && runtimeSettings?.tutor_revision !== undefined &&
+        revision === runtimeSettings.tutor_revision + 1;
+      const sameAccess = connection.provider_choice !== "openrouter" || (cloudSettingsQuery.data && currentCloud &&
+        cloudSettingsQuery.data.settings.openrouter_modes[savedConnectionId] === currentCloud.settings.openrouter_modes[savedConnectionId]);
+      const confirmed = !needsFreshCheck || Boolean(savedIsActive && sameAccess && current?.status === "success" &&
+        priorRevision !== undefined && priorRevision === runtimeSettings?.tutor_revision &&
+        (revision === runtimeSettings?.tutor_revision || renamed) && active && saved &&
+        active.provider_choice === connection.provider_choice && active.base_url === connection.base_url &&
+        active.model === connection.model && active.has_api_key === editingConnection?.has_api_key &&
+        active.secret_state === editingConnection.secret_state && active.last_test_status !== "failed" &&
+        refreshed?.status === "success" && refreshed.fetchStatus === "idle" && refreshed.dataUpdateCount > before && !refreshed.isInvalidated &&
+        current.fetchStatus === "idle" && current.data?.active_connection_id === savedConnectionId &&
+        current.data.tutor_revision === revision &&
+        refreshed.data?.tutor?.revision === revision && refreshed.data?.tutor?.can_request !== false);
+      const verifiedWorking = working && !checkFailed && tutorReadyAfterSave && !needsAccessChoice && confirmed;
       setSetupComplete((savedIsActive ? verifiedWorking : activeTutorReady) && response.connections.length > 0);
       setFormStatus(verifiedWorking ? "saved" : "saved-untested");
       setFormStatusMessage(translate(checkFailed ? "runtime_setup.save_readiness_unavailable" : needsAccessChoice ? "tutor_access.save_missing" : !verifiedWorking
@@ -685,12 +712,12 @@ export const SetupRoute = () => {
         {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <p>{translate("primary_setup.sharing", { recipient: modelProviderName(PRIMARY_TUTOR_ROUTE.model) })}</p> : null}
         {ageMessage ? <p role="alert" className={styles.ageNote}>{ageMessage}</p> : null}
         <Button size="large" variant="primary" disabled={primaryConnecting || primaryContinueDecision.action === "wait"}
-          onClick={() => continueToPractice("/session-setup", true)}
-          data-testid="primary_setup.continue">{translate("primary_setup.continue")}</Button>
-        {feedbackMode !== "chatgpt_handoff" && aiTutorReady ? <Button type="button" onClick={() => {
+          onClick={() => retryTutor ? void readinessQuery.refetch() : continueToPractice("/session-setup", true)}
+          data-testid="primary_setup.continue">{translate(retryTutor ? "first_run.check_again" : "primary_setup.continue")}</Button>
+        {feedbackMode !== "chatgpt_handoff" && (aiTutorReady || retryTutor) ? <Button type="button" onClick={() => {
           setFeedbackMode("chatgpt_handoff"); setSetupComplete(true); navigate("/session-setup");
         }}>{translate("tutor_access.practice_only")}</Button> : null}
-        {showFeedbackChoice && primaryContinueDecision.action === "choose_feedback" ? <section id="tutor-access-feedback-choice" tabIndex={-1} aria-label={translate("tutor_access.choice_title")}>
+        {showFeedbackChoice && !retryTutor && primaryContinueDecision.action === "choose_feedback" ? <section id="tutor-access-feedback-choice" tabIndex={-1} aria-label={translate("tutor_access.choice_title")}>
           <h3>{translate("tutor_access.choice_title")}</h3>
           <p>{translate("tutor_access.choice_body")}</p>
           <Button type="button" onClick={() => { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }}>

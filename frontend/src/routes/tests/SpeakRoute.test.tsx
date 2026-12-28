@@ -1,5 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 
+import { QueryClient } from "@tanstack/react-query";
+import { createTranslator } from "@/lib/i18n";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -2260,6 +2262,26 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     await waitFor(() => expect(screen.queryByTestId("speak.recording_panel")).not.toBeInTheDocument());
     expect(screen.getByTestId("runtime_setup.local_path")).toBeVisible();
+  });
+
+  it.each(["en", "it"] as const)("keeps the specific Tutor blocker with the take after a failed recheck (%s)", async locale => {
+    const t = createTranslator(locale);
+    const { queryClient } = renderWithProviders(<AppFrame />, { locale, initialEntries: ["/speak"], appState: validDraftState,
+      queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    const panel = screen.getByTestId("speak.recording_panel");
+    mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+    await screen.findByTestId("speak.readiness_changed");
+    mockedGetReadiness.mockRejectedValue(new Error("offline"));
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.readiness)?.status).toBe("error"));
+    expect(screen.getByTestId("speak.readiness_changed")).toHaveTextContent(t("first_run.readiness_credential_missing"));
+    expect(screen.getByTestId("speak.readiness_changed")).not.toHaveTextContent(t("first_run.readiness_backend_unavailable"));
+    expect(screen.getByTestId("speak.recording_panel")).toBe(panel);
+    expect(screen.getByTestId("speak.submit")).toBeDisabled();
   });
 
   it("preserves an attached take and blocks submission until readiness recovers", async () => {
