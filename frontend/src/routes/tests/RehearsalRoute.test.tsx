@@ -109,6 +109,9 @@ it.each(["en", "it"] as const)("keeps only confirmed saved Tutor coaching in reh
       { you_said: "ghost phrase", better: "invented correction", why: "Uncertain recognition." },
     ],
   }, `mixed-${locale}`);
+  const score = screen.getByText(createTranslator(locale)("rehearsal.score")).nextElementSibling;
+  expect(score).toHaveTextContent(locale === "it" ? "3,5" : "3.5");
+  expect(score).not.toHaveTextContent(locale === "it" ? "3.5" : "3,5");
   expect(await screen.findByTestId("rehearsal-coaching-summary-0")).toHaveTextContent("Your story has a clear sequence.");
   expect(result).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
   expect(screen.getByTestId("rehearsal-compact-fixes-0")).toHaveTextContent("I went");

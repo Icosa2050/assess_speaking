@@ -686,19 +686,32 @@ describe("Review route", () => {
   });
 
   it.each([
-    ["en", "+0.5"], ["de", "+0,5"], ["it", "+0,5"], ["fr", "+0,5"], ["es", "+0,5"],
-  ] as const)("formats visible Review score changes for %s", async (locale, change) => {
+    ["en", "+0.5", "+12.34", "3.6", "3.2", "3.7"],
+    ["de", "+0,5", "+12,34", "3,6", "3,2", "3,7"],
+    ["it", "+0,5", "+12,34", "3,6", "3,2", "3,7"],
+    ["fr", "+0,5", "+12,34", "3,6", "3,2", "3,7"],
+    ["es", "+0,5", "+12,34", "3,6", "3,2", "3,7"],
+  ] as const)("formats visible Review scores and changes for %s", async (locale, change, pace, score, rules, llm) => {
     const payload = { ...reviewPayload, report: { ...reviewPayload.report, warnings: [],
       scores: { ...reviewPayload.report.scores, final: 3.56 },
       rubric: { ...reviewPayload.report.rubric, overall: 3.56 },
       progress_delta: { comparison_verified: true, previous_session_id: "first",
-        score_delta: { final: 0.42, overall: 0.42 } },
+        score_delta: { final: 0.42, overall: 0.42, wpm: 12.34 } },
     } };
     renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
       ...validDraftState,
       review: { reportId: "second", transcript: "A complete synthetic answer", scoreOverall: 3.56, payload },
     } });
     expect(await screen.findByTestId("review-progress")).toHaveTextContent(change);
+    expect(screen.getByTestId("review-progress")).toHaveTextContent(pace);
+    expect(screen.getByTestId("review-estimate-text")).toHaveTextContent(`${score}/5`);
+    expect(screen.getByTestId("review-metric-score-overall")).toHaveTextContent(`${score}/5`);
+    expect(screen.getByTestId("review-metric-deterministic-score")).toHaveTextContent(rules);
+    expect(screen.getByTestId("review-metric-llm-score")).toHaveTextContent(llm);
+    fireEvent.click(screen.getByText(createTranslator(locale)("review.result.how_calculated")));
+    const estimate = screen.getByTestId("review-result-estimate");
+    expect(estimate).toHaveTextContent(`${score}/5`);
+    expect(estimate).not.toHaveTextContent(locale === "en" ? /\b[1-5],\d\b/ : /\b[1-5]\.\d\b/);
   });
 
   it("allows a learner-written goal on Review when an assessable report has no suggestions", async () => {

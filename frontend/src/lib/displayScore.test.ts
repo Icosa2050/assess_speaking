@@ -14,8 +14,8 @@ describe("displayed score changes", () => {
   });
 
   it("uses the same rounding for an exact hundredth halfway between tenths", () => {
-    expect(formatDisplayedScore(3.15)).toBe("3.2");
-    expect(formatDisplayedScore(3.25)).toBe("3.3");
+    expect(formatDisplayedScore(3.15, "en")).toBe("3.2");
+    expect(formatDisplayedScore(3.25, "en")).toBe("3.3");
     expect(displayedChange(3.25, 3.15)).toBe(0.1);
   });
 
@@ -29,7 +29,7 @@ describe("displayed score changes", () => {
     const formatter = new Intl.NumberFormat("en", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     for (let currentHundredths = 100; currentHundredths <= 500; currentHundredths += 1) {
       const current = currentHundredths / 100;
-      expect(formatDisplayedScore(current)).toBe(formatter.format(current));
+      expect(formatDisplayedScore(current, "en")).toBe(formatter.format(current));
       for (let previousHundredths = 100; previousHundredths <= 500; previousHundredths += 1) {
         const previous = previousHundredths / 100;
         expect(displayedChangeFromRaw(current, current - previous)).toBe(displayedChange(current, previous));

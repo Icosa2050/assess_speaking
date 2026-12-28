@@ -398,7 +398,7 @@ export const ReviewRoute = () => {
         </> : null}</p>}
       </section>}
 
-      <ReviewResult summary={summary} translate={translate} />
+      <ReviewResult locale={locale} summary={summary} translate={translate} />
       {missingTutorFeedback && <section style={cardStyle} aria-label={translate(handoffReport ? "tutor_access.review_setup" : "review.try_again")}>
         <p role="status" style={{margin:0}}>{translate(handoffReport ? "tutor_access.review_practice" : "tutor_access.review_missing")}</p>
         {handoffReport && <Button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-cloud", {state:{returnTo:"/review"}})}>

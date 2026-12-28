@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { createTranslator } from "@/lib/i18n";
 
 import {
   HistoryProgressStory,
@@ -59,8 +60,23 @@ describe("HistoryProgressStory", () => {
     const story = deriveHistoryProgressStory([
       record({ finalScore: 3.56, scoreLabel: "3.6", sessionId: "new", timestamp: "2026-06-07T12:00:00Z" }),
       record({ finalScore: 3.14, scoreLabel: "3.1", sessionId: "old", timestamp: "2026-06-06T12:00:00Z" }),
-    ]);
+    ], "en");
     expect(story?.scoreDelta).toEqual({ kind: "up", labelValue: "0.5" });
+  });
+  it.each(["en", "it"] as const)("shows score and pace changes in the %s interface locale", locale => {
+    const translateLocale = createTranslator(locale);
+    render(<HistoryProgressStory locale={locale} translate={translateLocale} records={[
+      record({ finalScore: 3.56, scoreLabel: locale === "it" ? "3,6" : "3.6",
+        wpm: 116.3, sessionId: "new", timestamp: "2026-06-07T12:00:00Z" }),
+      record({ finalScore: 3.14, scoreLabel: locale === "it" ? "3,1" : "3.1",
+        wpm: 110, sessionId: "old", timestamp: "2026-06-06T12:00:00Z" }),
+    ]} />);
+    const score = screen.getByTestId("history-progress-story-score");
+    const pace = screen.getByTestId("history-progress-story-pace");
+    expect(score).toHaveTextContent(locale === "it" ? "3,6" : "3.6");
+    expect(score).toHaveTextContent(locale === "it" ? "+0,5" : "+0.5");
+    expect(pace).toHaveTextContent(locale === "it" ? "+6,3" : "+6.3");
+    expect(score).not.toHaveTextContent(locale === "it" ? /\d\.\d/ : /\d,\d/);
   });
   it("derives the latest attempt by timestamp instead of incoming row order", () => {
     const story = deriveHistoryProgressStory([
@@ -81,7 +97,7 @@ describe("HistoryProgressStory", () => {
         topPriorities: ["Tighten the ending"],
         wpm: 116,
       }),
-    ]);
+    ], "en");
 
     expect(story?.latest.sessionId).toBe("newer");
     expect(story?.previous?.sessionId).toBe("older");
@@ -93,7 +109,7 @@ describe("HistoryProgressStory", () => {
     const story = deriveHistoryProgressStory([
       record({ finalScore: 4.02, sessionId: "newer", timestamp: "2026-06-07T12:00:00Z", wpm: 113 }),
       record({ finalScore: 4, sessionId: "older", timestamp: "2026-06-06T12:00:00Z", wpm: 110 }),
-    ]);
+    ], "en");
 
     expect(story?.scoreDelta.kind).toBe("steady");
     expect(story?.paceDelta.kind).toBe("steady");
@@ -111,7 +127,7 @@ describe("HistoryProgressStory", () => {
         timestamp: "2026-06-06T12:00:00Z",
         topPriorities: ["Add one clearer closing sentence", "Tighten the ending"],
       }),
-    ]);
+    ], "en");
 
     const themeMismatch = deriveHistoryProgressStory([
       record({
@@ -126,7 +142,7 @@ describe("HistoryProgressStory", () => {
         timestamp: "2026-06-06T12:00:00Z",
         topPriorities: ["Add one clearer closing sentence", "Tighten the ending"],
       }),
-    ]);
+    ], "en");
 
     expect(comparable?.noLongerFlagged).toBe("Add one clearer closing sentence");
     expect(themeMismatch?.noLongerFlagged).toBeNull();
@@ -135,6 +151,7 @@ describe("HistoryProgressStory", () => {
   it("renders a stable story for a single attempt without overclaiming improvement", () => {
     render(
       <HistoryProgressStory
+        locale="en"
         records={[record({ sessionId: "only" })]}
         translate={translate}
       />,
@@ -155,6 +172,7 @@ describe("HistoryProgressStory", () => {
   it("turns a comparable latest focus into a next-practice cue", () => {
     render(
       <HistoryProgressStory
+        locale="en"
         records={[
           record({
             finalScore: 3.8,
@@ -194,6 +212,7 @@ describe("HistoryProgressStory", () => {
   it("falls back to repeating the latest theme when no focus was flagged", () => {
     render(
       <HistoryProgressStory
+        locale="en"
         records={[
           record({
             sessionId: "older",

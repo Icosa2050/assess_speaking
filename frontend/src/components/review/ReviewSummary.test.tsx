@@ -41,9 +41,9 @@ describe("Tutor evidence in results", () => {
         score_delta: { final: 0.5 }, new_priorities: ["ghost phrase"] } },
     { duration_sec: 94, speaking_time_sec: 54 });
     const translate = createTranslator(locale);
-    render(<MemoryRouter><ReviewResult summary={summary} translate={translate} /><ReviewSummary summary={summary} translate={translate} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewResult locale={locale} summary={summary} translate={translate} /><ReviewSummary locale={locale} summary={summary} translate={translate} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
-    expect(screen.getByTestId("review-estimate-text")).toHaveTextContent("3.5/5");
+    expect(screen.getByTestId("review-estimate-text")).toHaveTextContent(locale === "it" ? "3,5/5" : "3.5/5");
     expect(screen.getByTestId("review-tutor-errors")).toHaveTextContent("I go");
     expect(screen.getByTestId("review-tutor-errors")).not.toHaveTextContent("ghost phrase");
     const check = screen.getByTestId("review-tutor-listen-check");
@@ -92,7 +92,7 @@ describe("Tutor evidence in results", () => {
           { original: "ghost phrase", suggestion: "invented", explanation: "invented" }] },
       progress_delta: { comparison_verified: true, repeating_grammar_categories: ["tense_aspect"],
         score_delta: { final: 0.5 } } });
-    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(summary.tutorReport?.summary).toBe("The trip has a clear sequence.");
     expect(summary.tutorReport?.priorities.map(item => [item.pattern, item.explanation, item.practice])).toEqual([
@@ -127,7 +127,7 @@ describe("Tutor evidence in results", () => {
         { pattern: 'Controlla "la"', explanation: "Listen first.", practice: ['Ripeti "la".'] },
       ], retry_task: "Racconta la storia.", level_comment: "La risposta è collegata." };
     const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor });
-    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(summary.tutorReport?.summary).toBe("La storia è chiara.");
     expect(summary.tutorReport?.priorities.map(item => item.pattern)).toEqual(["La storia"]);
@@ -138,7 +138,7 @@ describe("Tutor evidence in results", () => {
   it.each([["de", "Anhören und prüfen"], ["fr", "Écouter et vérifier"],
     ["es", "Escucha y comprueba"]] as const)("shows the check group in %s", (locale, title) => {
     const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor: doubtfulTutor(true) });
-    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(screen.getByTestId("review-tutor-listen-check")).toHaveTextContent(title);
   });
@@ -146,10 +146,10 @@ describe("Tutor evidence in results", () => {
   it.each(["en", "it"] as const)("shows replay but no drill or false clean message when all items are doubtful in %s", locale => {
     const tutor = doubtfulTutor(true);
     const summary = summarize({ session_id: "saved", scores: { final: 3.5, band: "3" }, tutor });
-    render(<MemoryRouter><ReviewResult summary={summary} translate={createTranslator(locale)} />
-      <ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewResult locale={locale} summary={summary} translate={createTranslator(locale)} />
+      <ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
-    expect(screen.getByTestId("review-estimate-text")).toHaveTextContent("3.5/5");
+    expect(screen.getByTestId("review-estimate-text")).toHaveTextContent(locale === "it" ? "3,5/5" : "3.5/5");
     expect(screen.queryByTestId("review-tutor-errors")).not.toBeInTheDocument();
     expect(screen.getByTestId("review-tutor-listen-check")).toHaveTextContent("ghost phrase");
     expect(screen.queryByText(createTranslator(locale)("tutor.no_errors"))).not.toBeInTheDocument();
@@ -168,7 +168,7 @@ describe("Tutor evidence in results", () => {
     ];
     const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor },
       { duration_sec: 120 }, "Ghost phrase");
-    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewSummary locale="en" summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(screen.queryByTestId("review-tutor-errors")).not.toBeInTheDocument();
     expect(screen.queryByTestId("review-tutor-drills")).not.toBeInTheDocument();
@@ -202,7 +202,7 @@ describe("Tutor evidence in results", () => {
       quote: quotes[1], correction: corrections[1], category: "number_agreement" }],
       priorities: [], retry_task: "Racconta di nuovo il viaggio.", level_comment: "Stima B1." };
     const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor }, { duration_sec: 120 }, transcript);
-    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator("it")} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewSummary locale="it" summary={summary} translate={createTranslator("it")} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(1);
     expect(summary.tutorReport?.errors[0]).toMatchObject({ quote: quotes[0], correction: corrections[0] });
@@ -226,7 +226,7 @@ describe("Tutor evidence in results", () => {
       priorities: [], retry_task: "Racconta di nuovo il viaggio.", level_comment: "Stima B1." };
     const summary = summarize({ session_id: "saved", scores: { final: 3.5 }, tutor }, { duration_sec: 120 },
       "Ho andato a Roma. Poi ho andato a Milano.");
-    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator("it")} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewSummary locale="it" summary={summary} translate={createTranslator("it")} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(1);
     expect(summary.tutorReport?.errors[0]).toMatchObject({ quote: "Ho andato", correction: "Sono andato" });
@@ -255,8 +255,8 @@ describe("Tutor evidence in results", () => {
       priorities: [{ pattern: "Past forms", explanation: "Use past tense.", practice: ["I went."] }] };
     const summary = summarize({ scores: { final: 3.5, band: "3" }, tutor,
       warnings: ["transcript_uncertain"] });
-    render(<MemoryRouter><ReviewResult summary={summary} translate={createTranslator(locale)} />
-      <ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewResult locale={locale} summary={summary} translate={createTranslator(locale)} />
+      <ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(screen.queryByTestId("review-estimate-text")).not.toBeInTheDocument();
     expect(summary.tutorReport?.summary).toBe("");
@@ -269,7 +269,7 @@ describe("Tutor evidence in results", () => {
   it.each(["en", "it"] as const)("does not claim no errors when an unreliable transcript has no Tutor items in %s", locale => {
     const tutor = { ...doubtfulTutor(), errors: [], priorities: [] };
     const summary = summarize({ scores: { final: 3.5 }, tutor, warnings: ["transcript_uncertain"] });
-    render(<MemoryRouter><ReviewSummary summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} /></MemoryRouter>);
     expect(screen.getByTestId("review-transcript-uncertain")).toBeVisible();
     expect(screen.queryByText(createTranslator(locale)("tutor.no_errors"))).not.toBeInTheDocument();
   });
@@ -290,29 +290,29 @@ it("shows every Tutor correction and hides model-written rules only in offline m
   };
   const offline = summarize({ input: { provider: "ollama" }, tutor });
   const cloud = summarize({ input: { provider: "openrouter" }, tutor });
-  const view = render(<ReviewSummary summary={offline} translate={createTranslator("en")} />);
+  const view = render(<ReviewSummary locale="en" summary={offline} translate={createTranslator("en")} />);
   expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(4);
   expect(screen.getByText(/Offline corrections/)).toBeVisible();
   expect(screen.queryByText("Rule 0")).not.toBeInTheDocument();
   expect(screen.queryByText("Match the subject.")).not.toBeInTheDocument();
-  view.rerender(<ReviewSummary summary={cloud} translate={createTranslator("en")} />);
+  view.rerender(<ReviewSummary locale="en" summary={cloud} translate={createTranslator("en")} />);
   expect(screen.getAllByTestId(/review-tutor-error-\d+/)).toHaveLength(4);
   expect(screen.getByText("Rule 0")).toBeVisible();
   expect(screen.getByTestId("review-tutor")).toHaveTextContent("Match the subject.");
-  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openrouter" }, tutor,
+  view.rerender(<ReviewSummary locale="en" summary={summarize({ input: { provider: "openrouter" }, tutor,
     warnings: ["transcript_uncertain"] })} translate={createTranslator("en")} />);
   expect(screen.getByTestId("review-transcript-uncertain")).toHaveTextContent("Listen to the recording");
   expect(screen.queryAllByTestId(/review-tutor-error-\d+/)).toHaveLength(0);
   expect(screen.getByTestId("review-tutor-listen-check")).toHaveTextContent("go");
   expect(screen.getByTestId("review-metric-score-overall")).toHaveTextContent("No estimate");
-  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openai_compatible", analysis_local: true }, tutor })}
+  view.rerender(<ReviewSummary locale="en" summary={summarize({ input: { provider: "openai_compatible", analysis_local: true }, tutor })}
     translate={createTranslator("en")} />);
   expect(screen.getByText(/Offline corrections/)).toBeVisible();
   expect(screen.queryByText("Rule 0")).not.toBeInTheDocument();
-  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openai_compatible", analysis_local: false }, tutor })}
+  view.rerender(<ReviewSummary locale="en" summary={summarize({ input: { provider: "openai_compatible", analysis_local: false }, tutor })}
     translate={createTranslator("en")} />);
   expect(screen.getByText("Rule 0")).toBeVisible();
-  view.rerender(<ReviewSummary summary={summarize({ input: { provider: "openrouter", analysis_local: false }, tutor,
+  view.rerender(<ReviewSummary locale="en" summary={summarize({ input: { provider: "openrouter", analysis_local: false }, tutor,
     checks: { ...eligibleChecks, language_pass: false } })} translate={createTranslator("en")} />);
   expect(screen.getByTestId("review-tutor")).toHaveTextContent("Retell for 90 seconds.");
   expect(screen.getByTestId("review-tutor")).not.toHaveTextContent("Progress toward B1.");
@@ -334,15 +334,15 @@ describe("Review quality safeguards", () => {
     const rubric = { overall: 4 };
     const fallback = { warnings: ["coaching_unavailable", "llm_context_too_long"], rubric,
       coaching: { coach_summary: "Rule-based practice tip." } };
-    const view = render(<ReviewSummary summary={summarize(fallback)} translate={translate} />);
+    const view = render(<ReviewSummary locale={locale} summary={summarize(fallback)} translate={translate} />);
     expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
 
     view.rerender(<ReviewSummary summary={summarize({ ...fallback, rubric: { ...rubric,
-      style_suggestions: [{ original: "old", suggestion: "new", explanation: "Model advice" }] } })} translate={translate} />);
+      style_suggestions: [{ original: "old", suggestion: "new", explanation: "Model advice" }] } })} locale={locale} translate={translate} />);
     expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(translate("age_gate.ai_label"));
 
     view.rerender(<ReviewSummary summary={summarize({ warnings: [], rubric,
-      coaching: { coach_summary: "Coaching after retry." } })} translate={translate} />);
+      coaching: { coach_summary: "Coaching after retry." } })} locale={locale} translate={translate} />);
     expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Coaching after retry.");
     expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(translate("age_gate.ai_label"));
     view.unmount();
@@ -355,7 +355,7 @@ describe("Review quality safeguards", () => {
       }], practice_language: "en", feedback_language: locale } });
     const summary = { ...base, llmScore: null, tutorReport: null, coachSummary: "", nextFocus: "", nextExercise: "",
       compactReport: base.compactReport && { ...base.compactReport, summary: "", nextStep: "" } };
-    render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+    render(<ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} />);
     expect(screen.getByTestId("history-compact-fixes")).toHaveTextContent("I goes");
     expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
   });
@@ -364,9 +364,9 @@ describe("Review quality safeguards", () => {
     const report = { scores: { final: 3.5, llm: 3.8 }, rubric: { overall: 3.8 },
       coaching: { coach_summary: "Saved fallback advice" } };
     const short = summarize({ ...report, checks: { ...eligibleChecks, min_words_pass: false } });
-    const view = render(<ReviewSummary summary={short} translate={createTranslator(locale)} />);
+    const view = render(<ReviewSummary locale={locale} summary={short} translate={createTranslator(locale)} />);
     expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
-    view.rerender(<ReviewSummary summary={summarize({ ...report, warnings: ["llm_unavailable"] })}
+    view.rerender(<ReviewSummary locale={locale} summary={summarize({ ...report, warnings: ["llm_unavailable"] })}
       translate={createTranslator(locale)} />);
     expect(screen.getByTestId("review-general-practice-tips")).toBeVisible();
     expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
@@ -395,7 +395,7 @@ describe("Review quality safeguards", () => {
     for (const { warnings, llm, expected } of cases) {
       const summary = summarize({ input: { provider: warnings[0] === "llm_skipped_manual_handoff" ? "chatgpt_handoff" : "openrouter" },
         warnings, rubric: null, scores: { llm }, coaching: { coach_summary: "Try one specific example." } });
-      const view = render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+      const view = render(<ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} />);
       expect(Boolean(screen.queryByTestId("ai-feedback-label"))).toBe(expected);
       if (expected) expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
       view.unmount();
@@ -408,17 +408,17 @@ describe("Review quality safeguards", () => {
       scores: { llm: 3.8, final: 3.8 }, rubric: { style_suggestions: [{
         original: "old", suggestion: "new", explanation: "Model advice",
       }] }, coaching: { coach_summary: "Model coaching" } });
-    const view = render(<ReviewSummary summary={withheld} translate={translate} />);
+    const view = render(<ReviewSummary locale={locale} summary={withheld} translate={translate} />);
     expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
     expect(screen.queryByText("Model coaching")).not.toBeInTheDocument();
 
     view.rerender(<ReviewSummary summary={summarize({ scores: { llm: 3.8 },
-      coaching: { coach_summary: "Visible model coaching" } })} translate={translate} />);
+      coaching: { coach_summary: "Visible model coaching" } })} locale={locale} translate={translate} />);
     expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(translate("age_gate.ai_label"));
     expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Visible model coaching");
 
     view.rerender(<ReviewSummary summary={summarize({ warnings: ["llm_skipped_manual_handoff"],
-      coaching: { coach_summary: "Practice guidance" } })} translate={translate} />);
+      coaching: { coach_summary: "Practice guidance" } })} locale={locale} translate={translate} />);
     expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
     view.unmount();
   });
@@ -443,7 +443,7 @@ describe("Review quality safeguards", () => {
     expect(summary.band).toBe("");
     expect(summary.cefrLevel).toBe("");
     expect(summary.dimensions).toEqual([]);
-    render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
+    render(<ReviewSummary locale="en" summary={summary} translate={createTranslator("en")} />);
     expect(screen.getByText(/Not enough speech to assess/)).toBeVisible();
     expect(screen.getByTestId("review-baseline")).not.toHaveTextContent("Pass");
     expect(screen.getAllByText("Not assessed")).toHaveLength(2);
@@ -525,7 +525,7 @@ describe("Review quality safeguards", () => {
     { ...eligibleChecks, content_validity_pass: null },
     { ...eligibleChecks, language_pass: null },
   ])("withholds baseline judgments when speech eligibility is not established: %j", (checks) => {
-    render(<ReviewSummary summary={baselineSummary(checks)} translate={createTranslator("en")} />);
+    render(<ReviewSummary locale="en" summary={baselineSummary(checks)} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-baseline")).not.toHaveTextContent("Pass");
     expect(screen.getAllByText("Not assessed")).toHaveLength(2);
   });
@@ -534,13 +534,13 @@ describe("Review quality safeguards", () => {
     const summary = baselineSummary({ ...eligibleChecks, duration_pass: false },
       { ...legacyBaseline, valid: false, passed: false });
     expect(summary.gates.duration_pass).toBe(true);
-    render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
+    render(<ReviewSummary locale="en" summary={summary} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-baseline-unassessed")).toBeInTheDocument();
     expect(screen.getByTestId("review-baseline")).not.toHaveTextContent("Pass");
   });
 
   it("retains judgments for eligible speech and distinguishes targets from measurements", () => {
-    render(<ReviewSummary summary={baselineSummary(eligibleChecks)} translate={createTranslator("en")} />);
+    render(<ReviewSummary locale="en" summary={baselineSummary(eligibleChecks)} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-baseline")).toHaveTextContent("Expected");
     expect(screen.getByTestId("review-baseline")).toHaveTextContent("Actual");
     expect(screen.getByTestId("review-baseline")).toHaveTextContent("Pass");
@@ -567,7 +567,7 @@ describe("Review quality safeguards", () => {
     } });
     expect(changed.progressItems).toContainEqual({ kind: "delta_final", value: 0.5 });
     expect(changed.progressItems).toContainEqual({ kind: "delta_overall", value: 0.5 });
-    const view = render(<ReviewSummary summary={changed} translate={createTranslator("en")} />);
+    const view = render(<ReviewSummary locale="en" summary={changed} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-progress")).toHaveTextContent("+0.5");
     view.rerender(<ReviewSummary locale="it" summary={changed} translate={createTranslator("it")} />);
     expect(screen.getByTestId("review-progress")).toHaveTextContent("+0,5");
@@ -591,14 +591,14 @@ describe("Review quality safeguards", () => {
     ["", "The scoring method was not reported"],
   ])("describes scoring mode %s without guessing", (mode, expected) => {
     const summary = summarize({ scores: { final: 4.1, mode } });
-    render(<MemoryRouter><ReviewResult summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewResult locale="en" summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
     fireEvent.click(screen.getByText("How this estimate was calculated"));
     expect(screen.getByText(new RegExp(expected, "i"))).toBeVisible();
   });
 
   it.each([[4.1, 4], [4.9, 5], [3.5, 4]])("rounds scale ticks for %.1f to %i", (value, count) => {
     const summary = summarize({ scores: { final: value, mode: "hybrid" } });
-    render(<MemoryRouter><ReviewResult summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewResult locale="en" summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
     const ticks = screen.getAllByText(/^[1-5]$/, { selector: "li" });
     expect(ticks.filter((tick) => tick.className.includes("filled"))).toHaveLength(count);
     expect(screen.getByTestId("review-estimate-text")).toHaveTextContent(`${value.toFixed(1)}/5`);
@@ -616,7 +616,7 @@ describe("Review quality safeguards", () => {
     const summary = summarize({ scores: { final: 4.9, mode: "hybrid", dimensions: {
       [key]: { score: 3.7, confidence: "low", method },
     } } });
-    render(<MemoryRouter><ReviewResult summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewResult locale="en" summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
     fireEvent.click(screen.getByText("How this estimate was calculated"));
     expect(screen.getByText(expected)).toBeVisible();
   });
@@ -628,7 +628,7 @@ describe("Review quality safeguards", () => {
       const summary = summarize({ scores: { final: 4.1, mode: "hybrid", dimensions: {
         task_fulfillment: { score: 3.7, confidence: "low", method },
       } } });
-      render(<MemoryRouter><ReviewResult summary={summary} translate={translate} /></MemoryRouter>);
+      render(<MemoryRouter><ReviewResult locale={locale} summary={summary} translate={translate} /></MemoryRouter>);
       fireEvent.click(screen.getByText(translate("review.result.how_calculated")));
       expect(screen.getByText(translate("review.result.dimension_method_task"))).toBeVisible();
       expect(screen.queryByText(translate("review.result.dimension_method_unknown"))).not.toBeInTheDocument();
@@ -638,7 +638,7 @@ describe("Review quality safeguards", () => {
 
   it("does not infer a rules-only method from an unrecognized mode with a rubric score", () => {
     const summary = summarize({ scores: { final: 4.1, llm: 4.2, mode: "legacy_v0" } });
-    render(<MemoryRouter><ReviewResult summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
+    render(<MemoryRouter><ReviewResult locale="en" summary={summary} translate={createTranslator("en")} /></MemoryRouter>);
     fireEvent.click(screen.getByText("How this estimate was calculated"));
     expect(screen.getByText("The scoring method was not reported for this result.")).toBeVisible();
     expect(screen.queryByText(/Only rule-based speech signals contributed/)).not.toBeInTheDocument();
@@ -651,7 +651,7 @@ describe("Review quality safeguards", () => {
         progress_delta: { comparison_verified: true, previous_session_id: "older", score_delta: { final: 1 } },
       };
       const summary = summarize(report);
-      render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
+      render(<ReviewSummary locale="en" summary={summary} translate={createTranslator("en")} />);
       if (state === "assessable") {
         expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("You spoke in the required language.");
         expect(summary.progressItems).toContainEqual({ kind: "delta_final", value: 1 });
@@ -670,7 +670,7 @@ describe("Review quality safeguards", () => {
       coaching: { coach_summary: "General tips", next_exercise: "Try a 30-second drill",
         next_attempt_instruction: "Repeat the full task for 90 seconds" },
     });
-    render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
+    render(<ReviewSummary locale="en" summary={summary} translate={createTranslator("en")} />);
     expect(screen.queryByTestId("review-general-practice-tips")).not.toBeInTheDocument();
     expect(screen.getByTestId("review-transcript-uncertain")).toHaveTextContent("Listen to the recording");
     expect(screen.queryByTestId("review-next-attempt-instruction")).not.toBeInTheDocument();
@@ -693,7 +693,7 @@ describe("Review quality safeguards", () => {
     expect(summary.strengths).toEqual([]);
     expect(summary.nextFocus).toBe("Continue to the 90-second target.");
     expect(summary.priorities).toEqual(["Add one specific detail."]);
-    render(<ReviewSummary summary={summary} translate={createTranslator("en")} />);
+    render(<ReviewSummary locale="en" summary={summary} translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-general-practice-tips")).toBeVisible();
     expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Try a longer answer with more detail.");
     expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
@@ -702,7 +702,7 @@ describe("Review quality safeguards", () => {
   it("leaves translated compact fallback in the current UI language", () => {
     const summary = summarize({ input: { feedback_language: "en", expected_language: "it" },
       warnings: ["coaching_unavailable"], coaching: {} });
-    render(<ReviewSummary summary={summary} translate={createTranslator("fr")} />);
+    render(<ReviewSummary locale="fr" summary={summary} translate={createTranslator("fr")} />);
     expect(screen.getByText(createTranslator("fr")("review.compact_unavailable_summary"))).not.toHaveAttribute("lang");
     expect(screen.getByText(createTranslator("fr")("review.compact_unavailable_step", { duration: 90 }))).not.toHaveAttribute("lang");
   });
@@ -710,13 +710,13 @@ describe("Review quality safeguards", () => {
   it.each(["en", "it"] as const)("uses a shorter %s fallback after context overflow", locale => {
     const summary = summarize({ input: { feedback_language: locale, expected_language: locale },
       warnings: ["coaching_unavailable", "llm_context_too_long"], coaching: {} });
-    render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+    render(<ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} />);
     expect(screen.getByText(createTranslator(locale)("review.compact_context_too_long_step"))).toBeVisible();
     expect(screen.queryByText(createTranslator(locale)("review.compact_unavailable_step", {duration: 90}))).not.toBeInTheDocument();
   });
 
   it("preserves historical coaching without new optional instruction fields", () => {
-    render(<ReviewSummary summary={summarize({ coaching: { coach_summary: "Saved feedback" } })}
+    render(<ReviewSummary locale="en" summary={summarize({ coaching: { coach_summary: "Saved feedback" } })}
       translate={createTranslator("en")} />);
     expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Saved feedback");
     expect(screen.queryByTestId("review-next-attempt-instruction")).not.toBeInTheDocument();
@@ -730,7 +730,7 @@ describe("Optional style in saved feedback", () => {
       original: "The trip was good", suggestion: "The trip was enjoyable", explanation: "Optional specificity.",
     }] }, coaching: { top_3_priorities: ["Add supporting examples"] } };
     const summary = summarize(JSON.parse(JSON.stringify(report)));
-    render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+    render(<ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} />);
     expect(screen.getByTestId("review-style-suggestions")).toHaveTextContent("The trip was good → The trip was enjoyable");
     expect(screen.getByTestId("ai-feedback-label")).toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
     expect(screen.getByTestId("review-style-suggestions")).toHaveTextContent(locale === "en" ? "Optional wording suggestions" : "Suggerimenti facoltativi");
@@ -740,7 +740,7 @@ describe("Optional style in saved feedback", () => {
   });
 
   it("preserves old reports without adding an empty style section", () => {
-    render(<ReviewSummary summary={summarize({ rubric: { recurring_grammar_errors: [] } })} translate={createTranslator("en")} />);
+    render(<ReviewSummary locale="en" summary={summarize({ rubric: { recurring_grammar_errors: [] } })} translate={createTranslator("en")} />);
     expect(screen.queryByTestId("review-style-suggestions")).not.toBeInTheDocument();
   });
 });
@@ -770,7 +770,7 @@ describe("Quality check duration context", () => {
         } } });
       expect(summary.gates.duration_pass).toBe(passed);
       expect(summary.failedGates).toEqual(passed ? [] : ["duration_pass"]);
-      const view = render(<ReviewSummary summary={summary} translate={translate} />);
+      const view = render(<ReviewSummary locale={locale} summary={summary} translate={translate} />);
       expect(screen.getByTestId("review-gate-duration")).toHaveAttribute("data-gate-state", passed ? "pass" : "fail");
       expect(screen.getByTestId("review-quality-summary")).toHaveTextContent(
         translate("review.quality_summary", { passed: passed ? 5 : 4, total: 5 }));
@@ -789,7 +789,7 @@ describe("Quality check duration context", () => {
       payload: { metrics: { duration_sec: 94, speaking_time_sec: 54 }, report: {
         checks: eligibleChecks, input: { target_duration_sec: 90 }, scores: { final: 3.5 },
       } } });
-    render(<ReviewSummary summary={summary} translate={createTranslator(locale)} />);
+    render(<ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} />);
     expect(screen.getByTestId("review-summary")).toBeInTheDocument();
     expect(screen.getByTestId("review-gate-duration")).toHaveAttribute("data-gate-state", "pass");
     expect(screen.getByTestId("review-duration-explanation")).toHaveTextContent(locale === "en"
@@ -798,7 +798,7 @@ describe("Quality check duration context", () => {
   });
 
   it("omits the sentence when spoken time is unknown", () => {
-    render(<ReviewSummary summary={shortTake({ duration_sec: 29 }, {})} translate={translate} />);
+    render(<ReviewSummary locale="en" summary={shortTake({ duration_sec: 29 }, {})} translate={translate} />);
     expect(screen.getByTestId("review-gate-duration")).toHaveTextContent("Duration: Failed");
     expect(screen.queryByTestId("review-duration-explanation")).not.toBeInTheDocument();
   });
@@ -807,7 +807,7 @@ describe("Quality check duration context", () => {
     const summary = selectReviewSummary({ band: "", reportId: "r", scoreOverall: null, summary: "", transcript: "",
       payload: { metrics: { duration_sec: 120 }, report: { checks: eligibleChecks },
         baseline_comparison: { level: "B1", targets: { pause_ratio: { expected: "-", actual: 0.1 } } } } });
-    render(<ReviewSummary summary={summary} translate={translate} />);
+    render(<ReviewSummary locale="en" summary={summary} translate={translate} />);
     expect(screen.getByTestId("review-baseline-metric-pause_ratio")).toHaveTextContent("Pause ratio");
   });
 });

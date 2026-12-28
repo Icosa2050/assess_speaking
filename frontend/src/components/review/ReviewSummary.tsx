@@ -670,7 +670,7 @@ const progressText = (item: ProgressItem, translate: Translate, locale: string):
   }
 
   if (item.kind === "delta_wpm" && typeof item.value === "number") {
-    return translate("review.progress_delta_wpm", { value: item.value.toFixed(2).replace(/^/, item.value >= 0 ? "+" : "") });
+    return translate("review.progress_delta_wpm", { value: `${item.value >= 0 ? "+" : ""}${formatDisplayedScore(item.value, locale, 2, "fixed")}` });
   }
 
   if (item.kind === "new_priorities" && Array.isArray(item.value)) {
@@ -695,14 +695,14 @@ const progressText = (item: ProgressItem, translate: Translate, locale: string):
 export const ReviewSummary = ({
   hideCoachSummary = false,
   hideNextStep = false,
-  locale = "en",
+  locale,
   summary,
   translate,
   warningsSlot,
 }: {
   hideCoachSummary?: boolean;
   hideNextStep?: boolean;
-  locale?: string;
+  locale: string;
   summary: ReviewDisplaySummary;
   translate: Translate;
   warningsSlot?: ReactNode;
@@ -751,10 +751,10 @@ export const ReviewSummary = ({
         data-semantic-id="review-metrics"
       >
         {[
-          ["review-metric-score-overall", translate("review.result.estimate"), summary.scoreOverall !== null ? `${formatDisplayedScore(summary.scoreOverall)}/5` : translate("review.result.no_estimate")],
+          ["review-metric-score-overall", translate("review.result.estimate"), summary.scoreOverall !== null ? `${formatDisplayedScore(summary.scoreOverall, locale)}/5` : translate("review.result.no_estimate")],
           ["review-metric-band", translate("review.result.practice_band"), summary.band || "-"],
-          ["review-metric-deterministic-score", translate("review.metric_deterministic"), summary.deterministicScore !== null ? formatDisplayedScore(summary.deterministicScore) : "-"],
-          ["review-metric-llm-score", translate("review.metric_llm"), summary.llmScore !== null ? formatDisplayedScore(summary.llmScore) : "-"],
+          ["review-metric-deterministic-score", translate("review.metric_deterministic"), summary.deterministicScore !== null ? formatDisplayedScore(summary.deterministicScore, locale) : "-"],
+          ["review-metric-llm-score", translate("review.metric_llm"), summary.llmScore !== null ? formatDisplayedScore(summary.llmScore, locale) : "-"],
         ].map(([testId, label, value]) => (
           <div key={testId} style={cardStyle} data-testid={testId} data-semantic-id={testId}>
             <strong style={{ color: "var(--color-text-muted)" }}>{label}</strong>
