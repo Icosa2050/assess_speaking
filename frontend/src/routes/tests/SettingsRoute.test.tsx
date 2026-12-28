@@ -268,14 +268,78 @@ describe("Settings route", () => {
     await waitFor(() => expect(store.getState().preferences.setupComplete).toBe(true));
   });
 
-  it.each(["unchanged", "failed", "cancelled", "access edited", "signed out", "old reply"] as const)(
+  const chatAccount = {...bravoConnection, connection_id:"chatgpt-account", provider_key:"chatgpt",
+    provider_choice:"chatgpt", provider_label:"ChatGPT", label:"Connected account", model:"gpt-5.2",
+    base_url:"https://chatgpt.com", last_test_status:"", last_tested_at:"",
+    openrouter_http_referer:"", openrouter_app_title:"",
+    provider_metadata:{auth:"chatgpt-plan", persistent:true,
+      models:[{slug:"gpt-5.2", display_name:"GPT 5.2"}]}} as RuntimeSettingsConnection;
+
+  const saves = ["confirmed", "refetching", "retrying", "failed", "blocked"].flatMap(before =>
+    ["unchanged", "renamed"].flatMap(edit => ["success", "failure", "blocked"].flatMap(after =>
+      (edit === "renamed" ? ["openrouter"] : ["openrouter", "chatgpt"]).map(provider =>
+        ({ before, edit, after, provider, locale: "en" as const })))));
+  it.each([...saves, { before: "failed", edit: "renamed", after: "success", provider: "openrouter", locale: "it" as const }])(
+    "verifies $provider $edit after $before then $after ($locale)", async ({ before, edit, after, provider, locale }) => {
+      const t = createTranslator(locale);
+      const chat = provider === "chatgpt";
+      const account = chat ? chatAccount : bravoConnection;
+      const settings = runtimeSettings({ ui_locale: locale, active_connection_id: account.connection_id,
+        connections: [account], tutor_revision: 3 });
+      const ready = (revision: number) => ({ ...readyReadiness,
+        tutor: { revision, reason: "ready", action: "review_send", can_request: true } as const });
+      const blocked = readinessWith("ai_tutor", "model_unavailable");
+      const cloud = vi.fn(async () => Response.json({ settings: {
+        openrouter_modes: { "conn-bravo": "paid" }, paid_fallback_enabled: false,
+      } }));
+      vi.stubGlobal("fetch", cloud);
+      mockedGetRuntimeSettings.mockResolvedValue(settings);
+      mockedGetReadiness.mockResolvedValue(before === "blocked" ? blocked : ready(3));
+      mockedPutRuntimeSettings.mockImplementationOnce(async ({ connection }) => {
+        const revision = edit === "renamed" ? 4 : 3;
+        const saved = { ...settings, tutor_revision: revision, connections: [{ ...account, label: connection.label }] };
+        mockedGetRuntimeSettings.mockResolvedValue(saved);
+        if (after === "failure") mockedGetReadiness.mockRejectedValue(new Error("offline"));
+        else mockedGetReadiness.mockResolvedValue(after === "blocked" ? blocked : ready(revision));
+        return saved;
+      });
+      const { store, queryClient } = renderWithProviders(<AppFrame />, { locale,
+        initialEntries: [{ pathname: "/runtime-setup", hash: "#runtime-setup-connection", state: { connectionId: account.connection_id } }],
+        queryClient: new QueryClient({ defaultOptions: { queries: { retry: before === "retrying" ? 1 : false, retryDelay: 0 } } }),
+        appState: { preferences: { feedbackMode: "openrouter", setupComplete: true } } });
+      const save = chat ? within(await screen.findByRole("region", { name: "ChatGPT" })).getByRole("button", { name: t("settings.save") })
+        : await screen.findByTestId("runtime_connection.save_connection");
+      if (edit === "renamed") fireEvent.change(screen.getByTestId("runtime_connection.connection_label"), { target: { value: "Renamed" } });
+      const row = () => screen.getByTestId("runtime_setup.setup_guide.ai_tutor");
+      await waitFor(() => expect(row()).toHaveAttribute("data-status", before === "blocked" ? "setup" : "ready"));
+      const pending = createDeferred<typeof readyReadiness>();
+      if (before === "failed") {
+        mockedGetReadiness.mockRejectedValue(new Error("offline"));
+        if (!chat) cloud.mockRejectedValueOnce(new Error("offline"));
+        await act(async () => { await queryClient.invalidateQueries(); });
+        await waitFor(() => expect(row()).toHaveAttribute("data-status", "unavailable"));
+        if (!chat) expect(queryClient.getQueryState(["runtime", "cloud"])).toMatchObject({ status: "error", data: expect.anything() });
+      } else if (before === "refetching" || before === "retrying") {
+        if (before === "retrying") mockedGetReadiness.mockRejectedValueOnce(new Error("offline"));
+        mockedGetReadiness.mockReturnValue(pending.promise);
+        act(() => { void queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+        await waitFor(() => expect(row()).toHaveAttribute("data-status", "loading"));
+        if (before === "retrying") await waitFor(() => expect(queryClient.getQueryState(queryKeys.readiness)?.fetchFailureCount).toBe(1));
+      }
+      fireEvent.click(save);
+      const verified = before !== "blocked" && after === "success";
+      const directFailure = after === "failure" && (before === "confirmed" || before === "blocked");
+      const message = verified ? "runtime_setup.save_success" : directFailure ? "runtime_setup.save_readiness_unavailable" : "runtime_setup.save_untested";
+      await screen.findByText(t(message));
+      expect(store.getState().preferences.setupComplete).toBe(verified);
+      expect(mockedPutRuntimeSettings.mock.calls[0][0].connection.label).toBe(edit === "renamed" ? "Renamed" : account.label);
+      await act(async () => pending.resolve(ready(3)));
+    });
+
+  it.each(["unchanged", "failed", "cancelled", "access edited", "signed out", "old reply",
+    "key replaced", "account switched", "model edited"] as const)(
     "rechecks a previously ready ChatGPT account saved during a pending check (%s)", async scenario => {
-    const account = {...bravoConnection, connection_id:"chatgpt-account", provider_key:"chatgpt",
-      provider_choice:"chatgpt", provider_label:"ChatGPT", label:"Connected account", model:"gpt-5.2",
-      base_url:"https://chatgpt.com", last_test_status:"", last_tested_at:"",
-      openrouter_http_referer:"", openrouter_app_title:"",
-      provider_metadata:{auth:"chatgpt-plan", persistent:true,
-        models:[{slug:"gpt-5.2", display_name:"GPT 5.2"}]}} as RuntimeSettingsConnection;
+    const account = chatAccount;
     const settings = runtimeSettings({active_connection_id:"chatgpt-account", connections:[account], tutor_revision: 3});
     const ready = (revision: number) => ({ ...readyReadiness,
       tutor: { revision, reason: "ready", action: "review_send", can_request: true } as const });
@@ -284,9 +348,13 @@ describe("Settings route", () => {
       base_url:"https://chatgpt.com", requires_api_key:true, has_api_key:true});
     mockedGetRuntimeSettings.mockResolvedValue(settings);
     mockedPutRuntimeSettings.mockImplementationOnce(async () => {
-      const saved = scenario === "access edited" ? { ...settings, tutor_revision: 4 } : settings;
-      mockedGetRuntimeSettings.mockResolvedValue(scenario === "signed out"
-        ? { ...settings, tutor_revision: 4, active_connection_id: "", connections: [] } : saved);
+      const saved = scenario === "access edited" || scenario === "key replaced" ? { ...settings, tutor_revision: 4 } : settings;
+      const newer = { ...settings, tutor_revision: 4 };
+      mockedGetRuntimeSettings.mockResolvedValue(saved);
+      if (scenario === "signed out") mockedGetRuntimeSettings.mockResolvedValue({ ...newer, active_connection_id: "", connections: [] });
+      if (scenario === "account switched") mockedGetRuntimeSettings.mockResolvedValue({ ...newer, active_connection_id: "other",
+        connections: [account, { ...account, connection_id: "other" }] });
+      if (scenario === "model edited") mockedGetRuntimeSettings.mockResolvedValue({ ...newer, connections: [{ ...account, model: "another" }] });
       if (scenario === "failed") mockedGetReadiness.mockRejectedValue(new Error("offline"));
       else mockedGetReadiness.mockResolvedValue(ready(scenario === "old reply" ? 2 : saved.tutor_revision!));
       if (scenario === "cancelled") mockedGetReadiness.mockImplementationOnce(() => {
@@ -305,7 +373,11 @@ describe("Settings route", () => {
     const panel = await screen.findByRole("region", {name:"ChatGPT"});
     const pending = createDeferred<typeof readyReadiness>();
     mockedGetReadiness.mockReturnValue(pending.promise);
-    act(() => { void queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+    act(() => {
+      // Another client replaced the key. Its presence is unchanged, only the revision moved.
+      if (scenario === "key replaced") queryClient.setQueryData(["runtime", "settings"], { ...settings, tutor_revision: 4 });
+      else void queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
+    });
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "loading"));
     fireEvent.click(within(panel).getByRole("button", {name:"Save settings"}));
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());

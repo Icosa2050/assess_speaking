@@ -595,11 +595,12 @@ export const SetupRoute = () => {
     );
     // A save counts as working setup when this draft passed a test, or readiness
     // confirms an unchanged active connection with prior passing evidence.
-    // Temporary until setupComplete is removed. A background recheck is
-    // not a failed test. Only fresh evidence for this same save counts below.
-    const rechecking = readinessQuery.rechecking;
+    // Temporary until setupComplete is removed. A previous success only
+    // qualifies this save for a fresh check, even if a refresh failed.
+    const needsRefresh = readinessQuery.data?.tutorRefresh !== undefined;
+    const priorRevision = queryClient.getQueryData<ReadinessResponse>(queryKeys.readiness)?.tutor?.revision;
     const unchangedWorkingConnection = Boolean(
-      unchangedConnection && feedbackMode !== "chatgpt_handoff" && (aiTutorReady || rechecking) &&
+      unchangedConnection && feedbackMode !== "chatgpt_handoff" && (aiTutorReady || needsRefresh) &&
       (setupComplete || editingConnection?.last_test_status === "passed") &&
       editingConnection?.last_test_status !== "failed" &&
       editingConnection?.connection_id === activeConnection?.connection_id,
@@ -632,7 +633,7 @@ export const SetupRoute = () => {
       setFeedbackMode("openrouter");
       const saved = response.connections.find(c => c.connection_id === savedConnectionId);
       const sessionOnly = saved?.provider_metadata.persistent === false;
-      const needsFreshCheck = rechecking && unchangedWorkingConnection && !matchingTest;
+      const needsFreshCheck = needsRefresh && unchangedWorkingConnection && !matchingTest;
       const before = queryClient.getQueryState(queryKeys.readiness)?.dataUpdateCount ?? 0;
       await handleInvalidateRuntime();
       const needsManagedCheck = connection.provider_choice === "openrouter" && saved?.has_api_key &&
@@ -659,9 +660,10 @@ export const SetupRoute = () => {
       // A label change advances the revision without changing what was tested.
       const renamed = saved?.label !== editingConnection?.label && runtimeSettings?.tutor_revision !== undefined &&
         revision === runtimeSettings.tutor_revision + 1;
-      const sameAccess = connection.provider_choice !== "openrouter" || (cloudSettingsQuery.isSuccess && currentCloud &&
+      const sameAccess = connection.provider_choice !== "openrouter" || (cloudSettingsQuery.data && currentCloud &&
         cloudSettingsQuery.data.settings.openrouter_modes[savedConnectionId] === currentCloud.settings.openrouter_modes[savedConnectionId]);
       const confirmed = !needsFreshCheck || Boolean(savedIsActive && sameAccess && current?.status === "success" &&
+        priorRevision !== undefined && priorRevision === runtimeSettings?.tutor_revision &&
         (revision === runtimeSettings?.tutor_revision || renamed) && active && saved &&
         active.provider_choice === connection.provider_choice && active.base_url === connection.base_url &&
         active.model === connection.model && active.has_api_key === editingConnection?.has_api_key &&

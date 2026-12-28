@@ -66,8 +66,6 @@ export function useTutorStatus({ feedbackMode, enabled = true, settings }: {
   }, [enabled, data, query.data, isPending]);
   return {
     recording, data, isPending, isError, refetch, tutor: data?.tutor,
-    rechecking: enabled && query.isRefetching && !failed && !query.failureCount && !outdated && !mismatch &&
-      (query.data?.tutor?.can_request ?? query.data?.checks.some(check => check.key === "ai_tutor" && check.state === "available")) === true,
     tutorFor: (id: string) => id && id === active ? data?.tutor : undefined,
   };
 }
