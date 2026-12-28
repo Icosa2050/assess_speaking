@@ -46,6 +46,9 @@
     "manual_key_action": "Inserisci una chiave nei dettagli della connessione",
     "review_limit": "Controlla il limite",
     "spending_unavailable": "Il feedback a pagamento è sospeso perché l’app non riesce a leggere il registro delle spese.",
+    "restart_spending": "Inizia un nuovo registro delle spese",
+    "restart_spending_confirm": "Le spese già sostenute questo mese non saranno più conteggiate nel limite dell’app. Puoi consultare gli addebiti effettivi nel pannello del fornitore.",
+    "restart_spending_failed": "Non è stato possibile iniziare un nuovo registro delle spese. Verifica che l’app possa salvare i file e riprova.",
     "limit_blocked": "Il limite di spesa non copre questa richiesta, oppure non è stato possibile confermare il prezzo del modello.",
     "limit_kept": "La registrazione e la trascrizione sono salvate. Quando il prezzo è confermato e il limite copre la richiesta, puoi inviare di nuovo senza registrare di nuovo.",
     "invalid_budget": "Inserisci un limite mensile tra 0,01 e 1000 USD."

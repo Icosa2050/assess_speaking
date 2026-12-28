@@ -83,6 +83,7 @@ LOCAL_RUNTIME_MANAGEMENT_ROUTES: tuple[str, ...] = (
     "/v1/runtime/ollama-model",
     "/v1/runtime/ollama-model/pull",
     "/v1/runtime/cloud",
+    "/v1/runtime/cloud/spending/restart",
     "/v1/runtime/cloud/spending/{request_id}/reconcile",
     "/v1/runtime/cloud/openrouter/sign-in",
     "/v1/runtime/cloud/openrouter/attempts/{attempt_id}",

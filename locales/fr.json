@@ -46,6 +46,9 @@
     "manual_key_action": "Saisissez une clé dans les détails de la connexion",
     "review_limit": "Vérifier le plafond",
     "spending_unavailable": "Les commentaires payants sont suspendus car l’application ne peut pas lire votre relevé de dépenses.",
+    "restart_spending": "Commencer un nouveau relevé de dépenses",
+    "restart_spending_confirm": "Les dépenses déjà engagées ce mois-ci ne seront plus prises en compte dans la limite de l’application. Vous pouvez consulter les montants réellement facturés dans le tableau de bord de votre fournisseur.",
+    "restart_spending_failed": "Impossible de commencer un nouveau relevé de dépenses. Vérifiez que l’application peut enregistrer des fichiers et réessayez.",
     "limit_blocked": "Votre plafond de dépenses ne couvre pas cette demande ou le prix du modèle n’a pas pu être confirmé.",
     "limit_kept": "Votre enregistrement et sa transcription sont sauvegardés. Une fois le prix confirmé et le plafond suffisant, vous pouvez renvoyer la demande sans refaire l’enregistrement.",
     "invalid_budget": "Saisissez une limite mensuelle entre 0,01 et 1000 USD."

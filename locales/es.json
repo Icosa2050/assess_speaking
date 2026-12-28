@@ -46,6 +46,9 @@
     "manual_key_action": "Introduce una clave en los detalles de la conexión",
     "review_limit": "Revisar el límite",
     "spending_unavailable": "Los comentarios de pago están en pausa porque la aplicación no puede leer tu registro de gastos.",
+    "restart_spending": "Iniciar un nuevo registro de gastos",
+    "restart_spending_confirm": "Los gastos anteriores de este mes dejarán de contar para el límite de la aplicación. Puedes consultar los cargos reales en el panel de tu proveedor.",
+    "restart_spending_failed": "No se ha podido iniciar un nuevo registro de gastos. Comprueba que la aplicación pueda guardar archivos e inténtalo de nuevo.",
     "limit_blocked": "Tu límite de gasto no cubre esta solicitud o no se ha podido confirmar el precio del modelo.",
     "limit_kept": "Se han guardado tu grabación y la transcripción. Cuando se confirme el precio y el límite cubra la solicitud, podrás volver a enviarla sin grabar de nuevo.",
     "invalid_budget": "Introduce un límite mensual entre 0,01 y 1000 USD."

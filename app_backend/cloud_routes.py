@@ -26,6 +26,10 @@ class SpendingReconciliation(BaseModel):
     provider_cost_confirmed: Literal[True]
 
 
+class SpendingRestart(BaseModel):
+    confirmed: Literal[True]
+
+
 class OpenRouterAccessChoice(BaseModel):
     mode: Literal['free', 'paid']
     model: str
@@ -45,6 +49,17 @@ def install_cloud_routes(app, config, load_state):
     @router.get('')
     def settings():
         return {'settings': read_settings(root).model_dump(), 'spending': SpendingLedger(root).summary()}
+
+    @router.post('/spending/restart')
+    def restart_spending(request: SpendingRestart):
+        ledger = SpendingLedger(root)
+        try:
+            ledger.restart()
+        except CloudPolicyError as exc:
+            raise HTTPException(409, detail=str(exc)) from None
+        except OSError:
+            raise HTTPException(503, detail='Could not start a new spending record. Try again.') from None
+        return {'spending': ledger.summary()}
 
     @router.post('/spending/{request_id}/reconcile')
     def reconcile(request_id: str, request: SpendingReconciliation):

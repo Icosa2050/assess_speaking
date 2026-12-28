@@ -150,6 +150,34 @@ class SpendingLedger:
         except (ValueError, KeyError, TypeError, CloudPolicyError):
             raise CloudPolicyError('Spending ledger needs recovery before paid requests.') from None
 
+    def restart(self) -> None:
+        with locked_file(self.lock):
+            try:
+                self._read()
+            except CloudPolicyError:
+                pass  # Only invalid content is repairable. I/O errors must propagate.
+            else:
+                raise CloudPolicyError('The spending record is readable. Refresh spending before continuing.')
+
+            # Claim a unique name beside the ledger, never reuse an earlier backup.
+            fd, backup = tempfile.mkstemp(dir=self.path.parent, prefix='cloud-spending.damaged-', suffix='.json')
+            try:
+                os.close(fd)
+                os.replace(self.path, backup)
+            except OSError:
+                os.unlink(backup)  # Only the empty placeholder exists here.
+                raise
+            try:
+                atomic_json(self.path, {'version': 1, 'requests': {}})
+            except OSError:
+                # Missing records count as empty. Keep paid requests blocked if
+                # the new record was not installed, without touching the backup.
+                try:
+                    os.link(backup, self.path)
+                except FileExistsError:
+                    pass  # A directory sync failed after the atomic replacement.
+                raise
+
     def _checked_spending(self, month, budget, amount=None):
         try:
             value = self._read()

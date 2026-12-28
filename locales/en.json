@@ -46,6 +46,9 @@
     "manual_key_action": "Enter a key in Connection details",
     "review_limit": "Review limit",
     "spending_unavailable": "Paid feedback is paused because the app can’t read your spending record.",
+    "restart_spending": "Start a new spending record",
+    "restart_spending_confirm": "Earlier spending this month will no longer count toward the app’s limit. You can see the actual charges in your provider’s dashboard.",
+    "restart_spending_failed": "The app couldn’t start a new spending record. Check that the app can save files and try again.",
     "limit_blocked": "Your spending limit does not cover this request, or the model price could not be confirmed.",
     "limit_kept": "Your recording and transcript are saved. Once the price is confirmed and the limit covers this request, you can send again without recording again.",
     "invalid_budget": "Enter a monthly limit between 0.01 and 1000 USD."

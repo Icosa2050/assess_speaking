@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { APIRequestContext, Page, TestInfo } from "@playwright/test";
+import { injectDraftBridge } from "../draftRecoveryFixture";
 import { calibrateMicrophone } from "../journeys/microphone";
 import { expect, test } from "../fixtures";
 
@@ -113,6 +114,7 @@ for (const language of ["en", "it"] as const) {
   test.use({ locale: language });
   test(`first launch signs in, chooses paid Tutor, records and receives feedback (${language})`, async ({ page, request }, testInfo) => {
     test.setTimeout(150_000);
+    await injectDraftBridge(page);
     writeFileSync(path.join(process.env.VOSTAVO_CONNECTIONS_TEST_ROOT!, "scenario.json"), JSON.stringify({ mode: "free", language }));
     expect((await request.patch(`${backend}/v1/runtime/preferences`, { data: { ui_locale: language } })).ok()).toBeTruthy();
     await calibrateMicrophone(page, "/runtime-setup", true);
@@ -162,8 +164,30 @@ for (const language of ["en", "it"] as const) {
     await expect(consent).toBeVisible();
     await expect(consent).toContainText(language === "en" ? "About 4–5 cents per feedback" : "Circa 4–5 centesimi per feedback");
     await page.screenshot({ path: testInfo.outputPath(`${language}-send-confirmation.png`), fullPage: true });
-    await consent.getByRole("button", { name: language === "en" ? "Agree and get Tutor feedback" : "Acconsento e ricevo il feedback" }).click();
+    const agree = consent.getByRole("button", { name: language === "en" ? "Agree and get Tutor feedback" : "Acconsento e ricevo il feedback" });
+    // Damage the isolated record after the pre-upload check, before creation.
+    await page.route("**/v1/assessments", async route => {
+      writeFileSync(path.join(process.env.VOSTAVO_CONNECTIONS_TEST_ROOT!, "app", "cloud-spending.json"), "{");
+      await route.continue();
+    }, { times: 1 });
+    const attempts: { audio: string; status: number }[] = [];
+    page.on("response", response => {
+      const req = response.request();
+      if (req.method() === "POST" && new URL(req.url()).pathname === "/v1/assessments") {
+        attempts.push({ audio: req.postDataJSON().audio_id, status: response.status() });
+      }
+    });
+    await agree.click();
+    await page.getByRole("link", { name: language === "en" ? "Review limit" : "Controlla il limite" }).click();
+    await panel.getByRole("button", { name: language === "en" ? "Start a new spending record" : "Inizia un nuovo registro delle spese" }).click();
+    await page.getByTestId("local-confirm-accept").click();
+    await page.getByRole("button", { name: language === "en" ? "Return to the recording step" : "Torna alla registrazione" }).click();
+    await expect(page).toHaveURL(/\/speak$/);
+    await page.getByTestId("speak.submit").click();
     await expect(page).toHaveURL(/\/review$/, { timeout: 60_000 });
+    expect(attempts.map(attempt => attempt.status)).toEqual([409, 200]);
+    expect(attempts[0].audio).toBeTruthy();
+    expect(attempts[1].audio).toBe(attempts[0].audio);
     await expect(page.getByTestId("review-tutor")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`${language}-review-feedback.png`), fullPage: true });
   });

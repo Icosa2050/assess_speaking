@@ -1328,3 +1328,71 @@ def test_spending_read_io_error_is_retryable(tmp_path, monkeypatch):
     ledger = SpendingLedger(tmp_path)
     monkeypatch.setattr(ledger, '_read', Mock(side_effect=PermissionError()))
     assert ledger.summary() == {'status': 'unavailable'}
+
+
+def test_restart_spending_requires_local_confirmation_and_keeps_each_damaged_record(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app_backend.app import create_app
+    from app_backend.config import build_backend_runtime_config
+    config = build_backend_runtime_config(app_data_dir=tmp_path/'app', cache_dir=tmp_path/'cache', port=8860)
+    root = config.app_data.root
+    ledger = SpendingLedger(root)
+    route = '/v1/runtime/cloud/spending/restart'
+    with TestClient(create_app(config), base_url='http://127.0.0.1:8860') as client:
+        assert client.post(route, json={'confirmed': True}).status_code == 403
+        client.headers.update({'X-Vostavo-Client': 'desktop'})
+        assert client.post(route, json={'confirmed': True}).status_code == 409
+        assert not ledger.path.exists()
+        damages = [b'{\xff', b'{"version":2,"requests":{}}']
+        for damage in damages:
+            ledger.path.write_bytes(damage)
+            for body in [{}, {'confirmed': False}]:
+                assert client.post(route, json=body).status_code == 422
+                assert ledger.path.read_bytes() == damage
+            response = client.post(route, json={'confirmed': True})
+            assert response.status_code == 200 and response.json()['spending']['status'] == 'ok'
+            assert json.loads(ledger.path.read_bytes()) == {'version': 1, 'requests': {}}
+        ledger.reserve(Decimal('0.12'), 5, 'paid')
+        current = ledger.path.read_bytes()
+        assert client.post(route, json={'confirmed': True}).status_code == 409
+        assert ledger.path.read_bytes() == current
+        monkeypatch.setattr(SpendingLedger, '_read', Mock(side_effect=PermissionError()))
+        assert client.post(route, json={'confirmed': True}).status_code == 503
+        assert ledger.path.read_bytes() == current
+        assert sorted(p.read_bytes() for p in root.glob('cloud-spending.damaged-*.json')) == sorted(damages)
+
+
+def test_restart_spending_rechecks_after_taking_lock(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from app_core import cloud_policy
+    ledger = SpendingLedger(tmp_path)
+    ledger.path.write_bytes(b'{')
+    lock = cloud_policy.locked_file
+
+    @contextmanager
+    def repaired_while_waiting(path):
+        with lock(path):
+            ledger.path.write_bytes(b'{"version":1,"requests":{}}')
+            yield
+
+    monkeypatch.setattr(cloud_policy, 'locked_file', repaired_while_waiting)
+    with pytest.raises(CloudPolicyError):
+        ledger.restart()
+    assert ledger.path.read_bytes() == b'{"version":1,"requests":{}}'
+    assert not list(tmp_path.glob('cloud-spending.damaged-*.json'))
+
+
+@pytest.mark.parametrize('failure', ['backup', 'fresh'])
+def test_restart_spending_storage_failure_preserves_damaged_record(tmp_path, monkeypatch, failure):
+    from app_core import cloud_policy
+    ledger = SpendingLedger(tmp_path)
+    ledger.path.write_bytes(b'{')
+    if failure == 'backup':
+        monkeypatch.setattr(cloud_policy.os, 'replace', Mock(side_effect=PermissionError()))
+    else:
+        monkeypatch.setattr(cloud_policy, 'atomic_json', Mock(side_effect=OSError()))
+    with pytest.raises(OSError):
+        ledger.restart()
+    assert ledger.path.read_bytes() == b'{'
+    backups = [p.read_bytes() for p in tmp_path.glob('cloud-spending.damaged-*.json')]
+    assert backups == ([] if failure == 'backup' else [b'{'])
