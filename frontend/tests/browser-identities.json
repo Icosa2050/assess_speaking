@@ -564,6 +564,18 @@
       "",
       "existing sign-in",
       "shows the missing access choice and repairs it without guessing"
+    ],
+    [
+      "e2e/signinTutorJourney.spec.ts",
+      "",
+      "en",
+      "damaged spending record is repaired and the same recording gets feedback"
+    ],
+    [
+      "e2e/signinTutorJourney.spec.ts",
+      "",
+      "it",
+      "damaged spending record is repaired and the same recording gets feedback"
     ]
   ],
   "journeys": [
