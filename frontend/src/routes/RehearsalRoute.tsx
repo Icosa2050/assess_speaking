@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RecorderPanel } from "@/components/speak/RecorderPanel";
 import { RehearsalAudio } from "@/components/speak/RehearsalAudio";
 import { CompactFixList } from "@/components/review/CompactFixList";
-import { reviewEligibilityState, selectReviewSummary } from "@/components/review/ReviewSummary";
+import { reviewEligibilityState, selectReviewSummary, visibleCoachingText } from "@/components/review/ReviewSummary";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentStatusResponse, JsonRecord } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
@@ -346,10 +346,10 @@ export const RehearsalRoute = () => {
         const selected = selectReviewSummary({ payload, reportId: part.reportId || "", transcript,
           band: "", scoreOverall: null, summary: "" });
         const compact = selected.compactReport;
-        const coachingSummary = compact ? compact.summary : selected.coachSummary;
-        const nextStep = compact ? compact.nextStep : selected.nextFocus;
-        const fullSummary = compact ? compact.summaryFull : selected.legacyFullText?.coachSummary || "";
-        const fullNextStep = compact ? compact.nextStepFull : selected.legacyFullText?.nextFocus || "";
+        const coachingSummary = visibleCoachingText(compact?.summary, selected.coachSummary);
+        const nextStep = visibleCoachingText(compact?.nextStep, selected.nextFocus);
+        const fullSummary = visibleCoachingText(compact?.summaryFull, selected.legacyFullText?.coachSummary || "");
+        const fullNextStep = visibleCoachingText(compact?.nextStepFull, selected.legacyFullText?.nextFocus || "");
         const feedbackLanguage = compact?.feedbackLanguage || "";
         const practiceLanguage = compact?.practiceLanguage || "";
         const compactFixes = compact?.fixes || [];
@@ -375,10 +375,10 @@ export const RehearsalRoute = () => {
             {!practiceResults && assessable && hasVisibleCoaching && hasModelGeneratedFeedback(report, "coaching") &&
               <p style={{ fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
             {!practiceResults && assessable && (coachingSummary || showMissingSummary) &&
-              <p lang={compact && coachingSummary ? feedbackLanguage : undefined} data-testid={`rehearsal-coaching-summary-${i}`}>{coachingSummary || t("report_missing")}</p>}
+              <p lang={compact?.summary ? feedbackLanguage : undefined} data-testid={`rehearsal-coaching-summary-${i}`}>{coachingSummary || t("report_missing")}</p>}
             {!practiceResults && compact && <CompactFixList fixes={compactFixes} practiceLanguage={practiceLanguage}
               feedbackLanguage={feedbackLanguage} translate={translate} testId={`rehearsal-compact-fixes-${i}`} headingLevel={4} />}
-            {!practiceResults && assessable && nextStep && <strong lang={compact ? feedbackLanguage : undefined} data-testid={`rehearsal-next-step-${i}`}>{nextStep}</strong>}
+            {!practiceResults && assessable && nextStep && <strong lang={compact?.nextStep ? feedbackLanguage : undefined} data-testid={`rehearsal-next-step-${i}`}>{nextStep}</strong>}
             {!practiceResults && assessable && (Array.from(fullSummary).length > 160 || Array.from(fullNextStep).length > 160) &&
               <details className={styles.fullFeedback} data-testid={`rehearsal-full-feedback-${i}`}>
               <summary>{translate("review.legacy_full_text")}</summary>

@@ -707,6 +707,20 @@ describe("Review quality safeguards", () => {
     expect(screen.getByText(createTranslator("fr")("review.compact_unavailable_step", { duration: 90 }))).not.toHaveAttribute("lang");
   });
 
+  it.each((["en", "it"] as const).flatMap(locale =>
+    ["llm_invalid_schema", "llm_unavailable"].map(warning => ({ locale, warning }))))(
+    "shows safe legacy coaching beside an empty compact placeholder ($locale, $warning)", ({ locale, warning }) => {
+      const summary = summarize({ input: { feedback_language: locale, expected_language: "en" },
+        warnings: [warning], coaching: { coach_summary: "Rule-based practice tip.", next_focus: "Add one clear detail." } });
+      expect(summary.compactReport?.summary).toBe("");
+      expect(summary.coachSummary).toBe("Rule-based practice tip.");
+      render(<ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} />);
+      expect(screen.getByText("Rule-based practice tip.")).toBeVisible();
+      expect(screen.getByText("Add one clear detail.")).toBeVisible();
+      expect(screen.queryByText(createTranslator(locale)("review.compact_unavailable_summary"))).not.toBeInTheDocument();
+      expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
+    });
+
   it.each(["en", "it"] as const)("uses a shorter %s fallback after context overflow", locale => {
     const summary = summarize({ input: { feedback_language: locale, expected_language: locale },
       warnings: ["coaching_unavailable", "llm_context_too_long"], coaching: {} });

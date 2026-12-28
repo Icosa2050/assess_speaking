@@ -79,7 +79,8 @@ const savedTutor = {
   ],
 };
 
-const openSavedTutorPart = async (locale: "en" | "it", coaching: Record<string, unknown>, reportId: string) => {
+const openSavedTutorPart = async (locale: "en" | "it", coaching: Record<string, unknown>, reportId: string,
+  options: { warnings?: string[]; input?: Record<string, unknown> } = {}) => {
   const session = createRehearsal("en", "B1", "Alex", {
     provider: "ollama_local", model: "test", baseUrl: "http://localhost:11434", whisper: "small", feedbackLanguage: locale,
   });
@@ -90,7 +91,8 @@ const openSavedTutorPart = async (locale: "en" | "it", coaching: Record<string, 
   vi.mocked(loadPartRecording).mockResolvedValue(undefined);
   vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({ payload: { report: {
     session_id: reportId, metrics: { duration_sec: 90 }, scores: { final: 3.5, llm: 3.5 },
-    checks: assessableChecks, eligibility: { state: "assessable" }, rubric: {}, warnings: [],
+    checks: assessableChecks, eligibility: { state: "assessable" }, rubric: {},
+    warnings: options.warnings || [], input: options.input || {},
     tutor: savedTutor, coaching,
   } } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
   renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
@@ -164,6 +166,36 @@ it.each(["en", "it"] as const)("filters full legacy text in an older saved rehea
   fireEvent.click(full.querySelector("summary")!);
   expect(full).toHaveTextContent(safeSummary);
   expect(full).not.toHaveTextContent("ghost phrase");
+});
+
+it.each((["en", "it"] as const).flatMap(locale =>
+  ["llm_invalid_schema", "llm_unavailable", "coaching_unavailable"].map(warning => ({ locale, warning }))))(
+  "keeps safe saved fallback coaching with an empty compact placeholder ($locale, $warning)", async ({ locale, warning }) => {
+    const safeSummary = "Rule-based practice tip. ".repeat(9).trim();
+    const safeNextStep = "Add one clear detail. ".repeat(9).trim();
+    const result = await openSavedTutorPart(locale,
+      { coach_summary: safeSummary, next_focus: safeNextStep },
+      `fallback-${warning}-${locale}`, { warnings: [warning], input: { feedback_language: locale, expected_language: "en" } });
+    expect(await screen.findByTestId("rehearsal-coaching-summary-0")).toHaveTextContent("Rule-based practice tip.");
+    expect(screen.getByTestId("rehearsal-next-step-0")).toHaveTextContent("Add one clear detail.");
+    const full = screen.getByTestId("rehearsal-full-feedback-0");
+    fireEvent.click(full.querySelector("summary")!);
+    expect(full).toHaveTextContent(safeSummary);
+    expect(full).toHaveTextContent(safeNextStep);
+    expect(result).not.toHaveTextContent(createTranslator(locale)("review.compact_unavailable_summary"));
+    expect(result).not.toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+  });
+
+it.each(["en", "it"] as const)("does not revive doubtful compact or legacy coaching (%s)", async locale => {
+  const result = await openSavedTutorPart(locale, {
+    summary: "Repeat ghost phrase.", next_step: "Use invented correction.",
+    coach_summary: "Repeat ghost phrase.", next_focus: "Use invented correction.",
+    feedback_language: locale, practice_language: "en",
+  }, `unsafe-legacy-${locale}`);
+  expect(screen.queryByTestId("rehearsal-coaching-summary-0")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("rehearsal-next-step-0")).not.toBeInTheDocument();
+  expect(result).not.toHaveTextContent("ghost phrase");
+  expect(result).not.toHaveTextContent("invented correction");
 });
 
 it.each([
@@ -374,7 +406,8 @@ it.each(["en", "it"] as const)("does not label rule-based rehearsal coaching as 
   vi.mocked(listRehearsals).mockResolvedValue([session]);
   vi.mocked(getRehearsal).mockResolvedValue(session);
   vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({ payload: { report: {
-    session_id: "fallback-part", metrics: { duration_sec: 90 }, checks: assessableChecks,
+    session_id: "fallback-part", input: { feedback_language: locale, expected_language: "it" },
+    metrics: { duration_sec: 90 }, checks: assessableChecks,
     eligibility: { state: "assessable" }, scores: { final: null, llm: null }, rubric: null,
     warnings: ["llm_invalid_schema"], coaching: { coach_summary: "Rule-based practice tip." },
   } } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);

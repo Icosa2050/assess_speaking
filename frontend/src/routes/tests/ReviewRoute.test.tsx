@@ -139,7 +139,8 @@ describe("Review route", () => {
         { quote: "ghost phrase", correction: "invented", rule: "Check the audio.", category: "word_order", certainty: "possible_asr_artifact", asr_artifact: false, listen_to_check: true },
       ] };
     const payload = { ...reviewPayload, report: { ...reviewPayload.report, tutor, coaching: {
-      summary: tutor.summary, next_step: tutor.retry_task, practice_language: "en", feedback_language: locale,
+      summary: tutor.summary, next_step: tutor.retry_task, coach_summary: tutor.summary,
+      next_focus: tutor.retry_task, practice_language: "en", feedback_language: locale,
       fixes: [{ you_said: "I go", better: "I went", why: "Use past tense." }],
     } } };
     renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: { ...validDraftState,
@@ -153,6 +154,24 @@ describe("Review route", () => {
     expect(card).not.toHaveTextContent(createTranslator(locale)("review.compact_unavailable_summary"));
     expect(screen.getByTestId("review-tutor-errors")).toHaveTextContent("I went");
   });
+
+  it.each((["en", "it"] as const).flatMap(locale =>
+    ["llm_invalid_schema", "llm_unavailable"].map(warning => ({ locale, warning }))))(
+    "shows safe legacy coaching in the Coach card with an empty compact placeholder ($locale, $warning)",
+    async ({ locale, warning }) => {
+      const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+        input: { ...reviewPayload.report.input, feedback_language: locale }, warnings: [warning],
+        coaching: { coach_summary: "Rule-based practice tip.", next_focus: "Add one clear detail." } } };
+      renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: { ...validDraftState,
+        review: { reportId: `fallback-${warning}`, transcript: "A complete answer", scoreOverall: 3.5,
+          band: "4", summary: "", payload },
+      } });
+      const card = await screen.findByTestId("review-next-step-card");
+      expect(within(card).getByTestId("review-coach-takeaway")).toHaveTextContent("Rule-based practice tip.");
+      expect(within(card).getByTestId("review-compact-next-step")).toHaveTextContent("Add one clear detail.");
+      expect(card).not.toHaveTextContent(createTranslator(locale)("review.compact_unavailable_summary"));
+      expect(card).not.toHaveTextContent(createTranslator(locale)("age_gate.ai_label"));
+    });
 
   it.each(["en", "it"] as const)("labels visible compact fixes in the Coach card of an older %s report", async locale => {
     const tutor = { summary: "Repeat ghost phrase.", level_comment: "Clear effort.", priorities: [], errors: [
@@ -398,7 +417,7 @@ describe("Review route", () => {
     expect(screen.queryByTestId("review-general-practice-tips")).not.toBeInTheDocument();
   });
 
-  it.each(["en", "de", "it", "fr", "es"] as const)("uses a concise localized fallback in %s", async (locale) => {
+  it.each(["en", "de", "it", "fr", "es"] as const)("keeps safe legacy advice beside a localized fallback notice in %s", async (locale) => {
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,
       input: { ...reviewPayload.report.input, feedback_language: "en", target_duration_sec: 120 },
       coaching: { ...reviewPayload.report.coaching, coach_summary: "Long legacy text. ".repeat(100) },
@@ -409,11 +428,13 @@ describe("Review route", () => {
         band: "4", summary: "", payload },
     } });
     const translate = createTranslator(locale);
-    expect(await screen.findByTestId("review-coach-takeaway")).toHaveTextContent(translate("review.coaching_unavailable_completed"));
+    expect(await screen.findByTestId("review-coach-takeaway")).toHaveTextContent("Long legacy text.");
+    expect(screen.getByTestId("review-coach-takeaway")).not.toHaveTextContent(translate("review.coaching_unavailable_completed"));
     expect(screen.getByTestId("review-coach-takeaway")).not.toHaveAttribute("lang");
-    expect(screen.getByTestId("review-compact-next-step")).toHaveTextContent(translate("review.compact_unavailable_step", { duration: 120 }));
+    expect(screen.getByTestId("review-compact-next-step")).toHaveTextContent("Connect your examples more clearly.");
     expect(screen.getByTestId("review-compact-next-step").querySelector("p")).not.toHaveAttribute("lang");
-    expect(within(screen.getByTestId("review-next-step-card")).queryByText(/Long legacy text/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("review-legacy-full-text")).toHaveTextContent("Long legacy text.");
+    expect(within(screen.getByTestId("review-next-step-card")).queryByText(translate("age_gate.ai_label"))).not.toBeInTheDocument();
     expect(screen.queryByTestId("review-strengths")).not.toBeInTheDocument();
     expect(screen.getByTestId("review-general-practice-tips")).toHaveTextContent(
       translate("review.coaching_unavailable_completed"));

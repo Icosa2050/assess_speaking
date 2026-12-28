@@ -129,6 +129,9 @@ const trimReportText = (value: unknown, limit: number): string => {
   return `${slice.replace(/\s+\S*$/, "").trimEnd()}…`;
 };
 
+export const visibleCoachingText = (compactText: string | null | undefined, safeLegacyText: string): string =>
+  compactText?.trim() ? compactText : safeLegacyText;
+
 const asTextList = (value: unknown): string[] => {
   if (typeof value === "string") {
     return value.trim() ? [value] : [];
@@ -384,8 +387,8 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     : null);
   const legacyCoachSummary = typeof coaching.coach_summary === "string" ? coaching.coach_summary : review.summary;
   const legacyNextFocus = typeof coaching.next_focus === "string" ? coaching.next_focus : "";
-  const fullCoachSummary = !compactReport && !notAssessable && Array.from(legacyCoachSummary.trim()).length > 160 ? keepText(legacyCoachSummary) : "";
-  const fullNextFocus = !compactReport && !notAssessable && Array.from(legacyNextFocus.trim()).length > 160 ? keepText(legacyNextFocus) : "";
+  const fullCoachSummary = !generatedCompact && !notAssessable && Array.from(legacyCoachSummary.trim()).length > 160 ? keepText(legacyCoachSummary) : "";
+  const fullNextFocus = !generatedCompact && !notAssessable && Array.from(legacyNextFocus.trim()).length > 160 ? keepText(legacyNextFocus) : "";
   const safeCoachingPriorities = asTextList(coaching.top_3_priorities)
     .map(item => trimReportText(item, 140)).filter(item => !namesDoubtful(item)).slice(0, 3);
   const safeProgressItems = buildProgressItems(progressDelta, scoreOverall, asNumberOrNull(rubric.overall)).flatMap(item => {
@@ -839,17 +842,19 @@ export const ReviewSummary = ({
         </p>
       )}
       {summary.compactReport && !hideCoachSummary && <>
-        {!summary.compactReport.summaryFiltered && <p lang={summary.compactReport.summary ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)", lineHeight: 1.6 }}>
-          {summary.compactReport.summary || translate("review.compact_unavailable_summary")}
+        {(!summary.compactReport.summaryFiltered || visibleCoachingText(summary.compactReport.summary, summary.coachSummary)) &&
+          <p lang={summary.compactReport.summary ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)", lineHeight: 1.6 }}>
+          {visibleCoachingText(summary.compactReport.summary, summary.coachSummary) || translate("review.compact_unavailable_summary")}
         </p>}
         <CompactFixList fixes={summary.compactReport.fixes}
           practiceLanguage={summary.compactReport.practiceLanguage}
           feedbackLanguage={summary.compactReport.feedbackLanguage}
           translate={translate} testId="history-compact-fixes" />
-        {!hideNextStep && !summary.compactReport.nextStepFiltered && <div style={{ display: "grid", gap: "var(--space-2)" }}>
+        {!hideNextStep && (!summary.compactReport.nextStepFiltered || visibleCoachingText(summary.compactReport.nextStep, summary.nextFocus)) &&
+          <div style={{ display: "grid", gap: "var(--space-2)" }}>
           <h3 style={{ margin: 0, color: "var(--color-text)" }}>{translate("review.compact_next_step")}</h3>
           <p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)" }}>
-            {summary.compactReport.nextStep || (summary.warnings.includes("llm_context_too_long")
+            {visibleCoachingText(summary.compactReport.nextStep, summary.nextFocus) || (summary.warnings.includes("llm_context_too_long")
               ? translate("review.compact_context_too_long_step")
               : translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 }))}
           </p>
