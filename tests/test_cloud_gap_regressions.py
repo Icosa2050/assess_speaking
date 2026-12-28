@@ -324,15 +324,47 @@ def test_existing_signed_in_connection_needs_explicit_access_before_tutor_is_rea
             json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 0})
         assert invalid.status_code == 422
         assert read_settings(config.app_data.root).monthly_budget_usd == 1
+        prior = api.get('/v1/runtime/settings').json()
+        prior_cloud = read_settings(config.app_data.root)
         monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'limit_exhausted')
         exhausted = api.post('/v1/runtime/cloud/openrouter/connections/signed-in/access', headers=headers,
             json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
         assert exhausted.status_code == 400
         assert 'Raise its limit or wait for its reset' in exhausted.json()['detail']
+        assert exhausted.json()['reason'] == 'limit_exhausted'
+        payload = {'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1}
+        path = '/v1/runtime/cloud/openrouter/connections/signed-in/access'
+        assert api.post(path.replace('signed-in', 'missing'), headers=headers, json=payload).json()['reason'] == 'reconnect'
+        assert api.post(path, headers=headers, json={**payload, 'model': 'other'}).json()['reason'] == 'paid_model'
+        assert api.post(path, headers=headers, json={**payload, 'mode': 'free'}).json()['reason'] == 'free_model'
+        monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'limit_required')
+        assert api.post(path, headers=headers, json=payload).json()['reason'] == 'limit_required'
+
+        def offline(_key=None):
+            from app_core.openrouter_cloud import OpenRouterError
+            raise OpenRouterError('offline')
+
+        monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', offline)
+        unavailable = api.post(path, headers=headers, json=payload)
+        assert unavailable.status_code == 503
+        assert unavailable.json()['reason'] == 'limit_check_failed'
+        monkeypatch.setattr('app_backend.cloud_routes.gate_passed_free_tutor_models', lambda: ['fixture:free'])
+        monkeypatch.setattr('app_backend.cloud_routes.free_tutor_model_available', offline)
+        free = api.post(path, headers=headers, json={**payload, 'mode': 'free', 'model': 'fixture:free'})
+        assert free.status_code == 503
+        assert free.json()['reason'] == 'free_check_failed'
         saved = api.get('/v1/runtime/settings').json()
+        assert saved == prior
+        assert read_settings(config.app_data.root) == prior_cloud
         assert saved['connections'][0]['model'] == 'google/gemini-4-hydrogen'
         after = api.get('/v1/readiness?feedback_mode=openrouter').json()
         assert next(check for check in after['checks'] if check['key'] == 'ai_tutor')['state'] == 'available'
+        manual = ProviderConnection(connection_id='manual', provider_kind='openrouter', label='Manual',
+            default_model='fixture', base_url=connection.base_url, auth_mode='bearer', secret_ref='cloud-manual')
+        save_provider_connection(_load_persisted_state(config), manual, api_key='fixture-key')
+        refusal = api.post(path.replace('signed-in', 'manual'), headers=headers, json=payload)
+        assert refusal.status_code == 400
+        assert refusal.json()['reason'] == 'manual_account'
 
 
 @pytest.mark.parametrize(('previous_model', 'previous_mode', 'test_status', 'expected_status'), [

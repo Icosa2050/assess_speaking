@@ -2,11 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "r
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
-import type { FeedbackMode, ReadinessResponse, RuntimeSettingsResponse } from "@/lib/api/types";
+import type { FeedbackMode, ReadinessResponse, RuntimeSettingsConnection, RuntimeSettingsResponse } from "@/lib/api/types";
 import { queryKeys } from "@/lib/query/queryClient";
 import { useAppStore } from "@/lib/state/appStore";
-import { applyModeWhenIdle } from "./useTakeGuard";
+import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "./tutorCapabilities";
+import { applyModeWhenIdle, useTakeState } from "./useTakeGuard";
 import type { SetupReadinessInput } from "./readiness";
+
+// Older backends expose only the checklist projection.
+export const canRequestTutor = (response?: ReadinessResponse) => response?.tutor?.can_request ??
+  Boolean(response?.checks.some(check => check.key === "ai_tutor" && check.state === "available"));
 
 type Selection = Pick<RuntimeSettingsResponse, "active_connection_id" | "tutor_revision">;
 
@@ -18,7 +23,11 @@ export async function refreshTutor(client: QueryClient) {
   await Promise.all(keys.map(queryKey => client.invalidateQueries({ queryKey })));
 }
 
-export function useTutorChoice(revision?: number) {
+export function useTutorChoice(revision?: number, savedIntent?: RuntimeSettingsResponse["tutor_intent"],
+  active?: RuntimeSettingsConnection | null) {
+  const practice = useAppStore(state => state.preferences.feedbackMode === "chatgpt_handoff");
+  const deferred = useTakeState() !== "idle" && practice && savedIntent === "tutor" &&
+    Boolean(active && (LOCAL_TUTOR_ENABLED || !isLocalTutorConnection(active)));
   const client = useQueryClient();
   const setMode = useAppStore(state => state.setFeedbackMode);
   const setComplete = useAppStore(state => state.setSetupComplete);
@@ -61,7 +70,7 @@ export function useTutorChoice(revision?: number) {
     trigger.current = document.activeElement as HTMLElement | null;
     mutation.mutate(intent, options);
   };
-  return { choose, pending: mutation.isPending, message: error &&
+  return { choose, deferred, pending: mutation.isPending, message: error &&
     ("responseStatus" in error && error.responseStatus === 409 ? "tutor_access.choice_changed" : "tutor_access.choice_failed") };
 }
 
@@ -118,6 +127,10 @@ export function useTutorStatus({ feedbackMode, enabled = true, settings }: {
   }, [enabled, data, query.data, isPending]);
   return {
     recording, data, isPending, isError, refetch, tutor: data?.tutor,
-    tutorFor: (id: string) => id && id === active ? data?.tutor : undefined,
+    tutorFor: (id: string) => {
+      const account = settings ?? client.getQueryData<Selection>(["runtime", "settings"]);
+      return id && id === account?.active_connection_id && account.tutor_revision === data?.tutor?.revision
+        ? data?.tutor : undefined;
+    },
   };
 }

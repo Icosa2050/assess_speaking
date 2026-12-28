@@ -11,7 +11,7 @@ import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS, uiLocaleNativeName } from "@/lib/i18n";
 import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
-import { useTutorChoice, refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
+import { canRequestTutor, useTutorChoice, refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
 import { buildSetupReadinessRows, canEnterSpeak, otherAccountNotice } from "@/lib/setup/readiness";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
@@ -102,7 +102,6 @@ export const SettingsRoute = () => {
 
   const runtimeQuery = useQuery({ queryKey: queryKeys.runtime, queryFn: () => apiClient.getRuntime() });
   const runtimeSettingsQuery = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
-  const choice = useTutorChoice(runtimeSettingsQuery.data?.tutor_revision);
   const readinessQuery = useTutorStatus({ feedbackMode: preferences.feedbackMode });
   const whisperDownload = useWhisperModelDownload(selectedWhisperModel);
   const whisperStatusQuery = whisperDownload.statusQuery;
@@ -147,6 +146,7 @@ export const SettingsRoute = () => {
     return data?.connections.find((connection) => connection.connection_id === data.active_connection_id) ??
       data?.connections.find((connection) => connection.is_default) ?? null;
   }, [runtimeSettingsQuery.data]);
+  const choice = useTutorChoice(runtimeSettingsQuery.data?.tutor_revision, runtimeSettingsQuery.data?.tutor_intent, activeConnection);
   useEffect(() => {
     if (runtimeSettingsQuery.data?.active_connection_id) setActiveConnectionId(runtimeSettingsQuery.data.active_connection_id);
     // Setup has already classified the save and its readiness check. Keep that
@@ -156,7 +156,7 @@ export const SettingsRoute = () => {
       if (!readinessQuery.data) return;
       const active = runtimeSettingsQuery.data?.connections.find(c => c.connection_id === runtimeSettingsQuery.data.active_connection_id);
       const savedVerification = returned.focusConnectionId === active?.connection_id ? returned.saveVerified : undefined;
-      const tutorReady = readinessQuery.data.checks.some(c => c.key === "ai_tutor" && c.state === "available");
+      const tutorReady = canRequestTutor(readinessQuery.data);
       setSetupComplete(Boolean(tutorReady && active?.last_test_status !== "failed" && savedVerification !== false &&
         (preferences.setupComplete || savedVerification === true ||
           active?.provider_metadata.auth === "openrouter-pkce" && active.has_api_key || active?.last_test_status === "passed")));
@@ -302,7 +302,8 @@ export const SettingsRoute = () => {
         })}</p>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
           {choice.message && <p role="alert">{translate(choice.message)}</p>}
-          <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={choice.pending || !mayUseAccountRoutes(readAgeBand()) ||
+          {choice.deferred && <p role="status">{translate("tutor_access.tutor_after_take")}</p>}
+          <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={choice.pending || choice.deferred || !mayUseAccountRoutes(readAgeBand()) ||
             (!activeConnection && !runtimeQuery.data?.configured) || (!LOCAL_TUTOR_ENABLED && isLocalTutorConnection(activeConnection))}
             onClick={() => choice.choose("tutor")} data-testid="settings-use-tutor">
             {translate("settings.feedback_mode_use_tutor")}

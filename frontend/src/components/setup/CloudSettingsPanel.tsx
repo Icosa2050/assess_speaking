@@ -21,6 +21,8 @@ export type CloudSettings = {
 type CloudResponse = { settings: CloudSettings; spending:
   { status?: "ok"; spent_usd: number; reserved_usd: number; unresolved_requests: string[] } |
   { status: "unreadable" | "unavailable" } };
+const accessReasons = new Set(["limit_required", "limit_exhausted", "limit_check_failed", "reconnect",
+  "manual_account", "paid_model", "free_model", "free_check_failed"]);
 export async function cloudRequest<T>(path = "", method = "GET", body?: object): Promise<T> {
   const response = await fetch(buildApiUrl(`/v1/runtime/cloud${path}`), {
     method, headers: {...desktopSessionHeaders(), "X-Vostavo-Client": "desktop", "Content-Type": "application/json"},
@@ -30,7 +32,7 @@ export async function cloudRequest<T>(path = "", method = "GET", body?: object):
   if (!response.ok) {
     const detail = typeof value?.detail === "string" ? value.detail : value?.detail?.detail;
     const serverDetail = typeof detail === "string" ? detail.trim() : "";
-    throw Object.assign(new Error(serverDetail || "Cloud settings could not be updated."), { responseStatus: response.status, serverDetail });
+    throw Object.assign(new Error(serverDetail || "Cloud settings could not be updated."), { responseStatus: response.status, serverDetail, reason: value?.reason });
   }
   return value as T;
 }
@@ -137,8 +139,11 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
     } catch (error) {
       const stale = error instanceof Error && "responseStatus" in error && error.responseStatus === 409;
       if (stale || tutorRevision === undefined) await refreshTutor(client);
-      const reason = error instanceof Error && "serverDetail" in error && typeof error.serverDetail === "string" ? error.serverDetail : "";
-      setMessage(stale ? translate("tutor_access.choice_changed") : reason || translate("tutor_access.choice_failed"));
+      const code = error instanceof Error && "reason" in error ? error.reason : undefined;
+      const detail = error instanceof Error && "serverDetail" in error && typeof error.serverDetail === "string" ? error.serverDetail : "";
+      setMessage(stale ? translate("tutor_access.choice_changed")
+        : typeof code === "string" && accessReasons.has(code) ? translate("tutor_access.access_" + code)
+        : detail || translate("tutor_access.choice_failed"));
       return;
     }
     onAccessSaved?.(connectionId, result.ready);
