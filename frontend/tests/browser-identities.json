@@ -1,5 +1,5 @@
 {
-  "default": [
+  "default-core": [
     [
       "e2e/dataSafety.spec.ts",
       "",
@@ -282,6 +282,32 @@
       "local guest smoke",
       "home routes to runtime setup on a clean backend"
     ],
+    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "saves synthetic .m4a without the format warning"],
+    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "saves synthetic .wav without the format warning"],
+    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "saves synthetic .mp4 without the format warning"],
+    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "rejects an empty-type CAF upload with conversion guidance"],
+    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "records a WebKit take when capture is available and reports unsupported otherwise"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "save, reload, resume, then explicit submit"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "discard deletes only the local draft without uploading"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "lost assessment response reconciles after restart and clears only on a completed report"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "failed or cancelled reconciliation keeps the take and does not submit"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "unknown assessment stays local and reuses the request ID only after Submit"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "lost terminal retry replays its frozen resume request after restart"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "lost upload response is resolved by request ID without a second upload"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "save, reload, resume, then explicit submit"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "discard deletes only the local draft without uploading"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost assessment response reconciles after restart and clears only on a completed report"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "failed or cancelled reconciliation keeps the take and does not submit"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "unknown assessment stays local and reuses the request ID only after Submit"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost terminal retry replays its frozen resume request after restart"],
+    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost upload response is resolved by request ID without a second upload"],
+    ["e2e/draftRecovery.spec.ts", "", "restore warns about an imported retry parent and keeps the unsent take"],
+    ["e2e/draftRecovery.spec.ts", "", "Italian draft confirmation keeps focus and cancels with Escape"],
+    ["e2e/tutorConsentWebkit.spec.ts", "", "WebKit asks before cloud Tutor upload and preserves consented retry"],
+    ["e2e/tutorConsentWebkit.spec.ts", "", "WebKit asks before sending a saved Rehearsal take to cloud Tutor"],
+    ["e2e/p3RcWebkit.spec.ts", "", "WebKit asks for current cloud consent before resuming a local assessment"]
+  ],
+  "default-visual": [
     [
       "e2e/visualRefreshSmoke.spec.ts",
       "",
@@ -344,31 +370,7 @@
       "e2e/visualRefreshSmoke.spec.ts",
       "",
       "semantic light and dark surfaces keep primary routes readable at both desktop sizes (it)"
-    ],
-    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "saves synthetic .m4a without the format warning"],
-    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "saves synthetic .wav without the format warning"],
-    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "saves synthetic .mp4 without the format warning"],
-    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "rejects an empty-type CAF upload with conversion guidance"],
-    ["e2e/draftMimeWebkit.spec.ts", "", "WebKit picker MIME and local recovery", "records a WebKit take when capture is available and reports unsupported otherwise"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "save, reload, resume, then explicit submit"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "discard deletes only the local draft without uploading"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "lost assessment response reconciles after restart and clears only on a completed report"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "failed or cancelled reconciliation keeps the take and does not submit"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "unknown assessment stays local and reuses the request ID only after Submit"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "lost terminal retry replays its frozen resume request after restart"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1360x900", "lost upload response is resolved by request ID without a second upload"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "save, reload, resume, then explicit submit"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "discard deletes only the local draft without uploading"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost assessment response reconciles after restart and clears only on a completed report"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "failed or cancelled reconciliation keeps the take and does not submit"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "unknown assessment stays local and reuses the request ID only after Submit"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost terminal retry replays its frozen resume request after restart"],
-    ["e2e/draftRecovery.spec.ts", "", "draft recovery 1100x760", "lost upload response is resolved by request ID without a second upload"],
-    ["e2e/draftRecovery.spec.ts", "", "restore warns about an imported retry parent and keeps the unsent take"],
-    ["e2e/draftRecovery.spec.ts", "", "Italian draft confirmation keeps focus and cancels with Escape"],
-    ["e2e/tutorConsentWebkit.spec.ts", "", "WebKit asks before cloud Tutor upload and preserves consented retry"],
-    ["e2e/tutorConsentWebkit.spec.ts", "", "WebKit asks before sending a saved Rehearsal take to cloud Tutor"],
-    ["e2e/p3RcWebkit.spec.ts", "", "WebKit asks for current cloud consent before resuming a local assessment"]
+    ]
   ],
   "release": [
     ["e2e/onboardingViewportWebkit.spec.ts", "", "adult first-run can choose practice without an untested Tutor"],

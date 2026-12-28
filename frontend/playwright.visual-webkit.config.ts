@@ -6,7 +6,7 @@ const skipWebKit = skipWebKitInCodexSandbox();
 if (skipWebKit) console.log(webkitSandboxMessage);
 
 function webKitConfig() {
-  const config = fixtureConfig("default", 8800, 4173);
+  const config = fixtureConfig("default", 8800, 4173, "visual-webkit");
   return defineConfig({
     ...config,
     testDir: "./tests/e2e",
