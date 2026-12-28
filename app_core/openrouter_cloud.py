@@ -234,6 +234,9 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 # These are explicit pre-generation rejections. HTTP 200 errors,
                 # timeouts and server failures still have an unknown billing outcome.
                 ledger.record_reply(reservation, original, 0, source=f'provider_rejected_http_{exc.status}')
+            elif reservation:
+                # A restart during the request may have removed this pending charge.
+                ledger.record_reply(reservation, original, None)
             raise
         if reservation:
             ledger.record_reply(reservation, original, (result.get('usage') or {}).get('cost'))

@@ -5,10 +5,26 @@ from app_backend.contracts import TutorStatus
 from app_core.cloud_policy import CloudSettings, SpendingLedger, SpendingLimitError
 from app_core.openrouter_cloud import OpenRouterError, gate_passed_free_tutor_models
 from app_core.runtime_providers import SUPPORTED_PROVIDERS, requires_api_key
-from app_core.runtime_resolver import RuntimeConfig
+from app_core.runtime_resolver import RuntimeConfig, active_connection, resolve_connection_runtime
 from app_core.services import provider_choice_for_connection
-from app_core.state import ProviderConnection
+from app_core.state import AppPreferences, ProviderConnection
 from app_core.tutor_capabilities import is_local_tutor_connection, local_tutor_enabled
+
+
+def _missing_key(connection: ProviderConnection, runtime: RuntimeConfig) -> bool:
+    needs_key = (requires_api_key(runtime.provider) or connection.auth_mode == "bearer"
+                 or provider_choice_for_connection(connection) == "ollama_cloud")
+    return needs_key and not runtime.api_key
+
+
+def keep_active_on_sign_in(prefs: AppPreferences) -> bool:
+    """Keep a configured account through temporary failures and pending access choices."""
+    connection = active_connection(prefs)
+    if not connection or connection.provider_kind not in SUPPORTED_PROVIDERS or not connection.default_model.strip():
+        return False
+    if is_local_tutor_connection(connection) and not local_tutor_enabled():
+        return False
+    return not _missing_key(connection, resolve_connection_runtime(connection))
 
 
 def _eligible_free_model(model: str, *, signed_in: bool) -> bool:
@@ -39,9 +55,7 @@ def resolve_tutor_status(
 
     openrouter = connection.provider_kind == "openrouter"
     signed_in = openrouter and connection.provider_metadata.get("auth") == "openrouter-pkce"
-    needs_key = (requires_api_key(runtime.provider) or connection.auth_mode == "bearer"
-                 or provider_choice_for_connection(connection) == "ollama_cloud")
-    if needs_key and not runtime.api_key:
+    if _missing_key(connection, runtime):
         reconnect = signed_in or connection.provider_kind == "chatgpt"
         return TutorStatus(reason="credential_missing", action="sign_in" if reconnect else "edit_connection")
 

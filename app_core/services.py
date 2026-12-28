@@ -337,6 +337,7 @@ def set_default_provider_connection(
     *,
     persist_draft: bool = False,
     access_changed: bool = False,
+    tutor_intent: TutorIntent | None = None,
 ) -> bool:
     connection_id = str(connection_id or "").strip()
     existing = list(getattr(state.prefs, "connections", []) or [])
@@ -348,7 +349,7 @@ def set_default_provider_connection(
     )
     state.prefs.setup_complete = bool(state.prefs.connections)
     sync_runtime_fields(state.prefs)
-    save_state_preferences(state, persist_draft=persist_draft, tutor_changed=access_changed)
+    save_state_preferences(state, persist_draft=persist_draft, tutor_changed=access_changed, tutor_intent=tutor_intent)
     return True
 
 
@@ -794,7 +795,7 @@ def hydrate_state_from_storage(state) -> Any:
 
 
 def save_state_preferences(state, *, persist_draft: bool = True, tutor_changed: bool = False,
-                           retire: list[str] | None = None) -> SecretStoreStatus:
+                           tutor_intent: TutorIntent | None = None, retire: list[str] | None = None) -> SecretStoreStatus:
     bootstrap_app_environment(log_dir=state.prefs.log_dir, whisper_cache_dir=state.prefs.whisper_cache_dir)
     current_api_key = str(getattr(state.prefs, "llm_api_key", "") or "").strip()
     if state.prefs.connections:
@@ -848,6 +849,9 @@ def save_state_preferences(state, *, persist_draft: bool = True, tutor_changed: 
         if draft_prefs["speaker_id"]:
             profiles[draft_prefs["speaker_id"]] = draft_prefs
         prefs["speaker_profiles"] = profiles
+    if tutor_intent is not None and tutor_intent != tutor_preferences(prefs)[0]:
+        prefs["tutor_intent"] = tutor_intent
+        tutor_changed = True
     if (tutor_changed or prefs["connections"] != stored.get("connections", [])
             or prefs["active_connection_id"] != stored.get("active_connection_id", "")):
         advance_tutor_revision(prefs)

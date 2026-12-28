@@ -282,6 +282,7 @@ def test_actual_pkce_routes_publish_saved_model_less_connection(tmp_path,monkeyp
         settings=api.get('/v1/runtime/settings').json()
         record=settings['connections'][0]
         assert status.json()['connection_id']==record['connection_id']
+        assert status.json()['became_active'] is True
         assert record['provider_key']=='openrouter' and record['model']==''
         assert record['has_api_key'], 'Connected callback must leave a usable saved or session-only key'
         assert 'fixture-pkce-key' not in json.dumps(settings)
@@ -710,7 +711,8 @@ def test_secondary_edit_and_sign_in_preserve_tutor_intent(tmp_path):
         first = api.put(path, json={"connection": draft}).json()
         active = first["active_connection_id"]
         assert first["tutor_revision"] == 2
-        second = app.state.openrouter_auth.publish("fixture-two")
+        second, activated = app.state.openrouter_auth.publish("fixture-two")
+        assert not activated
         before = api.get(path).json()
         assert (before["active_connection_id"], before["tutor_revision"]) == (active, 3)
         invalid = dict(draft, connection_id=second, model="", api_key="")
