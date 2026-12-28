@@ -104,6 +104,7 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
   const [choosing, setChoosing] = useState(false);
   const [managing, setManaging] = useState(false);
   const [drafts, setDrafts] = useState<SavedDraft[]>([]);
+  const [foregroundRequest, setForegroundRequest] = useState<string>();
   const [receiptStatuses, setReceiptStatuses] = useState<Record<string, JobStatus>>({});
   const receiptStatusesRef = useRef<Record<string, JobStatus>>({});
   const bootReconciled = useRef(false);
@@ -376,6 +377,8 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
         !sameDraftAttempt(active, currentSetup) || !active.submission?.assessmentRequestId ||
         !active.submission.assessmentId || active.submission.assessmentId !== appStore.getState().recording.job.assessmentId ||
         completionCleanupId.current === active.draftId) return;
+    // A matching foreground report releases the take. Deletion still requires independent verification.
+    setForegroundRequest(active.submission.assessmentRequestId);
     const completed = active;
     completionCleanupId.current = completed.draftId;
     void enqueue(async () => {
@@ -515,7 +518,8 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
   };
   const context: RecoveryContext = {
     supported: adapter.supported && !deviceOnlyUnavailable, browserOnly: !adapter.supported, active, drafts, hasStoredEntries: Boolean(drafts.length || unreadableIds.length), recoveredFile, error,
-    hasUnsentTake: Boolean(active?.take || recoveredFile) && (!active || receiptStatuses[active.draftId] !== "completed"),
+    hasUnsentTake: Boolean(active?.take || recoveredFile) && (!active || receiptStatuses[active.draftId] !== "completed") &&
+      (!foregroundRequest || active?.submission?.assessmentRequestId !== foregroundRequest),
     retryParentCheckPending: Boolean(active && historyPendingId === active.draftId),
     saveSetup, replaceSetup, saveTake, markSubmission, prepareNewAttempt, discardActive, discardDraft: discard,
     leaveActive: () => { setCurrent(null); setRecoveredFile(null); setError(null); setHistoryPendingId(null); },

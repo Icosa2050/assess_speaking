@@ -79,6 +79,36 @@ def test_sign_in_keeps_a_usable_active_account(config, flow, case):
     assert sum(c['connection_id'] == identity for c in prefs['connections']) == 1
 
 
+@pytest.mark.parametrize('flow', ['openrouter', 'chatgpt', 'manual'])
+def test_first_unchanged_save_preserves_selection_revision(config, monkeypatch, flow):
+    app = create_app(config)
+    monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'ready')
+    with TestClient(app, base_url='http://127.0.0.1:8765', headers=HEADERS) as api:
+        path = '/v1/runtime/settings'
+        if flow == 'chatgpt':
+            assert app.state.chatgpt_auth.on_connected(ACCOUNT, MODELS, True)
+        elif flow == 'openrouter':
+            identity, _ = app.state.openrouter_auth.publish('fixture')
+            result = api.post(f'/v1/runtime/cloud/openrouter/connections/{identity}/access',
+                              json={'mode': 'paid', 'model': 'google/gemini-4-hydrogen', 'monthly_budget_usd': 1})
+            assert result.status_code == 200
+        else:
+            assert api.put(path, json={'connection': {'provider_choice': 'openrouter', 'label': 'Manual',
+                'model': 'vendor/model', 'base_url': 'https://openrouter.ai/api/v1', 'api_key': 'fixture'}}).status_code == 200
+
+        before = api.get(path).json()
+        account = next(c for c in before['connections'] if c['connection_id'] == before['active_connection_id'])
+        draft = {key: account[key] for key in ('connection_id', 'provider_choice', 'label', 'base_url', 'model',
+                                               'openrouter_http_referer', 'openrouter_app_title')}
+        result = api.put(path, json={'connection': draft})
+        assert result.status_code == 200
+        assert result.json()['tutor_revision'] == before['tutor_revision']
+        assert result.json()['connections'] == before['connections']
+        if flow == 'openrouter':
+            renamed = api.put(path, json={'connection': dict(draft, label='Renamed')})
+            assert renamed.json()['tutor_revision'] == before['tutor_revision'] + 1
+
+
 @pytest.mark.parametrize('active, lose_key', [('chat', False), ('router', False), ('router', True)])
 def test_chatgpt_reconnect_restart_and_model_preserve_selection(config, monkeypatch, active, lose_key):
     seed(config, active, [CHAT, ROUTER])

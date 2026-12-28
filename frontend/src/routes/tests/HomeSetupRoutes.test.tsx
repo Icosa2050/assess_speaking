@@ -254,6 +254,23 @@ describe("Home and Runtime Setup routes", () => {
     expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
   });
+  it.each(["en", "it"] as const)("uses the Tutor decision over a legacy available check on Continue (%s)", async locale => {
+    const t = createTranslator(locale);
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: locale, whisper_model: "large-v3-turbo",
+      tutor_intent: "tutor", tutor_revision: 7, active_connection_id: "", connections: [] });
+    mockedGetReadiness.mockResolvedValue({ ...readyReadiness, tutor: {
+      revision: 7, can_request: false, reason: "connection_missing", action: "sign_in",
+    } });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: { openrouter_modes: {} } })));
+    renderWithProviders(<AppFrame />, { locale, initialEntries: ["/runtime-setup"] });
+    const next = await screen.findByTestId("primary_setup.continue");
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    expect(await screen.findByText(t("tutor_access.choice_title"))).toBeVisible();
+    expect(screen.queryByTestId("setup.speaker_id")).toBeNull();
+    expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
+  });
+
   it("waits for cloud settings before an adult can use primary Continue", async () => {
     mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "meta/muse-ember-1.1:free",
       base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: true });

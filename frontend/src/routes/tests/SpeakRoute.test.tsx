@@ -388,7 +388,7 @@ describe("Speak route", () => {
     expect(await screen.findByText("finished")).toBeVisible();
   });
 
-  it.each(["success", "failure"])("releases the completed take after local duplicate cleanup (%s)", async cleanup => {
+  it.each(["success", "failure", "lookup", "verification"])("releases the completed take after local duplicate cleanup (%s)", async cleanup => {
     const desktopStore = vi.spyOn(desktopBridge, "hasDraftStore").mockReturnValue(true);
     try {
       const saved = savedDraftFixture();
@@ -412,16 +412,29 @@ describe("Speak route", () => {
       expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).not.toBeNull();
       act(() => first.store.getState().setRecordingJob({ assessmentId: "asmt-1", status: "queued" }));
       await waitFor(() => expect(mockedGetAssessmentStatus).toHaveBeenCalled());
+      const unverified = cleanup === "lookup" || cleanup === "verification";
+      if (unverified) {
+        act(() => first.store.getState().setFeedbackMode("chatgpt_handoff"));
+        if (cleanup === "lookup") vi.mocked(apiClient.getAssessmentByRequest).mockRejectedValue(new Error("offline"));
+        else vi.mocked(apiClient.getHistoryDetail).mockRejectedValue(new Error("offline"));
+      }
       const settings = { ui_locale: "en", whisper_model: "small", connections: [], active_connection_id: "conn-primary",
-        tutor_intent: "local" as const, tutor_revision: 2 };
+        tutor_intent: unverified ? "tutor" as const : "local" as const, tutor_revision: 2 };
       mockedGetRuntimeSettings.mockResolvedValue(settings);
       await act(async () => { first.queryClient.setQueryData(["runtime","settings"], settings); });
-      expect(first.store.getState().preferences.feedbackMode).toBe("openrouter");
+      expect(first.store.getState().preferences.feedbackMode).toBe(unverified ? "chatgpt_handoff" : "openrouter");
       act(() => first.queryClient.setQueryData(queryKeys.assessment("asmt-1"), {
         assessment_id: "asmt-1", status: "completed", phase: "completed", progress: 1,
         error: null, report_path: "/private/tmp/report-1.json", summary: null,
         payload: { report: { session_id: "report-1" } },
       }));
+      if (unverified) {
+        await waitFor(() => expect(first.store.getState().review.reportId).toBe("report-1"));
+        await waitFor(() => expect(first.store.getState().preferences.feedbackMode).toBe("openrouter"));
+        expect(adapter.discard).not.toHaveBeenCalled();
+        expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).not.toBeNull();
+        return;
+      }
       await waitFor(() => expect(adapter.discard).toHaveBeenCalledWith(saved.draftId));
       expect(first.store.getState().review.reportId).toBe("report-1");
       await waitFor(() => expect(first.store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));

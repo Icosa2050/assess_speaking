@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { createTranslator } from "@/lib/i18n";
+import { useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { queryKeys } from "@/lib/query/queryClient";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
 import * as capabilities from "@/lib/setup/tutorCapabilities";
@@ -279,11 +280,18 @@ describe("Settings route", () => {
     ["unchanged", "renamed"].flatMap(edit => ["success", "failure", "blocked"].flatMap(after =>
       (edit === "renamed" ? ["openrouter"] : ["openrouter", "chatgpt"]).map(provider =>
         ({ before, edit, after, provider, locale: "en" as const })))));
-  it.each([...saves, { before: "failed", edit: "renamed", after: "success", provider: "openrouter", locale: "it" as const }])(
+  it.each([...saves,
+    ...(["en", "it"] as const).map(locale => ({
+      before: "confirmed", edit: "unchanged", after: "success", provider: "openrouter-pkce", locale,
+    })),
+    { before: "confirmed", edit: "unchanged", after: "other account", provider: "chatgpt", locale: "en" as const },
+    { before: "failed", edit: "renamed", after: "success", provider: "openrouter", locale: "it" as const }])(
     "verifies $provider $edit after $before then $after ($locale)", async ({ before, edit, after, provider, locale }) => {
       const t = createTranslator(locale);
       const chat = provider === "chatgpt";
-      const account = chat ? chatAccount : bravoConnection;
+      const account = chat ? chatAccount : provider === "openrouter-pkce"
+        ? { ...bravoConnection, last_test_status: "", last_tested_at: "",
+            provider_metadata: { ...bravoConnection.provider_metadata, auth: provider } } : bravoConnection;
       const settings = runtimeSettings({ ui_locale: locale, active_connection_id: account.connection_id,
         connections: [account], tutor_revision: 3 });
       const ready = (revision: number) => ({ ...readyReadiness,
@@ -299,7 +307,11 @@ describe("Settings route", () => {
         const revision = edit === "renamed" ? 4 : 3;
         const saved = { ...settings, tutor_revision: revision, connections: [{ ...account, label: connection.label }] };
         mockedGetRuntimeSettings.mockResolvedValue(saved);
-        if (after === "failure") mockedGetReadiness.mockRejectedValue(new Error("offline"));
+        if (after === "other account") {
+          mockedGetRuntimeSettings.mockResolvedValue({ ...settings, tutor_revision: 4, active_connection_id: "other",
+            connections: [account, { ...account, connection_id: "other" }] });
+          mockedGetReadiness.mockResolvedValue(ready(4));
+        } else if (after === "failure") mockedGetReadiness.mockRejectedValue(new Error("offline"));
         else mockedGetReadiness.mockResolvedValue(after === "blocked" ? blocked : ready(revision));
         return saved;
       });
@@ -328,9 +340,9 @@ describe("Settings route", () => {
       }
       fireEvent.click(save);
       const verified = before !== "blocked" && after === "success";
-      const directFailure = after === "failure" && (before === "confirmed" || before === "blocked");
-      const message = verified ? "runtime_setup.save_success" : directFailure ? "runtime_setup.save_readiness_unavailable" : "runtime_setup.save_untested";
+      const message = verified ? "runtime_setup.save_success" : after === "failure" ? "runtime_setup.save_readiness_unavailable" : "runtime_setup.save_untested";
       await screen.findByText(t(message));
+      if (verified) expect(screen.queryByText(t("runtime_setup.save_untested"))).toBeNull();
       expect(store.getState().preferences.setupComplete).toBe(verified);
       expect(mockedPutRuntimeSettings.mock.calls[0][0].connection.label).toBe(edit === "renamed" ? "Renamed" : account.label);
       await act(async () => pending.resolve(ready(3)));
@@ -441,7 +453,8 @@ describe("Settings route", () => {
       expect(mockedPutRuntimeSettings.mock.calls[0][0].connection.label).toBe("Renamed");
       expect(store.getState().preferences.setupComplete).toBe(scenario === "paid");
       if (scenario === "paid") expect(screen.queryByText(t("runtime_setup.save_untested"))).not.toBeInTheDocument();
-      else expect(screen.getByText(t("runtime_setup.save_untested"))).toBeVisible();
+      else expect(screen.getByText(t(scenario === "late failure"
+        ? "runtime_setup.save_readiness_unavailable" : "runtime_setup.save_untested"))).toBeVisible();
     });
 
   it("keeps ready typed-key completion after cancelling an untested edit", async () => {
@@ -908,6 +921,64 @@ describe("Settings route", () => {
     expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).not.toBe("openrouter");
     expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-alpha");
   });
+
+  function Held() { useTakeGuard(false, true); return null; }
+
+  it.each(["/settings", "/runtime-setup"])("does not promise deferred feedback with a disabled local account on %s", async path => {
+    const disabled = vi.spyOn(capabilities, "LOCAL_TUTOR_ENABLED", "get").mockReturnValue(false);
+    try {
+      mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ active_connection_id: alphaConnection.connection_id,
+        tutor_revision: 7, tutor_intent: "tutor" }));
+      const { store } = renderWithProviders(<><Held /><AppFrame /></>, { locale: "en", initialEntries: [path],
+        appState: { preferences: { feedbackMode: "openrouter" } } });
+      await screen.findByTestId(path === "/settings" ? "settings-feedback-mode" : "primary_setup.path");
+      await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
+      expect(screen.queryByText(createTranslator("en")("tutor_access.tutor_after_take"))).toBeNull();
+    } finally {
+      disabled.mockRestore();
+    }
+  });
+
+  for (const locale of ["en", "it"] as const) {
+    it("does not offer the active Tutor while editing a secondary account (" + locale + ")", async () => {
+      const t = createTranslator(locale);
+      mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ tutor_revision: 7, tutor_intent: "local", ui_locale: locale }));
+      mockedGetReadiness.mockResolvedValue({ ...readyReadiness,
+        tutor: { revision: 7, can_request: true, reason: "ready", action: "review_send" } });
+      const { queryClient } = renderWithProviders(<AppFrame />, { locale,
+        initialEntries: [{ pathname: "/runtime-setup", hash: "#runtime-setup-connection",
+          state: { connectionId: alphaConnection.connection_id, returnTo: "/settings" } }],
+        appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+      expect(await screen.findByTestId("runtime_connection.connection_label")).toHaveValue(alphaConnection.label);
+      await waitFor(() => expect(queryClient.getQueryState(queryKeys.readiness)?.status).toBe("success"));
+      expect(screen.queryByText(t("settings.feedback_mode_use_tutor"))).toBeNull();
+    });
+
+    it.each(["/settings", "/runtime-setup"])("explains a deferred Tutor choice on %s (" + locale + ")", async path => {
+      const t = createTranslator(locale);
+      mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ tutor_revision: 7, tutor_intent: "local", ui_locale: locale }));
+      mockedGetReadiness.mockResolvedValue({ ...readyReadiness,
+        tutor: { revision: 7, can_request: true, reason: "ready", action: "review_send" } });
+      mockedPatchRuntimePreferences.mockImplementationOnce(async () => {
+        const accepted = runtimeSettings({ tutor_revision: 8, tutor_intent: "tutor", ui_locale: locale });
+        mockedGetReadiness.mockResolvedValue({ ...readyReadiness,
+          tutor: { revision: 8, can_request: true, reason: "ready", action: "review_send" } });
+        mockedGetRuntimeSettings.mockResolvedValue(accepted);
+        return accepted;
+      });
+      const { store, rerender } = renderWithProviders(<><Held /><AppFrame /></>, { locale,
+        initialEntries: [path], appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+      const use = await screen.findByText(t("settings.feedback_mode_use_tutor"));
+      await waitFor(() => expect(use).toBeEnabled());
+      fireEvent.click(use);
+      expect(await screen.findByText(t("tutor_access.tutor_after_take"))).toBeVisible();
+      expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+      rerender(<>{null}<AppFrame /></>);
+      await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"));
+      expect(screen.queryByText(t("tutor_access.tutor_after_take"))).toBeNull();
+      expect(mockedPatchRuntimePreferences).toHaveBeenCalledOnce();
+    });
+  }
 
   it("shows and switches the feedback mode without changing the saved Tutor", async () => {
     mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ tutor_revision: 7 }));

@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, read_settings, usable_fallback_id, write_settings
 from app_core.openrouter_auth import OpenRouterAuth
@@ -16,7 +17,7 @@ from app_core.services import save_provider_connection, set_default_provider_con
 from app_core.services import advance_tutor_revision, resolve_log_dir
 from app_core.runtime_resolver import resolve_connection_runtime
 from app_core.tutor_status import keep_active_on_sign_in
-from app_core.state import ProviderConnection
+from app_core.state import ProviderConnection, normalize_openrouter_app_title, normalize_openrouter_http_referer
 from uuid import uuid4
 from assessment_runtime.theme_library import load_workspace_prefs, restore_workspace_prefs, save_workspace_prefs, workspace_prefs_path
 
@@ -41,7 +42,17 @@ class OpenRouterAccessChoice(BaseModel):
 PAID_TUTOR_MODEL = 'google/gemini-4-hydrogen'
 
 
+class AccessRefused(HTTPException):
+    def __init__(self, status, reason, detail):
+        super().__init__(status, detail)
+        self.reason = reason
+
+
 def install_cloud_routes(app, config, load_state):
+    @app.exception_handler(AccessRefused)
+    async def access_refused(_request: Request, error: AccessRefused):
+        return JSONResponse({'reason': error.reason, 'detail': error.detail}, status_code=error.status_code)
+
     root = config.app_data.root
     def local(request: Request):
         if request.url.hostname not in {'localhost', '127.0.0.1', '::1'} or request.headers.get('X-Vostavo-Client') != 'desktop':
@@ -125,7 +136,9 @@ def install_cloud_routes(app, config, load_state):
         identity = uuid4().hex
         connection = ProviderConnection(connection_id=identity, provider_kind='openrouter', label='OpenRouter',
             base_url='https://openrouter.ai/api/v1', default_model='', auth_mode='bearer', secret_ref='cloud-' + identity,
-            provider_metadata={'auth': 'openrouter-pkce', 'requires_model_selection': True})
+            provider_metadata={'auth': 'openrouter-pkce',
+                               'http_referer': normalize_openrouter_http_referer(None),
+                               'app_title': normalize_openrouter_app_title(None)})
         apply_connection_test(None, connection, credential_changed=True)
         try:
             save_provider_connection(state, connection, api_key=key, persist_draft=False,
@@ -176,12 +189,12 @@ def install_cloud_routes(app, config, load_state):
         connection = next((item for item in state.prefs.connections if item.connection_id == connection_id
                            and item.provider_kind == 'openrouter'), None)
         if connection is None:
-            raise HTTPException(404, detail='This connection is missing. Sign in again.')
+            raise AccessRefused(404, 'reconnect', 'This connection is missing. Sign in again.')
         if connection.provider_metadata.get('auth') != 'openrouter-pkce':
-            raise HTTPException(400, detail='Edit this connection in Setup to keep or change its saved model.')
+            raise AccessRefused(400, 'manual_account', 'Edit this connection in Setup to keep or change its saved model.')
         key = resolve_connection_runtime(connection).api_key
         if not key:
-            raise HTTPException(400, detail='This connection needs a key. Sign in again.')
+            raise AccessRefused(400, 'reconnect', 'This connection needs a key. Sign in again.')
         return state, connection, key
 
     @router.post('/openrouter/connections/{connection_id}/access')
@@ -189,22 +202,22 @@ def install_cloud_routes(app, config, load_state):
         state, _, key = access_account(connection_id, choice.expected_revision)
         if choice.mode == 'paid':
             if choice.model != PAID_TUTOR_MODEL:
-                raise HTTPException(400, detail='Choose the tested Tutor model.')
+                raise AccessRefused(400, 'paid_model', 'Choose the tested Tutor model.')
             try:
                 limit_status = paid_key_limit_status(key)
             except (OpenRouterError, CloudPolicyError):
-                raise HTTPException(503, detail='Could not check the spending limit. Try again.') from None
+                raise AccessRefused(503, 'limit_check_failed', 'Could not check the spending limit. Try again.') from None
             if limit_status == 'limit_exhausted':
-                raise HTTPException(400, detail="This key's spending limit is used up. Raise its limit or wait for its reset, then check again.")
+                raise AccessRefused(400, 'limit_exhausted', "This key's spending limit is used up. Raise its limit or wait for its reset, then check again.")
             if limit_status != 'ready':
-                raise HTTPException(400, detail='Set a spending limit on this account key before using paid Tutor feedback.')
+                raise AccessRefused(400, 'limit_required', 'Set a spending limit on this account key before using paid Tutor feedback.')
         else:
             if choice.model not in gate_passed_free_tutor_models():
-                raise HTTPException(400, detail='No free Tutor model has passed the quality check yet.')
+                raise AccessRefused(400, 'free_model', 'No free Tutor model has passed the quality check yet.')
             try:
                 free_tutor_model_available()
             except OpenRouterError:
-                raise HTTPException(503, detail='Could not confirm that free feedback is available. Try again later.') from None
+                raise AccessRefused(503, 'free_check_failed', 'Could not confirm that free feedback is available. Try again later.') from None
         return commit_access(connection_id, choice, state.prefs.tutor_revision, key)
 
     @synchronized_preferences
