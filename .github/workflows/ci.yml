@@ -35,6 +35,9 @@ jobs:
       - name: Run backend rollout quality checks
         run: python scripts/check_quality.py
 
+      - name: Check browser lane assignments
+        run: python scripts/check_browser_results.py --check-default-partition
+
       - name: Require resolved and integrity for every npm lockfile entry
         timeout-minutes: 1
         run: python scripts/check_npm_lockfile.py
@@ -113,10 +116,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: default
+          - lane: default-core
             config: playwright.config.ts
             browser: chromium webkit
-            cache: chromium-webkit
+            cache: chromium-webkit-core
+            filter: ''
+            local_tutor: '1'
+          - lane: default-visual
+            config: playwright.config.ts
+            browser: chromium
+            cache: chromium
             filter: ''
             local_tutor: '1'
           - lane: release
@@ -176,7 +185,7 @@ jobs:
           python scripts/run_bounded_check.py 240 python -m pip install --require-hashes --only-binary=:all: -r packaging/requirements-ci-test.txt
           python scripts/run_bounded_check.py 120 npm --prefix frontend ci --ignore-scripts
       - name: Check and build frontend
-        if: matrix.lane == 'default'
+        if: matrix.lane == 'default-core'
         timeout-minutes: 4
         run: |
           python scripts/run_bounded_check.py 90 npm --prefix frontend run typecheck
@@ -216,6 +225,7 @@ jobs:
           VOSTAVO_TEST_PYTHON: python
           PYTHON_KEYRING_BACKEND: scripts.journey_keyring.MemoryKeyring
           VOSTAVO_DEV_LOCAL_TUTOR: ${{ matrix.local_tutor }}
+          VOSTAVO_DEFAULT_CI_LANE: ${{ matrix.lane }}
         run: python scripts/run_bounded_check.py 1830 npm --prefix frontend run test:e2e -- --config=${{ matrix.config }} ${{ matrix.filter }}
       - name: Reject missing, skipped, retried or failed cases
         if: always() && steps.apt-deps.outcome == 'success' && steps.browser-binaries.outcome == 'success'
@@ -223,7 +233,6 @@ jobs:
           LANE='${{ matrix.lane }}'
           FOLDER="$LANE"
           if [[ "$LANE" == journeys-* ]]; then FOLDER=journeys; fi
-          if [[ "$LANE" == visual-webkit ]]; then FOLDER=default; fi
           python scripts/check_browser_results.py "$LANE" "frontend/output/playwright/$FOLDER/results.json"
       - name: Retain browser execution and guard evidence
         if: always() && steps.browser-tests.outcome != 'skipped'
