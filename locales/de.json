@@ -12,6 +12,9 @@
     "ai_label": "KI-generiertes Feedback. Es kann falsch sein."
   },
   "tutor_access": {
+    "choice_changed": "Die Tutor-Einstellungen haben sich geändert. Prüfe sie und wähle erneut.",
+    "practice_still_on": "Du übst weiterhin ohne Feedback.",
+    "choice_failed": "Deine Auswahl konnte nicht gespeichert werden. Versuche es erneut.",
     "choice_title": "Übung auswählen",
     "choice_body": "Tutor-Feedback ist noch nicht bereit. Wähle den nächsten Schritt.",
     "setup_feedback": "Tutor-Feedback einrichten",
@@ -30,6 +33,9 @@
     "ready": "Tutor-Feedback ist bereit.",
     "start_practising": "Übung starten",
     "not_ready": "Die Auswahl wurde gespeichert, aber der Tutor ist noch nicht bereit. Prüfe die Einrichtungsübersicht.",
+    "other_active": "{connected} ist verbunden. Du verwendest weiterhin {active}.",
+    "other_active_same_label": "Das neue Konto ist verbunden. Du verwendest weiterhin dein bisheriges Konto.",
+    "use_account": "Dieses Konto verwenden",
     "signed_in": "Angemeldet. Wähle unten den Tutor-Zugriff, um die Einrichtung abzuschließen.",
     "save_missing": "Wähle vor dem Speichern den Tutor-Zugriff für die aktive Verbindung.",
     "review_practice": "Du hast Üben ohne Tutor-Feedback gewählt. Deine Aufnahme und das Transkript sind hier.",
@@ -1364,7 +1370,6 @@
     "save_preferences": "Einstellungen speichern",
     "session_only_saved_notice": "Verbindung gespeichert. Die Zugangsdaten gelten nur für diese Sitzung; verbinde dich nach einem Neustart erneut.",
     "secret_session_only_state": "Zugangsdaten nur für diese Sitzung verfügbar; nach einem Neustart erneut verbinden.",
-    "active_restore_failed_notice": "Verbindung gespeichert, aber die zuvor aktive Verbindung konnte nicht wiederhergestellt werden. Wähle sie in den Einstellungen erneut aus.",
     "open_setup": "Geführte Einrichtung öffnen",
     "saved_connection": "Gespeicherte Verbindung",
     "create_new_connection": "Neue Verbindung erstellen",

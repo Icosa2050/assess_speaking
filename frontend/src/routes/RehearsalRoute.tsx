@@ -1,3 +1,4 @@
+import { useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { LOCAL_WHISPER_MODEL } from "@/lib/setup/useWhisperModelDownload";
 import { useEffect, useRef, useState } from "react";
@@ -52,6 +53,7 @@ export const RehearsalRoute = () => {
   const [preview, setPreview] = useState("");
   const [recordingActive, setRecordingActive] = useState(false);
   const [busy, setBusy] = useState(false);
+  useTakeGuard(recordingActive || busy, Boolean(file));
   const [openingReports, setOpeningReports] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");

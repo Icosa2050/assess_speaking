@@ -1,4 +1,4 @@
-import { lazy, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { applyAppearance, systemPrefersDark } from "@/lib/state/appearance";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -10,8 +10,9 @@ import { apiClient } from "@/lib/api/client";
 import { createTranslator, resolveUiLocale } from "@/lib/i18n";
 import { isPracticePath } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query/queryClient";
-import { AppStoreProvider, useAppStore } from "@/lib/state/appStore";
-import { DraftRecoveryProvider } from "@/lib/state/DraftRecoveryProvider";
+import { AppStoreProvider, useAppStore, useAppStoreApi } from "@/lib/state/appStore";
+import { canApplyMode, useTakeGuard, useTakeState } from "@/lib/setup/useTakeGuard";
+import { DraftRecoveryProvider, useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { hasSetupDraft } from "@/lib/state/sessionDraft";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
@@ -78,20 +79,37 @@ export const AppFrame = () => {
   useLayoutEffect(() => {
     document.documentElement.dataset.palette = palette;
   }, [palette]);
-  const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
+  const store = useAppStoreApi();
+  useTakeGuard(false, useDraftRecovery().hasUnsentTake);
+  const phase = useTakeState();
+  const unrestrictedMode = useRef<"openrouter" | "chatgpt_handoff" | undefined>(undefined);
   const [localTutorNotice, setLocalTutorNotice] = useState(false);
-  const runtimeSettings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings(), enabled: !LOCAL_TUTOR_ENABLED });
+  const runtimeSettings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
   const cleanup = useMutation({
     mutationFn: () => apiClient.retryKeyCleanup(),
     onSuccess: async () => { await runtimeSettings.refetch(); },
   });
+  const current = runtimeSettings.isSuccess && !runtimeSettings.isFetching ? runtimeSettings.data : undefined;
+  useLayoutEffect(() => {
+    if (!current || phase === "busy" || !canApplyMode("chatgpt_handoff")) return;
+    const active = current.connections?.find(c => c.connection_id === current.active_connection_id) ??
+      current.connections?.find(c => c.is_default);
+    const { preferences, setFeedbackMode } = store.getState();
+    if (!LOCAL_TUTOR_ENABLED && isLocalTutorConnection(active)) {
+      unrestrictedMode.current ??= preferences.feedbackMode;
+      if (preferences.feedbackMode !== "chatgpt_handoff") {
+        store.setState({ preferences: { ...preferences, feedbackMode: "chatgpt_handoff" } });
+      }
+      return;
+    }
+    if (current.tutor_intent !== "local" && !canApplyMode("openrouter")) return;
+    const mode = current.tutor_intent === "local" ? "chatgpt_handoff" :
+      current.tutor_intent === "tutor" ? "openrouter" : unrestrictedMode.current ?? preferences.feedbackMode;
+    if (unrestrictedMode.current !== undefined || preferences.feedbackMode !== mode) setFeedbackMode(mode);
+    unrestrictedMode.current = undefined;
+  }, [current, phase, store]);
   useEffect(() => {
-    const settings = runtimeSettings.data;
-    if (!settings || LOCAL_TUTOR_ENABLED) return;
-    const active = settings.connections.find((connection) => connection.connection_id === settings.active_connection_id) ??
-      settings.connections.find((connection) => connection.is_default);
-    if (!settings.connections.some(isLocalTutorConnection)) return;
-    if (isLocalTutorConnection(active)) setFeedbackMode("chatgpt_handoff");
+    if (LOCAL_TUTOR_ENABLED || !current?.connections?.some(isLocalTutorConnection)) return;
     try {
       const noticeKey = "vostavo.local-tutor-migration.v1";
       if (window.localStorage.getItem(noticeKey) !== "shown") {
@@ -99,7 +117,7 @@ export const AppFrame = () => {
         setLocalTutorNotice(true);
       }
     } catch { setLocalTutorNotice(true); }
-  }, [runtimeSettings.data, setFeedbackMode]);
+  }, [current]);
   useLayoutEffect(() => {
     applyAppearance(appearance, systemPrefersDark());
     if (appearance !== "system" || typeof window.matchMedia !== "function") return;

@@ -27,7 +27,11 @@ export async function cloudRequest<T>(path = "", method = "GET", body?: object):
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000),
   });
   const value = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof value.detail === "string" ? value.detail : value.detail?.detail || "Cloud settings could not be updated.");
+  if (!response.ok) {
+    const detail = typeof value?.detail === "string" ? value.detail : value?.detail?.detail;
+    const serverDetail = typeof detail === "string" ? detail.trim() : "";
+    throw Object.assign(new Error(serverDetail || "Cloud settings could not be updated."), { responseStatus: response.status, serverDetail });
+  }
   return value as T;
 }
 const words: Record<UiLocale, string[]> = {
@@ -45,9 +49,10 @@ const recoveryCopy = {
   fr: ["Réessayer le chargement", "Chargement des paramètres…", "Cette connexion est disponible uniquement pour cette session. Reconnectez-la après le redémarrage.", "Un compte sélectionné est indisponible. Choisissez un compte enregistré avant de sauvegarder."],
 };
 const removeAccountLabels: Record<UiLocale, string> = {en:"Remove unavailable accounts", it:"Rimuovi account non disponibili", de:"Nicht verfügbare Konten entfernen", es:"Eliminar cuentas no disponibles", fr:"Retirer les comptes indisponibles"};
-export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessReady, onPracticeOnly, onNextStep, nextStep = "practice"}: {
+export function CloudSettingsPanel({locale, connections, secondaryId, choicePending, tutorRevision, onSignedIn, onAccessReady, onAccessSaved, onPracticeOnly, onNextStep, nextStep = "practice"}: {
+  secondaryId?: string; choicePending?: boolean; tutorRevision?: number; onAccessSaved?: (id: string, ready: boolean) => void;
   locale: UiLocale; connections: RuntimeSettingsConnection[];
-  onSignedIn?: (id: string) => void; onAccessReady?: (id: string) => void;
+  onSignedIn?: (id: string, becameActive?: boolean) => void; onAccessReady?: (id: string) => void;
   onPracticeOnly?: () => void; onNextStep?: () => void; nextStep?: "practice" | "review";
 }) {
   const t = words[locale]; const recovery = recoveryCopy[locale]; const client = useQueryClient();
@@ -56,7 +61,8 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
   const spending = query.data?.spending;
   const totals = spending && "spent_usd" in spending ? spending : undefined;
   const [settings, setSettings] = useState<CloudSettings | null>(null);
-  const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(""); const [working, setBusy] = useState(false);
+  const busy = working || choicePending;
   const [restartFailed, setRestartFailed] = useState(false);
   const [accessResult, setAccessResult] = useState<{id:string; ready:boolean} | null>(null);
   const [costs, setCosts] = useState<Record<string, string>>({});
@@ -87,11 +93,13 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
   useEffect(() => {
     if (!attempt) return; let stopped=false; let timer: ReturnType<typeof setTimeout>;
       const poll=async()=>{ try {
-        const result=await cloudRequest<{status:string;detail?:string;connection_id?:string}>(`/openrouter/attempts/${attempt}`);
+        const result=await cloudRequest<{status:string;detail?:string;connection_id?:string;became_active?:boolean}>(`/openrouter/attempts/${attempt}`);
       if(stopped)return;
       if(["waiting","processing"].includes(result.status)) {timer=setTimeout(()=>void poll(),1500);return;}
-        setAttempt("");setUrl("");setMessage(result.status==="connected"?translate("tutor_access.signed_in"):result.detail||result.status);
-        if (result.status === "connected" && result.connection_id) signedInCallback.current?.(result.connection_id);
+        setAttempt("");setUrl("");setMessage(result.became_active === false ? "" : result.status==="connected"?translate("tutor_access.signed_in"):result.detail||result.status);
+        if (result.status === "connected" && result.connection_id) {
+          signedInCallback.current?.(result.connection_id, result.became_active);
+        }
       await refreshTutor(client);
     } catch(error) {if(!stopped){setMessage(String(error));setAttempt("");}}}; void poll();
     return()=>{stopped=true;clearTimeout(timer);};
@@ -120,7 +128,20 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
     settings.monthly_budget_usd >= 0.01 && settings.monthly_budget_usd <= 1000);
   const chooseAccess = (connectionId: string, mode: "paid" | "free", model: string) => void act(async () => {
     if (!settings || !validBudget) return;
-    const result = await cloudRequest<{ready:boolean;reason:string}>(`/openrouter/connections/${connectionId}/access`, "POST", {mode, model, monthly_budget_usd: settings.monthly_budget_usd});
+    let result: {ready:boolean};
+    try {
+      if (tutorRevision === undefined) throw new Error("Missing Tutor revision");
+      result = await cloudRequest(`/openrouter/connections/${connectionId}/access`, "POST", {
+        mode, model, monthly_budget_usd: settings.monthly_budget_usd, tutor_intent: "tutor", expected_revision: tutorRevision,
+      });
+    } catch (error) {
+      const stale = error instanceof Error && "responseStatus" in error && error.responseStatus === 409;
+      if (stale || tutorRevision === undefined) await refreshTutor(client);
+      const reason = error instanceof Error && "serverDetail" in error && typeof error.serverDetail === "string" ? error.serverDetail : "";
+      setMessage(stale ? translate("tutor_access.choice_changed") : reason || translate("tutor_access.choice_failed"));
+      return;
+    }
+    onAccessSaved?.(connectionId, result.ready);
     modeEdits.current.delete(connectionId);
     setSettings(current => current && {...current, openrouter_modes:{...current.openrouter_modes, [connectionId]:mode}});
     await refreshTutor(client);
@@ -147,7 +168,7 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
     {url&&<a href={url} target="_blank" rel="noopener noreferrer">{t[16]}</a>}
     {attempt&&<Button type="button" onClick={()=>void act(async()=>{await cloudRequest("/openrouter/cancel","POST");setAttempt("");setUrl("");})}>{t[17]}</Button>}
       {settings && connections.filter(c => c.provider_key === "openrouter" && c.provider_metadata.auth === "openrouter-pkce" &&
-        (accessResult?.id === c.connection_id || !c.model || !query.data?.settings.openrouter_modes[c.connection_id] || query.data.settings.openrouter_modes[c.connection_id] === "free" &&
+        c.connection_id !== secondaryId && (accessResult?.id === c.connection_id || !c.model || !query.data?.settings.openrouter_modes[c.connection_id] || query.data.settings.openrouter_modes[c.connection_id] === "free" &&
           !(FREE_TUTOR_MODELS.gate_passed as string[]).includes(c.model))).map(c =>
         <section key={c.connection_id} aria-label={translate("tutor_access.access_title", {label:c.label})}>
           <h3>{translate("tutor_access.access_title", {label:c.label})}</h3>

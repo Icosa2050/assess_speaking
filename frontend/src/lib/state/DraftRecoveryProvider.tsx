@@ -47,6 +47,7 @@ type RecoveryContext = {
   active: SavedDraft | null;
   drafts: SavedDraft[];
   hasStoredEntries: boolean;
+  hasUnsentTake: boolean;
   recoveredFile: File | null;
   error: DraftStoreError | null;
   retryParentCheckPending: boolean;
@@ -67,7 +68,7 @@ type RecoveryContext = {
 };
 
 const defaultContext: RecoveryContext = {
-  supported: false, browserOnly: true, active: null, drafts: [], hasStoredEntries: false, recoveredFile: null, error: null, retryParentCheckPending: false,
+  supported: false, browserOnly: true, active: null, drafts: [], hasStoredEntries: false, hasUnsentTake: false, recoveredFile: null, error: null, retryParentCheckPending: false,
   saveSetup: async () => null,
   replaceSetup: async () => { throw new Error("Local draft storage is unavailable"); },
   saveTake: async () => { throw new Error("Local draft storage is unavailable"); },
@@ -128,6 +129,10 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
     const result = serial.current.then(work, work);
     serial.current = result.catch(() => undefined);
     return result;
+  };
+  const recordReceiptStatus = (draftId: string, status: JobStatus) => {
+    receiptStatusesRef.current = { ...receiptStatusesRef.current, [draftId]: status };
+    setReceiptStatuses(receiptStatusesRef.current);
   };
   const replaceListing = (saved: SavedDraft) => {
     const previous = draftsRef.current.find(entry => entry.draftId === saved.draftId);
@@ -308,12 +313,13 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
             if (receipt.assessmentId && receipt.assessmentId !== found.assessment_id) {
               throw new Error("Assessment receipt identity does not match the saved take");
             }
-            receiptStatusesRef.current = { ...receiptStatusesRef.current, [entry.draftId]: found.status };
-            setReceiptStatuses(receiptStatusesRef.current);
             if (found.status === "completed") {
               await verifyCompletedReport(entry, found);
               const latest = draftsRef.current.find(item => item.draftId === entry.draftId);
               if (latest?.revision !== entry.revision || latest.submission?.assessmentRequestId !== receipt.assessmentRequestId) continue;
+            }
+            recordReceiptStatus(entry.draftId, found.status);
+            if (found.status === "completed") {
               await adapter.discard(entry.draftId);
               forgetRetryMarkers(entry.draftId);
               setHistoryPendingId(current => current === entry.draftId ? null : current);
@@ -388,6 +394,8 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
           completionCleanupId.current = null;
           return;
         }
+        // A failed discard leaves the verified local copy available for cleanup retry.
+        recordReceiptStatus(completed.draftId, "completed");
         await adapter.discard(completed.draftId);
         forgetRetryMarkers(completed.draftId);
         setHistoryPendingId(null);
@@ -507,6 +515,7 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
   };
   const context: RecoveryContext = {
     supported: adapter.supported && !deviceOnlyUnavailable, browserOnly: !adapter.supported, active, drafts, hasStoredEntries: Boolean(drafts.length || unreadableIds.length), recoveredFile, error,
+    hasUnsentTake: Boolean(active?.take || recoveredFile) && (!active || receiptStatuses[active.draftId] !== "completed"),
     retryParentCheckPending: Boolean(active && historyPendingId === active.draftId),
     saveSetup, replaceSetup, saveTake, markSubmission, prepareNewAttempt, discardActive, discardDraft: discard,
     leaveActive: () => { setCurrent(null); setRecoveredFile(null); setError(null); setHistoryPendingId(null); },

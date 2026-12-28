@@ -1,8 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { QueryClient } from "@tanstack/react-query";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onlineManager, QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { createTranslator } from "@/lib/i18n";
@@ -35,6 +35,7 @@ vi.mock("@/lib/api/client", () => ({
     postOllamaModelPull: vi.fn(),
     postRuntimeSettingsTestConnection: vi.fn(),
     postRuntimeSettingsSetDefault: vi.fn(),
+    patchRuntimePreferences: vi.fn(),
     putRuntimeSettings: vi.fn(),
   },
 }));
@@ -86,11 +87,67 @@ const optionalTutorReadiness = () => {
 };
 
 describe("Home and Runtime Setup routes", () => {
-  it("keeps a direct practice-only exit when Tutor is ready", async () => {
+  for (const locale of ["en", "it"] as const) {
+    it.each(["openrouter", "chatgpt", "groq", "xai", "ollama_cloud"])(
+      "offers a usable %s Tutor without changing practice only (" + locale + ")", async provider => {
+        const t = createTranslator(locale);
+        const account = { connection_id: "chosen", provider_key: provider, provider_choice: provider, provider_label: provider,
+          label: "Personal", model: "example", base_url: "https://example.test", is_default: true, is_local: false,
+          requires_api_key:true, has_api_key:true, secret_state:"present" as const, last_test_status:"", last_tested_at:"",
+          openrouter_http_referer:"", openrouter_app_title:"", provider_metadata:{} };
+        const current = { ui_locale: locale, whisper_model:"large-v3-turbo", active_connection_id:"chosen",
+          tutor_revision:7, tutor_intent:"local" as const, connections:[account] };
+        mockedGetRuntimeSettings.mockResolvedValue(current);
+        mockedGetRuntime.mockResolvedValue({ configured:true, provider, model:account.model, base_url:account.base_url,
+          requires_api_key:true, has_api_key:true });
+        vi.stubGlobal("fetch", vi.fn(async () => Response.json({settings:{openrouter_modes:{chosen:"paid"}}})));
+        const stale = provider === "openrouter";
+        const patch = vi.mocked(apiClient.patchRuntimePreferences).mockReset();
+        let reject!: () => void;
+        patch.mockImplementationOnce(() => new Promise((_, fail) => { reject = () => {
+          if (stale) mockedGetRuntimeSettings.mockResolvedValue({ ...current, tutor_revision: 8, connections: [{ ...account, label: "Renamed" }] });
+          fail(Object.assign(new Error("offline"), { responseStatus: stale ? 409 : 503 }));
+        }; }))
+          .mockImplementationOnce(async () => {
+            const accepted = { ...current, tutor_intent: "tutor" as const, tutor_revision:9 };
+            mockedGetRuntimeSettings.mockResolvedValue(accepted);
+            return accepted;
+          });
+        const { store } = renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup#runtime-setup-connection"], locale,
+          appState:{preferences:{feedbackMode:"chatgpt_handoff"}, draft:{speakerId:"Alex"}}});
+        const use = await screen.findByRole("button", {name:t("settings.feedback_mode_use_tutor")});
+        expect(screen.getByText(t("tutor_access.practice_still_on"))).toBeVisible();
+        expect(patch).not.toHaveBeenCalled();
+        if (stale) fireEvent.change(await screen.findByTestId("runtime_connection.connection_label"), {target:{value:"Draft name"}});
+        use.focus();
+        fireEvent.click(use);
+        fireEvent.click(use);
+        await waitFor(() => expect(use).toBeDisabled());
+        expect(patch).toHaveBeenCalledOnce();
+        expect(patch).toHaveBeenCalledWith({tutor_intent:"tutor", expected_revision:7});
+        expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+        use.blur();
+        await act(async () => reject());
+        await screen.findByText(t(stale ? "tutor_access.choice_changed" : "tutor_access.choice_failed"));
+        expect(patch).toHaveBeenCalledOnce();
+        if (stale) expect(screen.getByTestId("runtime_connection.connection_label")).toHaveValue("Draft name");
+        expect(use).toHaveFocus();
+        expect(store.getState().draft.speakerId).toBe("Alex");
+        fireEvent.click(use);
+        await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"));
+        expect(patch).toHaveBeenLastCalledWith({tutor_intent:"tutor", expected_revision:stale ? 8 : 7});
+        expect(store.getState().preferences.setupComplete).toBe(true);
+      });
+  }
+  it.each([true, false])("keeps a direct practice-only exit when Tutor is ready (online %s)", async online => {
+    const prior = onlineManager.isOnline();
+    onTestFinished(() => onlineManager.setOnline(prior));
+    vi.mocked(apiClient.patchRuntimePreferences).mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo",
+      tutor_intent:"local", tutor_revision:8});
     mockedGetRuntime.mockResolvedValue({configured:true, provider:"openrouter", model:"google/gemini-4-hydrogen",
       base_url:"https://openrouter.ai/api/v1", requires_api_key:true, has_api_key:true});
     mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo",
-      active_connection_id:"paid", asr_provider:"local", connections:[{
+      active_connection_id:"paid", asr_provider:"local", tutor_revision:7, connections:[{
         connection_id:"paid", provider_key:"openrouter", provider_choice:"openrouter", provider_label:"OpenRouter",
         label:"Tutor", model:"google/gemini-4-hydrogen", base_url:"https://openrouter.ai/api/v1",
         is_default:true, is_local:false, requires_api_key:true, has_api_key:true, secret_state:"present",
@@ -104,8 +161,11 @@ describe("Home and Runtime Setup routes", () => {
     }, spending:{spent_usd:0, reserved_usd:0, unresolved_requests:[]}}))));
     const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup"], locale:"en",
       appState:{preferences:{feedbackMode:"openrouter", activeConnectionId:"paid", setupComplete:true}}});
-    fireEvent.click(await screen.findByRole("button", {name:"Practise without feedback"}));
+    const practice = await screen.findByRole("button", {name:"Practise without feedback"});
+    onlineManager.setOnline(online);
+    fireEvent.click(practice);
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(apiClient.patchRuntimePreferences).toHaveBeenCalledWith({tutor_intent:"local", expected_revision:7});
     expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
   });
   it("focuses and scrolls to the feedback choice revealed by Continue", async () => {
@@ -162,32 +222,36 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.queryByTestId("chatgpt-handoff-choose")).not.toBeInTheDocument();
     expect(mockedPostRuntimeSettingsTestConnection).not.toHaveBeenCalled();
   });
-  it.each(["openrouter", "chatgpt_handoff"] as const)("continues with a ready ChatGPT Tutor from saved %s mode without replacing its connection", async (savedMode) => {
-    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "chatgpt", model: "gpt-test",
-      base_url: "https://chatgpt.com", requires_api_key: true, has_api_key: true });
+  it.each([
+    ["chatgpt", "openrouter"], ["chatgpt", "chatgpt_handoff"], ["openrouter", "openrouter"], ["groq", "openrouter"],
+  ] as const)("continues with a ready %s Tutor and unset intent from saved %s mode", async (provider, savedMode) => {
+    const base_url = "https://" + provider + ".example.test";
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider, model: "test",
+      base_url, requires_api_key: true, has_api_key: true });
     mockedGetReadiness.mockImplementation(async (_options, mode) => mode === "chatgpt_handoff"
       ? readinessWith("ai_tutor", "not_configured") : readyReadiness);
     mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: "en", whisper_model: "large-v3-turbo",
-      active_connection_id: "chatgpt-account", asr_provider: "local", connections: [{
-        connection_id: "chatgpt-account", provider_key: "chatgpt", provider_choice: "chatgpt",
-        provider_label: "ChatGPT", label: "Connected account", model: "gpt-test", base_url: "https://chatgpt.com",
+      tutor_intent: "unset", tutor_revision: 1, active_connection_id: "connected-account", asr_provider: "local", connections: [{
+        connection_id: "connected-account", provider_key: provider, provider_choice: provider,
+        provider_label: provider, label: "Connected account", model: "test", base_url,
         is_default: true, is_local: false, requires_api_key: true, has_api_key: true,
         secret_state: "present", last_test_status: "passed", last_tested_at: "2026-12-16T00:00:00Z",
         openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: { persistent: true },
       }] });
     const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ settings: {
-      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: {},
+      paid_fallback_enabled: false, fallback_connection_id: "", openrouter_modes: provider === "openrouter" ? { "connected-account": "paid" } : {},
     } }), { status: 200, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale: "en",
       appState: { microphoneStatus: "ready", microphoneSetupPassed: true,
-        preferences: { activeConnectionId: "chatgpt-account", feedbackMode: savedMode } } });
+        preferences: { activeConnectionId: "connected-account", feedbackMode: savedMode } } });
     await waitFor(() => expect(mockedGetReadiness).toHaveBeenCalledWith({ signal: expect.any(AbortSignal) }, "openrouter"));
     await waitFor(() => expect(screen.getByTestId("primary_setup.continue")).toBeEnabled());
     fireEvent.click(screen.getByTestId("primary_setup.continue"));
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
-    expect(store.getState().preferences.activeConnectionId).toBe("chatgpt-account");
+    expect(store.getState().preferences.activeConnectionId).toBe("connected-account");
     expect(store.getState().preferences.feedbackMode).toBe(savedMode === "chatgpt_handoff" ? "chatgpt_handoff" : "openrouter");
+    expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/openrouter/sign-in"))).toBe(false);
   });
   it("waits for cloud settings before an adult can use primary Continue", async () => {
@@ -1331,7 +1395,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("switches from handoff to a newly saved local Tutor connection", async () => {
+  it("keeps practice only after saving a local Tutor connection", async () => {
     mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "not_configured"));
     mockedGetRuntime.mockResolvedValue({
       configured: false, provider: "", model: "", base_url: "",
@@ -1377,8 +1441,8 @@ describe("Home and Runtime Setup routes", () => {
     await screen.findByText(/Connection to .* succeeded/);
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
-    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).not.toBe("openrouter");
     expect(screen.getByText("Start speaking opens the recording step. Finish the device checks before you record; the microphone check is required there.")).toBeVisible();
   });
 
@@ -1753,7 +1817,60 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByText("OpenRouter access: New OpenRouter account")).toBeVisible();
   });
 
-  it("leaves handoff mode when a ChatGPT account connection completes", async () => {
+  for (const locale of ["en", "it"] as const) {
+    it.each(["chatgpt", "openrouter"])("selects a new %s account offline without enabling Tutor (" + locale + ")", async provider => {
+      const prior = onlineManager.isOnline();
+      onTestFinished(() => onlineManager.setOnline(prior));
+      const t = createTranslator(locale);
+      const account = { connection_id: "personal", label: provider === "openrouter" ? "OpenRouter" : "Personal", provider_key: "openrouter", provider_choice: "openrouter",
+        provider_label: "OpenRouter", model: "example", base_url: "https://openrouter.ai/api/v1", is_local: false,
+        requires_api_key: true, has_api_key: true, secret_state: "present" as const, last_test_status: "", last_tested_at: "",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {} };
+      const school = { ...account, connection_id: "school", label: provider === "openrouter" ? "OpenRouter" : "School", provider_key: provider, provider_choice: provider,
+        provider_metadata: { persistent: true, auth: provider === "openrouter" ? "openrouter-pkce" : "chatgpt" } };
+      let connected = false;
+      let active = "personal";
+      const settings = () => ({ ui_locale: locale, whisper_model:"large-v3-turbo", active_connection_id: active,
+        tutor_revision: active === "school" ? 9 : connected ? 8 : 7, tutor_intent: "local" as const,
+        connections: (connected ? [account, school] : [account]).map(c => ({...c, is_default:c.connection_id === active})) });
+      mockedGetRuntime.mockResolvedValue({ configured:true, provider:"openrouter", model:account.model, base_url:account.base_url,
+        requires_api_key:true, has_api_key:true });
+      mockedGetRuntimeSettings.mockImplementation(async () => settings());
+      mockedPostRuntimeSettingsSetDefault.mockImplementationOnce(async id => { active = id; return settings(); });
+      const access = vi.fn();
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        if (url.endsWith("/sign-in") || url.endsWith("/pending")) return Response.json({attempt_id:"login", authorization_url:"https://openrouter.ai/auth"});
+        if (url.endsWith("/attempts/login")) {
+          connected = true;
+          return Response.json({status:"connected", connection_id:"school", persistent:true, became_active:false});
+        }
+        if (url.endsWith("/access")) access();
+        return Response.json({settings:{openrouter_modes:{school:"paid"}, monthly_budget_usd:5},spending:{spent_usd:0,reserved_usd:0,unresolved_requests:[]}});
+      }));
+      const { store } = renderWithProviders(<AppFrame />, { locale,
+        initialEntries:["/runtime-setup#runtime-setup-" + (provider === "openrouter" ? "cloud" : "connection")],
+        appState:{ preferences:{ feedbackMode:"chatgpt_handoff" } } });
+      if (provider === "openrouter") fireEvent.click(await screen.findByText(locale === "en" ? "Connect OpenRouter" : "Collega OpenRouter"));
+      else fireEvent.change(await screen.findByTestId("runtime_connection.provider"), {target:{value:"chatgpt"}});
+      await screen.findByText(provider === "openrouter" ? t("tutor_access.other_active_same_label") :
+        t("tutor_access.other_active", { connected:"School", active:"Personal" }));
+      expect(screen.queryByText(t("tutor_access.practice_still_on"))).toBeNull();
+      expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
+      onlineManager.setOnline(false);
+      fireEvent.click(screen.getByText(t("tutor_access.use_account")));
+      await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("school"));
+      expect(await screen.findByText(t("tutor_access.practice_still_on"))).toBeVisible();
+      expect(await screen.findByRole("button", {name:t("settings.feedback_mode_use_tutor")})).toBeEnabled();
+      expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledOnce();
+      expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
+      expect(access).not.toHaveBeenCalled();
+      expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+      fireEvent.click(screen.getByTestId("primary_setup.continue"));
+      expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    });
+  }
+
+  it("keeps practice only when a ChatGPT account connection completes", async () => {
     let connected = false;
     let pendingServed = false;
     mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "",
@@ -1784,8 +1901,9 @@ describe("Home and Runtime Setup routes", () => {
       appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
     await openOtherWays();
     fireEvent.change(await screen.findByTestId("runtime_connection.provider"), { target: { value: "chatgpt" } });
-    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"), { timeout: 3_000 });
-    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
+    await screen.findByRole("button", {name: "Use my Tutor"});
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).not.toBe("openrouter");
   });
 
   it("preserves saved-secret clear confirmation and save flow for existing connections", async () => {
@@ -1915,6 +2033,49 @@ describe("Home and Runtime Setup routes", () => {
     // Removing the only key leaves the connection unusable until it is tested again.
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
   });
+
+  for (const locale of ["en", "it"] as const) {
+    it.each(["Setup", "Settings"])("names the active account after saving secondary ChatGPT from %s (" + locale + ")", async from => {
+      const t = createTranslator(locale);
+      const school = { connection_id: "school", provider_key: "chatgpt", provider_choice: "chatgpt",
+        provider_label: "ChatGPT", label: "School", model: "test", base_url: "https://chatgpt.com",
+        is_default: false, is_local: false, requires_api_key: true, has_api_key: true,
+        secret_state: "present" as const, last_test_status: "passed", last_tested_at: "",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: { persistent: true } };
+      const personal = { ...school, connection_id: "personal", is_default: true, label: from === "Settings" ? "School" : "Personal" };
+      const settings = { ui_locale: locale, whisper_model: "small", active_connection_id: "personal", connections: [personal, school] };
+      mockedGetRuntime.mockResolvedValue({ configured: true, provider: "chatgpt", model: school.model,
+        base_url: school.base_url, requires_api_key: true, has_api_key: true });
+      mockedGetRuntimeSettings.mockResolvedValue(settings);
+      mockedPutRuntimeSettings.mockResolvedValue(settings);
+      mockedPostRuntimeSettingsTestConnection.mockResolvedValue({ provider: "chatgpt", base_url: school.base_url,
+        service_base_url: school.base_url, health_endpoint: "", discovered_models: ["test"], tested_at: "2026-12-27", content_preview: "ok" });
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: { openrouter_modes: {} } })));
+      const { store } = renderWithProviders(<AppFrame />, { locale, initialEntries: [{ pathname: "/runtime-setup",
+        hash: "#runtime-setup-connection", state: { connectionId: "school", returnTo: from === "Settings" ? "/settings" : "/review" } }] });
+      const account = within(await screen.findByRole("region", {name: "ChatGPT"}));
+      fireEvent.click(account.getByRole("button", {name: t("settings.test_connection")}));
+      const save = account.getByRole("button", {name: t("settings.save")});
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+      const notice = from === "Settings" ? t("tutor_access.other_active_same_label") :
+        t("tutor_access.other_active", { connected: "School", active: "Personal" });
+      expect(await screen.findByText(notice)).toBeVisible();
+      expect(screen.queryByText(t("runtime_setup.save_success"))).toBeNull();
+      expect(store.getState().preferences.activeConnectionId).toBe("personal");
+      expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
+      const changed = { ...settings, active_connection_id: "school", connections: [
+        { ...personal, is_default: false }, { ...school, is_default: true }] };
+      mockedPostRuntimeSettingsSetDefault.mockImplementationOnce(async () => {
+        mockedGetRuntimeSettings.mockResolvedValue(changed);
+        return changed;
+      });
+      fireEvent.click(await screen.findByRole("button", { name: from === "Settings"
+        ? t("settings.make_active_named", { name: "School" }) : t("tutor_access.use_account") }));
+      await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+      expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("school");
+    });
+  }
 
   it("keeps an unchanged ready ChatGPT account working when optional fields are omitted", async () => {
     const settings = {
@@ -2109,7 +2270,7 @@ describe("Home and Runtime Setup routes", () => {
     await openOtherWays();
     fireEvent.click(await screen.findByTestId("runtime_connection.save_connection"));
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     expect(store.getState().preferences.setupComplete).toBe(false);
   });
 
@@ -2530,7 +2691,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(store.getState().preferences.setupComplete).toBe(false);
   });
 
-  it("keeps a tested non-default connection verified after restoring the active connection", async () => {
+  it("keeps a tested non-default connection verified without changing the active connection", async () => {
     const active = {connection_id:"active", provider_key:"openrouter", provider_choice:"openrouter", provider_label:"OpenRouter",
       label:"Active", model:"vendor/active:free", base_url:"https://openrouter.ai/api/v1", is_default:true, is_local:false,
       requires_api_key:true, has_api_key:true, secret_state:"present" as const, last_test_status:"", last_tested_at:"",
@@ -2544,15 +2705,15 @@ describe("Home and Runtime Setup routes", () => {
     mockedPostRuntimeSettingsTestConnection.mockResolvedValue({provider:"openrouter", base_url:edited.base_url,
       service_base_url:"https://openrouter.ai/api", health_endpoint:"https://openrouter.ai/api/v1/models",
       discovered_models:[edited.model], tested_at:"2026-12-26T12:00:00Z", content_preview:"ok"});
-    mockedPutRuntimeSettings.mockResolvedValue({...original, active_connection_id:"edited"});
-    mockedPostRuntimeSettingsSetDefault.mockResolvedValue(original);
+    mockedPutRuntimeSettings.mockResolvedValue(original);
     const {store} = renderWithProviders(<AppFrame />, {initialEntries:[{pathname:"/runtime-setup",
       state:{returnTo:"/settings", connectionId:"edited"}}], locale:"en",
       appState:{preferences:{activeConnectionId:"active", setupComplete:true}}});
     fireEvent.click(await screen.findByTestId("runtime_connection.test_connection"));
     await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent("succeeded"));
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
-    await waitFor(() => expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("active"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({ keep_active: true })));
+    expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
     expect(await screen.findByRole("heading", {name:"Saved connections"}, {timeout:5000})).toBeVisible();
     expect(screen.queryByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).not.toBeInTheDocument();
     expect(screen.queryByText(/Tutor readiness could not be checked/)).not.toBeInTheDocument();

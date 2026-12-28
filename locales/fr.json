@@ -12,6 +12,9 @@
     "ai_label": "Retour généré par IA. Il peut contenir des erreurs."
   },
   "tutor_access": {
+    "choice_changed": "Les réglages du Tutor ont changé. Vérifiez-les et choisissez à nouveau.",
+    "practice_still_on": "Vous continuez à vous entraîner sans retour du tuteur.",
+    "choice_failed": "Votre choix n’a pas pu être enregistré. Réessayez.",
     "choice_title": "Choisir comment s’entraîner",
     "choice_body": "Les commentaires du Tutor ne sont pas encore prêts. Choisissez la suite.",
     "setup_feedback": "Configurer les commentaires du Tutor",
@@ -30,6 +33,9 @@
     "ready": "Les commentaires du Tutor sont prêts.",
     "start_practising": "Commencer à s’entraîner",
     "not_ready": "Votre choix a été enregistré, mais le Tutor n’est pas encore prêt. Consultez le guide de configuration.",
+    "other_active": "Vous avez connecté {connected}. Vous utilisez toujours {active}.",
+    "other_active_same_label": "Le nouveau compte est connecté. Vous utilisez toujours votre compte précédent.",
+    "use_account": "Utiliser ce compte",
     "signed_in": "Connexion réussie. Choisissez l’accès au Tutor ci-dessous pour terminer la configuration.",
     "save_missing": "Choisissez l’accès au Tutor pour la connexion active avant d’enregistrer.",
     "review_practice": "Vous avez choisi de vous entraîner sans commentaires du Tutor. Votre enregistrement et sa transcription sont ici.",
@@ -1364,7 +1370,6 @@
     "save_preferences": "Enregistrer les préférences",
     "session_only_saved_notice": "Connexion enregistrée. L’identifiant est disponible uniquement pour cette session ; reconnectez-vous après le redémarrage de l’application.",
     "secret_session_only_state": "Identifiant disponible uniquement pour cette session ; reconnectez-vous après le redémarrage de l’application.",
-    "active_restore_failed_notice": "Connexion enregistrée, mais la connexion active précédente n’a pas pu être rétablie. Sélectionnez-la à nouveau dans les paramètres.",
     "open_setup": "Ouvrir la configuration guidée",
     "saved_connection": "Connexion enregistrée",
     "create_new_connection": "Créer une connexion",

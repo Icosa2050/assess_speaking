@@ -90,6 +90,7 @@ test("a saved local Tutor becomes practice only with a one-time notice", async (
   await page.goto("/settings");
   await expect(page.getByRole("status").filter({ hasText: "Local Tutor feedback is not available" })).toBeVisible();
   await expect(page.getByTestId("settings-use-tutor")).toBeDisabled();
+  await expect(page.getByTestId("settings-use-tutor")).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("Old local Tutor")).toHaveCount(0);
   await page.getByRole("button", { name: "See cloud Tutor options" }).click();
   await expect(page).toHaveURL(/\/runtime-setup/);
@@ -113,11 +114,12 @@ test("a saved local Tutor becomes practice only with a one-time notice", async (
   await page.goto("/runtime-setup");
   await page.getByTestId("primary_setup.continue").click();
   await expect(page).toHaveURL(/\/session-setup$/);
-  expect(await page.evaluate(() => localStorage.getItem("vostavo.tutor.feedback-mode.v1"))).toBe("chatgpt_handoff");
+  expect(await page.evaluate(() => localStorage.getItem("vostavo.tutor.feedback-mode.v1"))).toBeNull();
 
   connectionKind = "ollama_cloud";
   await page.goto("/settings");
   await expect(page.getByTestId("settings-use-tutor")).toBeEnabled();
+  await expect(page.getByTestId("settings-use-tutor")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("settings.connection_id")).toHaveValue("old-local");
   await expect(page.getByTestId("settings.connection_id").getByRole("option", { name: "Ollama Cloud Tutor" })).toHaveCount(1);
 });

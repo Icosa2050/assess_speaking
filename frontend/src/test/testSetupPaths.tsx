@@ -25,7 +25,7 @@ export function testSetupPaths(practiceLanguage: "en" | "it") {
 
 async function checkSetupPath(scenario: typeof setupCases[number]) {
   const { entry, preference, tutor, language } = scenario;
-  const { unexpectedRequests, options } = setupFixture(scenario);
+  const { choices, accept, unexpectedRequests, options } = setupFixture(scenario);
   const t = createTranslator(language);
   const renderError = vi.fn();
   const consoleError = vi.spyOn(console, "error");
@@ -42,7 +42,8 @@ async function checkSetupPath(scenario: typeof setupCases[number]) {
 
   switch (entry) {
     case "home":
-      fireEvent.click(await screen.findByTestId(/^home\.(runtime_setup_button|setup_guide_button)$/));
+      // During startup the first Setup button becomes Start new when Tutor is ready.
+      fireEvent.click(await screen.findByTestId(local || tutor === "ready" ? "home.setup_guide_button" : "home.runtime_setup_button"));
       break;
     case "task": {
       fireEvent.change(await screen.findByTestId("setup.duration"), { target: { value: "120" } });
@@ -95,15 +96,23 @@ async function checkSetupPath(scenario: typeof setupCases[number]) {
       expect(await screen.findByText(t("settings.setup_provider"))).toBeVisible();
     }
   } else {
-    const next = await screen.findByTestId("primary_setup.continue");
-    await waitFor(() => expect(next).toBeEnabled());
-    fireEvent.click(next);
+    // A cached Whisper model triggers a recheck. Click once in the same turn as the enabled check.
+    await waitFor(() => {
+      const next = screen.getByTestId("primary_setup.continue");
+      expect(next).toBeEnabled();
+      fireEvent.click(next);
+    });
     if (!local && tutor !== "ready") {
       expect(await screen.findByText(t("tutor_access.choice_title"))).toBeVisible();
       expect(screen.getByText(t("tutor_access.setup_feedback"))).toBeEnabled();
       expect(path).toHaveTextContent("/runtime-setup");
       expect(store.getState().preferences.feedbackMode).toBe(mode);
       fireEvent.click(screen.getByText(t("tutor_access.practice_only")));
+      expect(path).toHaveTextContent("/runtime-setup");
+      await waitFor(() => expect(choices).toEqual([{ tutor_intent: "local", expected_revision: 7 }]));
+      expect(store.getState().preferences.feedbackMode).toBe(mode);
+      accept();
+      await waitFor(() => expect(path).toHaveTextContent("/session-setup"));
       expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     }
     expect(path).toHaveTextContent("/session-setup");
@@ -112,6 +121,9 @@ async function checkSetupPath(scenario: typeof setupCases[number]) {
   }
   if (inReview || entry === "settings" || local || tutor === "ready") {
     expect(store.getState().preferences.feedbackMode).toBe(mode);
+    expect(choices).toEqual([]);
+  } else {
+    expect(choices).toHaveLength(1);
   }
   expect(renderError).not.toHaveBeenCalled();
   expect(consoleError).not.toHaveBeenCalled();

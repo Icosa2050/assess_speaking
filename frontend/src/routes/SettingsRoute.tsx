@@ -11,8 +11,8 @@ import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS, uiLocaleNativeName } from "@/lib/i18n";
 import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
-import { refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
-import { buildSetupReadinessRows, canEnterSpeak } from "@/lib/setup/readiness";
+import { useTutorChoice, refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
+import { buildSetupReadinessRows, canEnterSpeak, otherAccountNotice } from "@/lib/setup/readiness";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { displayWhisperCachePath, LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
@@ -25,7 +25,7 @@ import styles from "./SettingsRoute.module.css";
 const LICENSE_PAGE_CHARS = 24_000;
 
 type SettingsOrigin = "home" | "runtime-setup" | "session-setup" | "speak" | "review" | "library" | "guide" | "history";
-type SettingsLocationState = { from?: SettingsOrigin; focusConnectionId?: string; fromSetup?: boolean; saveVerified?: boolean; saveNotice?: "session-only"; connectionNotice?: string };
+type SettingsLocationState = { from?: SettingsOrigin; focusConnectionId?: string; fromSetup?: boolean; saveVerified?: boolean; saveNotice?: "session-only"; connectionNotice?: string; savedSecondary?: boolean };
 
 const cardStyle = {
   display: "grid",
@@ -83,7 +83,6 @@ export const SettingsRoute = () => {
   const setPalette = useAppStore((state) => state.setPalette);
   const setAppearance = useAppStore((state) => state.setAppearance);
   const setActiveConnectionId = useAppStore((state) => state.setActiveConnectionId);
-  const setFeedbackMode = useAppStore((state) => state.setFeedbackMode);
   const setSetupComplete = useAppStore((state) => state.setSetupComplete);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
   const translate = useMemo(() => createTranslator(locale), [locale]);
@@ -103,6 +102,7 @@ export const SettingsRoute = () => {
 
   const runtimeQuery = useQuery({ queryKey: queryKeys.runtime, queryFn: () => apiClient.getRuntime() });
   const runtimeSettingsQuery = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
+  const choice = useTutorChoice(runtimeSettingsQuery.data?.tutor_revision);
   const readinessQuery = useTutorStatus({ feedbackMode: preferences.feedbackMode });
   const whisperDownload = useWhisperModelDownload(selectedWhisperModel);
   const whisperStatusQuery = whisperDownload.statusQuery;
@@ -177,6 +177,8 @@ export const SettingsRoute = () => {
     && connections.some((connection) => connection.connectionId === (location.state as SettingsLocationState).focusConnectionId)
     ? translate("settings.session_only_saved_notice") : "";
   const connectionNotice = (location.state as SettingsLocationState | null)?.connectionNotice || "";
+  const secondary = (location.state as SettingsLocationState | null)?.savedSecondary && activeConnection &&
+    requestedConnectionId !== activeConnection.connection_id && connections.find(c => c.connectionId === requestedConnectionId);
   const openSetup = (connectionId: string) => navigate(runtimeSettingsQuery.data?.connections.some(c =>
     c.connection_id === connectionId && c.provider_metadata.auth === "openrouter-pkce")
     ? "/runtime-setup#runtime-setup-cloud" : "/runtime-setup#runtime-setup-connection", {
@@ -205,7 +207,6 @@ export const SettingsRoute = () => {
     try {
       const response = await apiClient.postRuntimeSettingsSetDefault(connectionId);
       setActiveConnectionId(response.active_connection_id);
-      setFeedbackMode("openrouter");
       setSetupComplete(response.connections.length > 0);
       setSelectedConnectionId(connectionId);
       await handleInvalidateRuntime();
@@ -286,6 +287,9 @@ export const SettingsRoute = () => {
       {connectionMessage ? <p role="alert">{connectionMessage}</p> : null}
       {setupNotice ? <p role="status">{setupNotice}</p> : null}
       {connectionNotice ? <p role="status">{connectionNotice}</p> : null}
+      {secondary && activeConnection ? <p role="status">{translate(otherAccountNotice(secondary.label, activeConnection.label), {
+        connected: secondary.label, active: activeConnection.label,
+      })}</p> : null}
       {runtimeSettingsQuery.isError ? <p role="alert">{translate("settings.load_failed")}</p> : null}
       <section style={cardStyle} data-testid="settings-feedback-mode">
         <h2 style={{ margin: 0, fontSize: "1.2rem" }}>{translate("settings.feedback_mode_title")}</h2>
@@ -297,9 +301,10 @@ export const SettingsRoute = () => {
               : translate("settings.feedback_mode_unavailable"),
         })}</p>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-          <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={!mayUseAccountRoutes(readAgeBand()) ||
+          {choice.message && <p role="alert">{translate(choice.message)}</p>}
+          <Button aria-pressed={preferences.feedbackMode === "openrouter"} disabled={choice.pending || !mayUseAccountRoutes(readAgeBand()) ||
             (!activeConnection && !runtimeQuery.data?.configured) || (!LOCAL_TUTOR_ENABLED && isLocalTutorConnection(activeConnection))}
-            onClick={() => setFeedbackMode("openrouter")} data-testid="settings-use-tutor">
+            onClick={() => choice.choose("tutor")} data-testid="settings-use-tutor">
             {translate("settings.feedback_mode_use_tutor")}
           </Button>
         </div>

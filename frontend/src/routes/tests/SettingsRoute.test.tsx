@@ -776,12 +776,14 @@ describe("Settings route", () => {
 
   it("returns to Settings after explicitly choosing an already ready Tutor", async () => {
     const signedIn = {...bravoConnection, provider_metadata:{auth:"openrouter-pkce"}};
-    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[signedIn]}));
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({connections:[signedIn], tutor_revision:7}));
+    mockedPatchRuntimePreferences.mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo", tutor_intent:"tutor", tutor_revision:8});
     const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/settings"], locale:"en",
       appState:{preferences:{feedbackMode:"chatgpt_handoff"}}});
     fireEvent.click(await screen.findByTestId("settings.connection_row_edit"));
     fireEvent.click(await screen.findByRole("button", {name:"Use my Tutor"}));
     expect(await screen.findByRole("heading", {name:"Saved connections"})).toBeVisible();
+    expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ tutor_intent: "tutor", expected_revision: 7 });
     expect(store.getState().preferences.feedbackMode).toBe("openrouter");
   });
 
@@ -887,7 +889,7 @@ describe("Settings route", () => {
     expect(await screen.findByTestId("review-guard-missing-review")).toBeVisible();
   });
 
-  it("selects an active connection through Settings", async () => {
+  it("selects an active connection through Settings without changing practice only", async () => {
     const updated = runtimeSettings({active_connection_id: "conn-alpha", connections: [
       {...alphaConnection, is_default: true}, {...bravoConnection, is_default: false},
     ]});
@@ -902,12 +904,14 @@ describe("Settings route", () => {
     fireEvent.click(screen.getByTestId("settings.connection_row_set_default"));
     await waitFor(() => expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("conn-alpha"));
     await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("conn-alpha"));
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
-    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).not.toBe("openrouter");
     expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-alpha");
   });
 
   it("shows and switches the feedback mode without changing the saved Tutor", async () => {
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ tutor_revision: 7 }));
+    mockedPatchRuntimePreferences.mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo", tutor_intent:"tutor", tutor_revision:8});
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en",
       appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
     const mode = await screen.findByTestId("settings-feedback-mode");
@@ -915,11 +919,36 @@ describe("Settings route", () => {
     const useTutor = within(mode).getByTestId("settings-use-tutor");
     await waitFor(() => expect(useTutor).toBeEnabled());
     fireEvent.click(useTutor);
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"));
+    expect(mockedPatchRuntimePreferences).toHaveBeenCalledWith({ tutor_intent: "tutor", expected_revision: 7 });
     expect(within(mode).getByText("Current: Connected Tutor (OpenRouter)")).toBeVisible();
     expect(store.getState().preferences.activeConnectionId).toBe("conn-bravo");
     expect(within(mode).queryByTestId("settings-use-handoff")).not.toBeInTheDocument();
   });
+
+  it.each([["en", 409], ["it", 409], ["en", 503], ["it", 503]] as const)(
+    "waits for a deliberate retry after a rejected Tutor choice (%s, %i)", async (locale, responseStatus) => {
+      const current = runtimeSettings({ ui_locale: locale, tutor_revision: 7, tutor_intent: "local" });
+      mockedGetRuntimeSettings.mockResolvedValue(current);
+      mockedPatchRuntimePreferences.mockImplementationOnce(async () => {
+        mockedGetRuntimeSettings.mockResolvedValue({ ...current, tutor_revision: 8 });
+        throw Object.assign(new Error("unavailable"), { responseStatus });
+      }).mockImplementationOnce(async () => {
+        mockedGetRuntimeSettings.mockResolvedValue({ ...current, tutor_revision: 9, tutor_intent: "tutor" });
+        return { ui_locale: locale, whisper_model: current.whisper_model, tutor_intent: "tutor", tutor_revision: 9 };
+      });
+      const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale,
+        appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
+      const button = await screen.findByTestId("settings-use-tutor");
+      await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("conn-bravo"));
+      fireEvent.click(button);
+      await screen.findByText(createTranslator(locale)(responseStatus === 409 ? "tutor_access.choice_changed" : "tutor_access.choice_failed"));
+      expect(mockedPatchRuntimePreferences).toHaveBeenCalledOnce();
+      expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+      fireEvent.click(button);
+      await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"));
+      expect(mockedPatchRuntimePreferences).toHaveBeenLastCalledWith({ tutor_intent: "tutor", expected_revision: responseStatus === 409 ? 8 : 7 });
+    });
 
 
   it("shows how to set up a Tutor when only handoff is available", async () => {
@@ -978,12 +1007,27 @@ describe("Settings route", () => {
     await waitFor(() => expect(tutor).toHaveAttribute("data-status", "ready"));
   });
 
+  it("activates an edited connection when there is no active account", async () => {
+    const saved = runtimeSettings({ active_connection_id: "conn-alpha", connections: [{ ...alphaConnection, is_default: true }] });
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ active_connection_id: "", connections: [alphaConnection] }));
+    mockedPutRuntimeSettings.mockImplementationOnce(async () => {
+      mockedGetRuntimeSettings.mockResolvedValue(saved);
+      return saved;
+    });
+    const { store } = renderWithProviders(<AppFrame />, { locale: "en", initialEntries: [{ pathname: "/runtime-setup",
+      hash: "#runtime-setup-connection", state: { connectionId: "conn-alpha", returnTo: "/settings" } }] });
+    await screen.findByDisplayValue(alphaConnection.label);
+    fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledOnce());
+    expect(mockedPutRuntimeSettings.mock.calls[0][0]).not.toHaveProperty("keep_active");
+    await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("conn-alpha"));
+    expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
+  });
+
   it("edits a chosen connection in Setup and returns to Settings after saving", async () => {
-    const edited = runtimeSettings({active_connection_id: "conn-alpha", connections: [{...alphaConnection, model: "new-local-model", is_default: true}, {...bravoConnection, is_default: false}]});
     const restored = runtimeSettings({connections: [{...alphaConnection, model: "new-local-model"}, bravoConnection]});
     mockedGetRuntimeSettings.mockResolvedValueOnce(runtimeSettings()).mockResolvedValue(restored);
-    mockedPutRuntimeSettings.mockResolvedValue(edited);
-    mockedPostRuntimeSettingsSetDefault.mockResolvedValue(restored);
+    mockedPutRuntimeSettings.mockResolvedValue(restored);
     const { store } = renderWithProviders(<AppFrame />, {initialEntries: [{pathname: "/settings", state: {from: "home"}}], locale: "en"});
     const edit = await screen.findAllByTestId("settings.connection_row_edit");
     fireEvent.click(edit[1]);
@@ -994,7 +1038,8 @@ describe("Settings route", () => {
     await waitFor(() => expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({
       connection: expect.objectContaining({connection_id: "conn-alpha", model: "new-local-model"}),
     })));
-    await waitFor(() => expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("conn-bravo"));
+    expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({ keep_active: true }));
+    expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
     expect(store.getState().preferences.activeConnectionId).toBe("conn-bravo");
     await waitFor(() => expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-alpha"));
     await waitFor(() => expect(screen.getByRole("heading", {name: "Saved connections"})).toHaveFocus());
@@ -1064,23 +1109,23 @@ describe("Settings route", () => {
     })));
   });
 
-  it("reports a saved edit when the previous active connection cannot be restored", async () => {
-    const edited = runtimeSettings({ active_connection_id: "conn-alpha", connections: [
-      { ...alphaConnection, model: "new-local-model", is_default: true },
-      { ...bravoConnection, is_default: false },
+  it("does not undo a concurrent active account change while saving a secondary account", async () => {
+    const changed = runtimeSettings({ active_connection_id: "conn-alpha", connections: [
+      { ...alphaConnection, model: "new-local-model", is_default: true }, { ...bravoConnection, is_default: false },
     ] });
-    mockedGetRuntimeSettings.mockResolvedValueOnce(runtimeSettings()).mockResolvedValue(edited);
-    mockedPutRuntimeSettings.mockResolvedValue(edited);
-    mockedPostRuntimeSettingsSetDefault.mockRejectedValue(new Error("backend busy"));
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings());
+    mockedPutRuntimeSettings.mockImplementationOnce(async () => {
+      mockedGetRuntimeSettings.mockResolvedValue(changed);
+      return changed;
+    });
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale: "en" });
     fireEvent.click((await screen.findAllByTestId("settings.connection_row_edit"))[1]);
     fireEvent.change(await screen.findByTestId("runtime_connection.model"), { target: { value: "new-local-model" } });
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(screen.getByTestId("settings.connection_id")).toHaveValue("conn-alpha"));
-    expect(screen.getByText("Connection saved, but the previous active connection could not be restored. Choose it again in Settings.")).toBeVisible();
-    expect(screen.queryByText(/Connection could not be saved/)).not.toBeInTheDocument();
+    expect(mockedPutRuntimeSettings).toHaveBeenCalledWith(expect.objectContaining({ keep_active: true }));
     expect(store.getState().preferences.activeConnectionId).toBe("conn-alpha");
-    expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("conn-bravo");
+    expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
   });
 
   it("shows a session-only warning after returning from Setup", async () => {

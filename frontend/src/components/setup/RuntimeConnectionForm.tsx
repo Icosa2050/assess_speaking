@@ -174,7 +174,7 @@ type RuntimeConnectionFormProps = {
   locale: UiLocale;
   onBack?: () => void;
   backLabel?: string;
-  onAccountConnected?: (id: string, notice?: string) => void;
+  onAccountConnected?: (id: string, notice?: string, becameActive?: boolean) => void;
   onDetectLocalModels?: (draft: RuntimeConnectionDraft) => void;
   onProviderChange?: (providerChoice: string) => void;
   onDraftChange?: (draft: RuntimeConnectionDraft) => void;

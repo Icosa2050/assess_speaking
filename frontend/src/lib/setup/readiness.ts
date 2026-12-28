@@ -1,6 +1,9 @@
 import type { ReadinessCheck, ReadinessResponse } from "@/lib/api/types";
 import type { MicrophoneStatus } from "./microphone";
 
+export const otherAccountNotice = (connected: string, active: string) =>
+  connected.trim() === active.trim() ? "tutor_access.other_active_same_label" : "tutor_access.other_active";
+
 export type SetupReadinessStatus = "loading" | "ready" | "setup" | "unavailable";
 export type SetupReadinessKey = ReadinessCheck["key"] | "microphone" | "sample_check";
 

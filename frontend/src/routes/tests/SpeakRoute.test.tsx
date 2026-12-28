@@ -11,10 +11,13 @@ import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
 import { queryKeys } from "@/lib/query/queryClient";
 import { draftAdapterFixture, savedDraftFixture } from "@/test/draftAdapterFixture";
 import { desktopBridge, type SavedDraft } from "@/lib/runtime/desktopBridge";
+import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { DraftStoreError } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
+import * as capabilities from "@/lib/setup/tutorCapabilities";
+import { useTutorChoice } from "@/lib/setup/useTutorStatus";
 import { cloudConsentKey } from "@/lib/setup/sharing";
 import { capturedAudioSeconds, trimRecordedTake } from "@/lib/setup/audioCapture";
 
@@ -62,6 +65,7 @@ vi.mock("@/lib/api/client", () => ({
       "speech_recognition", "ai_tutor", "media_decoder", "storage",
     ].map(key => ({ key, state: "available", blocking: true, reason: "available", detail_args: {} })) }),
     getRuntimeSettings: vi.fn(),
+    patchRuntimePreferences: vi.fn(),
     getWhisperModelStatus: vi.fn(),
     uploadAudio: vi.fn(),
     getUploadLimits: vi.fn(),
@@ -168,6 +172,30 @@ const stopRecordedTake = async () => {
 };
 
 describe("Speak route", () => {
+  it.each(["local", "tutor"] as const)("applies %s to a held Speak take only when safe", async intent => {
+    const previous = intent === "local" ? "openrouter" : "chatgpt_handoff";
+    const current = { ui_locale: "en", whisper_model: "small", connections: [], active_connection_id: "conn-primary",
+      tutor_intent: intent === "local" ? "tutor" as const : "local" as const, tutor_revision: 1 };
+    mockedGetRuntimeSettings.mockResolvedValue(current);
+    const { store, queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
+      appState: { ...validDraftState, preferences: { ...validDraftState.preferences, feedbackMode: intent === "local" ? "chatgpt_handoff" : "openrouter" } } });
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(previous));
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    const remove = await screen.findByTestId("speak.remove_recording");
+    const changes: string[] = [];
+    store.subscribe((state, last) => {
+      if (state.preferences.feedbackMode !== last.preferences.feedbackMode) changes.push(state.preferences.feedbackMode);
+    });
+    await act(async () => {
+      queryClient.setQueryData(["runtime","settings"], { ...current, tutor_intent: intent, tutor_revision: 2 });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(changes).toEqual(intent === "local" ? ["chatgpt_handoff"] : []);
+    fireEvent.click(remove);
+    await waitFor(() => expect(changes).toEqual([intent === "local" ? "chatgpt_handoff" : "openrouter"]));
+  });
+
   afterEach(() => vi.unstubAllGlobals());
 
   it("rejects a 2.93-second selected upload before Submit and keeps Record incomplete", async () => {
@@ -335,7 +363,32 @@ describe("Speak route", () => {
     expect(store.getState().recording.job.assessmentId).toBe("asmt-1");
   });
 
-  it("removes the local duplicate after a completed report and does not offer it on remount", async () => {
+  it("releases a verified startup receipt after failed cleanup and resume", async () => {
+    function RecoveryStatus() {
+      const { hasUnsentTake, recoveredFile } = useDraftRecovery();
+      return <output>{recoveredFile && (hasUnsentTake ? "unsent" : "finished")}</output>;
+    }
+    const drafts = ["one", "two"].map(id => ({
+      ...savedDraftFixture(id, id), status: "assessing" as const, submission: {
+        uploadRequestId: "upload-" + id, audioId: "audio-" + id, assessmentRequestId: id,
+        assessmentId: id, requestFingerprint: "a".repeat(64), lastConfirmedPhase: "assessment" as const,
+        frozenRequestBody: JSON.stringify({ audio_id: "audio-" + id, request_id: id, sharing_fingerprint: "a".repeat(64) }),
+      },
+    }));
+    const adapter = draftAdapterFixture(drafts);
+    adapter.discard.mockRejectedValue(new Error("Local storage unavailable"));
+    vi.mocked(apiClient.getAssessmentByRequest).mockImplementation(async id => ({
+      assessment_id: id, status: "completed", report_id: id,
+    }));
+    vi.mocked(apiClient.getHistoryDetail).mockImplementation(async id =>
+      ({ payload: { report: { session_id: id } } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>));
+    renderWithProviders(<RecoveryStatus />, { initialEntries: ["/"], locale: "en", draftAdapter: adapter });
+    await waitFor(() => expect(adapter.discard).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getAllByRole("button", { name: "Resume" })[0]);
+    expect(await screen.findByText("finished")).toBeVisible();
+  });
+
+  it.each(["success", "failure"])("releases the completed take after local duplicate cleanup (%s)", async cleanup => {
     const desktopStore = vi.spyOn(desktopBridge, "hasDraftStore").mockReturnValue(true);
     try {
       const saved = savedDraftFixture();
@@ -349,6 +402,7 @@ describe("Speak route", () => {
       vi.mocked(apiClient.getAssessmentByRequest).mockRejectedValueOnce(new ApiClientError(404, { code: "validation_error", detail: "absent" }));
       vi.mocked(apiClient.getHistoryDetail).mockResolvedValue({ payload: { report: { session_id: "report-1" } } } as Awaited<ReturnType<typeof apiClient.getHistoryDetail>>);
       const adapter = draftAdapterFixture([saved]);
+      if (cleanup === "failure") adapter.discard.mockRejectedValue(new Error("Local storage unavailable"));
       adapter.list.mockResolvedValueOnce({ drafts: [saved], unreadableIds: [] })
         .mockResolvedValueOnce({ drafts: [], unreadableIds: [] });
       const first = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
@@ -358,6 +412,11 @@ describe("Speak route", () => {
       expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).not.toBeNull();
       act(() => first.store.getState().setRecordingJob({ assessmentId: "asmt-1", status: "queued" }));
       await waitFor(() => expect(mockedGetAssessmentStatus).toHaveBeenCalled());
+      const settings = { ui_locale: "en", whisper_model: "small", connections: [], active_connection_id: "conn-primary",
+        tutor_intent: "local" as const, tutor_revision: 2 };
+      mockedGetRuntimeSettings.mockResolvedValue(settings);
+      await act(async () => { first.queryClient.setQueryData(["runtime","settings"], settings); });
+      expect(first.store.getState().preferences.feedbackMode).toBe("openrouter");
       act(() => first.queryClient.setQueryData(queryKeys.assessment("asmt-1"), {
         assessment_id: "asmt-1", status: "completed", phase: "completed", progress: 1,
         error: null, report_path: "/private/tmp/report-1.json", summary: null,
@@ -365,6 +424,11 @@ describe("Speak route", () => {
       }));
       await waitFor(() => expect(adapter.discard).toHaveBeenCalledWith(saved.draftId));
       expect(first.store.getState().review.reportId).toBe("report-1");
+      await waitFor(() => expect(first.store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
+      if (cleanup === "failure") {
+        expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).not.toBeNull();
+        return;
+      }
       await waitFor(() => expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).toBeNull());
       first.unmount();
       renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: validDraftState, draftAdapter: adapter });
@@ -1069,6 +1133,34 @@ describe("Speak route", () => {
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(2));
     expect(mockedCreateAssessment.mock.calls[1][0]).toEqual(mockedCreateAssessment.mock.calls[0][0]);
     expect(mockedUploadAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it("submits a resumed take for transcription with a disabled local Tutor", async () => {
+    const disabled = vi.spyOn(capabilities, "LOCAL_TUTOR_ENABLED", "get").mockReturnValue(false);
+    try {
+      mockedGetRuntimeSettings.mockResolvedValue({
+        ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "local", tutor_intent: "unset",
+        connections: [{ connection_id: "local", provider_key: "ollama", provider_choice: "ollama_local",
+          provider_label: "Ollama", label: "Local Tutor", model: "llama3.2:3b", base_url: "http://localhost:11434",
+          is_default: true, is_local: true, requires_api_key: false, has_api_key: false, secret_state: "absent",
+          last_test_status: "", last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {} }],
+      });
+      vi.mocked(apiClient.getSharingRoute).mockImplementation(async selection => ({
+        version: 1, available: selection?.provider === "chatgpt_handoff", fingerprint: "a".repeat(64),
+        audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+        analysis: { provider: selection?.provider ?? "", model: "", connection_id: "", host: "", local: true, mode: "" },
+        fallback: null,
+      }));
+      const adapter = draftAdapterFixture([savedDraftFixture()]);
+      renderWithProviders(<AppFrame />, { initialEntries: ["/"], locale: "en", appState: validDraftState, draftAdapter: adapter });
+      fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+      await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+      fireEvent.click(screen.getByTestId("speak.submit"));
+      await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledWith(expect.objectContaining({
+        provider: "chatgpt_handoff", audio_id: "audio-1",
+      })));
+      expect(localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBeNull();
+    } finally { disabled.mockRestore(); }
   });
 
   it("commits the upload and assessment receipts before their POSTs", async () => {
@@ -2153,6 +2245,58 @@ describe("Speak route", () => {
     expect(stopButton).toBeVisible();
   });
 
+  it.each(["local", "tutor"] as const)("keeps the same take local when a late %s choice crosses capture", async intent => {
+    function Choice() {
+      const choice = useTutorChoice(1);
+      return <button onClick={() => choice.choose(intent)}>Choose feedback</button>;
+    }
+    const settings = { ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "primary", connections: [] };
+    const accepted = { ...settings, tutor_revision: 2, tutor_intent: intent };
+    let finish!: () => void;
+    vi.mocked(apiClient.patchRuntimePreferences).mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve(accepted);
+    }));
+    mockedGetRuntimeSettings.mockResolvedValue({ ...settings, tutor_revision: 1, tutor_intent: intent === "local" ? "tutor" : "local" });
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "vendor/model",
+      base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: true });
+    let local = intent === "tutor";
+    vi.mocked(apiClient.getSharingRoute).mockImplementation(async selection => {
+      const handoff = selection?.provider === "chatgpt_handoff";
+      return { version: 1, available: handoff || !local, fingerprint: handoff ? "b".repeat(64) : local ? "" : "a".repeat(64),
+        audio: { provider: "local", model: settings.whisper_model, connection_id: "", host: "", local: true, mode: "" },
+        analysis: { provider: selection?.provider ?? "", model: selection?.llm_model ?? "", local: handoff,
+          connection_id: handoff ? "" : "primary", host: handoff ? "" : "openrouter.ai", mode: "" },
+        fallback: null, tutor: local && !handoff ? { action: "use_tutor" } : undefined };
+    });
+    const file = new File(["answer"], "answer.wav", { type: "audio/wav" });
+    vi.mocked(trimRecordedTake).mockResolvedValueOnce({ file, duration: 40, hasSignal: true, hasSpeech: true });
+    const { store, queryClient, rerender } = renderWithProviders(<><Choice /><AppFrame /></>, {
+      initialEntries: ["/speak"], locale: "en", appState: { ...validDraftState, preferences: {
+        ...validDraftState.preferences, feedbackMode: local ? "chatgpt_handoff" : "openrouter",
+      } },
+    });
+    fireEvent.click(screen.getByText("Choose feedback"));
+    await waitFor(() => expect(apiClient.patchRuntimePreferences).toHaveBeenCalledOnce());
+    rerender(<>{null}<AppFrame /></>);
+    fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
+    await screen.findByRole("button", { name: "Stop recording" });
+    local = intent === "local";
+    mockedGetRuntimeSettings.mockResolvedValue(accepted);
+    await act(async () => finish());
+    await waitFor(() => expect(queryClient.getQueryData(["runtime", "settings"])).toEqual(accepted));
+    expect(store.getState().preferences.feedbackMode).toBe(intent === "local" ? "openrouter" : "chatgpt_handoff");
+    expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
+    await stopRecordedTake();
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    expect(screen.getByTestId("sharing-summary")).toHaveTextContent(createTranslator("en")("sharing.text_practice_only"));
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(mockedUploadAudio.mock.calls[0][0]).toBe(file);
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({
+      provider: "chatgpt_handoff", cloud_feedback_consent: false, sharing_fingerprint: "b".repeat(64),
+    });
+  });
+
   it("keeps the active recorder mounted during a cloud-settings refresh", async () => {
     const cloudResponse = {
       settings: { asr_provider: "groq", asr_connection_id: "groq-1" },
@@ -2418,7 +2562,7 @@ describe("Speak route", () => {
   });
 
   it("requires reattaching a local file after Speak unmounts", async () => {
-    renderWithProviders(<AppFrame />, {
+    const { queryClient, store } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
       appState: validDraftState,
@@ -2445,6 +2589,8 @@ describe("Speak route", () => {
 
     fireEvent.click(within(statusPanel).getByTestId("speak.submit"));
     expect(mockedUploadAudio).not.toHaveBeenCalled();
+    act(() => queryClient.setQueryData(["runtime","settings"], { connections: [], tutor_intent: "local", tutor_revision: 2 }));
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
   });
 
   it.each([29, 30, 31])("uses the trimmed duration to block a short recorded take (wall estimate: %s)", async (duration) => {
@@ -2794,7 +2940,7 @@ describe("Speak route", () => {
         },
       } as Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>;
 
-    const { rerender, store } = renderWithProviders(<AppFrame />, {
+    const { rerender, store, queryClient } = renderWithProviders(<AppFrame />, {
       initialEntries: ["/speak"],
       locale: "en",
       appState: { ...validDraftState, draft: { ...validDraftState.draft,
@@ -2830,7 +2976,9 @@ describe("Speak route", () => {
     const pendingKeys = () => Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)!)
       .filter(key => key.startsWith("vostavo.pending-submission.v1."));
     expect(pendingKeys()).toHaveLength(1);
+    act(() => queryClient.setQueryData(["runtime","settings"], { connections: [], tutor_intent: "local", tutor_revision: 2 }));
     await act(async () => finishAssessment(completedStatus));
+    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
     expect(await screen.findByText("Your result is ready")).toBeVisible();
     expect(screen.getByTestId("speak.view_result")).toHaveTextContent("View result");
     expect(screen.queryByTestId("review-summary")).not.toBeInTheDocument();

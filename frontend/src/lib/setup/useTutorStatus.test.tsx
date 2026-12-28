@@ -35,6 +35,31 @@ function delayed() {
 
 afterEach(() => { vi.restoreAllMocks(); });
 
+it("observes settings updates and removal, ignoring unrelated cache activity", async () => {
+  const { client, wrapper } = context();
+  const key = ["runtime", "settings"];
+  client.setQueryData(key, { tutor_revision: 1 });
+  const get = vi.spyOn(apiClient, "getReadiness").mockResolvedValueOnce(answer(1)).mockResolvedValueOnce(answer(2, false));
+  const { result } = renderHook(() => useTutorStatus(), { wrapper });
+  await waitFor(() => expect(result.current.tutor?.revision).toBe(1));
+  const read = vi.spyOn(client, "getQueryData");
+  act(() => {
+    client.setQueryData(["runtime", "sharing"], { available: true });
+    client.removeQueries({ queryKey: ["runtime", "sharing"] });
+  });
+  expect(read).not.toHaveBeenCalledWith(key);
+  expect(get).toHaveBeenCalledOnce();
+  act(() => { client.setQueryData(key, { tutor_revision: 2 }); });
+  await waitFor(() => expect(result.current.tutor?.revision).toBe(2));
+  expect(get).toHaveBeenCalledTimes(2);
+  const beforeRemoval = result.current;
+  read.mockClear();
+  act(() => { client.removeQueries({ queryKey: key }); });
+  expect(read).toHaveBeenCalledWith(key);
+  expect(result.current).not.toBe(beforeRemoval);
+  expect(result.current.tutor?.can_request).toBe(false);
+});
+
 it("hides a previous success while checking and after a failed refresh, then allows retry", async () => {
   const pending = delayed();
   vi.spyOn(apiClient, "getReadiness").mockResolvedValueOnce(answer(1)).mockReturnValueOnce(pending.promise)

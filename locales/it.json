@@ -12,6 +12,9 @@
     "ai_label": "Feedback generato dall’IA. Può essere sbagliato."
   },
   "tutor_access": {
+    "choice_changed": "Le impostazioni del Tutor sono cambiate. Controllale e scegli di nuovo.",
+    "practice_still_on": "Stai ancora facendo pratica senza feedback.",
+    "choice_failed": "Non è stato possibile salvare la tua scelta. Riprova.",
     "choice_title": "Scegli come esercitarti",
     "choice_body": "Il feedback del Tutor non è ancora pronto. Scegli come proseguire.",
     "setup_feedback": "Configura il feedback del Tutor",
@@ -30,6 +33,9 @@
     "ready": "Il feedback del Tutor è pronto.",
     "start_practising": "Inizia a esercitarti",
     "not_ready": "La scelta è stata salvata, ma il Tutor non è ancora pronto. Controlla la guida alla configurazione.",
+    "other_active": "{connected} è collegato. Stai ancora usando {active}.",
+    "other_active_same_label": "Il nuovo account è collegato. Stai ancora usando quello precedente.",
+    "use_account": "Usa questo account",
     "signed_in": "Accesso effettuato. Scegli qui sotto l’accesso al Tutor per completare la configurazione.",
     "save_missing": "Scegli l’accesso al Tutor per la connessione attiva prima di salvare.",
     "review_practice": "Hai scelto di esercitarti senza feedback del Tutor. La registrazione e la trascrizione sono qui.",
@@ -1364,7 +1370,6 @@
     "save_preferences": "Salva preferenze",
     "session_only_saved_notice": "Connessione salvata. La credenziale è disponibile solo per questa sessione; riconnettiti dopo il riavvio dell’app.",
     "secret_session_only_state": "Credenziale disponibile solo per questa sessione; riconnettiti dopo il riavvio dell’app.",
-    "active_restore_failed_notice": "Connessione salvata, ma non è stato possibile ripristinare la connessione attiva precedente. Selezionala di nuovo nelle impostazioni.",
     "open_setup": "Apri configurazione guidata",
     "saved_connection": "Connessione salvata",
     "create_new_connection": "Crea nuova connessione",

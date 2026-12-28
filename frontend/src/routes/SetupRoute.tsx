@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { CloudSettingsPanel, cloudRequest } from "@/components/setup/CloudSettingsPanel";
 import { PrimaryTutorConnection } from "@/components/setup/PrimaryTutorConnection";
@@ -27,7 +27,8 @@ import type {
 } from "@/lib/api/types";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
-import { refreshTutor } from "@/lib/setup/useTutorStatus";
+import { applyModeWhenIdle } from "@/lib/setup/useTakeGuard";
+import { useTutorChoice, refreshTutor } from "@/lib/setup/useTutorStatus";
 import { defaultModelForProvider, describeConnectionError } from "@/lib/setup/localTutor";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { decideSetupContinue } from "@/lib/setup/continuePolicy";
@@ -39,6 +40,7 @@ import {
   canRecord,
   canContinueWithCheck,
   isBlockingSetupReadinessRow,
+  otherAccountNotice,
   resolveSetupReadinessAction,
   type SetupReadinessKey,
 } from "@/lib/setup/readiness";
@@ -220,6 +222,8 @@ export const SetupRoute = () => {
 
   const runtime = runtimeQuery.data;
   const runtimeSettings = runtimeSettingsQuery.data;
+  const choice = useTutorChoice(runtimeSettings?.tutor_revision);
+  const practise = () => choice.choose("local", { onSuccess: () => navigate("/session-setup") });
   const activeConnection = useMemo(() => {
     if (!runtimeSettings) {
       return null;
@@ -232,6 +236,17 @@ export const SetupRoute = () => {
       null
     );
   }, [runtimeSettings]);
+  const [secondaryId, setSecondaryId] = useState("");
+  const secondary = activeConnection && secondaryId !== activeConnection.connection_id &&
+    runtimeSettings?.connections.find(c => c.connection_id === secondaryId);
+  const selectAccount = useMutation({
+    mutationFn: (id: string) => apiClient.postRuntimeSettingsSetDefault(id),
+    onSuccess: async result => {
+      setActiveConnectionId(result.active_connection_id);
+      await refreshTutor(queryClient);
+      setSecondaryId("");
+    },
+  });
   const cloudSettingsQuery = useQuery({
     queryKey: ["runtime", "cloud"],
     queryFn: () => cloudRequest<{ settings: { openrouter_modes: Record<string, string>; paid_fallback_enabled: boolean } }>(),
@@ -262,12 +277,17 @@ export const SetupRoute = () => {
   const checkTutor = feedbackMode === "chatgpt_handoff" && mayUseAccountRoutes(ageBand);
   const tutorReadinessQuery = useReadiness("openrouter", checkTutor);
   const [connectionDraft, setConnectionDraft] = useState<RuntimeConnectionDraft | null>(null);
-  const [unsavedConnection, setUnsavedConnection] = useState(false);
+  // Refreshing after a choice conflict must not reset a different, unsaved form.
+  const [draftOwner, setDraftOwner] = useState<{ page: string; account: RuntimeSettingsConnection | null }>();
+  const unsavedConnection = draftOwner?.page === location.key;
   const selectedEditingConnection = requestedConnectionId && requestedConnectionId !== "__new__"
     ? runtimeSettings?.connections.find((connection) => connection.connection_id === requestedConnectionId) ?? null
     : requestedConnectionId === "__new__" ? null : activeConnection;
-  const editingConnection = !LOCAL_TUTOR_ENABLED && isLocalTutorConnection(selectedEditingConnection)
-    ? null : selectedEditingConnection;
+  const editingConnection = unsavedConnection ? draftOwner.account :
+    !LOCAL_TUTOR_ENABLED && isLocalTutorConnection(selectedEditingConnection) ? null : selectedEditingConnection;
+  const setUnsavedConnection = useCallback((dirty: boolean) => {
+    setDraftOwner(dirty ? { page: location.key, account: editingConnection } : undefined);
+  }, [location.key, editingConnection]);
   const missingRequestedConnection = Boolean(requestedConnectionId && requestedConnectionId !== "__new__" && runtimeSettings && !editingConnection);
   useEffect(() => {
     if (!otherWaysOpen || missingRequestedConnection || focusedNavigationKey.current === location.key) return;
@@ -282,22 +302,10 @@ export const SetupRoute = () => {
     target.focus();
     target.scrollIntoView?.({ block: modelRequested ? "center" : "start" });
   }, [returningToSettings, requestedConnectionId, hash, runtimeSettings, missingRequestedConnection, location.key, otherWaysOpen]);
-  const returnToSettings = (focusConnectionId?: string, saveNotice?: "session-only", connectionNotice?: string, saveVerified?: boolean) => navigate("/settings", {
-    state: { from: navigation?.settingsFrom, focusConnectionId, fromSetup: true, saveNotice, connectionNotice, saveVerified },
+  const returnToSettings = (focusConnectionId?: string, saveNotice?: "session-only", connectionNotice?: string,
+    saveVerified?: boolean, savedSecondary = false) => navigate("/settings", {
+    state: { from: navigation?.settingsFrom, focusConnectionId, fromSetup: true, saveNotice, connectionNotice, saveVerified, savedSecondary },
   });
-  const restorePreviousActiveConnection = async (newActiveId: string) => {
-    // Keep the active choice from Settings when editing a different connection.
-    const previousId = runtimeSettings?.active_connection_id;
-    if (returningToSettings && editingConnection && previousId && previousId !== editingConnection.connection_id && newActiveId !== previousId) {
-      try {
-        return { restored: await apiClient.postRuntimeSettingsSetDefault(previousId), restoreFailed: false };
-      } catch {
-        return { restored: null, restoreFailed: true };
-      }
-    }
-    return { restored: null, restoreFailed: false };
-  };
-
   const whisperMessageFromDiagnostics =
     renderDiagnosticText(whisperItem, translate) ?? translate("runtime_setup.cache_missing");
   const whisperDownloadView = whisperDownload.view;
@@ -476,6 +484,7 @@ export const SetupRoute = () => {
   };
 
   const continueToPractice = (target: string, connectIfNeeded = false) => {
+    if (choice.pending) return;
     const decision = getContinueDecision(target, connectIfNeeded);
     if (decision.action === "age_required") {
       setAgeMessage(translate("age_gate.required"));
@@ -496,7 +505,6 @@ export const SetupRoute = () => {
       setConnectRequest((value) => value + 1);
       return;
     }
-    if (decision.feedbackMode) setFeedbackMode(decision.feedbackMode);
     if (decision.feedbackMode === "chatgpt_handoff") setSetupComplete(true);
     if (decision.route) navigate(decision.route);
   };
@@ -620,17 +628,17 @@ export const SetupRoute = () => {
         ui_locale: locale,
         whisper_model: selectedWhisperModel,
         clear_saved_secret: clearSavedSecret,
+        ...(activeConnection && connection.connection_id && connection.connection_id !== activeConnection.connection_id ? { keep_active: true } : {}),
         ...testMetadata,
         connection,
       });
+      setDraftOwner(undefined);
       // Keep a failed test of this saved configuration authoritative on later
       // saves, even when cloud readiness only confirms that a key exists.
       if (!(unchangedConnection && matchingTest && !matchingTest.passed)) setLastTest(null);
       const savedConnectionId = connection.connection_id || response.active_connection_id;
-      const { restored, restoreFailed } = await restorePreviousActiveConnection(response.active_connection_id);
-      const activeAfterSave = restored?.active_connection_id || response.active_connection_id;
+      const activeAfterSave = response.active_connection_id;
       setActiveConnectionId(activeAfterSave);
-      setFeedbackMode("openrouter");
       const saved = response.connections.find(c => c.connection_id === savedConnectionId);
       const sessionOnly = saved?.provider_metadata.persistent === false;
       const needsFreshCheck = needsRefresh && unchangedWorkingConnection && !matchingTest;
@@ -639,6 +647,9 @@ export const SetupRoute = () => {
       const needsManagedCheck = connection.provider_choice === "openrouter" && saved?.has_api_key &&
         saved.provider_metadata.auth === "openrouter-pkce";
       const savedIsActive = savedConnectionId === activeAfterSave;
+      const savedSecondary = !savedIsActive && saved?.provider_key === "chatgpt" && saved.has_api_key &&
+        response.connections.some(c => c.connection_id === activeAfterSave);
+      if (savedSecondary) setSecondaryId(savedConnectionId);
       const [cloudCheck, readinessCheck] = await Promise.allSettled([
         needsManagedCheck || (needsFreshCheck && connection.provider_choice === "openrouter")
           ? cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : Promise.resolve(null),
@@ -675,14 +686,16 @@ export const SetupRoute = () => {
       const verifiedWorking = working && !checkFailed && tutorReadyAfterSave && !needsAccessChoice && confirmed;
       setSetupComplete((savedIsActive ? verifiedWorking : activeTutorReady) && response.connections.length > 0);
       setFormStatus(verifiedWorking ? "saved" : "saved-untested");
-      setFormStatusMessage(translate(checkFailed ? "runtime_setup.save_readiness_unavailable" : needsAccessChoice ? "tutor_access.save_missing" : !verifiedWorking
-        ? "runtime_setup.save_untested"
-        : sessionOnly ? "settings.session_only_saved_notice" : "runtime_setup.save_success"));
+      const saveMessage = checkFailed ? "runtime_setup.save_readiness_unavailable"
+        : needsAccessChoice ? "tutor_access.save_missing"
+        : !verifiedWorking ? "runtime_setup.save_untested"
+        : sessionOnly ? "settings.session_only_saved_notice"
+        : savedSecondary ? null : "runtime_setup.save_success";
+      setFormStatusMessage(saveMessage ? translate(saveMessage) : "");
       if (needsAccessChoice) { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }
       if (returningToSettings && !needsAccessChoice) returnToSettings(savedConnectionId, sessionOnly ? "session-only" : undefined,
-        restoreFailed ? translate("settings.active_restore_failed_notice")
-          : checkFailed ? translate("runtime_setup.save_readiness_unavailable")
-            : verifiedWorking ? undefined : translate("runtime_setup.save_untested"), savedIsActive ? verifiedWorking : undefined);
+        checkFailed ? translate("runtime_setup.save_readiness_unavailable")
+            : verifiedWorking ? undefined : translate("runtime_setup.save_untested"), savedIsActive ? verifiedWorking : undefined, savedSecondary);
     } catch (caught) {
       const detail = caught instanceof Error ? caught.message : String(caught);
       setFormStatus("save-failed");
@@ -705,31 +718,45 @@ export const SetupRoute = () => {
       }}
       {...semanticAttributes(SEMANTIC_IDS.runtimeSetup.screen)}
     >
+      {choice.message && <p role="alert">{translate(choice.message)}</p>}
+      {secondary && activeConnection ? <div>
+        <p role="status">{translate(otherAccountNotice(secondary.label, activeConnection.label), {
+          connected: secondary.label, active: activeConnection.label,
+        })}</p>
+        {selectAccount.isError && <p role="alert">{translate("tutor_access.choice_failed")}</p>}
+        <Button type="button" disabled={selectAccount.isPending || choice.pending}
+          onClick={() => selectAccount.mutate(secondary.connection_id)}>{translate("tutor_access.use_account")}</Button>
+      </div> : checkTutor && activeConnection && activeConnection.last_test_status !== "failed" &&
+        (activeConnection.has_api_key || !activeConnection.requires_api_key) &&
+        (tutorReadinessQuery.data?.tutor?.can_request ?? tutorAvailable(tutorReadinessQuery.data)) ? <div>
+        <p>{translate("tutor_access.practice_still_on")}</p>
+        <Button type="button" disabled={choice.pending} onClick={() =>
+          choice.choose("tutor", { onSuccess: () => { if (returningToSettings) returnToSettings(activeConnection.connection_id); } })}>
+          {translate("settings.feedback_mode_use_tutor")}</Button>
+      </div> : null}
       {!returningToSettings ? <Card as="section" className={styles.primaryPath} id="primary-setup-path" data-testid="primary_setup.path">
         <p className={styles.eyebrow}>{translate("primary_setup.language_note")}</p>
         <h2>{translate("primary_setup.title")}</h2>
         <p>{translate(HAS_GATED_FREE_TUTOR ? "primary_setup.body" : "primary_setup.practice_body")}</p>
         {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <p>{translate("primary_setup.sharing", { recipient: modelProviderName(PRIMARY_TUTOR_ROUTE.model) })}</p> : null}
         {ageMessage ? <p role="alert" className={styles.ageNote}>{ageMessage}</p> : null}
-        <Button size="large" variant="primary" disabled={primaryConnecting || primaryContinueDecision.action === "wait"}
+        <Button size="large" variant="primary" disabled={choice.pending || primaryConnecting || primaryContinueDecision.action === "wait"}
           onClick={() => retryTutor ? void readinessQuery.refetch() : continueToPractice("/session-setup", true)}
           data-testid="primary_setup.continue">{translate(retryTutor ? "first_run.check_again" : "primary_setup.continue")}</Button>
-        {feedbackMode !== "chatgpt_handoff" && (aiTutorReady || retryTutor) ? <Button type="button" onClick={() => {
-          setFeedbackMode("chatgpt_handoff"); setSetupComplete(true); navigate("/session-setup");
-        }}>{translate("tutor_access.practice_only")}</Button> : null}
+        {feedbackMode !== "chatgpt_handoff" && (aiTutorReady || retryTutor) ? <Button type="button" disabled={choice.pending} onClick={practise}>{translate("tutor_access.practice_only")}</Button> : null}
         {showFeedbackChoice && !retryTutor && primaryContinueDecision.action === "choose_feedback" ? <section id="tutor-access-feedback-choice" tabIndex={-1} aria-label={translate("tutor_access.choice_title")}>
           <h3>{translate("tutor_access.choice_title")}</h3>
           <p>{translate("tutor_access.choice_body")}</p>
           <Button type="button" onClick={() => { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }}>
             {translate("tutor_access.setup_feedback")}</Button>
-          <Button type="button" onClick={() => { setFeedbackMode("chatgpt_handoff"); setSetupComplete(true); navigate("/session-setup"); }}>
+          <Button type="button" disabled={choice.pending} onClick={practise}>
             {translate("tutor_access.practice_only")}</Button>
         </section> : null}
         {returningToReview ? <Button type="button" onClick={() => { void queryClient.invalidateQueries({queryKey:["runtime","resume-sharing"]}); navigate("/review"); }}>
           {translate("tutor_access.return_review")}</Button> : null}
         {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <PrimaryTutorConnection locale={locale} startSignal={connectRequest}
           onWorkingChange={setPrimaryConnecting}
-          onConnected={(id) => { setActiveConnectionId(id); setFeedbackMode("openrouter"); setSetupComplete(false); }} /> : null}
+          onConnected={(id) => { setActiveConnectionId(id); setSetupComplete(false); }} /> : null}
         {whisperDownload.isBusy || whisperDownloadView.phase === "failed" || whisperStatusQuery.isError ? <div className={styles.primaryDownload}>
           <p role={whisperDownloadView.phase === "failed" || whisperStatusQuery.isError ? "alert" : "status"}>
             {whisperStatusQuery.isError ? translate("primary_setup.speech_status_failed") : whisperStatusMessage}
@@ -745,12 +772,6 @@ export const SetupRoute = () => {
         <summary>{translate("primary_setup.other_ways")}</summary>
       {mayUseAccountRoutes(ageBand) && !returningToSettings ? <p className={styles.accountNote}>{translate("primary_setup.chatgpt_paid_note")}</p> : null}
       {mayUseAccountRoutes(ageBand) ? <div id="runtime-setup-cloud" tabIndex={-1}>
-        {feedbackMode === "chatgpt_handoff" && activeConnection?.provider_choice === "openrouter" && activeConnection.has_api_key &&
-          activeConnection.last_test_status !== "failed" &&
-          tutorAvailable(tutorReadinessQuery.data) ? <Button type="button" onClick={() => {
-            setFeedbackMode("openrouter"); setSetupComplete(true);
-            if (returningToSettings) returnToSettings(activeConnection.connection_id);
-          }}>{translate("settings.feedback_mode_use_tutor")}</Button> : null}
         {returningToReview && feedbackMode !== "chatgpt_handoff" && aiTutorReady ? <p role="status">{translate("tutor_access.ready")}</p> : null}
         <Disclosure title={translate("first_run.other_routes")} open={cloudDisclosureOpen} onToggle={(event) => {
           setCloudOptionsOpen(event.currentTarget.open);
@@ -763,11 +784,11 @@ export const SetupRoute = () => {
             </StatusBanner>
           ) : null}
           {(cloudDisclosureOpen || cloudPanelOpened) ? <CloudSettingsPanel locale={locale} connections={runtimeSettings?.connections ?? []}
-            onPracticeOnly={() => {
-              setFeedbackMode("chatgpt_handoff"); setSetupComplete(true);
+            secondaryId={secondary ? secondary.connection_id : undefined} choicePending={choice.pending} tutorRevision={runtimeSettings?.tutor_revision}
+            onPracticeOnly={() => choice.choose("local", { onSuccess: () => {
               if (returningToSettings) returnToSettings(activeConnection?.connection_id);
               else navigate(returningToSpeak ? "/speak" : returningToReview ? "/review" : "/session-setup");
-            }}
+            } })}
             nextStep={returningToReview ? "review" : "practice"}
             onNextStep={() => {
               if (returningToReview) {
@@ -775,9 +796,14 @@ export const SetupRoute = () => {
                 navigate("/review");
               } else navigate("/session-setup");
             }}
-            onSignedIn={() => { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); }}
+            onSignedIn={(id, becameActive) => {
+              setSecondaryId(becameActive === false ? id : "");
+              setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true);
+            }}
+            onAccessSaved={(id, ready) => {
+              setActiveConnectionId(id); applyModeWhenIdle(setFeedbackMode, "openrouter"); setSetupComplete(ready); setShowFeedbackChoice(false);
+            }}
             onAccessReady={(id) => {
-              setActiveConnectionId(id); setFeedbackMode("openrouter"); setSetupComplete(true); setShowFeedbackChoice(false);
               if (returningToSettings) {
                 const connection = runtimeSettings?.connections.find(item => item.connection_id === id);
                 returnToSettings(id, connection?.provider_metadata.persistent === false ? "session-only" : undefined);
@@ -800,7 +826,9 @@ export const SetupRoute = () => {
           </StatusBanner>
         ) : null}
         {(mayUseAccountRoutes(ageBand) || LOCAL_TUTOR_ENABLED) && (!requestedConnectionId || (runtimeSettings && !missingRequestedConnection)) ? <RuntimeConnectionForm
-          onAccountConnected={(id, notice) => {
+          onAccountConnected={(id, notice, becameActive) => {
+            setSecondaryId(becameActive === false ? id : "");
+            if (becameActive === false) return;
             if (notice) setFormStatusMessage(notice);
             if (!id) {
               void (async () => {
@@ -809,18 +837,16 @@ export const SetupRoute = () => {
               })();
               return;
             }
-            setFeedbackMode("openrouter");
+            setActiveConnectionId(id);
             if (!returningToSettings) { void runtimeSettingsQuery.refetch(); return; }
             void (async () => {
               try {
                 const connected = await apiClient.getRuntimeSettings();
-                const { restored, restoreFailed } = await restorePreviousActiveConnection(connected.active_connection_id);
-                setActiveConnectionId(restored?.active_connection_id || connected.active_connection_id);
+                setActiveConnectionId(connected.active_connection_id);
                 setSetupComplete(connected.connections.length > 0);
                 await handleInvalidateRuntime();
                 const sessionOnly = connected.connections.find(c => c.connection_id === id)?.provider_metadata.persistent === false;
-                returnToSettings(id, sessionOnly ? "session-only" : undefined,
-                  restoreFailed ? translate("settings.active_restore_failed_notice") : undefined);
+                returnToSettings(id, sessionOnly ? "session-only" : undefined);
               } catch (caught) {
                 const detail = caught instanceof Error ? caught.message : String(caught);
                 setFormStatus("save-failed");

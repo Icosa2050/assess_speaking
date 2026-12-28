@@ -12,6 +12,9 @@
     "ai_label": "AI-generated feedback. It can be wrong."
   },
   "tutor_access": {
+    "choice_changed": "Your Tutor settings changed. Check them and choose again.",
+    "practice_still_on": "You’re still practising without feedback.",
+    "choice_failed": "Your choice could not be saved. Try again.",
     "choice_title": "Choose how to practise",
     "choice_body": "Tutor feedback is not ready yet. Choose a next step.",
     "setup_feedback": "Set up Tutor feedback",
@@ -30,6 +33,9 @@
     "ready": "Tutor feedback is ready.",
     "start_practising": "Start practising",
     "not_ready": "Your choice was saved, but Tutor is not ready yet. Check the setup guide.",
+    "other_active": "{connected} is connected. You’re still using {active}.",
+    "other_active_same_label": "The new account is connected. You’re still using your previous one.",
+    "use_account": "Use this account",
     "signed_in": "Signed in. Choose Tutor access below to finish setup.",
     "save_missing": "Choose Tutor access for the active connection before saving.",
     "review_practice": "You chose to practise without Tutor feedback. Your recording and transcript are here.",
@@ -1364,7 +1370,6 @@
     "save_preferences": "Save preferences",
     "session_only_saved_notice": "Connection saved. Its credential is available for this session only; reconnect after restarting the app.",
     "secret_session_only_state": "Credential available for this session only; reconnect after restarting the app.",
-    "active_restore_failed_notice": "Connection saved, but the previous active connection could not be restored. Choose it again in Settings.",
     "open_setup": "Open guided setup",
     "saved_connection": "Saved connection",
     "create_new_connection": "Create new connection",
