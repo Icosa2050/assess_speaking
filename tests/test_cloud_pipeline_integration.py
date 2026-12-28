@@ -106,3 +106,89 @@ def test_free_tutor_keeps_audio_local_when_groq_asr_was_saved(tmp_path):
         report = status['payload']['report']
         assert report['input']['asr_provider'] == 'faster_whisper'
         assert {c['route'] for c in app.dispatches() if c['phase'] == 'asr'} == {'local'}
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize('fallback', [False, True])
+def test_limit_after_ready_keeps_take_and_recovery_action(tmp_path, language, fallback):
+    scenario = 'paid-fallback' if fallback else 'free'
+    with backend(tmp_path, scenario) as app:
+        app.set_scenario(scenario, language)
+        _, paid = app.configure(fallback=fallback)
+        if not fallback:
+            app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        settings = app.request('GET', '/v1/runtime/cloud')['settings']
+        app.request('PUT', '/v1/runtime/cloud', json={**settings, 'monthly_budget_usd': 0.001})
+        assert app.request('GET', '/v1/readiness')['tutor']['can_request']
+        identity = app.submit(language=language, paid=not fallback)
+        status = app.wait(identity)
+        assert status['status'] == 'failed' and status['error']['code'] == 'review_limit'
+        assert not app.request('GET', '/v1/history')['items']
+        assert [c['route'] for c in app.dispatches() if c['phase'] == 'tutor'] == (['free'] if fallback else [])
+        app.request('PUT', '/v1/runtime/cloud', json={**settings, 'monthly_budget_usd': 5})
+        retry = app.request('POST', f'/v1/assessments/{identity}/resume', json={'cloud_feedback_consent': True})
+        resumed = app.wait(retry['assessment_id'])
+        assert resumed['status'] == 'completed' and resumed['payload']['transcript_full']
+        report = resumed['payload']['report']
+        assert report['tutor'] and app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+        assert sum(c['phase'] == 'asr' for c in app.dispatches()) == 1
+        assert [c['route'] for c in app.dispatches() if c['phase'] == 'tutor'] == (['free', 'free', 'paid'] if fallback else ['paid'])
+
+
+@pytest.mark.parametrize('unreadable', [False, True])
+@pytest.mark.parametrize('chatgpt', [False, True])
+def test_unusable_paid_budget_does_not_block_primary(tmp_path, unreadable, chatgpt):
+    from app_core.cloud_policy import SpendingLedger
+
+    with backend(tmp_path, 'chatgpt' if chatgpt else 'free') as app:
+        _, paid = app.configure(chatgpt=chatgpt, fallback=True)
+        ledger = SpendingLedger(tmp_path / 'app')
+        if unreadable:
+            ledger.path.write_text('{')
+        else:
+            ledger.reserve(5, 5, paid)
+        assert app.request('GET', '/v1/readiness')['tutor']['can_request']
+        route = app.request('GET', '/v1/runtime/sharing')
+        assert route['available'] and route['fallback']['connection_id'] == paid
+        status = app.wait(app.submit(chatgpt=chatgpt))
+        assert status['status'] == 'completed' and status['payload']['report']['tutor']
+        assert [c['route'] for c in app.dispatches() if c['phase'] == 'tutor'] == ['free']
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize('paid', [False, True])
+def test_lookup_outage_keeps_assessment_without_limit_action(tmp_path, language, paid):
+    with backend(tmp_path, 'free') as app:
+        _, account = app.configure()
+        if paid:
+            app.request('POST', f'/v1/runtime/settings/connections/{account}/default')
+        app.set_scenario('key-outage' if paid else 'lookup-outage', language)
+        status = app.wait(app.submit(language=language, paid=paid))
+        assert status['status'] == 'completed' and status['payload']['transcript_full']
+        report = status['payload']['report']
+        assert not report.get('tutor') and 'llm_unavailable' in report['warnings']
+        assert 'review_limit' not in report.get('errors', [])
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+        assert any(c.get('path', '').endswith('/key' if paid else '/models') for c in app.dispatches())
+        assert not any(c['phase'] in {'tutor', 'rubric', 'coaching'} for c in app.dispatches())
+        assert not app.request('GET', '/v1/runtime/cloud')['spending']['reserved_usd']
+
+
+def test_unreadable_spending_keeps_settings_editable_and_blocks_paid_fallback(tmp_path):
+    with backend(tmp_path, 'paid-fallback') as app:
+        app.configure(fallback=True)
+        path = tmp_path / 'app/cloud-spending.json'
+        route = '/v1/runtime/cloud'
+        settings = app.request('GET', route)['settings']
+        malformed = {'month': '2000-01', 'amount': '0', 'connection_id': 'source', 'status': 'lost'}
+        for damage in ['{', '{"version":2,"requests":{}}',
+                       json.dumps({'version': 1, 'requests': {'a' * 32: malformed}})]:
+            path.write_text(damage)
+            settings['monthly_budget_usd'] += 1
+            for reply in [app.request('GET', route), app.request('PUT', route, json=settings)]:
+                assert reply['spending'] == {'status': 'unreadable'}
+            assert app.request('GET', route)['settings'] == settings and path.read_text() == damage
+        status = app.wait(app.submit())
+        assert status['error']['code'] == 'review_limit'
+        assert [c['route'] for c in app.dispatches() if c['phase'] == 'tutor'] == ['free']
+        assert path.read_text() == damage

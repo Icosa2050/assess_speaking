@@ -895,9 +895,11 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     @app.post("/v1/assessment-route", tags=[PRODUCT_API_TAG])
     def sharing_route(selection: dict):
         from app_backend.sharing import assessment_route
-        from app_core.cloud_policy import read_settings
+        from app_core.cloud_policy import SpendingLedger, read_settings
         with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
-            return assessment_route(_load_persisted_state(runtime_config), read_settings(runtime_config.app_data.root), selection)
+            root = runtime_config.app_data.root
+            return assessment_route(_load_persisted_state(runtime_config), read_settings(root), selection,
+                                    ledger=SpendingLedger(root))
 
     @app.get("/v1/runtime/sharing", tags=[PRODUCT_API_TAG])
     def current_sharing_route():
@@ -939,7 +941,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         if normalize_provider(request.provider) in {"chatgpt", "xai", "groq"}:
             request = request.model_copy(update={"provider": normalize_provider(request.provider)})
         try:
-            from app_core.cloud_policy import read_settings
+            from app_core.cloud_policy import SpendingLedger, read_settings
             # Serialize job publication with ChatGPT login and disconnect.
             with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
                 state = _load_persisted_state(runtime_config)
@@ -952,7 +954,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 if cloud.asr_provider == "local":
                     request = request.model_copy(update={"whisper": DEFAULT_WHISPER_MODEL})
                 from app_backend.sharing import assessment_route
-                route = assessment_route(state, cloud, request.model_dump())
+                route = assessment_route(state, cloud, request.model_dump(), ledger=SpendingLedger(runtime_config.app_data.root))
                 if (not route['available'] or not request.sharing_fingerprint
                         or request.sharing_fingerprint != route['fingerprint']
                         or not request.provider or (request.provider != 'chatgpt_handoff' and not request.llm_model)):
@@ -972,10 +974,13 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                     raise ValueError("Use the saved account shown in the sharing confirmation.")
 
                 def verify_route():
-                    from app_core.cloud_policy import CloudPolicyError
+                    from app_core.cloud_policy import CloudPolicyError, SpendingLimitError
                     with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
                         live = _load_persisted_state(runtime_config)
-                        current = assessment_route(live, read_settings(runtime_config.app_data.root), {})
+                        root = runtime_config.app_data.root
+                        current = assessment_route(live, read_settings(root), {}, ledger=SpendingLedger(root))
+                        if current.get("tutor", {}).get("action") == "review_limit":
+                            raise SpendingLimitError("Review the spending limit before retrying.")
                         if not current["available"] or current["destination_fingerprint"] != route["destination_fingerprint"]:
                             raise CloudPolicyError(SHARING_CHANGED)
                         return active_connection(live.prefs)

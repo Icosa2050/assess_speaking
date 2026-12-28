@@ -44,6 +44,10 @@
     "keep_editing": "Continuer la modification",
     "discard_and_switch": "Abandonner et changer de compte",
     "manual_key_action": "Saisissez une clé dans les détails de la connexion",
+    "review_limit": "Vérifier le plafond",
+    "spending_unavailable": "Les commentaires payants sont suspendus car l’application ne peut pas lire votre relevé de dépenses.",
+    "limit_blocked": "Votre plafond de dépenses ne couvre pas cette demande ou le prix du modèle n’a pas pu être confirmé.",
+    "limit_kept": "Votre enregistrement et sa transcription sont sauvegardés. Une fois le prix confirmé et le plafond suffisant, vous pouvez renvoyer la demande sans refaire l’enregistrement.",
     "invalid_budget": "Saisissez une limite mensuelle entre 0,01 et 1000 USD."
   },
   "nav": {

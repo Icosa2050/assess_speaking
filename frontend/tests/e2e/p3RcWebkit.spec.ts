@@ -1,5 +1,5 @@
 import { backend, injectDraftBridge, type Requests } from "../draftRecoveryFixture";
-import { stubReadyReadiness } from "../readinessStub";
+import { readyReadiness, stubReadyReadiness } from "../readinessStub";
 import { expect, test, type Page } from "../fixtures";
 
 test.use({ browserName: "webkit", launchOptions: {} });
@@ -182,7 +182,7 @@ test("interrupted Ollama coaching keeps the estimate and gives a Resume instruct
       rubric: { recurring_grammar_errors: [], coherence_issues: [] }, warnings: ["coaching_unavailable"],
       requires_human_review: true, coaching: null },
   };
-  const route = { version: 1, available: true, fingerprint: "a".repeat(64),
+  const route = { version: 1, available: true, tutor: readyReadiness.tutor, fingerprint: "a".repeat(64),
     audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
     analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null };
   await page.route("**/v1/assessments/assessment-1", route => route.fulfill({ json: {
@@ -228,7 +228,7 @@ test("WebKit asks for current cloud consent before resuming a local assessment",
     error: null, report_path: "/tmp/report-1.json", payload,
     summary: { score_overall: 3.1, band: "3", next_focus: "" },
   } }));
-  const cloudRoute = { version: 1, available: true, fingerprint: "f".repeat(64),
+  const cloudRoute = { version: 1, available: true, tutor: readyReadiness.tutor, fingerprint: "f".repeat(64),
     audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
     analysis: { provider: "chatgpt", model: "gpt-test", connection_id: "account", host: "chatgpt.com", local: false, mode: "" }, fallback: null };
   await page.route("**/v1/history/report-1/resume-route", route => route.fulfill({ json: cloudRoute }));

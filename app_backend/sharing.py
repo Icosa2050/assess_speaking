@@ -35,7 +35,7 @@ def destination(provider, model, connection_id='', base_url='', mode=''):
             'local': local, 'mode': mode}, endpoint.rstrip('/')
 
 
-def assessment_route(state, settings, selection):
+def assessment_route(state, settings, selection, *, ledger=None):
     if selection.get('provider') == 'chatgpt_handoff':
         # Manual handoff only transcribes on this Mac. No account, model, or
         # configured cloud fallback is part of this route.
@@ -58,7 +58,7 @@ def assessment_route(state, settings, selection):
         runtime = resolve_connection_runtime(selected) if selected and not practice_only else None
     except ValueError:
         return route
-    tutor = resolve_tutor_status(selected, runtime, settings, practice_only=practice_only)
+    tutor = resolve_tutor_status(selected, runtime, settings, practice_only=practice_only, ledger=ledger)
     tutor.revision = state.prefs.tutor_revision
     route['tutor'] = tutor.model_dump()
     endpoints = {}

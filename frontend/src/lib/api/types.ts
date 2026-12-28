@@ -3,6 +3,7 @@ export type JsonRecord = Record<string, unknown>;
 export type ErrorCode =
   | "recording_too_short"
   | "sharing_changed"
+  | "review_limit"
   | "backend_unavailable"
   | "local_provider_not_installed"
   | "local_provider_not_running"
@@ -80,7 +81,7 @@ export interface ReadinessCheck {
   key: "ai_tutor" | "speech_recognition" | "media_decoder" | "storage";
   state: "available" | "needs_setup" | "unavailable";
   blocking: boolean;
-  reason: "available" | "practice_only" | "test_failed" | "not_configured" | "credential_missing" | "local_service_unreachable" |
+  reason: "available" | "spending_limit" | "practice_only" | "test_failed" | "not_configured" | "credential_missing" | "local_service_unreachable" |
     "local_service_not_running" | "local_service_timeout" | "local_service_http_error" |
     "local_service_unexpected_answer" | "model_not_selected" | "model_not_cached" |
     "model_unavailable" | "media_decoder_missing" | "storage_not_writable";
@@ -408,6 +409,7 @@ export interface SharingDestination {
   provider: string; model: string; connection_id: string; host: string; local: boolean; mode: string;
 }
 export interface SharingRoute {
+  tutor?: { action: string };
   version: 1; available: boolean; fingerprint: string;
   audio: SharingDestination; analysis: SharingDestination; fallback: SharingDestination | null;
 }

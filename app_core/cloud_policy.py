@@ -5,6 +5,9 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 import json
+import logging
+import math
+import re
 import os
 from pathlib import Path
 import tempfile
@@ -19,6 +22,10 @@ _FILE_LOCKS: dict[str, threading.RLock] = {}
 
 class CloudPolicyError(RuntimeError):
     pass
+
+
+class SpendingLimitError(CloudPolicyError):
+    action = 'review_limit'
 
 
 class CloudSettings(BaseModel):
@@ -123,45 +130,91 @@ class SpendingLedger:
         self.lock = root / 'cloud-spending.lock'
 
     def _read(self):
-        if not self.path.exists():
+        try:
+            value = json.loads(self.path.read_text(encoding='utf-8'))
+            if not isinstance(value, dict) or type(value.get('version')) is not int or value['version'] != 1:
+                raise ValueError
+            rows = value['requests']
+            if not isinstance(rows, dict):
+                raise ValueError
+            for key, row in rows.items():
+                if (not re.fullmatch(r'[0-9a-f]{32}', key) or not isinstance(row, dict)
+                        or row['status'] not in ('pending', 'reported')
+                        or not re.fullmatch(r'[0-9]{4}-(0[1-9]|1[0-2])', row['month'])
+                        or not isinstance(row['connection_id'], str) or not row['connection_id'].strip()
+                        or not math.isfinite(float(money(row['amount'])))):
+                    raise ValueError
+            return value
+        except FileNotFoundError:
             return {'version': 1, 'requests': {}}
-        value = json.loads(self.path.read_text())
-        if value.get('version') != 1 or not isinstance(value.get('requests'), dict):
-            raise CloudPolicyError('Spending ledger needs recovery before paid requests.')
-        return value
+        except (ValueError, KeyError, TypeError, CloudPolicyError):
+            raise CloudPolicyError('Spending ledger needs recovery before paid requests.') from None
 
-    def reserve(self, amount: Decimal, budget: float, connection_id: str) -> str:
-        amount = money(amount)
-        month = datetime.now(UTC).strftime('%Y-%m')
-        with locked_file(self.lock):
+    def _checked_spending(self, month, budget, amount=None):
+        try:
             value = self._read()
             # Unresolved requests remain reserved across month boundaries.
             used = sum((money(row['amount']) for row in value['requests'].values()
                         if row['month'] == month or row['status'] == 'pending'), Decimal(0))
-            if used + amount > money(budget):
-                raise CloudPolicyError('Monthly app budget exhausted; retained work can be retried after reconciliation.')
+        except (CloudPolicyError, OSError):
+            raise SpendingLimitError('Spending ledger needs recovery before paid requests.') from None
+        if (used >= money(budget) if amount is None else used + amount > money(budget)):
+            raise SpendingLimitError('Monthly app budget exhausted. Review spending before retrying.')
+        return value
+
+    def check_budget(self, budget: float) -> None:
+        with locked_file(self.lock):
+            self._checked_spending(datetime.now(UTC).strftime('%Y-%m'), budget)
+
+    def reserve(self, amount: Decimal, budget: float, connection_id: str) -> str:
+        return self.reserve_for_send(amount, budget, connection_id)[0]
+
+    def reserve_for_send(self, amount: Decimal, budget: float, connection_id: str) -> tuple[str, dict]:
+        amount = money(amount)
+        with locked_file(self.lock):
+            month = datetime.now(UTC).strftime('%Y-%m')
+            value = self._checked_spending(month, budget, amount)
             request_id = uuid4().hex
             value['requests'][request_id] = {'month': month, 'amount': str(amount), 'status': 'pending', 'connection_id': connection_id}
             atomic_json(self.path, value)
-            return request_id
+            return request_id, value['requests'][request_id]
 
     def reconcile(self, request_id: str, cost, *, source: str = 'provider') -> None:
-        if cost is None:
-            return
-        actual = money(cost)
+        if cost is not None:
+            self._settle(request_id, cost, source)
+
+    def record_reply(self, request_id: str, original: dict, cost, *, source: str = 'provider') -> None:
+        try:
+            self._settle(request_id, cost, source, original)
+        except (CloudPolicyError, OSError):
+            logging.getLogger(__name__).warning('Could not update the spending record after a provider reply.')
+
+    def _settle(self, request_id, cost, source, original=None):
         with locked_file(self.lock):
             value = self._read()
             row = value['requests'].get(request_id)
+            if row is None and original is not None:
+                # The record was replaced during dispatch. Restore only this
+                # in-flight reservation, including its initial billing month.
+                row = value['requests'][request_id] = original.copy()
+            elif cost is None:
+                return
             if not row or row['status'] != 'pending':
                 raise CloudPolicyError('Choose an unresolved spending reservation.')
-            row.update(amount=str(actual), status='reported', reconciliation_source=source,
-                       reconciled_at=datetime.now(UTC).isoformat())
+            if cost is not None:
+                row.update(amount=str(money(cost)), status='reported', reconciliation_source=source,
+                           reconciled_at=datetime.now(UTC).isoformat())
             atomic_json(self.path, value)
 
     def summary(self) -> dict:
-        with locked_file(self.lock):
-            rows = self._read()['requests']
+        try:
+            with locked_file(self.lock):
+                rows = self._read()['requests']
+        except CloudPolicyError:
+            return {'status': 'unreadable'}
+        except OSError:
+            return {'status': 'unavailable'}
         month = datetime.now(UTC).strftime('%Y-%m')
-        return {'month': month, 'spent_usd': float(sum((money(row['amount']) for row in rows.values() if row['month'] == month and row['status'] == 'reported'), Decimal(0))),
+        return {'status': 'ok', 'month': month, 'spent_usd': float(sum((money(row['amount']) for row in rows.values() if row['month'] == month and row['status'] == 'reported'), Decimal(0))),
                 'reserved_usd': float(sum((money(row['amount']) for row in rows.values() if row['status'] == 'pending'), Decimal(0))),
                 'unresolved_requests': [key for key, row in rows.items() if row['status'] == 'pending']}

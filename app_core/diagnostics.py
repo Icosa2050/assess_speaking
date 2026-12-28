@@ -29,7 +29,7 @@ from app_core.bootstrap import PROJECT_ROOT, bootstrap_app_environment, is_withi
 from app_core.services import build_client_snapshot, _health_payload_models, provider_choice_for_connection
 from app_core.runtime_resolver import active_connection, resolve_connection_runtime
 from app_core.app_data import AppDataPaths
-from app_core.cloud_policy import CloudSettings, read_settings
+from app_core.cloud_policy import CloudSettings, SpendingLedger, read_settings
 from app_core.state import DEFAULT_WHISPER_MODEL
 from app_core.tutor_status import resolve_tutor_status
 
@@ -284,9 +284,9 @@ def _local_model_status(runtime) -> TutorStatus:
     return TutorStatus(reason="ready", action="review_send")
 
 
-def _tutor_readiness(connection, settings: CloudSettings, *, chatgpt_handoff: bool) -> tuple[TutorStatus, ReadinessCheck]:
+def _tutor_readiness(connection, settings: CloudSettings, *, chatgpt_handoff: bool, ledger: SpendingLedger) -> tuple[TutorStatus, ReadinessCheck]:
     runtime = resolve_connection_runtime(connection) if connection and not chatgpt_handoff else None
-    status = resolve_tutor_status(connection, runtime, settings, practice_only=chatgpt_handoff)
+    status = resolve_tutor_status(connection, runtime, settings, practice_only=chatgpt_handoff, ledger=ledger)
     if status.reason in {"practice_only", "route_disabled"}:
         return status, ReadinessCheck(key="ai_tutor", state="needs_setup", blocking=False,
                                       reason="practice_only", detail_args={"provider": "chatgpt_handoff"})
@@ -349,7 +349,8 @@ def collect_readiness(state, paths: AppDataPaths, *, chatgpt_handoff: bool = Fal
     storage = _app_data_writable_diagnostic(paths)
     if settings is None:
         settings = read_settings(paths.root)
-    tutor, check = _tutor_readiness(active_connection(state.prefs), settings, chatgpt_handoff=chatgpt_handoff)
+    tutor, check = _tutor_readiness(active_connection(state.prefs), settings, chatgpt_handoff=chatgpt_handoff,
+                                    ledger=SpendingLedger(paths.root))
     checks = [
         check,
         _speech_recognition_readiness(state, settings, force_local=not check.blocking),

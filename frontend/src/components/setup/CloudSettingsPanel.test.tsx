@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { CloudSettingsPanel, type CloudSettings } from "./CloudSettingsPanel";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import type { RuntimeSettingsConnection } from "@/lib/api/types";
+import { useReadiness } from "@/lib/setup/useReadiness";
 import { queryKeys } from "@/lib/query/queryClient";
 
 const settings: CloudSettings = {version:1, asr_provider:"local",asr_connection_id:"",asr_model:"whisper-large-v3",openrouter_modes:{},fallback_connection_id:"",paid_fallback_enabled:false,monthly_budget_usd:5,max_output_tokens:4096};
@@ -393,3 +394,59 @@ for (const locale of ["en", "it"] as const) {
     expect(screen.getByRole("checkbox")).toBeChecked();
   });
 }
+
+for (const locale of ["en", "it"] as const) {
+  const itMode = locale === "it";
+  it(`keeps free access and practice available without inventing spending totals (${locale})`, async () => {
+    let saved = { ...settings, openrouter_modes: { source: "paid" } };
+    const practice = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+      if (init?.method === "PUT") saved = JSON.parse(init.body);
+      return Response.json({ settings: saved, spending: { status: "unreadable" } });
+    }));
+    renderWithProviders(<CloudSettingsPanel locale={locale} connections={[record("source", "openrouter")]} onPracticeOnly={practice} />);
+    expect(await screen.findByText(itMode ? /feedback a pagamento è sospeso/i : /paid feedback is paused/i)).toBeVisible();
+    expect(screen.queryByText(/0\.00 \/ 0\.00/)).toBeNull();
+    expect(screen.getByRole("spinbutton")).toBeEnabled();
+    fireEvent.change(screen.getByRole("combobox", { name: /OpenRouter.*source/ }), { target: { value: "free" } });
+    fireEvent.click(screen.getByRole("button", { name: itMode ? "Salva impostazioni cloud" : "Save cloud settings" }));
+    await waitFor(() => expect(saved.openrouter_modes.source).toBe("free"));
+    fireEvent.click(screen.getByRole("button", { name: itMode ? "Esercitati senza feedback" : "Practise without feedback" }));
+    expect(practice).toHaveBeenCalledOnce();
+  });
+
+  it(`refreshes the checklist, sharing and resume after reconciliation (${locale})`, async () => {
+    let ready = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("/readiness")) return Response.json({ ready, checks: [] });
+      if (url.includes("/sharing")) return Response.json(ready
+        ? { available: true, audio: { local: true }, analysis: { provider: "ollama", model: "fixture" } }
+        : { available: false, tutor: { action: "review_limit" } });
+      if (url.endsWith("/reconcile")) ready = true;
+      return Response.json({ settings, spending: { status: "ok", spent_usd: 0, reserved_usd: ready ? 0 : 5,
+        unresolved_requests: ready ? [] : ["pending"] } });
+    }));
+    const Checklist = () => <output>{useReadiness("openrouter").data?.ready ? "ready" : "blocked"}</output>;
+    const { queryClient } = renderWithProviders(<><Checklist /><CloudSettingsPanel locale={locale} connections={[]} /></>);
+    const key = ["runtime", "resume-sharing", "saved"];
+    queryClient.setQueryData(key, { available: false });
+    await screen.findByRole("link", { name: itMode ? "Controlla il limite" : "Review limit" });
+    fireEvent.change(screen.getByLabelText(/^(Costo confermato|Provider-confirmed)/), { target: { value: "1" } });
+    fireEvent.click(screen.getByLabelText(/^(Ho verificato|I checked)/));
+    fireEvent.click(screen.getByRole("button", { name: itMode ? "Riconcilia spesa" : "Reconcile spending" }));
+    expect(await screen.findByText("ready")).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("link")).toBeNull());
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+}
+
+it("offers retry for a spending I/O error", async () => {
+  let unavailable = true;
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings, spending: unavailable
+    ? { status: "unavailable" } : { status: "ok", spent_usd: 1, reserved_usd: 0, unresolved_requests: [] } })));
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[]} />);
+  const retry = await screen.findByRole("button", { name: "Retry loading" });
+  unavailable = false;
+  fireEvent.click(retry);
+  expect(await screen.findByText(/1\.00 \/ 0\.00/)).toBeVisible();
+});
