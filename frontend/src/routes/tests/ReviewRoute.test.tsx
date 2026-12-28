@@ -32,6 +32,7 @@ vi.mock("@/lib/api/client", () => ({
     ].map(key => ({ key, state: "available", blocking: true, reason: "available", detail_args: {} })) }),
     getRuntime: vi.fn(),
     getRuntimeSettings: vi.fn(),
+    patchRuntimePreferences: vi.fn(),
   },
 }));
 
@@ -259,10 +260,12 @@ describe("Review route", () => {
   });
 
   it("offers an explicit switch from practice-only to an already ready Tutor", async () => {
+    vi.mocked(apiClient.patchRuntimePreferences).mockResolvedValue({ui_locale:"en", whisper_model:"small",
+      tutor_intent:"tutor", tutor_revision:8});
     const payload = {...reviewPayload, report:{...reviewPayload.report,
       input:{provider:"chatgpt_handoff", asr_provider:"faster_whisper", expected_language:"en"},
       warnings:["llm_skipped_manual_handoff"]}};
-    mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"small",
+    mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"small", tutor_revision:7,
       active_connection_id:"conn-primary", asr_provider:"local", connections:[{
         connection_id:"conn-primary", provider_key:"openrouter", provider_choice:"openrouter",
         provider_label:"OpenRouter", label:"Tutor", model:"google/gemini-4-hydrogen",
@@ -279,8 +282,10 @@ describe("Review route", () => {
     const useTutor = await screen.findByRole("button", {name:"Use my Tutor"});
     expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     fireEvent.click(useTutor);
+    expect(await screen.findByText("Tutor feedback is ready.")).toBeVisible();
+    expect(apiClient.patchRuntimePreferences).toHaveBeenCalledWith({tutor_intent:"tutor", expected_revision:7});
     expect(store.getState().preferences.feedbackMode).toBe("openrouter");
-    expect(screen.getByText("Tutor feedback is ready.")).toBeVisible();
+    expect(store.getState().review).toMatchObject({reportId:"ready-practice", transcript:"Saved transcript", payload});
   });
 
   it("does not switch a practice-only review to a Tutor with a failed test", async () => {

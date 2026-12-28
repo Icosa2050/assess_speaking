@@ -12,6 +12,8 @@
     "ai_label": "Retour généré par IA. Il peut contenir des erreurs."
   },
   "tutor_access": {
+    "choice_changed": "Les réglages du Tutor ont changé. Vérifiez-les et choisissez à nouveau.",
+    "choice_failed": "Votre choix n’a pas pu être enregistré. Réessayez.",
     "choice_title": "Choisir comment s’entraîner",
     "choice_body": "Les commentaires du Tutor ne sont pas encore prêts. Choisissez la suite.",
     "setup_feedback": "Configurer les commentaires du Tutor",
@@ -30,6 +32,8 @@
     "ready": "Les commentaires du Tutor sont prêts.",
     "start_practising": "Commencer à s’entraîner",
     "not_ready": "Votre choix a été enregistré, mais le Tutor n’est pas encore prêt. Consultez le guide de configuration.",
+    "other_active": "Vous avez connecté {connected}. Vous utilisez toujours {active}.",
+    "use_account": "Utiliser ce compte",
     "signed_in": "Connexion réussie. Choisissez l’accès au Tutor ci-dessous pour terminer la configuration.",
     "save_missing": "Choisissez l’accès au Tutor pour la connexion active avant d’enregistrer.",
     "review_practice": "Vous avez choisi de vous entraîner sans commentaires du Tutor. Votre enregistrement et sa transcription sont ici.",

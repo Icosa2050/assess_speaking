@@ -12,6 +12,8 @@
     "ai_label": "KI-generiertes Feedback. Es kann falsch sein."
   },
   "tutor_access": {
+    "choice_changed": "Die Tutor-Einstellungen haben sich geändert. Prüfe sie und wähle erneut.",
+    "choice_failed": "Deine Auswahl konnte nicht gespeichert werden. Versuche es erneut.",
     "choice_title": "Übung auswählen",
     "choice_body": "Tutor-Feedback ist noch nicht bereit. Wähle den nächsten Schritt.",
     "setup_feedback": "Tutor-Feedback einrichten",
@@ -30,6 +32,8 @@
     "ready": "Tutor-Feedback ist bereit.",
     "start_practising": "Übung starten",
     "not_ready": "Die Auswahl wurde gespeichert, aber der Tutor ist noch nicht bereit. Prüfe die Einrichtungsübersicht.",
+    "other_active": "{connected} ist verbunden. Du verwendest weiterhin {active}.",
+    "use_account": "Dieses Konto verwenden",
     "signed_in": "Angemeldet. Wähle unten den Tutor-Zugriff, um die Einrichtung abzuschließen.",
     "save_missing": "Wähle vor dem Speichern den Tutor-Zugriff für die aktive Verbindung.",
     "review_practice": "Du hast Üben ohne Tutor-Feedback gewählt. Deine Aufnahme und das Transkript sind hier.",

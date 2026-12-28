@@ -12,7 +12,7 @@ import { ChatGPTConnection } from "./ChatGPTConnection";
 
 vi.mock("@/lib/api/client", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/api/client")>();
-  return { ...original, apiClient: { ...original.apiClient, getRuntimeSettings: vi.fn() } };
+  return { ...original, apiClient: { ...original.apiClient, getRuntimeSettings: vi.fn(), postRuntimeSettingsSetDefault: vi.fn() } };
 });
 
 const connection: RuntimeSettingsConnection = {
@@ -56,6 +56,29 @@ describe("ChatGPT connection readiness refresh", () => {
     fireEvent.click(screen.getByRole("button", { name: "Disconnect ChatGPT" }));
     await waitFor(() => expect(queryClient.getQueryState(queryKeys.readiness)?.isInvalidated).toBe(true));
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("connections/chatgpt-1"), expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it.each(["en", "it"] as const)("offers the connected secondary account without activating it (%s)", async locale => {
+    const saved = { ui_locale: locale, whisper_model: "small", active_connection_id: "other",
+      connections: [{ ...connection, connection_id: "other", label: "Personal" }, { ...connection, is_default: false }] };
+    vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue(saved);
+    vi.mocked(apiClient.postRuntimeSettingsSetDefault).mockImplementationOnce(async id => {
+      const current = { ...saved, active_connection_id: id };
+      vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue(current);
+      return current;
+    });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(String(url).endsWith("/pending")
+      ? { attempt_id: "attempt-1" }
+      : { status: "connected", connection_id: "chatgpt-1", persistent: true, became_active: false })));
+    const onConnected = vi.fn();
+    renderWithProviders(<ChatGPTConnection {...props} locale={locale} onConnected={onConnected} />);
+    expect(await screen.findByText(locale === "en" ? "ChatGPT is connected. You’re still using Personal."
+      : "ChatGPT è collegato. Stai ancora usando Personal.")).toBeVisible();
+    expect(apiClient.postRuntimeSettingsSetDefault).not.toHaveBeenCalled();
+    expect(onConnected).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: locale === "en" ? "Use this account" : "Usa questo account" }));
+    await waitFor(() => expect(onConnected).toHaveBeenCalledWith("chatgpt-1"));
+    expect(apiClient.postRuntimeSettingsSetDefault).toHaveBeenCalledWith("chatgpt-1");
   });
 
   it("invalidates readiness when a pending sign-in completes", async () => {

@@ -27,7 +27,7 @@ export async function cloudRequest<T>(path = "", method = "GET", body?: object):
     body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000),
   });
   const value = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(typeof value.detail === "string" ? value.detail : value.detail?.detail || "Cloud settings could not be updated.");
+  if (!response.ok) throw Object.assign(new Error(typeof value.detail === "string" ? value.detail : value.detail?.detail || "Cloud settings could not be updated."), { responseStatus: response.status });
   return value as T;
 }
 const words: Record<UiLocale, string[]> = {
@@ -45,7 +45,8 @@ const recoveryCopy = {
   fr: ["Réessayer le chargement", "Chargement des paramètres…", "Cette connexion est disponible uniquement pour cette session. Reconnectez-la après le redémarrage.", "Un compte sélectionné est indisponible. Choisissez un compte enregistré avant de sauvegarder."],
 };
 const removeAccountLabels: Record<UiLocale, string> = {en:"Remove unavailable accounts", it:"Rimuovi account non disponibili", de:"Nicht verfügbare Konten entfernen", es:"Eliminar cuentas no disponibles", fr:"Retirer les comptes indisponibles"};
-export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessReady, onPracticeOnly, onNextStep, nextStep = "practice"}: {
+export function CloudSettingsPanel({locale, connections, tutorRevision, onSignedIn, onAccessReady, onAccessSaved, onPracticeOnly, onNextStep, nextStep = "practice"}: {
+  tutorRevision?: number; onAccessSaved?: (id: string, ready: boolean) => void;
   locale: UiLocale; connections: RuntimeSettingsConnection[];
   onSignedIn?: (id: string) => void; onAccessReady?: (id: string) => void;
   onPracticeOnly?: () => void; onNextStep?: () => void; nextStep?: "practice" | "review";
@@ -59,6 +60,8 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
   const [message, setMessage] = useState(""); const [busy, setBusy] = useState(false);
   const [restartFailed, setRestartFailed] = useState(false);
   const [accessResult, setAccessResult] = useState<{id:string; ready:boolean} | null>(null);
+  const [secondary, setSecondary] = useState("");
+  const active = connections.find(c => c.is_default);
   const [costs, setCosts] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [attempt, setAttempt] = useState(""); const [url, setUrl] = useState("");
@@ -87,11 +90,14 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
   useEffect(() => {
     if (!attempt) return; let stopped=false; let timer: ReturnType<typeof setTimeout>;
       const poll=async()=>{ try {
-        const result=await cloudRequest<{status:string;detail?:string;connection_id?:string}>(`/openrouter/attempts/${attempt}`);
+        const result=await cloudRequest<{status:string;detail?:string;connection_id?:string;became_active?:boolean}>(`/openrouter/attempts/${attempt}`);
       if(stopped)return;
       if(["waiting","processing"].includes(result.status)) {timer=setTimeout(()=>void poll(),1500);return;}
         setAttempt("");setUrl("");setMessage(result.status==="connected"?translate("tutor_access.signed_in"):result.detail||result.status);
-        if (result.status === "connected" && result.connection_id) signedInCallback.current?.(result.connection_id);
+        if (result.status === "connected" && result.connection_id) {
+          setSecondary(result.became_active === false ? result.connection_id : "");
+          signedInCallback.current?.(result.connection_id);
+        }
       await refreshTutor(client);
     } catch(error) {if(!stopped){setMessage(String(error));setAttempt("");}}}; void poll();
     return()=>{stopped=true;clearTimeout(timer);};
@@ -120,7 +126,19 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
     settings.monthly_budget_usd >= 0.01 && settings.monthly_budget_usd <= 1000);
   const chooseAccess = (connectionId: string, mode: "paid" | "free", model: string) => void act(async () => {
     if (!settings || !validBudget) return;
-    const result = await cloudRequest<{ready:boolean;reason:string}>(`/openrouter/connections/${connectionId}/access`, "POST", {mode, model, monthly_budget_usd: settings.monthly_budget_usd});
+    let result: {ready:boolean};
+    try {
+      if (tutorRevision === undefined) throw new Error("Missing Tutor revision");
+      result = await cloudRequest(`/openrouter/connections/${connectionId}/access`, "POST", {
+        mode, model, monthly_budget_usd: settings.monthly_budget_usd, tutor_intent: "tutor", expected_revision: tutorRevision,
+      });
+    } catch (error) {
+      const stale = error instanceof Error && "responseStatus" in error && error.responseStatus === 409;
+      if (stale || tutorRevision === undefined) await refreshTutor(client);
+      setMessage(translate(stale ? "tutor_access.choice_changed" : "tutor_access.choice_failed"));
+      return;
+    }
+    onAccessSaved?.(connectionId, result.ready);
     modeEdits.current.delete(connectionId);
     setSettings(current => current && {...current, openrouter_modes:{...current.openrouter_modes, [connectionId]:mode}});
     await refreshTutor(client);
@@ -151,7 +169,10 @@ export function CloudSettingsPanel({locale, connections, onSignedIn, onAccessRea
           !(FREE_TUTOR_MODELS.gate_passed as string[]).includes(c.model))).map(c =>
         <section key={c.connection_id} aria-label={translate("tutor_access.access_title", {label:c.label})}>
           <h3>{translate("tutor_access.access_title", {label:c.label})}</h3>
-          {accessResult?.id === c.connection_id ? <>
+          {secondary === c.connection_id && active && active.connection_id !== secondary ? <>
+            <p role="status">{translate("tutor_access.other_active", { connected:c.label, active:active.label })}</p>
+            <Button type="button" onClick={() => setSecondary("")}>{translate("tutor_access.use_account")}</Button>
+          </> : accessResult?.id === c.connection_id ? <>
             <p role="status">{translate(accessResult.ready ? "tutor_access.ready" : "tutor_access.not_ready")}</p>
             {accessResult.ready && onNextStep ? <Button type="button" variant="primary" onClick={onNextStep}>
               {translate(nextStep === "review" ? "tutor_access.return_review" : "tutor_access.start_practising")}</Button> : null}

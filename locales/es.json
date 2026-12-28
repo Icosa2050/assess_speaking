@@ -12,6 +12,8 @@
     "ai_label": "Comentarios generados por IA. Pueden contener errores."
   },
   "tutor_access": {
+    "choice_changed": "La configuración del Tutor ha cambiado. Revísala y vuelve a elegir.",
+    "choice_failed": "No se pudo guardar tu elección. Inténtalo de nuevo.",
     "choice_title": "Elige cómo practicar",
     "choice_body": "Los comentarios del Tutor aún no están listos. Elige cómo continuar.",
     "setup_feedback": "Configurar los comentarios del Tutor",
@@ -30,6 +32,8 @@
     "ready": "Los comentarios del Tutor están listos.",
     "start_practising": "Empezar a practicar",
     "not_ready": "Se ha guardado tu elección, pero el Tutor aún no está listo. Revisa la guía de configuración.",
+    "other_active": "Has conectado {connected}. Sigues usando {active}.",
+    "use_account": "Usar esta cuenta",
     "signed_in": "Sesión iniciada. Elige abajo el acceso al Tutor para terminar la configuración.",
     "save_missing": "Elige el acceso al Tutor para la conexión activa antes de guardar.",
     "review_practice": "Elegiste practicar sin comentarios del Tutor. Aquí están tu grabación y la transcripción.",

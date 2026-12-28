@@ -12,6 +12,8 @@
     "ai_label": "Feedback generato dall’IA. Può essere sbagliato."
   },
   "tutor_access": {
+    "choice_changed": "Le impostazioni del Tutor sono cambiate. Controllale e scegli di nuovo.",
+    "choice_failed": "Non è stato possibile salvare la tua scelta. Riprova.",
     "choice_title": "Scegli come esercitarti",
     "choice_body": "Il feedback del Tutor non è ancora pronto. Scegli come proseguire.",
     "setup_feedback": "Configura il feedback del Tutor",
@@ -30,6 +32,8 @@
     "ready": "Il feedback del Tutor è pronto.",
     "start_practising": "Inizia a esercitarti",
     "not_ready": "La scelta è stata salvata, ma il Tutor non è ancora pronto. Controlla la guida alla configurazione.",
+    "other_active": "{connected} è collegato. Stai ancora usando {active}.",
+    "use_account": "Usa questo account",
     "signed_in": "Accesso effettuato. Scegli qui sotto l’accesso al Tutor per completare la configurazione.",
     "save_missing": "Scegli l’accesso al Tutor per la connessione attiva prima di salvare.",
     "review_practice": "Hai scelto di esercitarti senza feedback del Tutor. La registrazione e la trascrizione sono qui.",

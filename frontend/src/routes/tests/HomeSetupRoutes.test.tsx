@@ -35,6 +35,7 @@ vi.mock("@/lib/api/client", () => ({
     postOllamaModelPull: vi.fn(),
     postRuntimeSettingsTestConnection: vi.fn(),
     postRuntimeSettingsSetDefault: vi.fn(),
+    patchRuntimePreferences: vi.fn(),
     putRuntimeSettings: vi.fn(),
   },
 }));
@@ -87,10 +88,12 @@ const optionalTutorReadiness = () => {
 
 describe("Home and Runtime Setup routes", () => {
   it("keeps a direct practice-only exit when Tutor is ready", async () => {
+    vi.mocked(apiClient.patchRuntimePreferences).mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo",
+      tutor_intent:"local", tutor_revision:8});
     mockedGetRuntime.mockResolvedValue({configured:true, provider:"openrouter", model:"google/gemini-4-hydrogen",
       base_url:"https://openrouter.ai/api/v1", requires_api_key:true, has_api_key:true});
     mockedGetRuntimeSettings.mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo",
-      active_connection_id:"paid", asr_provider:"local", connections:[{
+      active_connection_id:"paid", asr_provider:"local", tutor_revision:7, connections:[{
         connection_id:"paid", provider_key:"openrouter", provider_choice:"openrouter", provider_label:"OpenRouter",
         label:"Tutor", model:"google/gemini-4-hydrogen", base_url:"https://openrouter.ai/api/v1",
         is_default:true, is_local:false, requires_api_key:true, has_api_key:true, secret_state:"present",
@@ -106,6 +109,7 @@ describe("Home and Runtime Setup routes", () => {
       appState:{preferences:{feedbackMode:"openrouter", activeConnectionId:"paid", setupComplete:true}}});
     fireEvent.click(await screen.findByRole("button", {name:"Practise without feedback"}));
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+    expect(apiClient.patchRuntimePreferences).toHaveBeenCalledWith({tutor_intent:"local", expected_revision:7});
     expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
   });
   it("focuses and scrolls to the feedback choice revealed by Continue", async () => {
@@ -1331,7 +1335,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(screen.getByTestId("speak.input_mode_upload")).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("switches from handoff to a newly saved local Tutor connection", async () => {
+  it("keeps practice only after saving a local Tutor connection", async () => {
     mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "not_configured"));
     mockedGetRuntime.mockResolvedValue({
       configured: false, provider: "", model: "", base_url: "",
@@ -1377,8 +1381,8 @@ describe("Home and Runtime Setup routes", () => {
     await screen.findByText(/Connection to .* succeeded/);
     fireEvent.click(screen.getByTestId("runtime_connection.save_connection"));
     await waitFor(() => expect(screen.getByTestId("runtime_setup.setup_guide.ai_tutor")).toHaveAttribute("data-status", "ready"));
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
-    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).not.toBe("openrouter");
     expect(screen.getByText("Start speaking opens the recording step. Finish the device checks before you record; the microphone check is required there.")).toBeVisible();
   });
 
@@ -1753,7 +1757,7 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByText("OpenRouter access: New OpenRouter account")).toBeVisible();
   });
 
-  it("leaves handoff mode when a ChatGPT account connection completes", async () => {
+  it("keeps practice only when a ChatGPT account connection completes", async () => {
     let connected = false;
     let pendingServed = false;
     mockedGetRuntime.mockResolvedValue({ configured: false, provider: "", model: "", base_url: "",
@@ -1784,8 +1788,9 @@ describe("Home and Runtime Setup routes", () => {
       appState: { preferences: { feedbackMode: "chatgpt_handoff" } } });
     await openOtherWays();
     fireEvent.change(await screen.findByTestId("runtime_connection.provider"), { target: { value: "chatgpt" } });
-    await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("openrouter"), { timeout: 3_000 });
-    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).toBe("openrouter");
+    await screen.findByRole("button", {name: "Use my Tutor"});
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+    expect(window.localStorage.getItem("vostavo.tutor.feedback-mode.v1")).not.toBe("openrouter");
   });
 
   it("preserves saved-secret clear confirmation and save flow for existing connections", async () => {
@@ -2109,7 +2114,7 @@ describe("Home and Runtime Setup routes", () => {
     await openOtherWays();
     fireEvent.click(await screen.findByTestId("runtime_connection.save_connection"));
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
-    expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     expect(store.getState().preferences.setupComplete).toBe(false);
   });
 

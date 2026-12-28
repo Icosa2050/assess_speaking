@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
 import type { FeedbackMode, ReadinessResponse, RuntimeSettingsResponse } from "@/lib/api/types";
 import { queryKeys } from "@/lib/query/queryClient";
+import { useAppStore } from "@/lib/state/appStore";
 import type { SetupReadinessInput } from "./readiness";
 
 type Selection = Pick<RuntimeSettingsResponse, "active_connection_id" | "tutor_revision">;
@@ -16,6 +17,30 @@ export async function refreshTutor(client: QueryClient) {
   await Promise.all(keys.map(queryKey => client.invalidateQueries({ queryKey })));
 }
 
+export function useTutorChoice(revision?: number) {
+  const client = useQueryClient();
+  const setMode = useAppStore(state => state.setFeedbackMode);
+  const setComplete = useAppStore(state => state.setSetupComplete);
+  const mutation = useMutation({
+    retry: false,
+    mutationFn: async (intent: "tutor" | "local") => {
+      if (revision === undefined) throw new Error("Missing Tutor revision");
+      return apiClient.patchRuntimePreferences({ tutor_intent: intent, expected_revision: revision });
+    },
+    onSuccess: (_, intent) => {
+      setMode(intent === "local" ? "chatgpt_handoff" : "openrouter");
+      setComplete(true);
+      void refreshTutor(client);
+    },
+    onError: async error => {
+      if (revision === undefined || "responseStatus" in error && error.responseStatus === 409) await refreshTutor(client);
+    },
+  });
+  const error = mutation.error;
+  return { choose: mutation.mutate, pending: mutation.isPending, message: error &&
+    ("responseStatus" in error && error.responseStatus === 409 ? "tutor_access.choice_changed" : "tutor_access.choice_failed") };
+}
+
 export function useTutorStatus({ feedbackMode, enabled = true, settings }: {
   feedbackMode?: FeedbackMode;
   enabled?: boolean;
@@ -23,7 +48,10 @@ export function useTutorStatus({ feedbackMode, enabled = true, settings }: {
 } = {}) {
   const client = useQueryClient();
   const savedRevision = () => client.getQueryData<Selection>(["runtime", "settings"])?.tutor_revision ?? 0;
-  const latest = useSyncExternalStore(client.getQueryCache().subscribe, savedRevision);
+  const subscribe = useCallback((notify: () => void) => client.getQueryCache().subscribe(({ type, query }) => {
+    if ((type === "updated" || type === "removed") && query.queryKey[0] === "runtime" && query.queryKey[1] === "settings") notify();
+  }), [client]);
+  const latest = useSyncExternalStore(subscribe, savedRevision);
   const context = feedbackMode === "openrouter" ? queryKeys.readiness : [...queryKeys.readiness, feedbackMode ?? "saved"];
   const active = settings?.active_connection_id;
   const revision = settings?.tutor_revision;

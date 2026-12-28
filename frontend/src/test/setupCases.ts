@@ -28,6 +28,11 @@ export function setupFixture({ language, entry, preference, tutor }: typeof setu
   window.localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
   const ready = tutor === "ready";
   const connected = tutor !== "absent";
+  let intent = preference === "practice" ? "local" : preference;
+  let revision = 7;
+  const choices: unknown[] = [];
+  let accept!: () => void;
+  const accepted = new Promise<void>(resolve => { accept = resolve; });
   const model = "google/gemini-4-hydrogen";
   const base_url = "https://openrouter.ai/api/v1";
   const connection = {
@@ -51,7 +56,12 @@ export function setupFixture({ language, entry, preference, tutor }: typeof setu
       }
       return check;
     });
-    return { ready: !storageBlocked && (local || ready), checks };
+    const decision = local ? { reason: "practice_only", action: "use_tutor" }
+      : ready ? { reason: "ready", action: "review_send" }
+      : connected ? { reason: "access_missing", action: "choose_access" }
+      : { reason: "connection_missing", action: "sign_in" };
+    return { ready: !storageBlocked && (local || ready), checks, tutor_intent: intent,
+      tutor: { ...decision, revision, can_request: !local && ready } };
   }
 
   const sharing: SharingRoute = {
@@ -66,14 +76,25 @@ export function setupFixture({ language, entry, preference, tutor }: typeof setu
     const url = new URL(input, "http://localhost");
     const method = init?.method ?? "GET";
     switch (method + " " + url.pathname) {
-      case "GET /v1/readiness":
-        return Response.json(readiness(url.searchParams.get("feedback_mode") === "chatgpt_handoff"));
+      case "GET /v1/readiness": {
+        const mode = url.searchParams.get("feedback_mode");
+        return Response.json(readiness(mode ? mode === "chatgpt_handoff" : intent === "local"));
+      }
+      case "PATCH /v1/runtime/preferences": {
+        const choice = JSON.parse(String(init?.body));
+        choices.push(choice);
+        await accepted;
+        if (choice.expected_revision !== revision) return new Response(null, { status: 409 });
+        intent = choice.tutor_intent;
+        return Response.json({ tutor_intent: intent, tutor_revision: ++revision, ui_locale: language, whisper_model: "large-v3-turbo" });
+      }
       case "GET /v1/runtime":
         return Response.json({ configured: connected, provider: connected ? "openrouter" : "",
           model: connected ? model : "", base_url, requires_api_key: connected, has_api_key: connected });
       case "GET /v1/runtime/settings":
         return Response.json({ ui_locale: language, whisper_model: "large-v3-turbo", asr_provider: "local",
-          active_connection_id: connected ? "account" : "", connections: connected ? [connection] : [] });
+          tutor_intent: intent, tutor_revision: revision, active_connection_id: connected ? "account" : "",
+          connections: connected ? [connection] : [] });
       case "GET /v1/runtime/cloud":
         return Response.json({
           settings: { version: 1, asr_provider: "local", asr_connection_id: "", asr_model: "whisper-large-v3",
@@ -112,5 +133,5 @@ export function setupFixture({ language, entry, preference, tutor }: typeof setu
       } },
     } : {}),
   };
-  return { unexpectedRequests, options: { appState, locale: language, initialEntries: [entries[entry]] } };
+  return { choices, accept, unexpectedRequests, options: { appState, locale: language, initialEntries: [entries[entry]] } };
 }

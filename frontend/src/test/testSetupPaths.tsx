@@ -25,7 +25,7 @@ export function testSetupPaths(practiceLanguage: "en" | "it") {
 
 async function checkSetupPath(scenario: typeof setupCases[number]) {
   const { entry, preference, tutor, language } = scenario;
-  const { unexpectedRequests, options } = setupFixture(scenario);
+  const { choices, accept, unexpectedRequests, options } = setupFixture(scenario);
   const t = createTranslator(language);
   const renderError = vi.fn();
   const consoleError = vi.spyOn(console, "error");
@@ -104,6 +104,11 @@ async function checkSetupPath(scenario: typeof setupCases[number]) {
       expect(path).toHaveTextContent("/runtime-setup");
       expect(store.getState().preferences.feedbackMode).toBe(mode);
       fireEvent.click(screen.getByText(t("tutor_access.practice_only")));
+      expect(path).toHaveTextContent("/runtime-setup");
+      await waitFor(() => expect(choices).toEqual([{ tutor_intent: "local", expected_revision: 7 }]));
+      expect(store.getState().preferences.feedbackMode).toBe(mode);
+      accept();
+      await waitFor(() => expect(path).toHaveTextContent("/session-setup"));
       expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
     }
     expect(path).toHaveTextContent("/session-setup");
@@ -112,6 +117,9 @@ async function checkSetupPath(scenario: typeof setupCases[number]) {
   }
   if (inReview || entry === "settings" || local || tutor === "ready") {
     expect(store.getState().preferences.feedbackMode).toBe(mode);
+    expect(choices).toEqual([]);
+  } else {
+    expect(choices).toHaveLength(1);
   }
   expect(renderError).not.toHaveBeenCalled();
   expect(consoleError).not.toHaveBeenCalled();
