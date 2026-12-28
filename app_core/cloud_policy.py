@@ -148,7 +148,7 @@ class SpendingLedger:
             return value
         except FileNotFoundError:
             return {'version': 1, 'requests': {}}
-        except (ValueError, KeyError, TypeError, CloudPolicyError):
+        except (ValueError, RecursionError, KeyError, TypeError, CloudPolicyError):
             raise CloudPolicyError('Spending ledger needs recovery before paid requests.') from None
 
     def restart(self) -> None:
@@ -160,32 +160,17 @@ class SpendingLedger:
             else:
                 raise CloudPolicyError('The spending record is readable. Refresh spending before continuing.')
 
-            # Claim a unique name beside the ledger, never reuse an earlier backup.
+            # A missing ledger counts as empty. Keep the original in place until replacement.
             fd, backup = tempfile.mkstemp(dir=self.path.parent, prefix='cloud-spending.damaged-', suffix='.json')
             try:
-                os.close(fd)
-                os.replace(self.path, backup)
+                with os.fdopen(fd, 'wb') as destination, self.path.open('rb') as damaged:
+                    shutil.copyfileobj(damaged, destination)
+                    destination.flush()
+                    os.fsync(destination.fileno())
             except OSError:
-                os.unlink(backup)  # Only the empty placeholder exists here.
+                os.unlink(backup)
                 raise
-            try:
-                atomic_json(self.path, {'version': 1, 'requests': {}})
-            except OSError:
-                # Missing records count as empty. Keep paid requests blocked if
-                # the new record was not installed, without touching the backup.
-                try:
-                    os.link(backup, self.path)
-                except FileExistsError:
-                    pass  # A directory sync failed after the atomic replacement.
-                except (AttributeError, OSError):
-                    # Volumes without hard links still need the unreadable record in place.
-                    if not self.path.exists():
-                        fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                        with os.fdopen(fd, 'wb') as restored, open(backup, 'rb') as damaged:
-                            shutil.copyfileobj(damaged, restored)
-                            restored.flush()
-                            os.fsync(restored.fileno())
-                raise
+            atomic_json(self.path, {'version': 1, 'requests': {}})
 
     def _checked_spending(self, month, budget, amount=None):
         try:

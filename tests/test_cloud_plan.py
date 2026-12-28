@@ -1269,11 +1269,12 @@ def test_free_model_on_paid_account_does_not_offer_review_limit(tmp_path, monkey
     assert getattr(caught.value, 'action', None) != 'review_limit'
 
 
-@pytest.mark.parametrize('outcome', ['reported', 'unknown', 'damaged', 'io', 'rejected', 'timeout', 'server-error'])
+@pytest.mark.parametrize('outcome', ['reported', 'unknown', 'damaged', 'io', 'rejected', 'timeout', 'nested-timeout', 'server-error'])
 def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, outcome):
     from datetime import UTC, datetime
     ledger = SpendingLedger(tmp_path)
     original = {}
+    damage = '[' * 2000 + ']' * 2000 if outcome == 'nested-timeout' else '{'
 
     def handler(request):
         if request.url.path.endswith('/models'):
@@ -1294,10 +1295,10 @@ def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, 
                 raise OSError('private-path')
             monkeypatch.setattr('app_core.cloud_policy.atomic_json', fail)
         else:
-            ledger.path.write_text('{')
+            ledger.path.write_text(damage)
         if outcome == 'rejected':
             return httpx.Response(401)
-        if outcome == 'timeout':
+        if outcome in {'timeout', 'nested-timeout'}:
             raise httpx.ReadTimeout('no reply')
         if outcome == 'server-error':
             return httpx.Response(503)
@@ -1308,17 +1309,17 @@ def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, 
     def send():
         return complete(root=tmp_path, connection=connection('vendor/model'), api_key='fixture', mode='paid',
                         settings=CloudSettings(), prompt='private-prompt', schema=None, timeout=1)
-    failures = {'rejected': 401, 'timeout': None, 'server-error': 503}
+    failures = {'rejected': 401, 'timeout': None, 'nested-timeout': None, 'server-error': 503}
     if outcome in failures:
         with pytest.raises(OpenRouterError) as caught:
             send()
         assert caught.value.status == failures[outcome]
     else:
         assert send()['text'] == 'fixture feedback'
-    if outcome in {'damaged', 'rejected', 'io'}:
+    if outcome in {'damaged', 'rejected', 'io', 'nested-timeout'}:
         assert 'spending' in caplog.text.lower() and not any(s in caplog.text for s in ('private-', 'fixture'))
         if outcome != 'io':
-            assert ledger.path.read_text() == '{'
+            assert ledger.path.read_text() == damage
         else:
             assert ledger.summary()['reserved_usd'] > 0
     else:
@@ -1389,19 +1390,46 @@ def test_restart_spending_rechecks_after_taking_lock(tmp_path, monkeypatch):
     assert not list(tmp_path.glob('cloud-spending.damaged-*.json'))
 
 
-@pytest.mark.parametrize('failure', ['backup', 'fresh', 'no-links'])
+def test_nested_spending_record_is_repairable(tmp_path):
+    ledger = SpendingLedger(tmp_path)
+    ledger.path.write_text('[' * 2000 + ']' * 2000)
+    assert ledger.summary() == {'status': 'unreadable'}
+    ledger.restart()
+    assert ledger.summary()['status'] == 'ok'
+
+
+@pytest.mark.parametrize('failure', ['copy', 'replace', 'directory-sync'])
 def test_restart_spending_storage_failure_preserves_damaged_record(tmp_path, monkeypatch, failure):
+    import stat
     from app_core import cloud_policy
     ledger = SpendingLedger(tmp_path)
-    ledger.path.write_bytes(b'{')
-    if failure == 'backup':
+    prefix = b'{"version":1,"requests":{}}'
+    damage = prefix + b'garbage'
+    ledger.path.write_bytes(damage)
+    if failure == 'copy':
+        def interrupted_copy(source, destination):
+            destination.write(source.read(len(prefix)))
+            destination.flush()
+            assert ledger.path.read_bytes() == damage
+            raise OSError('interrupted copy')
+        monkeypatch.setattr(cloud_policy.shutil, 'copyfileobj', interrupted_copy)
+    elif failure == 'replace':
         monkeypatch.setattr(cloud_policy.os, 'replace', Mock(side_effect=PermissionError()))
     else:
-        monkeypatch.setattr(cloud_policy, 'atomic_json', Mock(side_effect=OSError()))
-        if failure == 'no-links':
-            monkeypatch.setattr(cloud_policy.os, 'link', Mock(side_effect=OSError()))
+        fsync = cloud_policy.os.fsync
+        def fail_directory_sync(fd):
+            if stat.S_ISDIR(cloud_policy.os.fstat(fd).st_mode):
+                raise OSError('directory sync')
+            fsync(fd)
+        monkeypatch.setattr(cloud_policy.os, 'fsync', fail_directory_sync)
     with pytest.raises(OSError):
         ledger.restart()
-    assert ledger.path.read_bytes() == b'{'
     backups = [p.read_bytes() for p in tmp_path.glob('cloud-spending.damaged-*.json')]
-    assert backups == ([] if failure == 'backup' else [b'{'])
+    assert backups == ([] if failure == 'copy' else [damage])
+    if failure == 'directory-sync':
+        assert json.loads(ledger.path.read_bytes()) == {'version': 1, 'requests': {}}
+        ledger.check_budget(1)
+    else:
+        assert ledger.path.read_bytes() == damage
+        with pytest.raises(cloud_policy.SpendingLimitError):
+            ledger.check_budget(1)
