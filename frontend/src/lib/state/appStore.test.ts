@@ -5,7 +5,7 @@ import { createAppStore, selectCanSubmitAssessment } from "./appStore";
 describe("app store recording jobs", () => {
   it.each([true, false])("starts a clean practice with preservePreferences=%s", (preservePreferences) => {
     const store = createAppStore({
-      preferences: { activeConnectionId: "conn-primary", setupComplete: true },
+      preferences: { activeConnectionId: "conn-primary" },
       draft: {
         speakerId: "maria",
         themeId: "travel",

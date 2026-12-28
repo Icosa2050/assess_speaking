@@ -41,7 +41,7 @@ describe("Library and Guide routes", () => {
   it("opens Session Setup from a Library sample before a learner name exists on desktop", async () => {
     const adapter = draftAdapterFixture();
     renderWithProviders(<AppFrame />, { initialEntries: ["/library"], locale: "en", draftAdapter: adapter,
-      appState: { draft: { speakerId: "" }, preferences: { activeConnectionId: "conn-local", setupComplete: true } } });
+      appState: { draft: { speakerId: "" }, preferences: { activeConnectionId: "conn-local" } } });
     fireEvent.click(await screen.findByTestId("library.sample_prepare"));
     expect(await screen.findByLabelText("Learner name or nickname")).toBeVisible();
     expect(adapter.saveSetup).not.toHaveBeenCalled();
@@ -54,7 +54,7 @@ describe("Library and Guide routes", () => {
     saved.setup = buildSessionDraft({ ...saved.setup, learningLanguage: "en", learningLanguageLabel: "English", labelInput: "Verona P3" });
     const adapter = draftAdapterFixture([saved]);
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/library"], locale: "en", draftAdapter: adapter,
-      appState: { draft: saved.setup, preferences: { activeConnectionId: "conn-local", setupComplete: true } } });
+      appState: { draft: saved.setup, preferences: { activeConnectionId: "conn-local" } } });
     fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
     await screen.findByTestId("speak.recording_panel");
     fireEvent.click(screen.getByRole("link", { name: "Library" }));
@@ -76,7 +76,7 @@ describe("Library and Guide routes", () => {
     const adapter = draftAdapterFixture([saved]);
     adapter.replaceSetup.mockRejectedValue(new Error("disk unavailable"));
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/library"], locale: "en", draftAdapter: adapter,
-      appState: { draft: saved.setup, preferences: { activeConnectionId: "conn-local", setupComplete: true } } });
+      appState: { draft: saved.setup, preferences: { activeConnectionId: "conn-local" } } });
     fireEvent.click(await screen.findByRole("button", { name: "Continue without resuming" }));
     fireEvent.click(await screen.findByTestId("library.sample_prepare"));
     fireEvent.click(await screen.findByTestId("local-confirm-accept"));
@@ -123,7 +123,6 @@ describe("Library and Guide routes", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-local",
-          setupComplete: true,
         },
       },
     });
@@ -143,7 +142,6 @@ describe("Library and Guide routes", () => {
       appState: {
         preferences: {
           activeConnectionId: "conn-local",
-          setupComplete: true,
         },
         draft: {
           speakerId: "learner-1",

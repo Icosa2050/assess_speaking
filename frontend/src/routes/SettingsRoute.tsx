@@ -11,7 +11,7 @@ import { apiClient } from "@/lib/api/client";
 import { createTranslator, semanticAttributes, SEMANTIC_IDS, uiLocaleNativeName } from "@/lib/i18n";
 import { toSavedConnectionRecords } from "@/lib/settings/connectionRepository";
 import { queryKeys } from "@/lib/query/queryClient";
-import { canRequestTutor, useTutorChoice, refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
+import { useTutorChoice, refreshTutor, useTutorStatus } from "@/lib/setup/useTutorStatus";
 import { buildSetupReadinessRows, canEnterSpeak, otherAccountNotice } from "@/lib/setup/readiness";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
@@ -25,7 +25,7 @@ import styles from "./SettingsRoute.module.css";
 const LICENSE_PAGE_CHARS = 24_000;
 
 type SettingsOrigin = "home" | "runtime-setup" | "session-setup" | "speak" | "review" | "library" | "guide" | "history";
-type SettingsLocationState = { from?: SettingsOrigin; focusConnectionId?: string; fromSetup?: boolean; saveVerified?: boolean; saveNotice?: "session-only"; connectionNotice?: string; savedSecondary?: boolean };
+type SettingsLocationState = { from?: SettingsOrigin; focusConnectionId?: string; fromSetup?: boolean; saveNotice?: "session-only"; connectionNotice?: string; savedSecondary?: boolean };
 
 const cardStyle = {
   display: "grid",
@@ -83,7 +83,6 @@ export const SettingsRoute = () => {
   const setPalette = useAppStore((state) => state.setPalette);
   const setAppearance = useAppStore((state) => state.setAppearance);
   const setActiveConnectionId = useAppStore((state) => state.setActiveConnectionId);
-  const setSetupComplete = useAppStore((state) => state.setSetupComplete);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
   const translate = useMemo(() => createTranslator(locale), [locale]);
   const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
@@ -149,21 +148,7 @@ export const SettingsRoute = () => {
   const choice = useTutorChoice(runtimeSettingsQuery.data?.tutor_revision, runtimeSettingsQuery.data?.tutor_intent, activeConnection);
   useEffect(() => {
     if (runtimeSettingsQuery.data?.active_connection_id) setActiveConnectionId(runtimeSettingsQuery.data.active_connection_id);
-    // Setup has already classified the save and its readiness check. Keep that
-    // result when returning here, including an unverified saved connection.
-    const returned = location.state as SettingsLocationState | null;
-    if (returned?.fromSetup && preferences.feedbackMode !== "chatgpt_handoff") {
-      if (!readinessQuery.data) return;
-      const active = runtimeSettingsQuery.data?.connections.find(c => c.connection_id === runtimeSettingsQuery.data.active_connection_id);
-      const savedVerification = returned.focusConnectionId === active?.connection_id ? returned.saveVerified : undefined;
-      const tutorReady = canRequestTutor(readinessQuery.data);
-      setSetupComplete(Boolean(tutorReady && active?.last_test_status !== "failed" && savedVerification !== false &&
-        (preferences.setupComplete || savedVerification === true ||
-          active?.provider_metadata.auth === "openrouter-pkce" && active.has_api_key || active?.last_test_status === "passed")));
-    } else {
-      setSetupComplete(preferences.feedbackMode === "chatgpt_handoff" || Boolean(runtimeQuery.data?.configured) || (runtimeSettingsQuery.data?.connections.length ?? 0) > 0);
-    }
-  }, [runtimeQuery.data, runtimeSettingsQuery.data, readinessQuery.data, preferences.feedbackMode, preferences.setupComplete, location.state, setActiveConnectionId, setSetupComplete]);
+  }, [runtimeSettingsQuery.data, setActiveConnectionId]);
 
   const runtimeReady = canEnterSpeak(buildSetupReadinessRows({
     readiness: readinessQuery.recording,
@@ -207,7 +192,6 @@ export const SettingsRoute = () => {
     try {
       const response = await apiClient.postRuntimeSettingsSetDefault(connectionId);
       setActiveConnectionId(response.active_connection_id);
-      setSetupComplete(response.connections.length > 0);
       setSelectedConnectionId(connectionId);
       await handleInvalidateRuntime();
     } catch (caught) {
@@ -221,7 +205,6 @@ export const SettingsRoute = () => {
     try {
       const response = await apiClient.deleteRuntimeSettingsConnection(connectionId);
       setActiveConnectionId(response.active_connection_id);
-      setSetupComplete(response.connections.length > 0);
       setSelectedConnectionId(response.active_connection_id || "");
       await handleInvalidateRuntime();
     } catch (caught) {

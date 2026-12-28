@@ -30,7 +30,6 @@ export function useTutorChoice(revision?: number, savedIntent?: RuntimeSettingsR
     Boolean(active && (LOCAL_TUTOR_ENABLED || !isLocalTutorConnection(active)));
   const client = useQueryClient();
   const setMode = useAppStore(state => state.setFeedbackMode);
-  const setComplete = useAppStore(state => state.setSetupComplete);
   const submitting = useRef(false);
   const trigger = useRef<HTMLElement | null>(null);
   const mutation = useMutation({
@@ -54,7 +53,6 @@ export function useTutorChoice(revision?: number, savedIntent?: RuntimeSettingsR
         });
       }
       applyModeWhenIdle(setMode, intent === "local" ? "chatgpt_handoff" : "openrouter");
-      setComplete(true);
     },
     onError: async error => {
       if (revision === undefined || "responseStatus" in error && error.responseStatus === 409) await refreshTutor(client);
