@@ -17,7 +17,7 @@ import { readAgeBand } from "@/lib/setup/ageGate";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { followUpBrief } from "@/lib/retryBrief";
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
-import { useAppStore } from "@/lib/state/appStore";
+import { useAppStore, useAssessmentMode } from "@/lib/state/appStore";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { buildSessionDraft, hasReviewState } from "@/lib/state/sessionDraft";
 
@@ -157,6 +157,7 @@ export const ReviewRoute = () => {
   const queryClient = useQueryClient();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const feedbackMode = useAppStore((state) => state.preferences.feedbackMode);
+  const getFeedbackMode = useAssessmentMode(feedbackMode === "chatgpt_handoff");
   const recording = useAppStore((state) => state.recording);
   const review = useAppStore((state) => state.review);
   const draft = useAppStore((state) => state.draft);
@@ -269,7 +270,7 @@ export const ReviewRoute = () => {
     const route = sharingQuery.data;
     if (!route?.available || resuming) return;
     const cloudFeedback = requiresCloudConsent(route);
-    const ageRestriction = assessmentFeedbackRestriction(readAgeBand(), route, feedbackMode);
+    const ageRestriction = assessmentFeedbackRestriction(readAgeBand(), route, getFeedbackMode());
     const ageError = ageRestriction ? translate(ageRestriction) : "";
     if (ageError) {
       setResumeConsentPending(false);
@@ -291,12 +292,12 @@ export const ReviewRoute = () => {
     const submit = async () => {
       const refreshed = await sharingQuery.refetch();
       if (!refreshed.data?.available || refreshed.data.fingerprint !== route.fingerprint) throw new Error(translate("sharing.changed"));
-      const currentRestriction = assessmentFeedbackRestriction(readAgeBand(), refreshed.data, feedbackMode);
+      const currentRestriction = assessmentFeedbackRestriction(readAgeBand(), refreshed.data, getFeedbackMode());
       if (currentRestriction) throw new AssessmentAgeError(currentRestriction);
-      try { return await apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback); }
+      try { return await apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback, getFeedbackMode); }
       catch (error) {
         if (!(error instanceof TypeError)) throw error;
-        return apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback);
+        return apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback, getFeedbackMode);
       }
     };
     void submit().then(created => {

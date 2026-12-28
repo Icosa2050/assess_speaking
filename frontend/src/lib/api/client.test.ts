@@ -151,6 +151,41 @@ describe("api client", () => {
     expect(postedRoutes).toHaveLength(0);
   });
 
+  for (const locale of ["en", "it"] as const) {
+    it.each(["disabled local", "storage denied", "choice changed"])(
+      `checks the live practice-only mode before sending with %s (${locale})`, async scenario => {
+        if (scenario === "storage denied") {
+          const storage = window.localStorage;
+          vi.stubGlobal("localStorage", {
+            removeItem: storage.removeItem.bind(storage), setItem: storage.setItem.bind(storage),
+            getItem(key: string) {
+              if (key.includes("feedback-mode")) throw new Error("storage denied");
+              return storage.getItem(key);
+            },
+          });
+        }
+        let practice = scenario !== "choice changed";
+        const getFeedbackMode = () => practice ? "chatgpt_handoff" as const : "openrouter" as const;
+        const client = createApiClient("http://localhost:8771");
+        fetchMock.mockImplementation(async () => jsonResponse(cloudRoute));
+        const request = { ...assessment, feedback_language: locale };
+        // The screen may have checked an earlier mode before an upload finished.
+        if (scenario === "choice changed") {
+          expect(getFeedbackMode()).toBe("openrouter");
+          await Promise.resolve();
+          practice = true;
+        }
+        for (const attempt of [
+          () => client.createAssessment(request, { getFeedbackMode }),
+          () => client.resumeHistory("session", "request", cloudRoute.fingerprint, true, getFeedbackMode),
+          () => client.resumeAssessment("assessment", "request", cloudRoute.fingerprint, true, getFeedbackMode),
+        ]) {
+          await expect(attempt()).rejects.toMatchObject({ messageKey: "primary_setup.practice_only_tutor" });
+        }
+        expect(fetchMock.mock.calls.some(([url]) => /\/assessments$|\/resume$/.test(String(url)))).toBe(false);
+      });
+  }
+
   it("keeps an adult's saved practice-only choice at the assessment boundary", async () => {
     window.localStorage.setItem("vostavo.tutor.feedback-mode.v1", "chatgpt_handoff");
     fetchMock.mockImplementation(async () => jsonResponse(cloudRoute));

@@ -471,6 +471,13 @@ export const useAppStoreApi = (): AppStoreApi => {
   return store;
 };
 
+// Never upgrade a practice-only take or ignore a switch to practice only
+// while an upload, confirmation or retry is in progress.
+export const useAssessmentMode = (practiceOnly: boolean) => {
+  const store = useAppStoreApi();
+  return () => practiceOnly ? "chatgpt_handoff" as const : store.getState().preferences.feedbackMode;
+};
+
 export const selectAssessmentLifecycleState = (
   state: Pick<AppStoreState, "recording">,
 ): RecordingState["assessmentState"] => state.recording.assessmentState;

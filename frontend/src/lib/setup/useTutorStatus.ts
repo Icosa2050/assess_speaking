@@ -51,8 +51,10 @@ export function useTutorChoice(revision?: number, savedIntent?: RuntimeSettingsR
         client.setQueryData(key, {
           ...saved, tutor_intent: response.tutor_intent ?? intent, tutor_revision: accepted, acceptedChoice: true,
         });
+      } else {
+        // Older responses without a revision cannot update the settings cache.
+        applyModeWhenIdle(setMode, intent === "local" ? "chatgpt_handoff" : "openrouter");
       }
-      applyModeWhenIdle(setMode, intent === "local" ? "chatgpt_handoff" : "openrouter");
     },
     onError: async error => {
       if (revision === undefined || "responseStatus" in error && error.responseStatus === 409) await refreshTutor(client);

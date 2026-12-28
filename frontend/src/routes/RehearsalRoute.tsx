@@ -16,7 +16,7 @@ import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/a
 import { readAgeBand } from "@/lib/setup/ageGate";
 import { isReviewableTake } from "@/lib/recordingPolicy";
 import { formatDisplayedScore } from "@/lib/displayScore";
-import { useAppStore } from "@/lib/state/appStore";
+import { useAppStore, useAssessmentMode } from "@/lib/state/appStore";
 import type { CefrLevel } from "@/lib/state/sessionDraft";
 import { clockText, createRehearsal, retryPart, secondsRemaining, type Rehearsal, type RehearsalLanguage } from "@/lib/rehearsal/session";
 import { type JournalAccess, withJournalLock, deleteRehearsal, getRehearsal, listRehearsals, loadPartRecording, savePartRecording, saveRehearsal } from "@/lib/rehearsal/storage";
@@ -38,6 +38,7 @@ export const RehearsalRoute = () => {
   const microphoneVoiceProcessing = useAppStore(state => state.microphoneVoiceProcessing);
   const locale = useAppStore(state => state.preferences.uiLocale);
   const feedbackMode = useAppStore(state => state.preferences.feedbackMode);
+  const getFeedbackMode = useAssessmentMode(feedbackMode === "chatgpt_handoff");
   const draft = useAppStore(state => state.draft);
   const translate = createTranslator(locale);
   const t = (key: string, vars?: Record<string, string | number>) => translate(`rehearsal.${key}`, vars);
@@ -164,7 +165,7 @@ export const RehearsalRoute = () => {
     const newJobs = current.parts.some(part => !part.reportId && !part.jobId);
     const route = sharingQuery.data;
     if (newJobs && !route?.available) return;
-    const ageRestriction = assessmentFeedbackRestriction(readAgeBand(), route, feedbackMode);
+    const ageRestriction = assessmentFeedbackRestriction(readAgeBand(), route, getFeedbackMode());
     if (ageRestriction) throw new AssessmentAgeError(ageRestriction);
     const cloudFeedback = newJobs && requiresCloudConsent(route);
     let rememberedConsent = false;
@@ -182,7 +183,7 @@ export const RehearsalRoute = () => {
       setStatus(t("analysing", { part: i + 1, total: current.parts.length }));
       if (!part.jobId) {
         const refreshed = await sharingQuery.refetch();
-        const refreshedAgeRestriction = assessmentFeedbackRestriction(readAgeBand(), refreshed.data, feedbackMode);
+        const refreshedAgeRestriction = assessmentFeedbackRestriction(readAgeBand(), refreshed.data, getFeedbackMode());
         if (refreshedAgeRestriction) throw new AssessmentAgeError(refreshedAgeRestriction);
         if (!refreshed.data?.available || !sharingQuery.data?.available || refreshed.data.fingerprint !== sharingQuery.data.fingerprint) throw new Error(translate("sharing.changed"));
         current.runtime = { ...current.runtime, provider: refreshed.data.analysis.provider, model: refreshed.data.analysis.model, baseUrl: "", whisper: refreshed.data.audio.local ? refreshed.data.audio.model : current.runtime.whisper };
@@ -202,7 +203,7 @@ export const RehearsalRoute = () => {
           expected_language: current.language, feedback_language: current.runtime.feedbackLanguage, speaker_id: current.speaker,
           task_family: part.taskFamily || "free_monologue", theme: part.prompt, target_duration_sec: part.durationSec, target_cefr: current.goal,
           prompt_id: part.id, prompt_text: part.prompt, retry_of_session_id: part.retryOf || "",
-          label: `rehearsal-${current.id}-part-${i + 1}`, notes: "App-authored solo rehearsal; no partner interaction assessed." }); }
+          label: `rehearsal-${current.id}-part-${i + 1}`, notes: "App-authored solo rehearsal; no partner interaction assessed." }, { getFeedbackMode }); }
         catch (cause) {
           if (cause instanceof ApiClientError && cause.code === "sharing_changed") {
             await sharingQuery.refetch();

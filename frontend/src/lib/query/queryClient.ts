@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, replaceEqualDeep } from "@tanstack/react-query";
 
 export const pollingIntervals = {
   liveMs: 1_500,
@@ -37,8 +37,8 @@ const shouldRetry = (failureCount: number, error: unknown): boolean => {
   return true;
 };
 
-export const createQueryClient = () =>
-  new QueryClient({
+export const createQueryClient = () => {
+  const client = new QueryClient({
     defaultOptions: {
       // Browser connectivity says nothing about the local desktop backend.
       queries: {
@@ -53,3 +53,14 @@ export const createQueryClient = () =>
       },
     },
   });
+  // An older settings read cannot undo a choice the backend already accepted.
+  client.setQueryDefaults(["runtime", "settings"], {
+    structuralSharing: (previous, next) => {
+      const saved = previous as { acceptedChoice?: boolean; tutor_revision: number } | undefined;
+      const incoming = next as { tutor_revision?: number } | undefined;
+      return saved?.acceptedChoice && incoming?.tutor_revision !== undefined && incoming.tutor_revision < saved.tutor_revision
+        ? previous : replaceEqualDeep(previous, next);
+    },
+  });
+  return client;
+};
