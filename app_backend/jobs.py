@@ -202,6 +202,8 @@ class SharingChangedError(Exception):
 
 
 def _error_code_from_detail(detail: str, *, provider: str = "") -> ErrorCode:
+    if detail == ErrorCode.REVIEW_LIMIT.value:
+        return ErrorCode.REVIEW_LIMIT
     if SHARING_CHANGED in (detail or ""):
         return ErrorCode.SHARING_CHANGED
     lowered = str(detail or "").lower()
@@ -301,13 +303,13 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         try:
             credentials.send("access-token")
         except (EOFError, OSError):
-            raise LLMClientError("ChatGPT session connection ended. Reconnect your account.") from None
+            raise LLMClientError("The account session ended. Reconnect your account.") from None
         if not credentials.poll(60):
-            raise LLMClientError("ChatGPT session renewal timed out. Retry the assessment.")
+            raise LLMClientError("The account check timed out. Retry the assessment.")
         try:
             result = credentials.recv()
         except (EOFError, OSError):
-            raise LLMClientError("ChatGPT session connection ended. Reconnect your account.") from None
+            raise LLMClientError("The account session ended. Reconnect your account.") from None
         if request_payload.get("direct_account") and "token" not in result:
             raise SharingChangedError(SHARING_CHANGED)
         if not request_payload.get("direct_account") and not result.get("token"):
@@ -341,6 +343,9 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         if result.get("error"):
             if result["error"] == SHARING_CHANGED:
                 raise SharingChangedError(SHARING_CHANGED)
+            if result["error"] == ErrorCode.REVIEW_LIMIT.value:
+                from app_core.cloud_policy import SpendingLimitError
+                raise SpendingLimitError(ErrorCode.REVIEW_LIMIT.value)
             if result.get("error_type") == "ollama_context_too_long":
                 raise OllamaContextTooLongError()
             raise LLMClientError(result["error"])
@@ -818,6 +823,8 @@ class JobManager:
                     safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
                                             OllamaContextTooLongError))
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
+                    if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
+                        result["error"] = ErrorCode.REVIEW_LIMIT.value
                     if isinstance(exc, OllamaContextTooLongError):
                         result["error_type"] = "ollama_context_too_long"
                 finally:

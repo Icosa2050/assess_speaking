@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from app_core.cloud_policy import CloudPolicyError, SpendingLedger, money
+from app_core.cloud_policy import CloudPolicyError, SpendingLedger, SpendingLimitError, money
 
 BASE = 'https://openrouter.ai/api/v1'
 FREE_TUTOR_MODELS_PATH = Path(__file__).with_name('free_tutor_models.json')
@@ -22,6 +22,10 @@ class OpenRouterError(CloudPolicyError):
         super().__init__(detail)
         self.status = status
         self.retry_after = retry_after
+
+
+class OpenRouterLimitError(OpenRouterError):
+    action = 'review_limit'
 
 
 def _free_tutor_config() -> tuple[str, list[str]]:
@@ -160,10 +164,14 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
         raise OpenRouterError('Free-only access requires a pinned :free model; paid models and automatic routers are disabled.')
     with httpx.Client(timeout=min(timeout, 120), follow_redirects=False) as client:
         catalog = request_json(client, 'GET', BASE + '/models', free_model=mode == 'free', timeout=min(timeout, 20))
-        item = next((item for item in catalog.get('data', []) if item.get('id') == model), None)
-        if not item or not {'prompt', 'completion'} <= set(item.get('pricing') or {}):
-            raise OpenRouterError('The selected model price could not be verified.')
-        prices = item['pricing']
+        entries = catalog.get('data')
+        if not isinstance(entries, list) or not all(isinstance(row, dict) for row in entries):
+            raise OpenRouterError('The model catalog could not be verified.')
+        item = next((row for row in entries if row.get('id') == model), {})
+        refusal = OpenRouterLimitError if mode == 'paid' and not free_model else OpenRouterError
+        prices = item.get('pricing')
+        if not isinstance(prices, dict) or not {'prompt', 'completion'} <= prices.keys():
+            raise refusal('The selected model price could not be verified.')
         if mode == 'free' and any(money(value) != 0 for value in prices.values()):
             raise OpenRouterError('The selected route is no longer free.')
         if 'response_format' not in item.get('supported_parameters', []) and (schema or json_object):
@@ -189,23 +197,34 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             api_key = read_key()
         if mode == 'paid':
             for _ in range(2):
-                limit = request_json(client, 'GET', BASE + '/key', headers={'Authorization': 'Bearer ' + api_key}, timeout=min(timeout, 20)).get('data', {})
+                limit = request_json(client, 'GET', BASE + '/key', headers={'Authorization': 'Bearer ' + api_key}, timeout=min(timeout, 20)).get('data')
                 current = read_key() if read_key else api_key
                 if current == api_key:
                     break
                 api_key = current
             else:
                 raise OpenRouterError('The account key keeps changing. Check the account and try again.')
-            if limit.get('limit') is None or limit.get('limit_remaining') is None or money(limit['limit']) <= 0:
-                raise OpenRouterError('Set a provider-side spending limit on this key before enabling managed paid requests.')
+            if not isinstance(limit, dict) or 'limit' not in limit:
+                raise OpenRouterError('OpenRouter key limit could not be verified.')
+            if limit['limit'] is None or money(limit['limit']) <= 0:
+                raise refusal('Set a provider-side spending limit on this key before enabling managed paid requests.')
+            if limit.get('limit_remaining') is None:
+                raise OpenRouterError('OpenRouter key limit could not be verified.')
             # UTF-8 bytes conservatively bound token count without a provider-specific tokenizer.
             inputs = len(json.dumps(payload, ensure_ascii=False).encode('utf-8')) + 1024
             estimate = (money(prices['prompt']) * inputs + money(prices['completion']) * settings.max_output_tokens + money(prices.get('request', 0))) * Decimal('1.1')
             if any(money(value) for name, value in prices.items() if name not in {'prompt', 'completion', 'request', 'input_cache_read'}) or money(prices.get('input_cache_read', 0)) > money(prices['prompt']):
-                raise OpenRouterError('This paid model has additional pricing that is not supported by the budget estimator.')
+                raise refusal('This paid model has additional pricing that is not supported by the budget estimator.')
             if money(limit['limit_remaining']) < estimate:
-                raise OpenRouterError('Provider-side remaining key budget is insufficient.')
-            reservation = ledger.reserve(estimate, settings.monthly_budget_usd, connection.connection_id)
+                raise refusal('Provider-side remaining key budget is insufficient.')
+            try:
+                reservation, original = ledger.reserve_for_send(estimate, settings.monthly_budget_usd, connection.connection_id)
+            except SpendingLimitError as exc:
+                # A paid account can select a :free model. Keep the existing
+                # dispatch guard, but a spending change cannot fix a free route.
+                if free_model:
+                    raise OpenRouterError(str(exc)) from None
+                raise
         try:
             result = request_json(client, 'POST', BASE + '/chat/completions', private_model=model if mode == 'paid' and not free_model else None,
                                   free_model=mode == 'free',
@@ -214,10 +233,10 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             if reservation and exc.status and 400 <= exc.status < 500 and exc.status != 408:
                 # These are explicit pre-generation rejections. HTTP 200 errors,
                 # timeouts and server failures still have an unknown billing outcome.
-                ledger.reconcile(reservation, 0, source=f'provider_rejected_http_{exc.status}')
+                ledger.record_reply(reservation, original, 0, source=f'provider_rejected_http_{exc.status}')
             raise
         if reservation:
-            ledger.reconcile(reservation, (result.get('usage') or {}).get('cost'))
+            ledger.record_reply(reservation, original, (result.get('usage') or {}).get('cost'))
         from assessment_runtime.llm_client import _extract_assistant_message_text
         return {'text': _extract_assistant_message_text(result), 'provider': 'openrouter', 'model': model,
                 'route': result.get('provider'), 'cost_usd': (result.get('usage') or {}).get('cost'), 'reservation_id': reservation}

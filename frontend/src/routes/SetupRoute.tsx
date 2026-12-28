@@ -507,6 +507,12 @@ export const SetupRoute = () => {
       if (microphoneTest.phase === "idle") void microphoneTest.start();
       return;
     }
+    if (key === "ai_tutor" && readinessQuery.data?.checks.some(check => check.key === key && check.reason === "spending_limit")) {
+      setCloudOptionsOpen(true);
+      setCloudPanelOpened(true);
+      revealOtherWaysSection("runtime-setup-cloud");
+      return;
+    }
     if (key === "speech_recognition" && cloudAsr) { revealOtherWaysSection("runtime-setup-cloud"); return; }
     if (key === "speech_recognition" && !whisperDownload.isBusy && !whisperStatusQuery.data?.cached) {
       void whisperDownload.start();
@@ -730,6 +736,11 @@ export const SetupRoute = () => {
             </StatusBanner>
           ) : null}
           {(cloudDisclosureOpen || cloudPanelOpened) ? <CloudSettingsPanel locale={locale} connections={runtimeSettings?.connections ?? []}
+            onPracticeOnly={() => {
+              setFeedbackMode("chatgpt_handoff"); setSetupComplete(true);
+              if (returningToSettings) returnToSettings(activeConnection?.connection_id);
+              else navigate(returningToSpeak ? "/speak" : returningToReview ? "/review" : "/session-setup");
+            }}
             nextStep={returningToReview ? "review" : "practice"}
             onNextStep={() => {
               if (returningToReview) {

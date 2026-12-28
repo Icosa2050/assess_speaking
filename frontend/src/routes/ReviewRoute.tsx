@@ -378,7 +378,8 @@ export const ReviewRoute = () => {
       data-semantic-id="review-route"
     >
       {unfinishedAnalysis && <section style={cardStyle}>
-        <SharingSummary route={sharingQuery.data} locale={locale} />
+        <SharingSummary route={sharingQuery.data} locale={locale}
+          jobError={assessmentQuery.data?.error?.code} reports={[retainedReport]} />
         <button type="button" disabled={resuming || recording.status === "assessing" || !sharingQuery.data?.available} onClick={() => handleResume()}>{({en: "Resume unfinished analysis", it: "Riprendi l’analisi incompleta", de: "Unvollständige Analyse fortsetzen", es: "Continuar el análisis pendiente", fr: "Reprendre l’analyse inachevée"})[locale]}</button>
         {resumeConsentPending && <section style={cardStyle} data-testid="review-cloud-tutor-consent">
           <h3 style={{ margin: 0 }}>{translate("tutor.consent_title")}</h3>

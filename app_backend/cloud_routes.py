@@ -52,6 +52,8 @@ def install_cloud_routes(app, config, load_state):
             SpendingLedger(root).reconcile(request_id, request.actual_cost_usd, source='user_confirmed_provider_cost')
         except CloudPolicyError as exc:
             raise HTTPException(400, detail=str(exc)) from None
+        except OSError:
+            raise HTTPException(503, detail='Could not update spending. Try again.') from None
         return {'spending': SpendingLedger(root).summary()}
 
     @router.put('')

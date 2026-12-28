@@ -1,3 +1,4 @@
+import { readyReadiness } from "../readinessStub";
 import { backend, injectDraftBridge, type Requests } from "../draftRecoveryFixture";
 import { expect, test } from "../fixtures";
 import { testWav } from "../testAudio";
@@ -36,7 +37,7 @@ test("WebKit asks before cloud Tutor upload and preserves consented retry", asyn
     }],
   } }));
   await page.route("**/v1/assessment-route", route => route.fulfill({ json: {
-    version: 1, available: true, fingerprint: "a".repeat(64),
+    version: 1, available: true, tutor: readyReadiness.tutor, fingerprint: "a".repeat(64),
     audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
     analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "cloud", host: "openrouter.ai", local: false, mode: "paid" },
     fallback: null,
@@ -94,7 +95,7 @@ test("WebKit asks before sending a saved Rehearsal take to cloud Tutor", async (
   await injectDraftBridge(page);
   await backend(page, requests);
   await page.route("**/v1/runtime/sharing", route => route.fulfill({ json: {
-    version: 1, available: true, fingerprint: "b".repeat(64),
+    version: 1, available: true, tutor: readyReadiness.tutor, fingerprint: "b".repeat(64),
     audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
     analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "cloud", host: "openrouter.ai", local: false, mode: "paid" },
     fallback: null,

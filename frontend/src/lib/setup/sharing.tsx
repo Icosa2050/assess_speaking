@@ -1,3 +1,4 @@
+import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 import type { SharingDestination, SharingRoute, SharingSelection } from "@/lib/api/types";
@@ -57,9 +58,24 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
       <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor_access.estimated_price", { cents: HYDROGEN_ESTIMATED_COST_CENTS })}</p>}
   </>;
 }
-export function SharingSummary({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {
+function ReviewLimit({ locale, kept }: { locale: UiLocale; kept: boolean }) {
   const t = createTranslator(locale);
-  if (!route?.available) return <p role="status" data-testid="sharing-summary">{t("sharing.unavailable")}</p>;
+  const { pathname } = useLocation();
+  return <p role="alert">
+    {t(kept ? "tutor_access.limit_kept" : "tutor_access.limit_blocked")}{" "}
+    <Link to="/runtime-setup#runtime-setup-cloud" state={{ returnTo: pathname }}>{t("tutor_access.review_limit")}</Link>
+  </p>;
+}
+
+export function SharingSummary({ route, locale, jobError, reports }: {
+  route?: SharingRoute; locale: UiLocale; jobError?: string; reports?: unknown[];
+}) {
+  const t = createTranslator(locale);
+  const kept = jobError === "review_limit" || reports?.some(report =>
+    report && typeof report === "object" && "errors" in report && Array.isArray(report.errors) && report.errors.includes("review_limit"));
+  if (!route?.available) return kept || route?.tutor?.action === "review_limit"
+    ? <ReviewLimit locale={locale} kept={Boolean(kept)} />
+    : <p role="status" data-testid="sharing-summary">{t("sharing.unavailable")}</p>;
   const lines = [t(route.audio.local ? "sharing.audio_local" : "sharing.audio_remote", { provider: route.audio.provider, host: route.audio.host, model: route.audio.model }),
     t(route.analysis.provider === "chatgpt_handoff" ? "sharing.text_practice_only" : route.analysis.local ? "sharing.text_local" : "sharing.text_remote", { provider: route.analysis.provider, host: route.analysis.host, model: route.analysis.model })];
   if (route.fallback) lines.push(t("sharing.fallback", { provider: route.fallback.provider, host: route.fallback.host, model: route.fallback.model, mode: route.fallback.mode }));
@@ -69,7 +85,9 @@ export function SharingSummary({ route, locale }: { route?: SharingRoute; locale
   if (openrouterModes.size) lines.push(t("sharing.openrouter"));
   if (openrouterModes.has("free")) lines.push(t("sharing.openrouter_free"));
   if (openrouterModes.has("paid")) lines.push(t("sharing.openrouter_paid"));
-  return <section aria-label={t("sharing.title")} data-testid="sharing-summary"><strong>{t("sharing.title")}</strong>{lines.map(line => <p key={line}>{line}</p>)}</section>;
+  return <section aria-label={t("sharing.title")} data-testid="sharing-summary">
+    {kept && <ReviewLimit locale={locale} kept />}
+    <strong>{t("sharing.title")}</strong>{lines.map(line => <p key={line}>{line}</p>)}</section>;
 }
 export function CurrentSharingSummary({ locale }: { locale: UiLocale }) {
   const query = useSharingRoute();

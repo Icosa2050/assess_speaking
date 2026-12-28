@@ -68,18 +68,18 @@ def test_unknown_paid_result_survives_restart_and_budget_blocks_post(tmp_path):
         assert restarted['spending']['reserved_usd'] == reserved
         assert len([c for c in app.dispatches() if c['phase'] == 'tutor']) == 1
         settings = restarted['settings']
-        settings['monthly_budget_usd'] = max(.01, reserved)
+        settings['monthly_budget_usd'] = reserved
         app.request('PUT', '/v1/runtime/cloud', json=settings)
-        resumed = app.request('POST', f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-budget-retry', 'cloud_feedback_consent': True})
-        final = app.wait(resumed['assessment_id'])
-        assert final['status'] == 'completed'
-        assert final['payload']['report']['scores']['llm'] is None
+        route = app.request('GET', f'/v1/assessments/{identity}/resume-route')
+        assert not route['available'] and route['tutor']['action'] == 'review_limit'
+        refused = app.api.post(f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-budget-retry', 'cloud_feedback_consent': True})
+        assert refused.status_code == 409 and refused.json()['detail']['tutor'] == route['tutor']
         assert len([c for c in app.dispatches() if c['phase'] == 'tutor']) == 1
         reservation = restarted['spending']['unresolved_requests'][0]
         # Budget-only policy permits a sequential user retry while the old outcome is unknown.
         settings['monthly_budget_usd'] = 5
         app.request('PUT', '/v1/runtime/cloud', json=settings)
-        retry = app.request('POST', f'/v1/assessments/{resumed["assessment_id"]}/resume', json={'request_id': 'fixture-confirmed-retry', 'cloud_feedback_consent': True})
+        retry = app.request('POST', f'/v1/assessments/{identity}/resume', json={'request_id': 'fixture-confirmed-retry', 'cloud_feedback_consent': True})
         assert app.wait(retry['assessment_id'])['payload']['report']['rubric']
         assert len([c for c in app.dispatches() if c['phase'] == 'tutor']) == 2
         pending = app.request('GET', '/v1/runtime/cloud')['spending']

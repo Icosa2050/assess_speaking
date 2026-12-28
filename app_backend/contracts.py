@@ -16,6 +16,7 @@ class ErrorCode(str, Enum):
     MEDIA_DECODE_ERROR = "media_decode_error"
     RECORDING_TOO_SHORT = "recording_too_short"
     SHARING_CHANGED = "sharing_changed"
+    REVIEW_LIMIT = "review_limit"
     MISSING_WHISPER_MODEL = "missing_whisper_model"
     VALIDATION = "validation_error"
     CONFIG = "configuration_error"
@@ -129,13 +130,13 @@ class TutorStatus(BaseModel):
 
     reason: Literal[
         "ready", "practice_only", "route_disabled", "connection_missing", "credential_missing",
-        "access_missing", "model_not_selected", "model_unavailable", "test_failed",
+        "access_missing", "model_not_selected", "model_unavailable", "test_failed", "spending_limit",
         "local_service_not_running", "local_service_timeout", "local_service_http_error",
         "local_service_unexpected_answer",
     ]
     action: Literal[
         "review_send", "use_tutor", "keep_practising", "sign_in", "edit_connection",
-        "choose_access", "check_again", "test_connection",
+        "choose_access", "check_again", "test_connection", "review_limit",
     ]
     revision: int = Field(default=0, ge=0)
 
@@ -155,7 +156,7 @@ class ReadinessCheck(BaseModel):
         "available", "practice_only", "test_failed", "not_configured", "credential_missing", "local_service_unreachable",
         "local_service_not_running", "local_service_timeout", "local_service_http_error",
         "local_service_unexpected_answer", "model_not_selected", "model_not_cached",
-        "model_unavailable", "media_decoder_missing", "storage_not_writable",
+        "model_unavailable", "media_decoder_missing", "storage_not_writable", "spending_limit",
     ]
     detail_args: dict[str, str] = Field(default_factory=dict)
 

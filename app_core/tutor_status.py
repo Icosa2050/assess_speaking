@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from app_backend.contracts import TutorStatus
-from app_core.cloud_policy import CloudSettings
+from app_core.cloud_policy import CloudSettings, SpendingLedger, SpendingLimitError
 from app_core.openrouter_cloud import OpenRouterError, gate_passed_free_tutor_models
 from app_core.runtime_providers import SUPPORTED_PROVIDERS, requires_api_key
 from app_core.runtime_resolver import RuntimeConfig
@@ -26,6 +26,7 @@ def resolve_tutor_status(
     settings: CloudSettings,
     *,
     practice_only: bool = False,
+    ledger: SpendingLedger | None = None,
 ) -> TutorStatus:
     if practice_only:
         return TutorStatus(reason="practice_only", action="use_tutor")
@@ -53,4 +54,9 @@ def resolve_tutor_status(
         return TutorStatus(reason="model_not_selected", action="choose_access" if signed_in else "edit_connection")
     if connection.last_test_status == "failed":
         return TutorStatus(reason="test_failed", action="test_connection")
+    if mode == "paid" and not runtime.model.endswith(":free") and ledger is not None:
+        try:
+            ledger.check_budget(settings.monthly_budget_usd)
+        except (SpendingLimitError, OSError):
+            return TutorStatus(reason="spending_limit", action="review_limit")
     return TutorStatus(reason="ready", action="review_send")

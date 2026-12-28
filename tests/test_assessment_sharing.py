@@ -194,6 +194,7 @@ def assessment_body():
     ('failed', 'test_failed'), ('local', 'practice_only'), ('deleted', 'connection_missing'),
     ('key', 'credential_missing'), ('access', 'access_missing'), ('manual_free', 'model_unavailable'),
     ('managed_free', 'model_unavailable'), ('empty', 'model_not_selected'),
+    ('exhausted', 'spending_limit'), ('unreadable', 'spending_limit'),
 ])
 def test_blocked_tutor_agrees_at_lookup_submit_and_resume(tmp_path, monkeypatch, language, case, reason):
     from app_backend.jobs import _job_file
@@ -209,6 +210,13 @@ def test_blocked_tutor_agrees_at_lookup_submit_and_resume(tmp_path, monkeypatch,
         'connections': serialize_connections([] if case == 'deleted' else [primary]),
         'tutor_intent': 'local' if case == 'local' else 'tutor', 'tutor_revision': 8,
     })
+    if case in {'exhausted', 'unreadable'}:
+        from app_core.cloud_policy import SpendingLedger
+        write_settings(config.app_data.root, CloudSettings(openrouter_modes={'primary': 'paid'}))
+        ledger = SpendingLedger(config.app_data.root)
+        ledger.reserve(5, 5, 'primary')
+        if case == 'unreadable':
+            ledger.path.write_text('{')
     if case.endswith('_free'):
         write_settings(config.app_data.root, CloudSettings(openrouter_modes={'primary': 'free'}))
     app = create_app(config)
@@ -221,6 +229,8 @@ def test_blocked_tutor_agrees_at_lookup_submit_and_resume(tmp_path, monkeypatch,
     }))
     expected = client.get('/v1/readiness').json()['tutor']
     assert (expected['reason'], expected['revision'], expected['can_request']) == (reason, 8, False)
+    if reason == 'spending_limit':
+        assert expected['action'] == 'review_limit'
     paths = ['/v1/assessments/prior/resume', '/v1/history/old/resume']
     with patch.object(app.state.job_manager, 'submit') as submit:
         for route in [client.post('/v1/assessment-route', json=body), client.get('/v1/runtime/sharing'),
@@ -467,9 +477,11 @@ def test_failed_backup_test_keeps_confirmed_primary_available(tmp_path, monkeypa
             assert complete.call_args.kwargs['connection'].connection_id == 'primary'
 
 
-@pytest.mark.parametrize('broker', [False, True], ids=['direct', 'broker'])
+@pytest.mark.parametrize('broker,reason', [
+    (False, 'sharing_changed'), (True, 'sharing_changed'), (True, 'review_limit'),
+], ids=['direct', 'broker', 'spending-limit'])
 @pytest.mark.parametrize('stage', ['first', 'schema', 'compatibility', 'coaching', 'resume'])
-def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch, broker, stage):
+def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch, broker, stage, reason):
     from io import BytesIO
     from multiprocessing import Pipe
     from pathlib import Path
@@ -477,7 +489,7 @@ def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch
     from unittest.mock import Mock
     from urllib.error import HTTPError
     from app_backend.jobs import SHARING_CHANGED, _job_worker, _read_json, _write_json
-    from app_core.cloud_policy import CloudPolicyError
+    from app_core.cloud_policy import CloudPolicyError, SpendingLimitError
     from test_assess_speaking import _sample_tutor
 
     config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path / 'cache', port=8765)
@@ -497,6 +509,8 @@ def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch
 
     def verify():
         if not allowed:
+            if reason == 'review_limit':
+                raise SpendingLimitError('Budget exhausted')
             raise CloudPolicyError(SHARING_CHANGED)
         return 'fixture'
 
@@ -541,7 +555,7 @@ def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch
         prior = run()
         assert prior['status'] == 'failed'
     refused = run(prior)
-    assert refused['status'] == 'failed' and refused['error']['code'] == 'sharing_changed', refused.get('error')
+    assert refused['status'] == 'failed' and refused['error']['code'] == reason, refused.get('error')
     assert posts == int(stage in {'schema', 'compatibility', 'coaching'})
     assert manager._resolve_audio_path(upload.audio_id).read_bytes() == b'fixture'
     allowed = True

@@ -16,9 +16,10 @@ const onScreen = async (page: import("@playwright/test").Page, testId: string) =
 
 test("adult first-run can choose practice without an untested Tutor", async ({ page }) => {
   await injectDraftBridge(page);
-  await backend(page, { uploads: 0, assessments: 0 });
+  // Use the clean fixture backend here. Draft recovery seeds a saved local account.
   await page.route(tutorReadinessUrl, route => route.fulfill({ json: {
-    ready: false,
+    ready: false, tutor_intent: "unset",
+    tutor: { reason: "connection_missing", action: "sign_in", revision: 0, can_request: false },
     checks: readyReadiness.checks.map(check => check.key === "ai_tutor"
       ? { ...check, state: "needs_setup", reason: "not_configured" } : check),
   } }));

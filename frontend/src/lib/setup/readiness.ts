@@ -70,6 +70,7 @@ export const resolveSetupReadinessAction = (key: SetupReadinessKey): SetupReadin
 const reasonCopy: Record<ReadinessCheck["reason"], { detail: string; rescue?: string }> = {
   available: { detail: "" },
   practice_only: { detail: "runtime_setup.setup_guide_ai_practice_only" },
+  spending_limit: { detail: "tutor_access.limit_blocked", rescue: "tutor_access.review_limit" },
   test_failed: { detail: "settings.status_test_failed", rescue: "runtime_setup.test_connection" },
   not_configured: { detail: "first_run.readiness_not_configured", rescue: "first_run.readiness_configure" },
   credential_missing: { detail: "first_run.readiness_credential_missing", rescue: "first_run.readiness_add_credential" },
@@ -149,7 +150,7 @@ export const buildSetupReadinessRows = ({
       rescueKey: downloadingSpeech ? undefined : status === "setup" ? (localFailure || localModelIssue) ? undefined : cloudSpeech
         ? "first_run.rescue_cloud_speech" : copy?.rescue || "first_run.readiness_configure"
         : status === "unavailable" ? "first_run.readiness_retry_backend" : undefined,
-      actionKey: cloudSpeech ? status === "ready"
+      actionKey: check?.reason === "spending_limit" ? "tutor_access.review_limit" : cloudSpeech ? status === "ready"
         ? "first_run.readiness_manage_cloud_speech" : "first_run.readiness_configure_cloud_speech" : meta.action,
       disabled: status === "loading" || downloadingSpeech,
     };
