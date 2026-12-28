@@ -303,11 +303,13 @@ export const SpeakRoute = () => {
   const selectionIdRef = useRef(0);
   const saveInFlight = useRef(false);
   const activeMatches = sameDraftAttempt(draftRecovery.active, draft);
-  const readinessBlocked = !speakingChecksPending && !canEnterSpeak(speakingChecks);
-  const holdsTake = recordingActive || Boolean(attachedFile) || Boolean(draftRecovery.recoveredFile) ||
-    isSubmitting || uploadProgress !== null || lifecycleState === "queued" || lifecycleState === "running";
+  const readinessBlocked = !canEnterSpeak(speakingChecks);
+  const busy = recordingActive || localSaveState === "saving" || isSubmitting ||
+    uploadProgress !== null || lifecycleState === "queued" || lifecycleState === "running";
+  const held = Boolean(attachedFile || draftRecovery.recoveredFile);
+  const holdsTake = busy || held;
   const ownsTake = holdsTake || hasRecordingAttachment(recording);
-  useTakeGuard(holdsTake && lifecycleState !== "completed");
+  useTakeGuard(busy, held && lifecycleState !== "completed");
   const guardTarget = !hasSetupDraft(draft) ? "/session-setup"
     : readinessBlocked && !ownsTake ? "/runtime-setup" : null;
   const blockedReadinessCheck = speakingChecks.find((row) =>
@@ -660,8 +662,8 @@ export const SpeakRoute = () => {
     </Card>;
   }
 
-  // A mode change after completion must not unmount the player while readiness reloads.
-  if (runtimeQuery.isPending || runtimeSettingsQuery.isPending || (speakingChecksPending && !handoffWaitingForPlayback)) {
+  // Keep the take and its controls mounted while readiness reloads for a different route.
+  if (runtimeQuery.isPending || runtimeSettingsQuery.isPending || (speakingChecksPending && !holdsTake)) {
     return draft.retryOfSessionId ? <Card as="section" role="status" data-testid="speak-retry-runtime-check">
       <h2>{translate("retry.brief_title")}</h2>
       {draft.retryGoalEligible && <p>{draft.coachingGoal.trim()
@@ -723,7 +725,7 @@ export const SpeakRoute = () => {
   const takeStatusOnly = lifecycleState === "idle" && !isSubmitting && uploadProgress === null &&
     !cancelError && !retryError && !pollError;
   const submitDisabledHelp = draftRecovery.retryParentCheckPending ? translate("draft.history_error")
-    : readinessBlocked ? translate("first_run.readiness_changed_body") : null;
+    : readinessBlocked && !speakingChecksPending ? translate("first_run.readiness_changed_body") : null;
   const confidencePhase: SpeakConfidencePhase =
     lifecycleState === "failed" || lifecycleState === "cancelled"
       ? "failed"
@@ -1271,7 +1273,7 @@ export const SpeakRoute = () => {
           <Button onClick={draftRecovery.manageDrafts}>{translate("draft.manage_saved")}</Button>
         </StatusBanner>
       ) : null}
-      {readinessBlocked && ownsTake ? (
+      {readinessBlocked && !speakingChecksPending && ownsTake ? (
         <div data-testid="speak.readiness_changed">
           <StatusBanner title={translate("first_run.readiness_changed_title")} tone="warning">
             <p>{blockedReadinessCheck ? readinessRowDetail(blockedReadinessCheck, translate) : translate("first_run.readiness_backend_unavailable")}</p>

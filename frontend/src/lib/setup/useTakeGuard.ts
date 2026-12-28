@@ -2,29 +2,37 @@ import { useLayoutEffect, useSyncExternalStore } from "react";
 
 import type { FeedbackMode } from "@/lib/api/types";
 
-let owners = 0;
+const owners = { busy: 0, held: 0 };
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
-export const hasTake = () => owners > 0;
+export const takeState = () => owners.busy ? "busy" : owners.held ? "held" : "idle";
+export const useTakeState = () => useSyncExternalStore(subscribe, takeState);
+
+// A finished take can lose Tutor access, but must never acquire it before release.
+export function canApplyMode(mode: FeedbackMode) {
+  const phase = takeState();
+  return phase === "idle" || (phase === "held" && mode === "chatgpt_handoff");
+}
+
 // A choice can finish after the learner leaves Setup or Settings and starts recording.
 // The bridge reads the latest saved intent on release.
 export function applyModeWhenIdle(setMode: (mode: FeedbackMode) => void, mode: FeedbackMode) {
-  if (!hasTake()) setMode(mode);
+  if (canApplyMode(mode)) setMode(mode);
 }
-export const useTakeActive = () => useSyncExternalStore(subscribe, hasTake);
 
 // A route owns its guard only until the take is released or the route unmounts.
-export function useTakeGuard(active: boolean) {
+export function useTakeGuard(busy: boolean, held = false) {
+  const phase = busy ? "busy" : held ? "held" : null;
   useLayoutEffect(() => {
-    if (!active) return;
-    owners++;
+    if (!phase) return;
+    owners[phase]++;
     listeners.forEach(notify => notify());
     return () => {
-      owners--;
+      owners[phase]--;
       listeners.forEach(notify => notify());
     };
-  }, [active]);
+  }, [phase]);
 }

@@ -31,9 +31,12 @@ const practiceThenTutor = async (page: Page, request: APIRequestContext, testInf
     await page.getByTestId("primary_setup.continue").click();
     await expect(page.getByRole("heading", { name: it ? "Scegli come esercitarti" : "Choose how to practise" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(it ? "it-practice-choice.png" : "practice-choice.png"), fullPage: true });
+    // Simulate loss of internet without blocking the desktop backend on localhost.
+    if (!it) await page.evaluate(() => window.dispatchEvent(new Event("offline")));
     await page.getByRole("button", { name: it ? "Esercitati senza feedback" : "Practise without feedback" }).click();
     await expect(page).toHaveURL(/\/session-setup$/);
     await page.getByTestId("setup.speaker_id").fill(`practice-${language}`);
+    if (!it) await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.getByTestId("setup.customize_details").click();
     await page.getByTestId("setup.learning_language").selectOption(language);
     await page.getByTestId("setup.cefr").selectOption("B1");

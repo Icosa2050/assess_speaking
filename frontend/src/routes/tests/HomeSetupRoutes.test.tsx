@@ -1,8 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { QueryClient } from "@tanstack/react-query";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onlineManager, QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { createTranslator } from "@/lib/i18n";
@@ -139,7 +139,9 @@ describe("Home and Runtime Setup routes", () => {
         expect(store.getState().preferences.setupComplete).toBe(true);
       });
   }
-  it("keeps a direct practice-only exit when Tutor is ready", async () => {
+  it.each([true, false])("keeps a direct practice-only exit when Tutor is ready (online %s)", async online => {
+    const prior = onlineManager.isOnline();
+    onTestFinished(() => onlineManager.setOnline(prior));
     vi.mocked(apiClient.patchRuntimePreferences).mockResolvedValue({ui_locale:"en", whisper_model:"large-v3-turbo",
       tutor_intent:"local", tutor_revision:8});
     mockedGetRuntime.mockResolvedValue({configured:true, provider:"openrouter", model:"google/gemini-4-hydrogen",
@@ -159,7 +161,9 @@ describe("Home and Runtime Setup routes", () => {
     }, spending:{spent_usd:0, reserved_usd:0, unresolved_requests:[]}}))));
     const {store} = renderWithProviders(<AppFrame />, {initialEntries:["/runtime-setup"], locale:"en",
       appState:{preferences:{feedbackMode:"openrouter", activeConnectionId:"paid", setupComplete:true}}});
-    fireEvent.click(await screen.findByRole("button", {name:"Practise without feedback"}));
+    const practice = await screen.findByRole("button", {name:"Practise without feedback"});
+    onlineManager.setOnline(online);
+    fireEvent.click(practice);
     expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
     expect(apiClient.patchRuntimePreferences).toHaveBeenCalledWith({tutor_intent:"local", expected_revision:7});
     expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
@@ -1814,7 +1818,9 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   for (const locale of ["en", "it"] as const) {
-    it.each(["chatgpt", "openrouter"])("separates selecting a new %s account from enabling Tutor (" + locale + ")", async provider => {
+    it.each(["chatgpt", "openrouter"])("selects a new %s account offline without enabling Tutor (" + locale + ")", async provider => {
+      const prior = onlineManager.isOnline();
+      onTestFinished(() => onlineManager.setOnline(prior));
       const t = createTranslator(locale);
       const account = { connection_id: "personal", label: provider === "openrouter" ? "OpenRouter" : "Personal", provider_key: "openrouter", provider_choice: "openrouter",
         provider_label: "OpenRouter", model: "example", base_url: "https://openrouter.ai/api/v1", is_local: false,
@@ -1850,6 +1856,7 @@ describe("Home and Runtime Setup routes", () => {
         t("tutor_access.other_active", { connected:"School", active:"Personal" }));
       expect(screen.queryByText(t("tutor_access.practice_still_on"))).toBeNull();
       expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
+      onlineManager.setOnline(false);
       fireEvent.click(screen.getByText(t("tutor_access.use_account")));
       await waitFor(() => expect(store.getState().preferences.activeConnectionId).toBe("school"));
       expect(await screen.findByText(t("tutor_access.practice_still_on"))).toBeVisible();
@@ -1858,6 +1865,8 @@ describe("Home and Runtime Setup routes", () => {
       expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
       expect(access).not.toHaveBeenCalled();
       expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
+      fireEvent.click(screen.getByTestId("primary_setup.continue"));
+      expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
     });
   }
 

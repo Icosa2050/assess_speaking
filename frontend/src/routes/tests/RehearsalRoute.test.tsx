@@ -308,7 +308,7 @@ it("rechecks consent against a reloaded rehearsal before a cross-tab upload", as
   expect(apiClient.uploadAudio).toHaveBeenCalledTimes(1);
 });
 
-it.each(["local", "tutor"] as const)("defers a late %s choice until the rehearsal recording is saved", async intent => {
+it.each(["local", "tutor"] as const)("defers a late %s choice while recording and only enables Tutor after saving", async intent => {
   function Choice() {
     const choice = useTutorChoice(1);
     return <button onClick={() => choice.choose(intent)}>Choose</button>;
@@ -333,12 +333,12 @@ it.each(["local", "tutor"] as const)("defers a late %s choice until the rehearsa
   fireEvent.click(screen.getByText("Finish first take"));
   const save = await screen.findByTestId("rehearsal-save-part");
   await waitFor(() => expect(save).toBeEnabled());
-  expect(store.getState().preferences.feedbackMode).toBe(previous);
+  expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff");
   fireEvent.click(save);
   await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(intent === "local" ? "chatgpt_handoff" : "openrouter"));
 });
 
-it.each(["local", "tutor"] as const)("syncs %s only after saving the rehearsal take", async intent => {
+it.each(["local", "tutor"] as const)("applies %s to a held rehearsal take only when safe", async intent => {
   const { store, queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/rehearsal"], locale: "en",
     appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true,
       preferences: { feedbackMode: intent === "local" ? "openrouter" : "chatgpt_handoff" } } });
@@ -354,7 +354,7 @@ it.each(["local", "tutor"] as const)("syncs %s only after saving the rehearsal t
     queryClient.setQueryData(["runtime","settings"], { connections: [], tutor_intent: intent, tutor_revision: 2 });
     await new Promise(resolve => setTimeout(resolve, 0));
   });
-  expect(changes).toEqual([]);
+  expect(changes).toEqual(intent === "local" ? ["chatgpt_handoff"] : []);
   fireEvent.click(save);
   await waitFor(() => expect(changes).toEqual([intent === "local" ? "chatgpt_handoff" : "openrouter"]));
 });

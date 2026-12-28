@@ -37,16 +37,24 @@ const shouldRetry = (failureCount: number, error: unknown): boolean => {
   return true;
 };
 
+// Browser connectivity says nothing about the local desktop backend.
+export const localBackendOptions = {
+  queries: { networkMode: "always" },
+  mutations: { networkMode: "always" },
+} as const;
+
 export const createQueryClient = () =>
   new QueryClient({
     defaultOptions: {
       queries: {
+        ...localBackendOptions.queries,
         retry: shouldRetry,
         staleTime: 30_000,
         gcTime: 5 * 60_000,
         refetchOnWindowFocus: false,
       },
       mutations: {
+        ...localBackendOptions.mutations,
         retry: false,
       },
     },

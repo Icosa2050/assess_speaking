@@ -11,7 +11,7 @@ import { createTranslator, resolveUiLocale } from "@/lib/i18n";
 import { isPracticePath } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query/queryClient";
 import { AppStoreProvider, useAppStore, useAppStoreApi } from "@/lib/state/appStore";
-import { hasTake, useTakeActive } from "@/lib/setup/useTakeGuard";
+import { canApplyMode, useTakeGuard, useTakeState } from "@/lib/setup/useTakeGuard";
 import { DraftRecoveryProvider, useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { hasSetupDraft } from "@/lib/state/sessionDraft";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
@@ -80,8 +80,8 @@ export const AppFrame = () => {
     document.documentElement.dataset.palette = palette;
   }, [palette]);
   const store = useAppStoreApi();
-  const takeActive = useTakeActive();
-  const unsent = useDraftRecovery().hasUnsentTake;
+  useTakeGuard(false, useDraftRecovery().hasUnsentTake);
+  const phase = useTakeState();
   const unrestrictedMode = useRef<"openrouter" | "chatgpt_handoff" | undefined>(undefined);
   const [localTutorNotice, setLocalTutorNotice] = useState(false);
   const runtimeSettings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
@@ -91,7 +91,7 @@ export const AppFrame = () => {
   });
   const current = runtimeSettings.isSuccess && !runtimeSettings.isFetching ? runtimeSettings.data : undefined;
   useLayoutEffect(() => {
-    if (!current) return;
+    if (!current || phase === "busy" || !canApplyMode("chatgpt_handoff")) return;
     const active = current.connections?.find(c => c.connection_id === current.active_connection_id) ??
       current.connections?.find(c => c.is_default);
     const { preferences, setFeedbackMode } = store.getState();
@@ -102,13 +102,12 @@ export const AppFrame = () => {
       }
       return;
     }
-    // A resumed take still needs the release restriction above. Defer ordinary intent changes.
-    if (takeActive || hasTake() || unsent) return;
+    if (current.tutor_intent !== "local" && !canApplyMode("openrouter")) return;
     const mode = current.tutor_intent === "local" ? "chatgpt_handoff" :
       current.tutor_intent === "tutor" ? "openrouter" : unrestrictedMode.current ?? preferences.feedbackMode;
     if (unrestrictedMode.current !== undefined || preferences.feedbackMode !== mode) setFeedbackMode(mode);
     unrestrictedMode.current = undefined;
-  }, [current, takeActive, unsent, store]);
+  }, [current, phase, store]);
   useEffect(() => {
     if (LOCAL_TUTOR_ENABLED || !current?.connections?.some(isLocalTutorConnection)) return;
     try {

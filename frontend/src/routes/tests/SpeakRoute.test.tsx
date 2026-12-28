@@ -17,6 +17,7 @@ import { sha256File } from "@/lib/state/sha256Stream";
 import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 import * as capabilities from "@/lib/setup/tutorCapabilities";
+import { useTutorChoice } from "@/lib/setup/useTutorStatus";
 import { cloudConsentKey } from "@/lib/setup/sharing";
 import { capturedAudioSeconds, trimRecordedTake } from "@/lib/setup/audioCapture";
 
@@ -64,6 +65,7 @@ vi.mock("@/lib/api/client", () => ({
       "speech_recognition", "ai_tutor", "media_decoder", "storage",
     ].map(key => ({ key, state: "available", blocking: true, reason: "available", detail_args: {} })) }),
     getRuntimeSettings: vi.fn(),
+    patchRuntimePreferences: vi.fn(),
     getWhisperModelStatus: vi.fn(),
     uploadAudio: vi.fn(),
     getUploadLimits: vi.fn(),
@@ -170,7 +172,7 @@ const stopRecordedTake = async () => {
 };
 
 describe("Speak route", () => {
-  it.each(["local", "tutor"] as const)("syncs %s on Speak only after the take is discarded", async intent => {
+  it.each(["local", "tutor"] as const)("applies %s to a held Speak take only when safe", async intent => {
     const previous = intent === "local" ? "openrouter" : "chatgpt_handoff";
     const current = { ui_locale: "en", whisper_model: "small", connections: [], active_connection_id: "conn-primary",
       tutor_intent: intent === "local" ? "tutor" as const : "local" as const, tutor_revision: 1 };
@@ -189,7 +191,7 @@ describe("Speak route", () => {
       queryClient.setQueryData(["runtime","settings"], { ...current, tutor_intent: intent, tutor_revision: 2 });
       await new Promise(resolve => setTimeout(resolve, 0));
     });
-    expect(changes).toEqual([]);
+    expect(changes).toEqual(intent === "local" ? ["chatgpt_handoff"] : []);
     fireEvent.click(remove);
     await waitFor(() => expect(changes).toEqual([intent === "local" ? "chatgpt_handoff" : "openrouter"]));
   });
@@ -406,15 +408,15 @@ describe("Speak route", () => {
       const first = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
       fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
       await waitFor(() => expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("Saved on this Mac"));
+      persistRetryDraft(saved.setup);
+      expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).not.toBeNull();
+      act(() => first.store.getState().setRecordingJob({ assessmentId: "asmt-1", status: "queued" }));
+      await waitFor(() => expect(mockedGetAssessmentStatus).toHaveBeenCalled());
       const settings = { ui_locale: "en", whisper_model: "small", connections: [], active_connection_id: "conn-primary",
         tutor_intent: "local" as const, tutor_revision: 2 };
       mockedGetRuntimeSettings.mockResolvedValue(settings);
       await act(async () => { first.queryClient.setQueryData(["runtime","settings"], settings); });
       expect(first.store.getState().preferences.feedbackMode).toBe("openrouter");
-      persistRetryDraft(saved.setup);
-      expect(window.localStorage.getItem(RETRY_DRAFT_STORAGE_KEY)).not.toBeNull();
-      act(() => first.store.getState().setRecordingJob({ assessmentId: "asmt-1", status: "queued" }));
-      await waitFor(() => expect(mockedGetAssessmentStatus).toHaveBeenCalled());
       act(() => first.queryClient.setQueryData(queryKeys.assessment("asmt-1"), {
         assessment_id: "asmt-1", status: "completed", phase: "completed", progress: 1,
         error: null, report_path: "/private/tmp/report-1.json", summary: null,
@@ -2241,6 +2243,58 @@ describe("Speak route", () => {
     expect(stopButton).toHaveAttribute("data-semantic-id", "speak.record_stop");
     expectDecorativeIcon(stopButton);
     expect(stopButton).toBeVisible();
+  });
+
+  it.each(["local", "tutor"] as const)("keeps the same take local when a late %s choice crosses capture", async intent => {
+    function Choice() {
+      const choice = useTutorChoice(1);
+      return <button onClick={() => choice.choose(intent)}>Choose feedback</button>;
+    }
+    const settings = { ui_locale: "en", whisper_model: "large-v3-turbo", active_connection_id: "primary", connections: [] };
+    const accepted = { ...settings, tutor_revision: 2, tutor_intent: intent };
+    let finish!: () => void;
+    vi.mocked(apiClient.patchRuntimePreferences).mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve(accepted);
+    }));
+    mockedGetRuntimeSettings.mockResolvedValue({ ...settings, tutor_revision: 1, tutor_intent: intent === "local" ? "tutor" : "local" });
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "vendor/model",
+      base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: true });
+    let local = intent === "tutor";
+    vi.mocked(apiClient.getSharingRoute).mockImplementation(async selection => {
+      const handoff = selection?.provider === "chatgpt_handoff";
+      return { version: 1, available: handoff || !local, fingerprint: handoff ? "b".repeat(64) : local ? "" : "a".repeat(64),
+        audio: { provider: "local", model: settings.whisper_model, connection_id: "", host: "", local: true, mode: "" },
+        analysis: { provider: selection?.provider ?? "", model: selection?.llm_model ?? "", local: handoff,
+          connection_id: handoff ? "" : "primary", host: handoff ? "" : "openrouter.ai", mode: "" },
+        fallback: null, tutor: local && !handoff ? { action: "use_tutor" } : undefined };
+    });
+    const file = new File(["answer"], "answer.wav", { type: "audio/wav" });
+    vi.mocked(trimRecordedTake).mockResolvedValueOnce({ file, duration: 40, hasSignal: true, hasSpeech: true });
+    const { store, queryClient, rerender } = renderWithProviders(<><Choice /><AppFrame /></>, {
+      initialEntries: ["/speak"], locale: "en", appState: { ...validDraftState, preferences: {
+        ...validDraftState.preferences, feedbackMode: local ? "chatgpt_handoff" : "openrouter",
+      } },
+    });
+    fireEvent.click(screen.getByText("Choose feedback"));
+    await waitFor(() => expect(apiClient.patchRuntimePreferences).toHaveBeenCalledOnce());
+    rerender(<>{null}<AppFrame /></>);
+    fireEvent.click(await screen.findByRole("button", { name: "Start recording" }));
+    await screen.findByRole("button", { name: "Stop recording" });
+    local = intent === "local";
+    mockedGetRuntimeSettings.mockResolvedValue(accepted);
+    await act(async () => finish());
+    await waitFor(() => expect(queryClient.getQueryData(["runtime", "settings"])).toEqual(accepted));
+    expect(store.getState().preferences.feedbackMode).toBe(intent === "local" ? "openrouter" : "chatgpt_handoff");
+    expect(FakeMediaRecorder.instances.at(-1)?.state).toBe("recording");
+    await stopRecordedTake();
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    expect(screen.getByTestId("sharing-summary")).toHaveTextContent(createTranslator("en")("sharing.text_practice_only"));
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(mockedUploadAudio.mock.calls[0][0]).toBe(file);
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({
+      provider: "chatgpt_handoff", cloud_feedback_consent: false, sharing_fingerprint: "b".repeat(64),
+    });
   });
 
   it("keeps the active recorder mounted during a cloud-settings refresh", async () => {

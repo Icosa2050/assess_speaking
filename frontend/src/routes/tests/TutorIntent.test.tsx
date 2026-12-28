@@ -104,13 +104,33 @@ it.each(["unset", "tutor"] as const)("resumes with disabled local Tutor before a
   expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
 });
 
-it("waits for the recovery provider to release an unsent take on another screen", async () => {
-  recovery.hasUnsentTake = true;
-  vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue({ ...settings, tutor_intent: "local" });
-  const { store, queryClient, rerender } = renderWithProviders(<AppFrame />, { locale: "en", initialEntries: ["/guide"] });
-  await waitFor(() => expect(queryClient.getQueryState(["runtime", "settings"])?.status).toBe("success"));
-  expect(store.getState().preferences.feedbackMode).toBe("openrouter");
-  recovery.hasUnsentTake = false;
-  rerender(<AppFrame />);
-  await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe("chatgpt_handoff"));
-});
+const practice = "chatgpt_handoff";
+const tutor = "openrouter";
+// Expected effective modes for a saved local choice, a saved Tutor choice and disabled local access.
+for (const [take, busy, held, unsent, localMode, tutorMode, disabledMode] of [
+  ["none", false, false, false, practice, tutor, practice],
+  ["recording", true, false, false, tutor, practice, tutor],
+  ["analysing or running", true, true, false, tutor, practice, tutor],
+  ["held in Speak", false, true, false, practice, practice, practice],
+  ["held in Rehearsal", false, true, false, practice, practice, practice],
+  ["unsent after restart", false, false, true, practice, practice, practice],
+] as const) {
+  it.each([["local", localMode], ["tutor", tutorMode], ["disabled", disabledMode]] as const)(
+    "applies %s safely with " + take, async (change, expected) => {
+      function Take() { useTakeGuard(busy, held); return null; }
+      recovery.hasUnsentTake = unsent;
+      const current = { ...settings, tutor_intent: change === "local" ? "local" : "tutor",
+        active_connection_id: "one", connections: [{ connection_id: "one", is_local: change === "disabled" }] };
+      vi.mocked(apiClient.getRuntimeSettings).mockResolvedValue(current as Awaited<ReturnType<typeof apiClient.getRuntimeSettings>>);
+      const { store, queryClient, rerender } = renderWithProviders(<><Take /><AppFrame /></>, {
+        locale: "en", initialEntries: ["/guide"], appState: { preferences: { feedbackMode: change === "tutor" ? practice : tutor } },
+      });
+      await waitFor(() => expect(queryClient.getQueryState(["runtime", "settings"])?.status).toBe("success"));
+      await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(expected));
+      expect(localStorage.getItem(storage)).toBe(change === "disabled" || busy || (change === "tutor" && (held || unsent)) ? null : expected);
+      recovery.hasUnsentTake = false;
+      rerender(<>{null}<AppFrame /></>);
+      await waitFor(() => expect(store.getState().preferences.feedbackMode).toBe(change === "tutor" ? tutor : practice));
+      expect(apiClient.patchRuntimePreferences).not.toHaveBeenCalled();
+    });
+}
