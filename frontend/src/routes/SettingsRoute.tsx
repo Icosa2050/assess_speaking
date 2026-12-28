@@ -25,7 +25,7 @@ import styles from "./SettingsRoute.module.css";
 const LICENSE_PAGE_CHARS = 24_000;
 
 type SettingsOrigin = "home" | "runtime-setup" | "session-setup" | "speak" | "review" | "library" | "guide" | "history";
-type SettingsLocationState = { from?: SettingsOrigin; focusConnectionId?: string; fromSetup?: boolean; saveVerified?: boolean; saveNotice?: "session-only"; connectionNotice?: string };
+type SettingsLocationState = { from?: SettingsOrigin; focusConnectionId?: string; fromSetup?: boolean; saveVerified?: boolean; saveNotice?: "session-only"; connectionNotice?: string; savedSecondary?: boolean };
 
 const cardStyle = {
   display: "grid",
@@ -177,6 +177,8 @@ export const SettingsRoute = () => {
     && connections.some((connection) => connection.connectionId === (location.state as SettingsLocationState).focusConnectionId)
     ? translate("settings.session_only_saved_notice") : "";
   const connectionNotice = (location.state as SettingsLocationState | null)?.connectionNotice || "";
+  const secondary = (location.state as SettingsLocationState | null)?.savedSecondary && activeConnection &&
+    requestedConnectionId !== activeConnection.connection_id && connections.find(c => c.connectionId === requestedConnectionId);
   const openSetup = (connectionId: string) => navigate(runtimeSettingsQuery.data?.connections.some(c =>
     c.connection_id === connectionId && c.provider_metadata.auth === "openrouter-pkce")
     ? "/runtime-setup#runtime-setup-cloud" : "/runtime-setup#runtime-setup-connection", {
@@ -285,6 +287,9 @@ export const SettingsRoute = () => {
       {connectionMessage ? <p role="alert">{connectionMessage}</p> : null}
       {setupNotice ? <p role="status">{setupNotice}</p> : null}
       {connectionNotice ? <p role="status">{connectionNotice}</p> : null}
+      {secondary && activeConnection ? <p role="status">{translate("tutor_access.other_active", {
+        connected: secondary.label, active: activeConnection.label,
+      })}</p> : null}
       {runtimeSettingsQuery.isError ? <p role="alert">{translate("settings.load_failed")}</p> : null}
       <section style={cardStyle} data-testid="settings-feedback-mode">
         <h2 style={{ margin: 0, fontSize: "1.2rem" }}>{translate("settings.feedback_mode_title")}</h2>

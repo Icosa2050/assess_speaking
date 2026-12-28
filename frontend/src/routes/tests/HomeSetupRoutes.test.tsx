@@ -2024,6 +2024,48 @@ describe("Home and Runtime Setup routes", () => {
     expect(await screen.findByText("Saved, but not working yet. Test the connection to finish setting up the AI tutor.")).toBeVisible();
   });
 
+  for (const locale of ["en", "it"] as const) {
+    it.each(["Setup", "Settings"])("names the active account after saving secondary ChatGPT from %s (" + locale + ")", async from => {
+      const t = createTranslator(locale);
+      const school = { connection_id: "school", provider_key: "chatgpt", provider_choice: "chatgpt",
+        provider_label: "ChatGPT", label: "School", model: "test", base_url: "https://chatgpt.com",
+        is_default: false, is_local: false, requires_api_key: true, has_api_key: true,
+        secret_state: "present" as const, last_test_status: "passed", last_tested_at: "",
+        openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: { persistent: true } };
+      const personal = { ...school, connection_id: "personal", is_default: true, label: "Personal" };
+      const settings = { ui_locale: locale, whisper_model: "small", active_connection_id: "personal", connections: [personal, school] };
+      mockedGetRuntime.mockResolvedValue({ configured: true, provider: "chatgpt", model: school.model,
+        base_url: school.base_url, requires_api_key: true, has_api_key: true });
+      mockedGetRuntimeSettings.mockResolvedValue(settings);
+      mockedPutRuntimeSettings.mockResolvedValue(settings);
+      mockedPostRuntimeSettingsTestConnection.mockResolvedValue({ provider: "chatgpt", base_url: school.base_url,
+        service_base_url: school.base_url, health_endpoint: "", discovered_models: ["test"], tested_at: "2026-12-27", content_preview: "ok" });
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: { openrouter_modes: {} } })));
+      const { store } = renderWithProviders(<AppFrame />, { locale, initialEntries: [{ pathname: "/runtime-setup",
+        hash: "#runtime-setup-connection", state: { connectionId: "school", returnTo: from === "Settings" ? "/settings" : "/review" } }] });
+      const account = within(await screen.findByRole("region", {name: "ChatGPT"}));
+      fireEvent.click(account.getByRole("button", {name: t("settings.test_connection")}));
+      const save = account.getByRole("button", {name: t("settings.save")});
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+      const notice = t("tutor_access.other_active", { connected: "School", active: "Personal" });
+      expect(await screen.findByText(notice)).toBeVisible();
+      expect(screen.queryByText(t("runtime_setup.save_success"))).toBeNull();
+      expect(store.getState().preferences.activeConnectionId).toBe("personal");
+      expect(mockedPostRuntimeSettingsSetDefault).not.toHaveBeenCalled();
+      const changed = { ...settings, active_connection_id: "school", connections: [
+        { ...personal, is_default: false }, { ...school, is_default: true }] };
+      mockedPostRuntimeSettingsSetDefault.mockImplementationOnce(async () => {
+        mockedGetRuntimeSettings.mockResolvedValue(changed);
+        return changed;
+      });
+      fireEvent.click(await screen.findByRole("button", { name: from === "Settings"
+        ? t("settings.make_active_named", { name: "School" }) : t("tutor_access.use_account") }));
+      await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+      expect(mockedPostRuntimeSettingsSetDefault).toHaveBeenCalledWith("school");
+    });
+  }
+
   it("keeps an unchanged ready ChatGPT account working when optional fields are omitted", async () => {
     const settings = {
       ui_locale: "en", whisper_model: "small", active_connection_id: "chatgpt-1", asr_provider: "local",

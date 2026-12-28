@@ -300,8 +300,9 @@ export const SetupRoute = () => {
     target.focus();
     target.scrollIntoView?.({ block: modelRequested ? "center" : "start" });
   }, [returningToSettings, requestedConnectionId, hash, runtimeSettings, missingRequestedConnection, location.key, otherWaysOpen]);
-  const returnToSettings = (focusConnectionId?: string, saveNotice?: "session-only", connectionNotice?: string, saveVerified?: boolean) => navigate("/settings", {
-    state: { from: navigation?.settingsFrom, focusConnectionId, fromSetup: true, saveNotice, connectionNotice, saveVerified },
+  const returnToSettings = (focusConnectionId?: string, saveNotice?: "session-only", connectionNotice?: string,
+    saveVerified?: boolean, savedSecondary = false) => navigate("/settings", {
+    state: { from: navigation?.settingsFrom, focusConnectionId, fromSetup: true, saveNotice, connectionNotice, saveVerified, savedSecondary },
   });
   const whisperMessageFromDiagnostics =
     renderDiagnosticText(whisperItem, translate) ?? translate("runtime_setup.cache_missing");
@@ -644,6 +645,9 @@ export const SetupRoute = () => {
       const needsManagedCheck = connection.provider_choice === "openrouter" && saved?.has_api_key &&
         saved.provider_metadata.auth === "openrouter-pkce";
       const savedIsActive = savedConnectionId === activeAfterSave;
+      const savedSecondary = !savedIsActive && saved?.provider_key === "chatgpt" && saved.has_api_key &&
+        response.connections.some(c => c.connection_id === activeAfterSave);
+      if (savedSecondary) setSecondaryId(savedConnectionId);
       const [cloudCheck, readinessCheck] = await Promise.allSettled([
         needsManagedCheck || (needsFreshCheck && connection.provider_choice === "openrouter")
           ? cloudRequest<{settings:{openrouter_modes:Record<string,string>}}>() : Promise.resolve(null),
@@ -680,13 +684,16 @@ export const SetupRoute = () => {
       const verifiedWorking = working && !checkFailed && tutorReadyAfterSave && !needsAccessChoice && confirmed;
       setSetupComplete((savedIsActive ? verifiedWorking : activeTutorReady) && response.connections.length > 0);
       setFormStatus(verifiedWorking ? "saved" : "saved-untested");
-      setFormStatusMessage(translate(checkFailed ? "runtime_setup.save_readiness_unavailable" : needsAccessChoice ? "tutor_access.save_missing" : !verifiedWorking
-        ? "runtime_setup.save_untested"
-        : sessionOnly ? "settings.session_only_saved_notice" : "runtime_setup.save_success"));
+      const saveMessage = checkFailed ? "runtime_setup.save_readiness_unavailable"
+        : needsAccessChoice ? "tutor_access.save_missing"
+        : !verifiedWorking ? "runtime_setup.save_untested"
+        : sessionOnly ? "settings.session_only_saved_notice"
+        : savedSecondary ? null : "runtime_setup.save_success";
+      setFormStatusMessage(saveMessage ? translate(saveMessage) : "");
       if (needsAccessChoice) { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }
       if (returningToSettings && !needsAccessChoice) returnToSettings(savedConnectionId, sessionOnly ? "session-only" : undefined,
         checkFailed ? translate("runtime_setup.save_readiness_unavailable")
-            : verifiedWorking ? undefined : translate("runtime_setup.save_untested"), savedIsActive ? verifiedWorking : undefined);
+            : verifiedWorking ? undefined : translate("runtime_setup.save_untested"), savedIsActive ? verifiedWorking : undefined, savedSecondary);
     } catch (caught) {
       const detail = caught instanceof Error ? caught.message : String(caught);
       setFormStatus("save-failed");
