@@ -350,7 +350,7 @@ export const SetupRoute = () => {
   const setupReady = canRecord(requiredRows);
   const setupCanContinue = canEnterSpeak(requiredRows);
   const aiTutorReady = readinessRows.some((row) => row.key === "ai_tutor" && row.status === "ready");
-  const tutorRecheckFailed = readinessQuery.isError && Boolean(readinessQuery.data);
+  const tutorRecheckFailed = readinessQuery.data?.tutorRefresh === "unavailable";
   const retryTutor = tutorRecheckFailed && feedbackMode !== "chatgpt_handoff" && ageBand === "18_plus";
   const tutorAvailable = (checks: typeof readinessQuery.data) =>
     checks?.checks.some((check) => check.key === "ai_tutor" && check.state === "available") ?? false;

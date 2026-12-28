@@ -141,6 +141,51 @@ it("preserves the recorder but removes Tutor success during a pending or failed 
   }
 });
 
+it.each(["available", "blocked", "local outage", "practice only", "never loaded"] as const)(
+  "projects recording checks during a pending and failed recheck (%s)", async previous => {
+    const pending = delayed();
+    const { client, wrapper } = context();
+    const saved = answer(1, previous === "available");
+    const checks = structuredClone(readyReadiness.checks);
+    saved.checks = checks;
+    if (previous === "blocked") {
+      checks[1] = { ...checks[1], state: "needs_setup", reason: "credential_missing" };
+    } else if (previous === "local outage") {
+      checks[1] = { ...checks[1], state: "unavailable", reason: "local_service_not_running",
+        detail_args: { provider: "ollama", connection_scope: "local" } };
+      saved.tutor = { revision: 1, can_request: false, reason: "local_service_not_running", action: "check_again" };
+    } else if (previous === "practice only") {
+      checks[1] = { ...checks[1], state: "needs_setup", reason: "practice_only", blocking: false,
+        detail_args: { provider: "chatgpt_handoff" } };
+      saved.ready = true;
+      saved.tutor_intent = "local";
+      saved.tutor = { revision: 1, can_request: false, reason: "practice_only", action: "use_tutor" };
+    }
+    const get = vi.spyOn(apiClient, "getReadiness");
+    if (previous !== "never loaded") get.mockResolvedValueOnce(saved);
+    get.mockReturnValue(pending.promise);
+    const { result } = renderHook(() => useTutorStatus(), { wrapper });
+    if (previous !== "never loaded") {
+      await waitFor(() => expect(result.current.data).toBeDefined());
+      act(() => { void client.invalidateQueries(); });
+    }
+    for (const phase of ["loading", "unavailable"]) {
+      if (phase === "unavailable") pending.reject(new Error("offline"));
+      await waitFor(() => expect(phase === "loading" ? result.current.isPending : result.current.isError).toBe(true));
+      const { recording, data, tutor, isPending, isError } = result.current;
+      expect(data).toBeUndefined();
+      expect(tutor).toBeUndefined();
+      expect(recording?.tutor).toBeUndefined();
+      if (previous === "never loaded") expect(recording).toBeUndefined();
+      else if (previous === "available") expect(recording).toMatchObject({ tutorRefresh: phase });
+      else expect(recording).toEqual({ ready: previous === "practice only", checks });
+      const rows = buildSetupReadinessRows({ readiness: recording,
+        readinessPending: isPending && !recording, readinessError: isError && !recording });
+      if (previous === "local outage") expect(rows.find(row => row.key === "ai_tutor")?.localProvider).toBe("ollama");
+      expect(canEnterSpeak(rows)).toBe(previous === "available" || previous === "practice only");
+    }
+  });
+
 it("never restores a cached success after Settings advances the revision", async () => {
   const { client, wrapper } = context();
   const next = delayed();

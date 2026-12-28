@@ -1948,7 +1948,66 @@ describe("Home and Runtime Setup routes", () => {
     return Response.json({ settings: { openrouter_modes: {}, paid_fallback_enabled: false } });
   }));
 
+  const startBlockedRecheck = (client: QueryClient) => {
+    let fail!: () => void;
+    mockedGetReadiness.mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = () => reject(new Error("offline"));
+    }));
+    act(() => { void client.invalidateQueries({ queryKey: queryKeys.readiness }); });
+    return () => act(async () => fail());
+  };
+
   for (const locale of ["en", "it"] as const) {
+    it(`keeps the Home setup card and missing Tutor during a pending and failed recheck (${locale})`, async () => {
+      const t = createTranslator(locale);
+      mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: "vendor/model",
+        base_url: "https://openrouter.ai/api/v1", requires_api_key: true, has_api_key: false });
+      mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", "credential_missing"));
+      const { queryClient } = renderWithProviders(<AppFrame />, { locale, initialEntries: ["/"],
+        queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+        appState: { microphoneStatus: "ready", microphoneSetupPassed: true, preferences: { feedbackMode: "openrouter" } } });
+      await screen.findByTestId("home.missing_checks");
+      const failCheck = startBlockedRecheck(queryClient);
+      for (const phase of ["fetching", "idle"]) {
+        if (phase === "idle") await failCheck();
+        await waitFor(() => expect(queryClient.getQueryState(queryKeys.readiness)?.fetchStatus).toBe(phase));
+        expect(screen.getByText(t("first_run.local_path_title"))).toBeVisible();
+        expect(screen.getByTestId("home.missing_checks")).toHaveTextContent(t("runtime_setup.setup_guide_ai_title"));
+        expect(screen.getByRole("progressbar", { name: t("home.practice_meter_label") })).toHaveAttribute("aria-valuenow", "80");
+        expect(screen.queryByText(t("home.checks_all_ready"))).toBeNull();
+      }
+    });
+
+    it.each(["test_failed", "credential_missing", "spending_limit"] as const)(
+      `keeps the Speak return blocker and its Setup repair (${locale}, %s)`, async reason => {
+        stubLocalCloudSettings();
+        const t = createTranslator(locale);
+        mockedGetReadiness.mockResolvedValue(readinessWith("ai_tutor", reason));
+        const { queryClient } = renderWithProviders(<AppFrame />, { locale,
+          initialEntries: [{ pathname: "/runtime-setup", state: { returnTo: "/speak" } }],
+          queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+          appState: { preferences: { feedbackMode: "openrouter" } } });
+        const next = await screen.findByTestId("primary_setup.continue");
+        await waitFor(() => expect(next).toBeEnabled());
+        const failCheck = startBlockedRecheck(queryClient);
+        await waitFor(() => expect(next).toBeDisabled());
+        const blocker = t("first_run.speak_return_body", { check: t("runtime_setup.setup_guide_ai_title") });
+        expect(screen.getByText(blocker)).toBeVisible();
+        await failCheck();
+        await waitFor(() => expect(next).toBeEnabled());
+        expect(screen.getByText(blocker)).toBeVisible();
+        expect(next).toHaveTextContent(t("primary_setup.continue"));
+        const limit = reason === "spending_limit";
+        const repair = screen.getByTestId("runtime_setup.setup_guide.ai_tutor.action");
+        expect(repair).toHaveTextContent(t(limit ? "tutor_access.review_limit" : "runtime_setup.setup_guide_connect_ai"));
+        const section = document.getElementById(limit ? "runtime-setup-cloud" : "runtime-setup-connection")!;
+        section.scrollIntoView = vi.fn();
+        fireEvent.click(repair);
+        await waitFor(() => expect(section.scrollIntoView).toHaveBeenCalled());
+        fireEvent.click(next);
+        expect(await screen.findByText(t("tutor_access.choice_title"))).toBeVisible();
+      });
+
     it.each(["ready", "failed"])("keeps Continue accurate during a Tutor recheck (" + locale + ", %s)", async result => {
       stubLocalCloudSettings();
       const t = createTranslator(locale);

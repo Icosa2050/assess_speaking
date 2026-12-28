@@ -4,6 +4,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { apiClient } from "@/lib/api/client";
 import type { FeedbackMode, ReadinessResponse, RuntimeSettingsResponse } from "@/lib/api/types";
 import { queryKeys } from "@/lib/query/queryClient";
+import type { SetupReadinessInput } from "./readiness";
 
 type Selection = Pick<RuntimeSettingsResponse, "active_connection_id" | "tutor_revision">;
 
@@ -52,11 +53,14 @@ export function useTutorStatus({ feedbackMode, enabled = true, settings }: {
   const mismatch = revision !== undefined && query.data?.tutor && query.data.tutor.revision !== revision;
   const isError = enabled && !isPending && (failed || Boolean(mismatch));
   const data = enabled && !isPending && !isError ? query.data : undefined;
-  // Keep the recorder mounted across a background recheck. The old
-  // account check must never appear among the retained diagnostics.
-  const recording = useMemo(() => {
+  // Hide old success during a recheck, but keep known blockers and their
+  // repair actions consistent with the retained recording prerequisites.
+  const recording = useMemo<SetupReadinessInput["readiness"]>(() => {
     if (!enabled || data || !query.data) return data;
     const { ready, checks } = query.data;
+    if (!checks.some(check => check.key === "ai_tutor" && check.state === "available")) {
+      return { ready, checks };
+    }
     const tutorRefresh: "loading" | "unavailable" = isPending ? "loading" : "unavailable";
     return { ready, tutor: undefined, checks: checks.filter(check => check.key !== "ai_tutor"), tutorRefresh };
   }, [enabled, data, query.data, isPending]);
