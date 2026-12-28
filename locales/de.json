@@ -45,6 +45,7 @@
     "discard_and_switch": "Änderungen verwerfen und wechseln",
     "manual_key_action": "Schlüssel in den Verbindungsdetails eingeben",
     "review_limit": "Limit prüfen",
+    "spending_unavailable": "Kostenpflichtiges Feedback ist pausiert, weil die App deine Ausgaben nicht lesen kann.",
     "limit_blocked": "Dein Ausgabenlimit reicht für diese Anfrage nicht aus oder der Modellpreis konnte nicht bestätigt werden.",
     "limit_kept": "Deine Aufnahme und das Transkript sind gespeichert. Sobald der Preis feststeht und das Limit für diese Anfrage reicht, kannst du sie erneut senden, ohne noch einmal aufzunehmen.",
     "invalid_budget": "Gib ein Monatslimit zwischen 0,01 und 1000 USD ein."
