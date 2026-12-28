@@ -151,7 +151,8 @@ export const buildSetupReadinessRows = ({
       rescueKey: downloadingSpeech ? undefined : status === "setup" ? (localFailure || localModelIssue) ? undefined : cloudSpeech
         ? "first_run.rescue_cloud_speech" : copy?.rescue || "first_run.readiness_configure"
         : status === "unavailable" ? "first_run.readiness_retry_backend" : undefined,
-      actionKey: check?.reason === "spending_limit" ? "tutor_access.review_limit" : cloudSpeech ? status === "ready"
+      actionKey: tutorRefresh === "unavailable" ? "first_run.check_readiness"
+        : check?.reason === "spending_limit" ? "tutor_access.review_limit" : cloudSpeech ? status === "ready"
         ? "first_run.readiness_manage_cloud_speech" : "first_run.readiness_configure_cloud_speech" : meta.action,
       disabled: status === "loading" || downloadingSpeech,
     };

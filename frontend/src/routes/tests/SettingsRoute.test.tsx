@@ -210,6 +210,22 @@ describe("Settings route", () => {
     });
   });
 
+  it.each(["en", "it"] as const)("keeps recording ready after a failed Tutor recheck (%s)", async locale => {
+    mockedGetRuntimeSettings.mockResolvedValue(runtimeSettings({ ui_locale: locale }));
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/settings"], locale,
+      queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+      appState: { preferences: { feedbackMode: "openrouter" } } });
+    await screen.findByTestId("settings.open_setup");
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.readiness)).toEqual(readyReadiness));
+    mockedGetReadiness.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
+      await new Promise(resolve => setTimeout(resolve, 0)); // Flush the batched error notification.
+    });
+    expect(queryClient.getQueryState(queryKeys.readiness)?.status).toBe("error");
+    expect(screen.queryByText(createTranslator(locale)("settings.needs_setup_info"))).toBeNull();
+  });
+
   it("keeps provider fields in Setup while saved settings load", async () => {
     const pending = createDeferred<RuntimeSettingsResponse>();
     mockedGetRuntimeSettings.mockReturnValue(pending.promise);

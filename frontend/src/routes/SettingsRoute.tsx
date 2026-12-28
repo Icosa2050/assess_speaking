@@ -166,9 +166,9 @@ export const SettingsRoute = () => {
   }, [runtimeQuery.data, runtimeSettingsQuery.data, readinessQuery.data, preferences.feedbackMode, preferences.setupComplete, location.state, setActiveConnectionId, setSetupComplete]);
 
   const runtimeReady = canEnterSpeak(buildSetupReadinessRows({
-    readiness: readinessQuery.data,
-    readinessError: readinessQuery.isError && !readinessQuery.data,
-    readinessPending: readinessQuery.isPending,
+    readiness: readinessQuery.recording,
+    readinessError: readinessQuery.isError && !readinessQuery.recording,
+    readinessPending: readinessQuery.isPending && !readinessQuery.recording,
   }));
   const candidateReturnOrigin = (location.state as SettingsLocationState | null)?.from;
   const returnOrigin = candidateReturnOrigin && candidateReturnOrigin in returnPathMap ? candidateReturnOrigin : undefined;

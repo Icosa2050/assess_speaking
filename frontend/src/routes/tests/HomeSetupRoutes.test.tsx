@@ -1,9 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/test/renderWithProviders";
+import { createTranslator } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
 import * as setupReadiness from "@/lib/setup/readiness";
@@ -1946,6 +1948,47 @@ describe("Home and Runtime Setup routes", () => {
     return Response.json({ settings: { openrouter_modes: {}, paid_fallback_enabled: false } });
   }));
 
+  for (const locale of ["en", "it"] as const) {
+    it.each(["ready", "failed"])("keeps Continue accurate during a Tutor recheck (" + locale + ", %s)", async result => {
+      stubLocalCloudSettings();
+      const t = createTranslator(locale);
+      const { queryClient, store } = renderWithProviders(<AppFrame />, { locale, initialEntries: ["/runtime-setup"],
+        queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+        appState: { preferences: { feedbackMode: "openrouter" } } });
+      const next = await screen.findByTestId("primary_setup.continue");
+      await waitFor(() => expect(next).toBeEnabled());
+      let finish!: () => void;
+      mockedGetReadiness.mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => result === "ready" ? resolve(readyReadiness) : reject(new Error("offline"));
+      }));
+      act(() => { void queryClient.invalidateQueries({ queryKey: queryKeys.readiness }); });
+      const row = screen.getByTestId("runtime_setup.setup_guide.ai_tutor");
+      await waitFor(() => expect(row).toHaveAttribute("data-status", "loading"));
+      expect(next).toBeDisabled();
+      fireEvent.click(next);
+      expect(screen.queryByText(t("tutor_access.choice_title"))).toBeNull();
+      await act(async () => finish());
+      await waitFor(() => expect(next).toBeEnabled());
+      if (result === "failed") {
+        expect(row).toHaveAttribute("data-status", "unavailable");
+        const retry = screen.getByTestId("runtime_setup.setup_guide.ai_tutor.action");
+        expect(retry).toHaveTextContent(t("first_run.check_readiness"));
+        expect(screen.getByText(t("tutor_access.practice_only"))).toBeVisible();
+        expect(next).toHaveTextContent(t("first_run.check_again"));
+        mockedGetReadiness.mockClear().mockRejectedValueOnce(new Error("offline"));
+        await act(async () => { fireEvent.click(next); });
+        expect(mockedGetReadiness).toHaveBeenCalledOnce();
+        expect(screen.queryByText(t("tutor_access.choice_title"))).toBeNull();
+        await waitFor(() => expect(retry).toBeEnabled());
+        fireEvent.click(retry);
+        await waitFor(() => expect(row).toHaveAttribute("data-status", "ready"));
+      }
+      fireEvent.click(next);
+      expect(await screen.findByTestId("setup.speaker_id")).toBeVisible();
+      expect(store.getState().preferences.feedbackMode).toBe("openrouter");
+    });
+  }
+
   it("recovers a previously passed local connection after readiness returns", async () => {
     stubLocalCloudSettings();
     const settings = {
@@ -2087,6 +2130,7 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("explains a refused local tutor plainly and never reports an untested save as working", async () => {
+    stubLocalCloudSettings();
     mockedGetRuntime.mockResolvedValue({
       configured: false, provider: "", model: "", base_url: "", requires_api_key: false, has_api_key: false,
     });

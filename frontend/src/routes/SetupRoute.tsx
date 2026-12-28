@@ -349,6 +349,8 @@ export const SetupRoute = () => {
   const setupReady = canRecord(requiredRows);
   const setupCanContinue = canEnterSpeak(requiredRows);
   const aiTutorReady = readinessRows.some((row) => row.key === "ai_tutor" && row.status === "ready");
+  const tutorRecheckFailed = readinessQuery.isError && Boolean(readinessQuery.data);
+  const retryTutor = tutorRecheckFailed && feedbackMode !== "chatgpt_handoff" && ageBand === "18_plus";
   const tutorAvailable = (checks: typeof readinessQuery.data) =>
     checks?.checks.some((check) => check.key === "ai_tutor" && check.state === "available") ?? false;
   const getContinueDecision = (target: string, connectIfNeeded = false) => decideSetupContinue({
@@ -357,9 +359,9 @@ export const SetupRoute = () => {
     activeConnectionIsLocal: isLocalTutorConnection(activeConnection),
     cloudSettingsPending: cloudSettingsQuery.isPending,
     savedTutorReady: tutorAvailable(readinessQuery.data),
-    savedTutorPending: readinessQuery.isPending,
+    savedTutorPending: readinessQuery.tutorPending,
     normalTutorReady: tutorAvailable(tutorReadinessQuery.data),
-    normalTutorPending: tutorReadinessQuery.isPending,
+    normalTutorPending: tutorReadinessQuery.tutorPending,
     hasGatedFreeTutor: HAS_GATED_FREE_TUTOR,
     primaryConnected: Boolean(primaryConnected),
     connectIfNeeded,
@@ -504,6 +506,7 @@ export const SetupRoute = () => {
       if (microphoneTest.phase === "idle") void microphoneTest.start();
       return;
     }
+    if (key === "ai_tutor" && tutorRecheckFailed) { void readinessQuery.refetch(); return; }
     if (key === "ai_tutor" && readinessQuery.data?.checks.some(check => check.key === key && check.reason === "spending_limit")) {
       setCloudOptionsOpen(true);
       setCloudPanelOpened(true);
@@ -695,12 +698,12 @@ export const SetupRoute = () => {
         {mayUseAccountRoutes(ageBand) && HAS_GATED_FREE_TUTOR ? <p>{translate("primary_setup.sharing", { recipient: modelProviderName(PRIMARY_TUTOR_ROUTE.model) })}</p> : null}
         {ageMessage ? <p role="alert" className={styles.ageNote}>{ageMessage}</p> : null}
         <Button size="large" variant="primary" disabled={primaryConnecting || primaryContinueDecision.action === "wait"}
-          onClick={() => continueToPractice("/session-setup", true)}
-          data-testid="primary_setup.continue">{translate("primary_setup.continue")}</Button>
-        {feedbackMode !== "chatgpt_handoff" && aiTutorReady ? <Button type="button" onClick={() => {
+          onClick={() => retryTutor ? void readinessQuery.refetch() : continueToPractice("/session-setup", true)}
+          data-testid="primary_setup.continue">{translate(retryTutor ? "first_run.check_again" : "primary_setup.continue")}</Button>
+        {feedbackMode !== "chatgpt_handoff" && (aiTutorReady || retryTutor) ? <Button type="button" onClick={() => {
           setFeedbackMode("chatgpt_handoff"); setSetupComplete(true); navigate("/session-setup");
         }}>{translate("tutor_access.practice_only")}</Button> : null}
-        {showFeedbackChoice && primaryContinueDecision.action === "choose_feedback" ? <section id="tutor-access-feedback-choice" tabIndex={-1} aria-label={translate("tutor_access.choice_title")}>
+        {showFeedbackChoice && !retryTutor && primaryContinueDecision.action === "choose_feedback" ? <section id="tutor-access-feedback-choice" tabIndex={-1} aria-label={translate("tutor_access.choice_title")}>
           <h3>{translate("tutor_access.choice_title")}</h3>
           <p>{translate("tutor_access.choice_body")}</p>
           <Button type="button" onClick={() => { setOtherWaysOpen(true); setCloudOptionsOpen(true); setCloudPanelOpened(true); setPendingOtherWaysTarget("runtime-setup-cloud"); }}>
