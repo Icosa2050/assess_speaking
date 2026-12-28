@@ -650,7 +650,8 @@ export const SetupRoute = () => {
         active.secret_state === editingConnection.secret_state && active.last_test_status !== "failed");
       const verifiedWorking = working && !checkFailed && (!savedIsActive || activeTutorReady) && !needsAccessChoice && confirmed;
       setFormStatus(verifiedWorking ? "saved" : "saved-untested");
-      const missingKey = saved?.provider_choice === "openrouter" && !saved.has_api_key;
+      const missingKey = saved && saved.provider_choice !== "chatgpt" && !saved.has_api_key &&
+        (saved.requires_api_key || saved.provider_choice === "ollama_cloud");
       const saveMessage = missingKey ? "first_run.readiness_credential_missing"
         : checkFailed ? "runtime_setup.save_readiness_unavailable"
         : needsAccessChoice ? "tutor_access.save_missing"

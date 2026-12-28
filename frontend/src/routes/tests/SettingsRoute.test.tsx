@@ -383,6 +383,28 @@ describe("Settings route", () => {
     await waitFor(() => expect(field("replace_saved_key")).toBeEnabled());
   });
 
+  it.each([
+    ["xai", "xai", "https://api.x.ai/v1", "fixture-grok", true],
+    ["groq", "groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", true],
+    ["ollama_cloud", "ollama", "https://ollama.com/api", "fixture-cloud", false],
+    ["ollama_local", "ollama", alphaConnection.base_url, alphaConnection.model, false],
+  ] as const)("explains a keyless save for %s", async (provider_choice, provider_key, base_url, model, requires_api_key) => {
+    const local = provider_choice === "ollama_local";
+    const account: RuntimeSettingsConnection = { ...alphaConnection, provider_choice, provider_key, base_url, model,
+      requires_api_key, is_local: local, is_default: true, secret_state: requires_api_key ? "missing" : "absent" };
+    const settings = runtimeSettings({ active_connection_id: account.connection_id, connections: [account] });
+    mockedGetRuntimeSettings.mockResolvedValue(settings);
+    mockedGetReadiness.mockResolvedValue(local ? readyReadiness : readinessWith("ai_tutor", "credential_missing"));
+    mockedPutRuntimeSettings.mockResolvedValueOnce(settings);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: { openrouter_modes: {}, paid_fallback_enabled: false } })));
+    renderWithProviders(<AppFrame />, { locale: "en", initialEntries: ["/runtime-setup#runtime-setup-connection"] });
+    fireEvent.click(await screen.findByTestId("runtime_connection.save_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.save_connection")).toBeEnabled());
+    expect(mockedPutRuntimeSettings.mock.calls[0][0].connection.provider_choice).toBe(provider_choice);
+    expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent(
+      createTranslator("en")(local ? "runtime_setup.save_untested" : "first_run.readiness_credential_missing"));
+  });
+
   // Only ChatGPT's live model picker and ordinary Save are available for this account.
   const edits = ["unchanged", "label", "model", "referer", "title", "endpoint", "replace", "clear", "clear-then-type"];
   const evidenceCases = ["signed", "tested", "untested", "chatgpt"].flatMap(kind =>
