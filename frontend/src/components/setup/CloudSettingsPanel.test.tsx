@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { CloudSettingsPanel, type CloudSettings } from "./CloudSettingsPanel";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import type { RuntimeSettingsConnection } from "@/lib/api/types";
+import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
 import { useReadiness } from "@/lib/setup/useReadiness";
 import { queryKeys } from "@/lib/query/queryClient";
 
@@ -415,6 +416,36 @@ for (const locale of ["en", "it"] as const) {
     expect(practice).toHaveBeenCalledOnce();
   });
 
+  it(`confirms a fresh spending record and refreshes Tutor readiness (${locale})`, async () => {
+    const restart = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/spending/restart")) restart(init?.method, JSON.parse(String(init?.body)));
+      const ready = Boolean(restart.mock.calls.length);
+      if (url.includes("/readiness")) return Response.json({ ready, checks: [] });
+      return Response.json({ settings, spending: ready
+        ? { status: "ok", spent_usd: 0, reserved_usd: 0, unresolved_requests: [] } : { status: "unreadable" } });
+    }));
+    const Checklist = () => <output>{useReadiness("openrouter").data?.ready ? "ready" : "blocked"}</output>;
+    const { queryClient } = renderWithProviders(<><LocalDraftConfirmation locale={locale} /><Checklist />
+      <CloudSettingsPanel locale={locale} connections={[]} /></>);
+    const key = ["runtime", "resume-sharing", "saved"];
+    queryClient.setQueryData(key, { available: false });
+    const button = await screen.findByRole("button", { name: itMode ? "Inizia un nuovo registro delle spese" : "Start a new spending record" });
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(itMode ? /questo mese.*limite.*fornitore/ : /this month.*limit.*provider/);
+    expect(screen.getByTestId("local-confirm-cancel")).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(restart).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByTestId("local-confirm-accept"));
+    expect(await screen.findByText("ready")).toBeVisible();
+    expect(restart).toHaveBeenCalledExactlyOnceWith("POST", { confirmed: true });
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(await screen.findByText(/0\.00 \/ 0\.00/)).toBeVisible();
+    expect(button).not.toBeInTheDocument();
+  });
+
   it(`refreshes the checklist, sharing and resume after reconciliation (${locale})`, async () => {
     let ready = false;
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
@@ -446,7 +477,30 @@ it("offers retry for a spending I/O error", async () => {
     ? { status: "unavailable" } : { status: "ok", spent_usd: 1, reserved_usd: 0, unresolved_requests: [] } })));
   renderWithProviders(<CloudSettingsPanel locale="en" connections={[]} />);
   const retry = await screen.findByRole("button", { name: "Retry loading" });
+  expect(screen.queryByRole("button", { name: "Start a new spending record" })).toBeNull();
   unavailable = false;
   fireEvent.click(retry);
   expect(await screen.findByText(/1\.00 \/ 0\.00/)).toBeVisible();
+});
+
+it("retries loading after a failed repair without repeating the reset", async () => {
+  const post = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("/spending/restart")) {
+      post();
+      return Response.json({ detail: "file access error" }, { status: 503 });
+    }
+    return Response.json({ settings, spending: { status: "unreadable" } });
+  }));
+  renderWithProviders(<><LocalDraftConfirmation locale="it" /><CloudSettingsPanel locale="it" connections={[]} /></>);
+  const restart = { name: "Inizia un nuovo registro delle spese" };
+  fireEvent.click(await screen.findByRole("button", restart));
+  fireEvent.click(await screen.findByTestId("local-confirm-accept"));
+  expect(await screen.findByText(/Verifica che l’app possa salvare/)).toBeVisible();
+  expect(screen.queryByRole("button", restart)).toBeNull();
+  const retry = screen.getByRole("button", { name: /Riprova/ });
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
+  expect(await screen.findByRole("button", restart)).toBeVisible();
+  expect(post).toHaveBeenCalledOnce();
 });
