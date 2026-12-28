@@ -353,6 +353,35 @@ describe("Settings route", () => {
     provider_metadata:{auth:"chatgpt-plan", persistent:true,
       models:[{slug:"gpt-5.2", display_name:"GPT 5.2"}]}} as RuntimeSettingsConnection;
 
+  it("locks key edits during a pending save and sends the next replacement", async () => {
+    const settings = runtimeSettings({ connections: [bravoConnection] });
+    mockedGetRuntimeSettings.mockResolvedValue(settings);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: {
+      openrouter_modes: { "conn-bravo": "paid" }, paid_fallback_enabled: false,
+    } })));
+    const first = createDeferred<RuntimeSettingsResponse>();
+    const second = createDeferred<RuntimeSettingsResponse>();
+    mockedPutRuntimeSettings.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderWithProviders(<AppFrame />, { locale: "en", initialEntries: ["/runtime-setup#runtime-setup-connection"] });
+    const field = (name: string) => screen.getByTestId("runtime_connection." + name);
+    await screen.findByTestId("runtime_connection.replace_saved_key");
+    fireEvent.click(field("save_connection"));
+    expect(field("replace_saved_key")).toBeDisabled();
+    expect(field("clear_saved_key")).toBeDisabled();
+    await act(async () => first.resolve(settings));
+    await waitFor(() => expect(field("replace_saved_key")).toBeEnabled());
+    expect(field("clear_saved_key")).toBeEnabled();
+    fireEvent.click(field("replace_saved_key"));
+    expect(field("api_key")).toBeEnabled();
+    fireEvent.change(field("api_key"), { target: { value: "fixture" } });
+    fireEvent.click(field("save_connection"));
+    expect(field("api_key")).toBeDisabled();
+    expect(field("clear_saved_key")).toBeDisabled();
+    expect(mockedPutRuntimeSettings.mock.calls.map(([request]) => Boolean(request.connection.api_key))).toEqual([false, true]);
+    await act(async () => second.resolve(settings));
+    await waitFor(() => expect(field("replace_saved_key")).toBeEnabled());
+  });
+
   // Only ChatGPT's live model picker and ordinary Save are available for this account.
   const edits = ["unchanged", "label", "model", "referer", "title", "endpoint", "replace", "clear", "clear-then-type"];
   const evidenceCases = ["signed", "tested", "untested", "chatgpt"].flatMap(kind =>

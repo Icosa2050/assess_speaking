@@ -688,6 +688,7 @@ export const RuntimeConnectionForm = ({
             </span>
             <input
               value={normalizedDraft.api_key}
+              disabled={isBusy}
               onChange={(event) => updateDraft({ api_key: event.target.value })}
               style={inputStyle}
               type="password"
@@ -745,6 +746,7 @@ export const RuntimeConnectionForm = ({
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem" }}>
                 <button
                   type="button"
+                  disabled={isBusy}
                   onClick={() => setClearStage("undo")}
                   style={actionButtonStyle}
                   {...semanticAttributes(SEMANTIC_IDS.runtimeConnection.clearSavedKeyConfirm)}
@@ -768,6 +770,7 @@ export const RuntimeConnectionForm = ({
               </p>
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={() => setClearStage("idle")}
                 style={{ ...actionButtonStyle, width: "fit-content" }}
                 {...semanticAttributes(SEMANTIC_IDS.runtimeConnection.clearSavedKeyUndo)}
@@ -783,6 +786,7 @@ export const RuntimeConnectionForm = ({
               {variant === "runtime-setup" && providerCanUseApiKey && !replaceSecret ? (
                 <button
                   type="button"
+                  disabled={isBusy}
                   onClick={() => setReplaceSecret(true)}
                   style={{ ...actionButtonStyle, width: "fit-content" }}
                   {...semanticAttributes(SEMANTIC_IDS.runtimeConnection.replaceSavedKey)}
@@ -804,6 +808,7 @@ export const RuntimeConnectionForm = ({
           {(visibleSecretState === "present" || visibleSecretState === "missing") && clearStage === "idle" ? (
             <button
               type="button"
+              disabled={isBusy}
               onClick={() => setClearStage("confirming")}
               style={{ ...actionButtonStyle, width: "fit-content" }}
               {...semanticAttributes(SEMANTIC_IDS.runtimeConnection.clearSavedKey)}
