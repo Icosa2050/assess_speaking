@@ -305,8 +305,10 @@ def test_price_change_disables_free_dispatch(tmp_path, monkeypatch):
         assert request.method == 'GET'
         return httpx.Response(200, json=catalog('vendor/model:free', '0.01'))
     transport(monkeypatch, handler)
-    with pytest.raises(OpenRouterError, match='no longer free'):
+    with pytest.raises(OpenRouterError, match='no longer free') as caught:
         complete(root=tmp_path, connection=connection(), api_key='test-key', mode='free', settings=CloudSettings(), prompt='test', schema=None, timeout=2)
+    assert getattr(caught.value, 'action', None) != 'review_limit'
+    assert not SpendingLedger(tmp_path).summary()['unresolved_requests']
 
 
 @pytest.mark.parametrize('remaining', [None, 0])
@@ -1197,23 +1199,21 @@ def test_paid_spending_rollover_matches_dispatch_and_leaves_other_routes_availab
         ledger.reserve(1, 5, 'paid')
 
 
-@pytest.mark.parametrize('denial', ['price', 'price_lookup', 'invalid_catalog', 'invalid_prices', 'limit', 'key_lookup', 'invalid_key', 'budget'])
+@pytest.mark.parametrize('denial', ['price', 'invalid_prices', 'unsupported', 'no_limit', 'limit', 'budget'])
 def test_dispatch_refusal_offers_review_limit_without_post(tmp_path, monkeypatch, denial):
     def handler(request):
         assert request.method == 'GET'
         if request.url.path.endswith('/models'):
-            if denial == 'invalid_catalog':
-                return httpx.Response(200, json={'data': None})
+            prices = catalog('vendor/model', '.000001', '.000002')
+            if denial == 'price':
+                prices['data'][0].pop('pricing')
             if denial == 'invalid_prices':
-                return httpx.Response(200, json={'data': [{'id': 'vendor/model', 'pricing': ['prompt', 'completion']}]})
-            if denial == 'price_lookup':
-                return httpx.Response(503)
-            return httpx.Response(200, json={} if denial == 'price' else catalog('vendor/model', '.000001', '.000002'))
-        if denial == 'invalid_key':
-            return httpx.Response(200, json={'data': None})
-        if denial == 'key_lookup':
-            return httpx.Response(503)
-        return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 0 if denial == 'limit' else 5}})
+                prices['data'][0]['pricing'] = ['prompt', 'completion']
+            if denial == 'unsupported':
+                prices['data'][0]['pricing']['extra_charge'] = '1'
+            return httpx.Response(200, json=prices)
+        return httpx.Response(200, json={'data': {'limit': None if denial == 'no_limit' else 5,
+                                                  'limit_remaining': 0 if denial == 'limit' else 5}})
 
     transport(monkeypatch, handler)
     with pytest.raises(CloudPolicyError) as caught:
@@ -1222,3 +1222,47 @@ def test_dispatch_refusal_offers_review_limit_without_post(tmp_path, monkeypatch
                  prompt='fixture', schema=None, timeout=1)
     assert caught.value.action == 'review_limit'
     assert not SpendingLedger(tmp_path).summary()['unresolved_requests']
+
+
+@pytest.mark.parametrize('mode,lookup', [('free', 'models'), ('paid', 'models'), ('paid', 'key')])
+@pytest.mark.parametrize('failure', ['offline', 'timeout', 503, 401, 403, 429, 'malformed', 'invalid_data'])
+def test_lookup_failure_is_not_a_spending_refusal(tmp_path, monkeypatch, mode, lookup, failure):
+    model = 'vendor/model:free' if mode == 'free' else 'vendor/model'
+
+    def handler(request):
+        assert request.method == 'GET'
+        if not request.url.path.endswith('/' + lookup):
+            assert lookup == 'key' and request.url.path.endswith('/models')
+            return httpx.Response(200, json=catalog(model, '.000001', '.000002'))
+        if failure == 'offline':
+            raise httpx.ConnectError('offline')
+        if failure == 'timeout':
+            raise httpx.ReadTimeout('timeout')
+        if failure == 'malformed':
+            return httpx.Response(200, content=b'{')
+        if failure == 'invalid_data':
+            return httpx.Response(200, json={'data': None})
+        return httpx.Response(failure)
+
+    transport(monkeypatch, handler)
+    with pytest.raises(OpenRouterError) as caught:
+        complete(root=tmp_path, connection=connection(model), api_key='fixture', mode=mode,
+                 settings=CloudSettings(), prompt='fixture', schema=None, timeout=1)
+    assert getattr(caught.value, 'action', None) != 'review_limit'
+    assert caught.value.status == (failure if isinstance(failure, int) else None)
+    assert not SpendingLedger(tmp_path).summary()['unresolved_requests']
+
+
+def test_free_model_on_paid_account_does_not_offer_review_limit(tmp_path, monkeypatch):
+    def handler(request):
+        assert request.method == 'GET'
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog('vendor/model:free'))
+        return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+
+    transport(monkeypatch, handler)
+    SpendingLedger(tmp_path).path.write_text('{')
+    with pytest.raises(CloudPolicyError) as caught:
+        complete(root=tmp_path, connection=connection(), api_key='fixture', mode='paid',
+                 settings=CloudSettings(), prompt='fixture', schema=None, timeout=1)
+    assert getattr(caught.value, 'action', None) != 'review_limit'

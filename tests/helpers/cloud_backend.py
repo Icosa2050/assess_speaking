@@ -71,6 +71,9 @@ def install_transport(root):
             from urllib.parse import parse_qs
             assert parse_qs(request.content.decode())['refresh_token'] == ['fixture-refresh']
             return httpx.Response(200, json={'access_token': 'fixture-renewed', 'refresh_token': 'fixture-refresh-next', 'expires_in': 3600})
+        if (scenario['mode'] == 'lookup-outage' and path.endswith('/models')
+                or scenario['mode'] == 'key-outage' and path.endswith('/key')):
+            return httpx.Response(503)
         if path.endswith('/models'):
             return httpx.Response(200, json={'data': [{'id': model, 'pricing': {'prompt': price, 'completion': price}, 'supported_parameters': ['response_format']} for model, price in [('vendor/free:free', '0'), ('vendor/paid', '.000001'), ('google/gemini-4-hydrogen', '.000001')]]})
         if path.endswith('/key'):

@@ -45,7 +45,7 @@
     "discard_and_switch": "Scarta le modifiche e cambia account",
     "manual_key_action": "Inserisci una chiave nei dettagli della connessione",
     "review_limit": "Controlla il limite",
-    "limit_blocked": "Controlla il prezzo del modello e i limiti di spesa prima di inviare.",
+    "limit_blocked": "Il limite di spesa non copre questa richiesta, oppure non è stato possibile confermare il prezzo del modello.",
     "limit_kept": "La registrazione e la trascrizione sono salvate. Quando il prezzo è confermato e il limite copre la richiesta, puoi inviare di nuovo senza registrare di nuovo.",
     "invalid_budget": "Inserisci un limite mensile tra 0,01 e 1000 USD."
   },

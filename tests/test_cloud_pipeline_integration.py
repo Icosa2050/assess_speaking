@@ -153,3 +153,22 @@ def test_unusable_paid_budget_does_not_block_primary(tmp_path, unreadable, chatg
         status = app.wait(app.submit(chatgpt=chatgpt))
         assert status['status'] == 'completed' and status['payload']['report']['tutor']
         assert [c['route'] for c in app.dispatches() if c['phase'] == 'tutor'] == ['free']
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize('paid', [False, True])
+def test_lookup_outage_keeps_assessment_without_limit_action(tmp_path, language, paid):
+    with backend(tmp_path, 'free') as app:
+        _, account = app.configure()
+        if paid:
+            app.request('POST', f'/v1/runtime/settings/connections/{account}/default')
+        app.set_scenario('key-outage' if paid else 'lookup-outage', language)
+        status = app.wait(app.submit(language=language, paid=paid))
+        assert status['status'] == 'completed' and status['payload']['transcript_full']
+        report = status['payload']['report']
+        assert not report.get('tutor') and 'llm_unavailable' in report['warnings']
+        assert 'review_limit' not in report.get('errors', [])
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+        assert any(c.get('path', '').endswith('/key' if paid else '/models') for c in app.dispatches())
+        assert not any(c['phase'] in {'tutor', 'rubric', 'coaching'} for c in app.dispatches())
+        assert not app.request('GET', '/v1/runtime/cloud')['spending']['reserved_usd']

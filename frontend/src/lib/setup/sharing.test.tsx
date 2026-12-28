@@ -99,6 +99,22 @@ describe("cloud consent route", () => {
 
 describe("spending recovery", () => {
   for (const locale of ["en", "it"] as const) {
+    it("distinguishes an outage from a spending refusal in " + locale, () => {
+      const { rerender } = render(<MemoryRouter>
+        <SharingSummary locale={locale} reports={[{ warnings: ["llm_unavailable"], errors: ["OpenRouter request failed"] }]} />
+      </MemoryRouter>);
+      expect(screen.queryByRole("link")).toBeNull();
+      const route: SharingRoute = { version: 1, available: false, fingerprint: "", tutor: { action: "review_limit" },
+        audio: { provider: "local", model: "tiny", connection_id: "", host: "", local: true, mode: "" },
+        analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" },
+        fallback: null };
+      rerender(<MemoryRouter><SharingSummary locale={locale} route={route} /></MemoryRouter>);
+      expect(screen.getByRole("alert")).toHaveTextContent(locale === "it"
+        ? /limite di spesa non copre.*confermare il prezzo del modello/i
+        : /spending limit does not cover.*model price could not be confirmed/i);
+      expect(screen.getByRole("link")).toHaveAttribute("href", "/runtime-setup#runtime-setup-cloud");
+    });
+
     it.each(["failed", "saved"] as const)("keeps the " + locale + " take after a %s limit refusal", kind => {
       const report = { warnings: ["llm_unavailable"], errors: ["review_limit"] };
       render(<MemoryRouter initialEntries={["/review"]}>
