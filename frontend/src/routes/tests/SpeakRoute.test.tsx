@@ -1109,6 +1109,29 @@ describe("Speak route", () => {
     expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({ resume_assessment_id: "asmt-1" });
   });
 
+  it("starts fresh after leaving an uncertain browser submission without its file", async () => {
+    mockedCreateAssessment.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { store } = renderWithProviders(<Routes>
+      <Route path="/" element={<TaskRoute />} /><Route path="*" element={<AppFrame />} />
+    </Routes>, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    const original = store.getState().draft;
+    act(() => store.getState().applySetup({ ...original, retryOfSessionId: "A", retryGoalEligible: true }));
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("speak.status_panel")).toHaveTextContent("Could not confirm submission"));
+    fireEvent.click(screen.getByRole("link", { name: "Practice" }));
+    await acceptDraftConfirmation();
+    expect(store.getState().recording.assessmentState).toBe("uncertain");
+    fireEvent.click(await screen.findByTestId("task.start"));
+    expect(await screen.findByTestId("speak.input_mode_upload")).toBeEnabled();
+    expect(store.getState().draft.sessionId).not.toBe(original.sessionId);
+    expect(store.getState().draft).toMatchObject({ promptText: original.promptText, retryOfSessionId: "" });
+    expect(mockedCreateAssessment).toHaveBeenCalledOnce();
+  });
+
   it("waits for a second explicit Submit after a lost response and reuses the submission ID", async () => {
     mockedCreateAssessment.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });

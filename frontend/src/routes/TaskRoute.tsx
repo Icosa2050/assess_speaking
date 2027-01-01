@@ -33,9 +33,13 @@ function defaultName(fallback: string, remember = false) {
 export default function TaskRoute() {
   const { key, pathname } = useLocation();
   const pending = useAppStore(s => s.retryRestorePending);
-  const completed = useAppStore(s => s.recording.assessmentState === "completed");
-  const held = useDraftRecovery().hasUnsentTake || pending;
-  const mode = held ? "resume" : completed ? "fresh" : "continue";
+  const assessment = useAppStore(s => s.recording.assessmentState);
+  const recovery = useDraftRecovery();
+  const held = recovery.hasUnsentTake || pending;
+  // Leaving Speak releases the browser-only file. Its old audio path cannot resume submission.
+  const unfinished = assessment === "queued" || assessment === "running" ||
+    (assessment === "uncertain" && recovery.supported);
+  const mode = held || unfinished ? "resume" : assessment === "idle" ? "continue" : "fresh";
   // Recovery may navigate to the same URL. Reset the whole form, including open options.
   return <TaskContent key={key} pathname={pathname} mode={mode} />;
 }
@@ -118,7 +122,9 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
       variant={library && code === lang ? "primary" : "secondary"}
       onClick={() => library ? setLanguage(lang) : choose(exercise(lang, "trip"))}>{uiLocaleNativeName(lang)}</Button>)}</div>;
 
-  if (held && !library) return <section className={styles.page}>{resume}</section>;
+  if (held && !library) return <section className={styles.page}>
+    <h2>{t("draft.resume_title")}</h2>{resume}
+  </section>;
   if (!draft.speakerId && history.isPending) return <p role="status">{t("shell.loading")}</p>;
   if (!draft.speakerId && !history.data) return <section className={styles.page}>
     <p role="alert">{t("task.history_error")}</p>
