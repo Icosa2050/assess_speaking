@@ -49,6 +49,7 @@ class AssessmentRunRequest:
     on_local_asr_ready: Callable[[], None] | None = None
     on_local_asr_complete: Callable[[], None] | None = None
     cached_only: bool = False
+    use_take_transcript: bool = False  # Internal only, set by the owner of the retained take lease.
 
 
 @dataclass(frozen=True)
@@ -226,6 +227,7 @@ def _execute_assessment_run(
         provider=request.provider,
         asr_provider=request.asr_provider,
         **({"cached_only": True} if request.cached_only else {}),
+        **({"use_take_transcript": True} if request.use_take_transcript else {}),
         feedback_enabled=request.feedback_enabled,
         train_dir=request.train_dir,
         target_cefr=request.target_cefr,

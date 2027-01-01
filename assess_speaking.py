@@ -895,6 +895,7 @@ def run_assessment(
     history_path: Path | None = None,
     cloud_broker: bool = False,
     cached_only: bool = False,
+    use_take_transcript: bool = False,
 ) -> dict:
     settings = Settings.from_env()
     manual_handoff = provider == "chatgpt_handoff"
@@ -950,8 +951,7 @@ def run_assessment(
     import hashlib
     stage_cache = StageCache(stage_cache_dir) if stage_cache_dir else None
     audio_hash = ""
-    retained = cached_only and audio.parent.parent.name == "vostavo-takes-v1"
-    if stage_cache or retained:
+    if stage_cache or use_take_transcript:
         with audio.open("rb") as handle:
             audio_hash = hashlib.file_digest(handle, "sha256").hexdigest()
     def cached(name, identity, produce):
@@ -1033,7 +1033,7 @@ def run_assessment(
                 if on_local_asr_complete is not None:
                     on_local_asr_complete()
 
-        if retained:
+        if use_take_transcript:
             # Feedback and retries consume the reviewed words from this same take.
             stored = read_transcript(audio, audio_hash, chosen_language)
             if cloud_asr or not stored or not stored[1]["text"].strip():

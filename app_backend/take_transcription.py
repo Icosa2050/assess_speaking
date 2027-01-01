@@ -11,7 +11,7 @@ from app_backend.jobs import _local_asr_timeout_sec
 from app_core.cloud_policy import atomic_json
 from app_core.state import DEFAULT_WHISPER_MODEL
 from assessment_runtime.recording_policy import RecordingTooShortError, require_review_duration
-from assessment_runtime.take_transcript import read_transcript, transcript_record
+from assessment_runtime.take_transcript import OutdatedTranscript, read_transcript, transcript_record
 from assessment_runtime.transcript_quality import transcript_quality
 
 
@@ -26,10 +26,9 @@ def _worker(sender, audio, language, model):
     try:
         result = asr.transcribe(audio, model, language=language, asr_provider=asr.DEFAULT_ASR_PROVIDER,
                                 cached_only=True, on_model_ready=ready)
-    except (OSError, ValueError, RuntimeError) as error:
-        if not loaded and isinstance(error, (RuntimeError, ValueError)):
-            asr.mark_unusable_snapshot(model)
-        sender.send(('failed' if loaded else 'model', None))
+    except (OSError, ValueError, RuntimeError, MemoryError):
+        status = 'failed' if loaded else 'model' if asr.mark_unusable_snapshot(model) else 'load'
+        sender.send((status, None))
     except Exception:  # quality: allow[broad-except] never print a decoder traceback containing private paths
         sender.send(('failed', None))
     else:
@@ -57,8 +56,11 @@ class Transcriptions:
         record = self.takes.read(key)
         path = self.takes.audio_file(key, record)
         if (path.parent / 'transcript.json').exists():
-            stored = read_transcript(self.takes.audio(key, record), record['sha256'],
-                                     record['context']['setup']['learningLanguage'])
+            try:
+                stored = read_transcript(self.takes.audio(key, record), record['sha256'],
+                                         record['context']['setup']['learningLanguage'])
+            except OutdatedTranscript:
+                return dict(status=self.outcomes.get(key, 'idle'))
             if stored:
                 return view(stored[1])
             return dict(status='failed')
@@ -130,7 +132,10 @@ class Transcriptions:
                     status = 'failed'
                 finally:
                     held.close()
-                    self.outcomes[record['id']] = status
+                    if status == 'ready':
+                        self.outcomes.pop(record['id'], None)
+                    else:
+                        self.outcomes[record['id']] = status
                     self.active = None
 
     def _decode(self, audio, language, model, duration):
@@ -145,9 +150,14 @@ class Transcriptions:
                 answer = None
                 while not self.stop.is_set() and monotonic() < deadline:
                     if answer is None and reader.poll(.05):
-                        answer = reader.recv()
+                        try:
+                            answer = reader.recv()
+                        except EOFError:
+                            answer = ('failed', None)
                     child.join(.05)
                     if not child.is_alive():
+                        if child.exitcode == -9:
+                            return 'load', None
                         if child.exitcode != 0:
                             return 'failed', None
                         return answer or reader.recv()

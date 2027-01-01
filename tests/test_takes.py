@@ -282,18 +282,25 @@ def test_local_transcript_reopens_and_reuses_original_model(config, monkeypatch)
     restarted = client(config)
     assert restarted.get(TRANSCRIPT).json() == restarted.post(TRANSCRIPT, headers=LOCAL).json() == result
     assert read_transcript(audio, record['sha256'], 'en') == (original, _sample_result())
+    import shutil
     import assess_speaking
+    from assessment_runtime.runner import AssessmentRunRequest, _execute_assessment_run
+    moved = shutil.copytree(audio.parent, config.app_data.root / 'moved') / audio.name
     with patch.object(assess_speaking, 'load_audio_features', return_value={'duration_sec': 30., 'pauses': []}), \
             patch.object(assess_speaking, 'transcribe', side_effect=AssertionError('second transcription')), \
             patch.object(assess_speaking, 'metrics_from', side_effect=StopIteration) as metrics:
-        for _ in range(2):
+        with pytest.raises(AssertionError, match='second transcription'):
+            assess_speaking.run_assessment(audio, provider='chatgpt_handoff', expected_language='en', cached_only=True)
+        for source in (audio, moved):
             with pytest.raises(StopIteration):
-                assess_speaking.run_assessment(audio, provider='chatgpt_handoff', expected_language='en',
-                                               whisper_model='new-default', cached_only=True)
+                _execute_assessment_run(AssessmentRunRequest(audio=source, provider='chatgpt_handoff',
+                    expected_language='en', whisper_model='new-default', cached_only=True, use_take_transcript=True))
             assert metrics.call_args.args[0] == _sample_result()['words']
     assert read_transcript(audio, '0'*64, 'en') is None
     assert read_transcript(audio, record['sha256'], 'it') is None
     data = json.loads(path.read_text())
+    with patch('assessment_runtime.take_transcript.LOCAL_ASR_DECODING_POLICY', 'new'):
+        assert restarted.get(TRANSCRIPT).json() == {'status': 'idle'}
     for name in ('model', 'policy'):
         path.write_text(json.dumps({**data, name: 'changed'}))
         assert restarted.get(TRANSCRIPT).json()['status'] == 'failed'
@@ -321,6 +328,10 @@ def test_take_lease_includes_exit_cancel_and_deadline(config, monkeypatch):
     monkeypatch.setattr(tx, '_local_asr_timeout_sec', lambda _: .1)
     assert api.post(TRANSCRIPT, headers=LOCAL).is_success
     assert _finish(api)['status'] == 'failed'
+    monkeypatch.setattr(tx, '_worker', _killed)
+    monkeypatch.setattr(tx, '_local_asr_timeout_sec', lambda _: 10)
+    assert api.post(TRANSCRIPT, headers=LOCAL).is_success
+    assert _finish(api)['status'] == 'load'
     assert api.get(PATH + '/audio').is_success and api.delete(PATH).is_success
 
 
@@ -354,3 +365,39 @@ def test_short_and_storage_failure_keep_audio(config, monkeypatch):
     assert api.get(PATH + '/audio').is_success
     api.post(TRANSCRIPT, headers=LOCAL)
     assert _finish(api)['status'] == 'ready'
+
+
+def _killed(sender, audio, language, model):
+    import os
+    import signal
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+@pytest.mark.parametrize('bad', [None, 'model.bin', 'tokenizer.json', 'config.json', 'vocabulary.txt'])
+def test_failed_load_requires_proof_before_replacing_files(config, tmp_path, monkeypatch, bad):
+    import hashlib
+    from unittest.mock import Mock
+    from assessment_runtime import asr
+    from app_backend import take_transcription as tx
+    model = tx.DEFAULT_WHISPER_MODEL
+    root = tmp_path / 'cache'
+    monkeypatch.setattr(asr, '_default_hf_cache_roots', lambda: [root])
+    repo = root / ('models--' + asr._model_repo_id(model).replace('/', '--'))
+    path = repo / 'snapshots' / ('a' * 40)
+    path.mkdir(parents=True)
+    (repo / 'blobs').mkdir()
+    for name, body in [('model.bin', b'weights'), ('tokenizer.json', b'{}'), ('vocabulary.txt', b'word')]:
+        digest = (hashlib.sha256(body) if name == 'model.bin' else
+                  hashlib.sha1(f'blob {len(body)}\0'.encode() + body)).hexdigest()
+        blob = repo / 'blobs' / digest
+        blob.write_bytes(body)
+        (path / name).symlink_to(blob)
+    (path / 'config.json').write_text('{}')
+    if bad:
+        (path / bad).write_bytes(b'x' * (path / bad).stat().st_size)
+    assert asr._snapshot_ready(path)
+    sender = Mock()
+    with patch.object(asr, 'transcribe', side_effect=RuntimeError('unable to allocate memory')):
+        tx._worker(sender, 'sample.wav', 'it', model)
+    sender.send.assert_called_once_with(('model' if bad else 'load', None))
+    assert asr._snapshot_ready(path) is (bad is None)

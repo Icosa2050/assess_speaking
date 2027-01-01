@@ -5,6 +5,10 @@ import json
 LOCAL_ASR_DECODING_POLICY = "local_v2"
 
 
+class OutdatedTranscript(RuntimeError):
+    """Stored words have valid integrity but require current decoding settings."""
+
+
 def _digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
@@ -24,9 +28,11 @@ def read_transcript(audio, audio_sha256, language):
         checksum = data.pop('checksum')
         result = data['result']
         if (data['audio_sha256'] == audio_sha256 and data['language'] == language
-                and data['policy'] == LOCAL_ASR_DECODING_POLICY and data['model']
+                and data['model']
                 and isinstance(result['text'], str) and isinstance(result['words'], list)
                 and checksum == _digest(data)):
+            if data['policy'] != LOCAL_ASR_DECODING_POLICY:
+                raise OutdatedTranscript()
             return data['model'], result
     except (AttributeError, KeyError, TypeError, RecursionError, ValueError):
         pass

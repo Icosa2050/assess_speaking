@@ -425,7 +425,7 @@ def test_unloadable_snapshot_even_with_right_size_is_repaired_on_request(tmp_pat
     snapshot = Path(asr._resolve_cached_model_path(MODEL))
     weights = snapshot / 'model.bin'
     weights.write_bytes(bytes(len(WEIGHTS)))
-    asr.mark_unusable_snapshot(MODEL)
+    assert asr.mark_unusable_snapshot(MODEL)
     assert not _snapshot_ready(snapshot)
     task.download(MODEL, progress_callback=lambda _: None)
     assert _snapshot_ready(snapshot) and weights.read_bytes() == WEIGHTS
