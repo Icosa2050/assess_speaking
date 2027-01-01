@@ -3,8 +3,9 @@ import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Link, Route, Routes } from "react-router-dom";
+import { Link, Route, Routes, useNavigate } from "react-router-dom";
 import { AppFrame } from "@/App";
+import { ReviewRoute } from "@/routes/ReviewRoute";
 import TaskRoute from "@/routes/TaskRoute";
 import { buildPracticeBrief, draftThemeLabel, draftThemeTitle, themeEntryId } from "@/lib/setup/sessionSetupContent";
 import { renderWithProviders } from "@/test/renderWithProviders";
@@ -731,6 +732,65 @@ describe("Session Setup route", () => {
     fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     expect(await screen.findByTestId("runtime_setup.screen")).toBeVisible();
   });
+
+  it.each(["topic", "custom", "language", "time", "level", "name", "unchanged", "cancel", "back", "continue"])(
+    "keeps the task and finished report together on %s", async action => {
+      const topics = ["topic", "custom", "back"].includes(action);
+      const draft = { ...savedDraftFixture("Bea").setup, durationSec: 90 as const, cefrLevel: "B1" as const,
+        learningLanguage: action === "language" ? "de" : "it", retryOfSessionId: "parent",
+        coachingGoal: "Previous goal", retryGoalEligible: true };
+      function Exercise() {
+        const navigate = useNavigate();
+        return <><button onClick={() => navigate(-1)}>Back to Review</button><TaskRoute /></>;
+      }
+      const { store } = renderWithProviders(<Routes>
+        <Route path="/review" element={<ReviewRoute />} /><Route path="/speak" element={<p>Speak</p>} />
+        <Route path="*" element={<Exercise />} />
+      </Routes>, { locale: "en", initialEntries: ["/review", topics ? "/library" : "/"], appState: {
+        draft, ...(action === "continue" ? {} : { recording: { assessmentState: "completed" as const },
+          review: { reportId: "trip", payload: { metrics: { duration_sec: 60 }, report: { session_id: "trip",
+            checks: { language_pass: true, min_words_pass: true, content_validity_pass: true },
+            rubric: { overall: 4 }, coaching: { next_focus: "Finish clearly" } } } } }),
+      } });
+      const before = store.getState();
+      if (topics) {
+        const meal = await screen.findByText("A meal to remember");
+        if (action === "topic") fireEvent.click(meal);
+        if (action === "custom") {
+          fireEvent.click(screen.getByText("Write a prompt"));
+          fireEvent.change(screen.getByRole("textbox"), { target: { value: "A new question?" } });
+          fireEvent.click(screen.getByText("Use this prompt"));
+        }
+      } else if (action === "language") fireEvent.click(await screen.findByTestId("task.en"));
+      else {
+        fireEvent.click(await screen.findByTestId("task.options"));
+        const name = await screen.findByTestId("setup.speaker_id");
+        if (action === "name" || action === "cancel") fireEvent.change(name, { target: { value: "Jo" } });
+        if (action === "level") fireEvent.change(screen.getByTestId("setup.cefr"), { target: { value: "C1" } });
+        if (action === "time" || action === "continue")
+          fireEvent.change(screen.getByTestId("setup.duration"), { target: { value: "120" } });
+        fireEvent.click(screen.getByText(action === "cancel" ? "Cancel" : "Apply"));
+      }
+      const after = store.getState();
+      if (action === "continue") {
+        expect(after.draft).toMatchObject({ sessionId: draft.sessionId, durationSec: 120,
+          retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false });
+      } else if (["unchanged", "cancel", "back"].includes(action)) {
+        expect(after.draft).toBe(before.draft);
+        expect(after.recording).toBe(before.recording);
+        expect(after.review).toBe(before.review);
+        fireEvent.click(screen.getByText("Back to Review"));
+        fireEvent.click(await screen.findByTestId("review-action-try-again"));
+        await screen.findByText("Speak");
+        expect(store.getState().draft).toMatchObject({ promptText: draft.promptText,
+          retryOfSessionId: "trip", coachingGoal: "Finish clearly" });
+      } else {
+        expect(after.recording.assessmentState).toBe("idle");
+        expect(after.review.reportId).toBe("");
+        expect(after.draft.sessionId).not.toBe(draft.sessionId);
+        expect(after.draft).toMatchObject({ retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false });
+      }
+    });
 
   describe.each(["en", "it"] as const)("Task entry (%s)", locale => {
     const italian = locale === "it";

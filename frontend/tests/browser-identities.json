@@ -460,6 +460,16 @@
     [
       "v5/task.spec.ts",
       "v5",
+      "choosing a meal after a finished trip clears the old report (en)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "choosing a meal after a finished trip clears the old report (it)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
       "make room for a fourth learner and start the same long question (en)"
     ],
     [

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "../fixtures";
 import { injectDraftBridge } from "../draftRecoveryFixture";
-import { stubReadyReadiness } from "../readinessStub";
+import { testWav } from "../testAudio";
+import { readyReadiness, stubReadyReadiness } from "../readinessStub";
 
 test.beforeEach(async ({ page }) => {
   await injectDraftBridge(page);
@@ -108,7 +109,7 @@ test("older custom draft keeps its exact duration and replacement needs confirma
   await page.goto("/");
   await page.evaluate(() => (window as any).__VOSTAVO_DESKTOP__.draftStore.saveSetup({
     sessionId: "old", speakerId: "Alex", learningLanguage: "it", learningLanguageLabel: "Italiano",
-    cefrLevel: "B2", durationSec: 75, themeId: "old", themeLabel: "Roma", promptText: "Parla di Roma.",
+    cefrLevel: "B2", durationSec: 60, themeId: "old", themeLabel: "Roma", promptText: "Parla di Roma.",
     taskFamily: "free_monologue", promptId: "old-b2", retryOfSessionId: "",
   }));
   await page.reload();
@@ -116,12 +117,12 @@ test("older custom draft keeps its exact duration and replacement needs confirma
   await expect(page.getByTestId("task.prompt")).toHaveText("Parla di Roma.");
   await expect(page.getByTestId("task.meaning")).toHaveCount(0);
   await page.getByTestId("task.options").click();
-  await expect(page.getByTestId("setup.duration")).toHaveValue("75");
+  await expect(page.getByTestId("setup.duration")).toHaveValue("60");
   await page.locator('nav a[href="/library"]').click();
   await page.getByText(/Racconta un viaggio/).click();
   await page.getByTestId("task.start").click();
   await page.getByTestId("local-confirm-cancel").click();
-  expect((await saved(page)).setup).toMatchObject({ durationSec: 75, promptText: "Parla di Roma." });
+  expect((await saved(page)).setup).toMatchObject({ durationSec: 60, promptText: "Parla di Roma." });
 });
 
 test("resume another learner in both languages over open options", async ({ page }) => {
@@ -133,7 +134,7 @@ test("resume another learner in both languages over open options", async ({ page
   await page.evaluate(async rows => {
     for (const row of rows) await (window as any).__VOSTAVO_DESKTOP__.draftStore.saveSetup({
       ...row, sessionId: row.speakerId, learningLanguageLabel: row.learningLanguage === "it" ? "Italiano" : "English",
-      cefrLevel: "B2", durationSec: 75, themeId: "old", themeLabel: "Travel",
+      cefrLevel: "B2", durationSec: 60, themeId: "old", themeLabel: "Travel",
       taskFamily: "free_monologue", promptId: "old-b2", retryOfSessionId: "",
     });
   }, tasks);
@@ -247,5 +248,56 @@ for (const locale of ["en", "it"]) {
     expect(entriesAfter.map((entry: { manifest: { setup: { speakerId: string } } }) =>
       entry.manifest.setup.speakerId)).toEqual(["Bea", "Cleo", "Dan"]);
     expect(entriesAfter[2].manifest.setup.promptText).toBe(question);
+  });
+}
+
+for (const locale of ["en", "it"]) {
+  test(`choosing a meal after a finished trip clears the old report (${locale})`, async ({ context }) => {
+    const page = await context.newPage();
+    const it = locale === "it";
+    await page.route("**/v1/runtime/settings", r => r.fulfill({ json: {
+      ui_locale: locale, whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
+      tutor_intent: "local", tutor_revision: 1,
+    } }));
+    await page.route("**/v1/readiness*", r => r.fulfill({ json: readyReadiness }));
+    const sharing = { version: 1, available: true, fingerprint: "a".repeat(64),
+      audio: { local: true, provider: "local" }, analysis: { local: true, provider: "chatgpt_handoff" }, fallback: null };
+    await page.route("**/v1/runtime/sharing**", r => r.fulfill({ json: sharing }));
+    await page.route("**/v1/assessment-route", r => r.fulfill({ json: sharing }));
+    const submissions: { prompt_text: string; retry_of_session_id: string }[] = [];
+    await page.route("**/v1/uploads", r => r.fulfill({ json: { audio_id: "test-audio" } }));
+    await page.route("**/v1/assessments", r => {
+      submissions.push(r.request().postDataJSON());
+      return r.fulfill({ json: { assessment_id: "job-" + submissions.length, status: "queued" } });
+    });
+    await page.route("**/v1/assessments/*", r => r.fulfill({ json: {
+      assessment_id: "job-" + submissions.length, status: "completed", progress: 1, phase: "finalizing_report",
+      report_path: "trip.json", payload: { metrics: { duration_sec: 32 }, report: { session_id: "trip",
+        checks: { language_pass: true, min_words_pass: true, content_validity_pass: true },
+        rubric: { overall: 4 }, coaching: { next_focus: "Finish clearly" } } },
+    } }));
+    async function submit() {
+      await page.getByTestId("task.start").click();
+      await page.getByTestId("speak.input_mode_upload").click();
+      await page.getByTestId("speak.upload_input").setInputFiles({ name: "test.wav", mimeType: "audio/wav", buffer: testWav() });
+      await page.getByTestId("speak.submit").click();
+    }
+    await page.goto("/");
+    await page.getByTestId("task." + locale).click();
+    await submit();
+    await expect(page.getByTestId("review-action-try-again")).toBeVisible();
+    await page.locator('nav a[href="/library"]').click();
+    await page.getByText(it ? "Un pasto da ricordare" : "A meal to remember").click();
+    const meal = it ? /Descrivi una cena/ : /Describe a special dinner/;
+    await expect(page.getByTestId("task.prompt")).toHaveText(meal);
+    await page.goBack();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/review$/);
+    await expect(page.getByTestId("review-guard-missing-review")).toBeVisible();
+    await expect(page.getByTestId("review-action-try-again")).toHaveCount(0);
+    await page.getByRole("button", { name: it ? "Avvia una sessione" : "Start a session" }).click();
+    await submit();
+    await expect.poll(() => submissions.length).toBe(2);
+    expect(submissions[1]).toMatchObject({ prompt_text: expect.stringMatching(meal), retry_of_session_id: "" });
   });
 }

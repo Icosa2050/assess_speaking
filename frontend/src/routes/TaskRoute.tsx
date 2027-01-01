@@ -89,7 +89,8 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
   function choose(next: SessionDraft) {
     if (held) return;
     if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);
-    updateDraft(next);
+    if (mode === "fresh") applySetup(freshAttempt(next));
+    else updateDraft(next);
     setLanguage(next.learningLanguage);
     if (library) navigate("/session-setup");
   }
@@ -191,10 +192,12 @@ function Options({ task, onClose }: { task: SessionDraft; onClose: (changes?: Pa
     event.preventDefault();
     if (!name.trim()) return setInvalid(true);
     const form = new FormData(event.currentTarget);
+    const cefrLevel = form.get("level") as SessionDraft["cefrLevel"];
+    const durationSec = Number(form.get("time")) as SessionDraft["durationSec"];
+    if (name.trim() === task.speakerId && cefrLevel === task.cefrLevel && durationSec === task.durationSec) return onClose();
     const different = normalizedLearner(name) !== normalizedLearner(task.speakerId);
-    onClose({ speakerId: name.trim(), ...(different ? { sessionId: createDraftSessionId(), labelInput: "" } : {}),
-      cefrLevel: form.get("level") as SessionDraft["cefrLevel"],
-      durationSec: Number(form.get("time")) as SessionDraft["durationSec"] });
+    onClose({ speakerId: name.trim(), cefrLevel, durationSec,
+      ...(different ? { sessionId: createDraftSessionId(), labelInput: "" } : {}) });
   }}>
     <Link to="/library">{t("task.change")}</Link>
     <label>{t("setup.speaker_id")}<input value={name} maxLength={64} data-testid="setup.speaker_id"
