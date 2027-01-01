@@ -998,6 +998,7 @@
       "llm_context_too_long": "This recording is too long for this Tutor. Use a shorter recording and try again.",
       "llm_skipped_low_word_count": "AI scoring was skipped because the response was too short.",
       "llm_invalid_schema": "AI scoring could not be verified for this take. General practice guidance is shown below; retry the analysis or record again.",
+      "paid_tutor_output_limit": "Tutor feedback stopped before it finished. This attempt may have been charged. Your recording and transcript are saved. To try again, confirm a new paid request below.",
       "asr_pause_mismatch": "Pause timing looked inconsistent in the transcript analysis, so timing metrics may be less reliable.",
       "language_detection_uncertain": "Language detection was uncertain, so AI scoring checked the response content."
     },

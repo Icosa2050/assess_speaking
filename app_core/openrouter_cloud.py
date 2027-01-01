@@ -241,7 +241,7 @@ def paid_key_limit_status(api_key: str) -> str:
 
 
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
-             json_object: bool = False, tutor_temperature: float | None = None, read_key=None) -> dict:
+             json_object: bool = False, tutor_temperature: float | None = None, tutor_request: bool = False, read_key=None) -> dict:
     model = connection.default_model
     free_model = bool(model and model.endswith(':free'))
     if connection.provider_metadata.get('auth') == 'openrouter-pkce' and mode == 'free' and ungated_primary_tutor_model(model):
@@ -250,7 +250,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
         raise OpenRouterError('Select an explicit OpenRouter access mode, model and saved key.')
     if mode == 'free' and (not free_model or model.startswith('openrouter/')):
         raise OpenRouterError('Free-only access requires a pinned :free model; paid models and automatic routers are disabled.')
-    with httpx.Client(timeout=min(timeout, 120), follow_redirects=False) as client:
+    with httpx.Client(timeout=min(timeout, 240 if tutor_request and mode == 'paid' else 120), follow_redirects=False) as client:
         catalog = request_json(client, 'GET', BASE + '/models', free_model=mode == 'free', timeout=min(timeout, 20))
         entries = catalog.get('data')
         if not isinstance(entries, list) or not all(isinstance(row, dict) for row in entries):
@@ -328,7 +328,11 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             raise
         if reservation:
             ledger.record_reply(reservation, original, (result.get('usage') or {}).get('cost'))
-        from assessment_runtime.llm_client import _extract_assistant_message_text
+        from assessment_runtime.llm_client import PaidTutorOutputLimitError, _extract_assistant_message_text
+        choices = result.get('choices')
+        if (tutor_request and mode == 'paid' and isinstance(choices, list) and choices
+                and isinstance(choices[0], dict) and choices[0].get('finish_reason') == 'length'):
+            raise PaidTutorOutputLimitError()
         return {'text': _extract_assistant_message_text(result), 'provider': 'openrouter', 'model': model,
                 'route': result.get('provider'), 'cost_usd': (result.get('usage') or {}).get('cost'), 'reservation_id': reservation}
 

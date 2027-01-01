@@ -346,6 +346,9 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             if result["error"] == ErrorCode.REVIEW_LIMIT.value:
                 from app_core.cloud_policy import SpendingLimitError
                 raise SpendingLimitError(ErrorCode.REVIEW_LIMIT.value)
+            if result.get("error_type") == "paid_tutor_output_limit":
+                from assessment_runtime.llm_client import PaidTutorOutputLimitError
+                raise PaidTutorOutputLimitError()
             if result.get("error_type") == "ollama_context_too_long":
                 raise OllamaContextTooLongError()
             raise LLMClientError(result["error"])
@@ -819,14 +822,16 @@ class JobManager:
                     from app_core.chatgpt_auth import ChatGPTAuthError
                     from assessment_runtime.responses_client import ResponsesError
                     from assessment_runtime.groq_asr import GroqASRError
-                    from assessment_runtime.llm_client import OllamaContextTooLongError
+                    from assessment_runtime.llm_client import OllamaContextTooLongError, PaidTutorOutputLimitError
                     safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
-                                            OllamaContextTooLongError))
+                                            OllamaContextTooLongError, PaidTutorOutputLimitError))
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
                     if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
                         result["error"] = ErrorCode.REVIEW_LIMIT.value
                     if isinstance(exc, OllamaContextTooLongError):
                         result["error_type"] = "ollama_context_too_long"
+                    if isinstance(exc, PaidTutorOutputLimitError):
+                        result["error_type"] = "paid_tutor_output_limit"
                 finally:
                     active.clear()
                 channel.send(result)

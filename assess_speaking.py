@@ -45,6 +45,7 @@ from assessment_runtime.dimension_scoring import aggregate_dimension_scores, sco
 from assessment_runtime.feedback import build_fallback_coaching, generate_feedback
 from assessment_runtime.llm_client import (
     LLMClientError,
+    PaidTutorOutputLimitError,
     LLMSchemaError,
     LLMTranscriptUncertaintyError,
     OllamaContextTooLongError,
@@ -1090,6 +1091,10 @@ def run_assessment(
                     rubric_obj = tutor_obj.to_rubric()
                     coaching_obj = tutor_obj.to_coaching(
                         feedback_language=chosen_feedback_language, practice_language=chosen_language)
+                except PaidTutorOutputLimitError as exc:
+                    warnings.append("paid_tutor_output_limit")
+                    errors.append(str(exc))
+                    llm_raw = json.dumps({"error": "paid_tutor_output_limit", "detail": str(exc)})
                 except LLMSchemaError as exc:
                     warnings.append("llm_invalid_schema")
                     errors.append(str(exc))

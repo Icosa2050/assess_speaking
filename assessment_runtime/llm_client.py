@@ -44,6 +44,13 @@ class LLMClientError(RuntimeError):
     pass
 
 
+class PaidTutorOutputLimitError(LLMClientError):
+    """A paid Tutor reply ended before feedback was available."""
+
+    def __init__(self) -> None:
+        super().__init__("Paid Tutor feedback stopped at the output limit.")
+
+
 class OllamaContextTooLongError(LLMClientError):
     def __init__(self) -> None:
         super().__init__(OLLAMA_TOO_LONG_MESSAGE)
@@ -643,20 +650,26 @@ def generate_tutor(
     """One provider call per attempt; validate only JSON structure and quote grounding."""
     last_error: Exception | None = None
     attempt_prompt = prompt
+    paid_openrouter = normalize_provider(provider) == "openrouter" and not model.endswith(":free")
+    output_limit = 16384 if paid_openrouter else 8192
     native_context_size = _ollama_retry_context(provider, base_url, prompt, 6144, max_validation_retries)
     for attempt in range(max_validation_retries + 1):
         try:
             raw = _chat_completion(
-                provider, model, attempt_prompt, timeout_sec, openrouter_api_key,
+                provider, model, attempt_prompt, max(timeout_sec, 240) if paid_openrouter else timeout_sec, openrouter_api_key,
                 base_url=base_url, api_key=api_key,
                 openrouter_http_referer=openrouter_http_referer,
                 openrouter_app_title=openrouter_app_title,
                 require_json_object=True,
-                extra_payload={**(_generation_payload(provider, "tutor") or {}), "max_tokens": 8192},
+                extra_payload={**(_generation_payload(provider, "tutor") or {}), "max_tokens": output_limit},
                 native_context_size=native_context_size,
                 tutor_request=True,
             )
         except LLMClientError as exc:
+            if isinstance(exc, PaidTutorOutputLimitError):
+                raise
+            if paid_openrouter and "truncated" in str(exc).lower():
+                raise PaidTutorOutputLimitError() from exc
             if attempt >= max_validation_retries or "truncated" not in str(exc).lower():
                 raise
             last_error = exc

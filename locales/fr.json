@@ -998,6 +998,7 @@
       "llm_context_too_long": "Cet enregistrement est trop long pour ce tuteur. Fais un enregistrement plus court et réessaie.",
       "llm_skipped_low_word_count": "La réponse était trop courte pour être notée par l’IA.",
       "llm_invalid_schema": "La note générée par l’IA n’a pas pu être vérifiée pour cet essai. Des conseils généraux figurent ci-dessous ; relance l’analyse ou enregistre un nouvel essai.",
+      "paid_tutor_output_limit": "Le retour du tuteur s’est arrêté avant d’être terminé. Cette tentative a peut-être été facturée. L’enregistrement et la transcription sont sauvegardés. Pour réessayer, confirme une nouvelle demande payante ci-dessous.",
       "asr_pause_mismatch": "La durée des pauses semblait incohérente dans l’analyse de la transcription. Les mesures temporelles peuvent donc être moins fiables.",
       "language_detection_uncertain": "La détection de la langue était incertaine. L’IA a donc vérifié le contenu de la réponse lors de la notation."
     },

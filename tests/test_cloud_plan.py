@@ -901,6 +901,7 @@ def test_global_hydrogen_tutor_request_matches_quality_gate_fields(tmp_path, mon
     runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key',
                            settings=CloudSettings(openrouter_modes={'source': 'paid'}))
     sent = []
+    timeouts = []
     def handler(request):
         if request.url.path.endswith('/models'):
             data = catalog(primary.default_model, '.0000015', '.0000075')
@@ -909,21 +910,88 @@ def test_global_hydrogen_tutor_request_matches_quality_gate_fields(tmp_path, mon
         if request.url.path.endswith('/key'):
             return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
         sent.append(json.loads(request.content))
+        timeouts.append(request.extensions['timeout']['read'])
         return httpx.Response(200, json={'usage': {'cost': .04}, 'choices': [{'message': {'content': '{}'}}]})
     transport(monkeypatch, handler)
     runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
-                    'prompt': 'Tutor response', 'timeout': 300, 'max_output_tokens': 8192,
+                    'prompt': 'Tutor response', 'timeout': 300, 'max_output_tokens': 16384,
                     'schema': None, 'json_object': True, 'tutor_request': True})
     assert len(sent) == 1
+    assert timeouts == [240]
     body = sent[0]
     assert body['model'] == 'google/gemini-4-hydrogen'
-    assert body['max_tokens'] == 8192
+    assert body['max_tokens'] == 16384
     assert body['temperature'] == 0.2
     assert body['response_format'] == {'type': 'json_object'}
     assert {key: body['provider'][key] for key in ('zdr', 'data_collection', 'require_parameters')} == {
         'zdr': True, 'data_collection': 'deny', 'require_parameters': True}
     assert 'order' not in body['provider']
     assert 'reasoning' not in body
+    runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
+                    'prompt': 'Tutor response', 'timeout': 300, 'max_output_tokens': 8192,
+                    'schema': None, 'json_object': True, 'tutor_request': True})
+    original = {**sent[1], 'max_tokens': 16384}
+    assert original == body
+
+
+def test_manual_paid_tutor_cutoff_uses_typed_failure_without_automatic_resend(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.llm_client import LLMClientError, PaidTutorOutputLimitError
+    primary = connection('google/gemini-4-hydrogen')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id=primary.connection_id))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', settings=CloudSettings())
+    sent = Mock(side_effect=LLMClientError('Chat completion was truncated before a final answer'))
+    monkeypatch.setattr('assessment_runtime.llm_client._chat_completion', sent)
+    with pytest.raises(PaidTutorOutputLimitError):
+        runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
+                        'prompt': 'Tutor response', 'timeout': 180, 'max_output_tokens': 16384,
+                        'json_object': True, 'tutor_request': True})
+    sent.assert_called_once()
+    assert sent.call_args.args[3] == 240
+
+
+def test_paid_tutor_cutoff_settles_charge_without_caching_a_reply(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.llm_client import PaidTutorOutputLimitError
+    primary = connection('google/gemini-4-hydrogen')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id=primary.connection_id))
+    cache_root = tmp_path / 'stages'
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', cache_root=cache_root,
+                           settings=CloudSettings(openrouter_modes={'source': 'paid'}))
+    sends = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(primary.default_model, '.0000015', '.0000075'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        sends.append(json.loads(request.content))
+        return httpx.Response(200, json={'usage': {'cost': .063}, 'choices': [
+            {'message': {'content': None}, 'finish_reason': 'length'}]})
+    transport(monkeypatch, handler)
+    message = {'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
+               'prompt': 'Tutor response', 'timeout': 30, 'max_output_tokens': 16384,
+               'json_object': True, 'tutor_request': True}
+    with pytest.raises(PaidTutorOutputLimitError):
+        runtime.handle(message)
+    assert len(sends) == 1 and sends[0]['max_tokens'] == 16384
+    assert SpendingLedger(tmp_path).summary()['spent_usd'] == .063
+    assert not (cache_root / 'cloud-replies' / 'manifest.json').exists()
+
+
+def test_malformed_paid_tutor_choices_use_existing_extraction_error(tmp_path, monkeypatch):
+    from assessment_runtime.llm_client import LLMClientError
+    primary = connection('google/gemini-4-hydrogen')
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(primary.default_model, '.0000015', '.0000075'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        return httpx.Response(200, json={'usage': {'cost': .001}, 'choices': [None]})
+    transport(monkeypatch, handler)
+    with pytest.raises(LLMClientError, match='Unexpected chat completion payload'):
+        complete(root=tmp_path, connection=primary, api_key='fixture-key', mode='paid',
+                 settings=CloudSettings(max_output_tokens=8192), prompt='Tutor response', schema=None,
+                 timeout=240, json_object=True, tutor_request=True)
 
 
 @pytest.mark.parametrize(('model', 'tutor_request', 'supports_temperature', 'expected'), [
@@ -975,6 +1043,28 @@ def test_hydrogen_tutor_temperature_invalidates_old_reply_cache(tmp_path, monkey
                              'json_object': True, 'tutor_request': True})
     assert result['text'] == 'new reply' and result['reply_cache_id'] != old_name
     assert sent.call_args.kwargs['tutor_temperature'] == .2
+
+
+def test_paid_tutor_limit_invalidates_old_reply_cache(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    primary = connection('google/gemini-4-hydrogen')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id=primary.connection_id))
+    cache_root = tmp_path / 'stages'
+    old_identity = {'connection_id': 'source', 'provider': 'openrouter', 'model': primary.default_model,
+                    'base_url': primary.base_url, 'mode': 'paid', 'prompt': 'same prompt', 'schema': None,
+                    'max_output_tokens': 8192, 'json_object': True, 'version': 1, 'tutor_temperature': .2}
+    old_name = 'reply-' + hashlib.sha256(json.dumps(old_identity, sort_keys=True).encode()).hexdigest()
+    StageCache(cache_root / 'cloud-replies').run(old_name, old_identity, lambda: {'text': 'old cut-off reply'})
+    sent = Mock(return_value={'text': 'new reply', 'cost_usd': .01})
+    monkeypatch.setattr('app_core.openrouter_cloud.complete', sent)
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', cache_root=cache_root,
+                           settings=CloudSettings(openrouter_modes={'source': 'paid'}))
+    result = runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
+                             'prompt': 'same prompt', 'timeout': 30, 'max_output_tokens': 16384,
+                             'json_object': True, 'tutor_request': True})
+    assert result['text'] == 'new reply' and result['reply_cache_id'] != old_name
+    sent.assert_called_once()
+    assert sent.call_args.kwargs['settings'].max_output_tokens == 16384
 
 
 def test_old_manual_openrouter_route_uses_its_saved_model_without_a_managed_mode(tmp_path, monkeypatch):

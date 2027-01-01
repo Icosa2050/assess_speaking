@@ -166,7 +166,7 @@ export const ReviewRoute = () => {
   const handoffReport = retainedInput.provider === "chatgpt_handoff";
   const warnings = Array.isArray(retainedReport.warnings) ? retainedReport.warnings : [];
   const interruptedAnalysis = warnings.some(warning =>
-    ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema"].includes(String(warning)));
+    ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "paid_tutor_output_limit"].includes(String(warning)));
   const eligibilityState = reviewEligibilityState(review.payload);
   // An unavailable rubric can itself make content unverified. Keep recovery for
   // that interruption, while excluding deliberate skips and invalid speech.
@@ -279,7 +279,7 @@ export const ReviewRoute = () => {
     }
     let rememberedConsent = false;
     try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
-    if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
+    if (cloudFeedback && !consentConfirmed && (!rememberedConsent || warnings.includes("paid_tutor_output_limit"))) {
       setResumeConsentPending(true);
       return;
     }

@@ -512,6 +512,29 @@ describe("Review route", () => {
     await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledWith("report-1", expect.any(String), cloudRoute.fingerprint, true, expect.any(Function)));
   });
 
+  it.each(["en", "it"] as const)("keeps a charged cutoff take and requires fresh consent in %s", async locale => {
+    const cloudRoute = { version: 1 as const, available: true, fingerprint: "f".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "google/gemini-4-hydrogen", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(cloudRoute);
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v4:${cloudRoute.fingerprint}`, "yes");
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { ...reviewPayload.report.input, provider: "openrouter" }, rubric: null,
+      scores: { ...reviewPayload.report.scores, final: null }, warnings: ["paid_tutor_output_limit"] } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 0,
+        band: "", summary: "", payload },
+    } });
+    expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
+      createTranslator(locale)("review.warning_codes.paid_tutor_output_limit"));
+    expect(screen.getByText("Full transcript text")).toBeInTheDocument();
+    const resume = await screen.findByRole("button", { name: locale === "en" ? "Resume unfinished analysis" : "Riprendi l’analisi incompleta" });
+    fireEvent.click(resume);
+    expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeInTheDocument();
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["16_17", "Vostavo is for adults. You must be 18 or older to use this app."],
     ["under_16", "Vostavo is for adults. You must be 18 or older to use this app."],

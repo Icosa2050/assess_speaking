@@ -37,6 +37,7 @@ const warningMessage = (value: string, translate: Translate): string => {
     llm_context_too_long: "review.warning_codes.llm_context_too_long",
     llm_skipped_low_word_count: "review.warning_codes.llm_skipped_low_word_count",
     llm_invalid_schema: "review.warning_codes.llm_invalid_schema",
+    paid_tutor_output_limit: "review.warning_codes.paid_tutor_output_limit",
     asr_pause_mismatch: "review.warning_codes.asr_pause_mismatch",
     language_detection_uncertain: "review.warning_codes.language_detection_uncertain",
   };

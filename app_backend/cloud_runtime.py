@@ -64,7 +64,7 @@ class CloudRuntime:
             raise CloudPolicyError('The assessment provider snapshot does not match its saved connection.')
         fallback_id = usable_fallback_id(self.settings, self.primary.connection_id)
         primary = self.connections.get(fallback_id) if self.fallback else self.primary
-        message = {**message, 'timeout': min(float(message.get('timeout', 120)), 120)}
+        message = {**message, 'timeout': float(message.get('timeout', 120))}
         try:
             return self._cached_complete(primary, message)
         except Exception as exc:  # quality: allow[broad-except] boundary considers only explicitly typed transient failures
@@ -83,6 +83,9 @@ class CloudRuntime:
             return {**result, 'fallback_reason': 'free_provider_quota_or_service'}
 
     def _cached_complete(self, connection, message):
+        paid_tutor = (connection is not None and connection.provider_kind == 'openrouter'
+                      and not connection.default_model.endswith(':free') and bool(message.get('tutor_request')))
+        message = {**message, 'timeout': 240 if paid_tutor else min(message['timeout'], 120)}
         schema = message.get('schema')
         if (connection is not None and connection.provider_kind == 'openrouter'
                 and connection.default_model == 'google/gemini-4-hydrogen' and message.get('tutor_request')):
@@ -150,16 +153,21 @@ class CloudRuntime:
                     raise CloudPolicyError('Finish configuring OpenRouter access before assessment.')
                 # Existing manual connections retain their explicit selected route. They never enable managed fallback.
                 from assessment_runtime.cloud_transport import before_send
-                from assessment_runtime.llm_client import _chat_completion
+                from assessment_runtime.llm_client import LLMClientError, PaidTutorOutputLimitError, _chat_completion
                 extra = {'response_format': {'type': 'json_schema', 'json_schema': message['schema']}} if message.get('schema') else {}
                 if message.get('max_output_tokens'):
                     extra['max_tokens'] = message['max_output_tokens']
                 # The JSON compatibility retry is a separate POST.
                 token = before_send.set(lambda: self._key(connection))
                 try:
-                    text = _chat_completion('openrouter', connection.default_model, message['prompt'], message['timeout'], key,
-                                            api_key=key, base_url='https://openrouter.ai/api/v1', extra_payload=extra,
-                                            require_json_object=bool(message.get('json_object')))
+                    try:
+                        text = _chat_completion('openrouter', connection.default_model, message['prompt'], message['timeout'], key,
+                                                api_key=key, base_url='https://openrouter.ai/api/v1', extra_payload=extra,
+                                                require_json_object=bool(message.get('json_object')))
+                    except LLMClientError as exc:
+                        if message.get('tutor_request') and not connection.default_model.endswith(':free') and 'truncated' in str(exc).lower():
+                            raise PaidTutorOutputLimitError() from exc
+                        raise
                 finally:
                     before_send.reset(token)
                 return {'text': text, 'provider': 'openrouter', 'model': connection.default_model, 'cost_usd': None}
@@ -171,7 +179,7 @@ class CloudRuntime:
                             mode=self.settings.openrouter_modes.get(connection.connection_id, 'free'), settings=effective_settings,
                             prompt=message['prompt'], schema=message.get('schema'), timeout=message['timeout'],
                             json_object=bool(message.get('json_object')),
-                            tutor_temperature=message.get('tutor_temperature'))
+                            tutor_temperature=message.get('tutor_temperature'), tutor_request=bool(message.get('tutor_request')))
         from assessment_runtime.responses_client import complete
         return {'text': complete(provider=connection.provider_kind, model=connection.default_model, prompt=message['prompt'],
                                  api_key=key, timeout_sec=message['timeout'], schema=message.get('schema')),
