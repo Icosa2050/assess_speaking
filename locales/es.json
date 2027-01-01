@@ -739,6 +739,7 @@
     "cap": "La grabación termina a los cinco minutos.",
     "starting": "La grabación empieza en {count}…",
     "check": "Prueba del micrófono",
+    "before_start": "Comprobamos el micrófono antes de grabar.",
     "after_check": "La grabación empezará después de esta prueba.",
     "example": "Di «Hoy voy a pasear por el parque».",
     "countdown": "El micrófono funciona. La grabación empieza en {count}…",

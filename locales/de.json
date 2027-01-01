@@ -739,6 +739,7 @@
     "cap": "Die Aufnahme endet nach fünf Minuten.",
     "starting": "Die Aufnahme beginnt in {count}…",
     "check": "Mikrofontest",
+    "before_start": "Vor der Aufnahme prüfen wir dein Mikrofon.",
     "after_check": "Die Aufnahme beginnt nach diesem Test.",
     "example": "Sag „Heute war ich im Park.“",
     "countdown": "Das Mikrofon funktioniert. Die Aufnahme beginnt in {count}…",

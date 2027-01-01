@@ -151,19 +151,20 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
   return <section className="reading">
     <strong><span lang={code}>{uiLocaleNativeName(code)}</span> · {task.cefrLevel} · {clock(task.durationSec)}</strong>
     <h2 ref={focusTask} tabIndex={-1} data-testid="task.prompt" lang={code}>{task.promptText}</h2>
-    {prepared && locale !== code && <details><summary data-testid="task.meaning">{t("task.meaning")}</summary>
-      <p data-testid="task.translation" lang={locale}>{t(`task.${prepared}_question`)}</p></details>}
     <p>{t(`task.${prepared ?? "custom"}_aim`)}</p>
     <div className="accentPanel">
       <strong>{t("task.target", { minimum: MIN_REVIEW_SECONDS, goal: task.durationSec })}</strong>
       {error && <p role="alert">{t(error)}</p>}
-      {manage}
-      <TranscriptionChoice />
+      <p>{t("task.before_start")}</p>
       <Button size="large" data-testid="task.start" variant="primary" disabled={editing || busy}
         onClick={() => start(task, () => {
           if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);
         }, { fresh: mode === "fresh" })}><Icon name="microphone" size={18} />{t("task.start")}</Button>
+      {manage}
+      <TranscriptionChoice />
     </div>
+    {prepared && locale !== code && <details><summary data-testid="task.meaning">{t("task.meaning")}</summary>
+      <p data-testid="task.translation" lang={locale}>{t(`task.${prepared}_question`)}</p></details>}
     <details inert={busy} open={editing} onToggle={event => setEditing(event.currentTarget.open)}>
       <summary data-testid="task.options">{t("task.options")}</summary>
       {editing && <Options task={task} onClose={changes => {

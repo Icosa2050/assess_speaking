@@ -739,6 +739,7 @@
     "cap": "Stops at five minutes.",
     "starting": "Recording starts in {count}…",
     "check": "Microphone check",
+    "before_start": "We check your microphone before recording.",
     "after_check": "Recording will start after this check.",
     "example": "Say “I went for a walk in the park today.”",
     "countdown": "Microphone works. Recording starts in {count}…",

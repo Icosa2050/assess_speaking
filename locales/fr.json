@@ -739,6 +739,7 @@
     "cap": "L’enregistrement s’arrête au bout de cinq minutes.",
     "starting": "L’enregistrement commence dans {count}…",
     "check": "Test du micro",
+    "before_start": "On vérifie ton micro avant l’enregistrement.",
     "after_check": "L’enregistrement commencera après ce test.",
     "example": "Dis « Aujourd’hui, je vais au parc. »",
     "countdown": "Le micro fonctionne. L’enregistrement commence dans {count}…",
