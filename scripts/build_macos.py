@@ -461,6 +461,9 @@ def main(argv=None):
                         help='Explicit owner acknowledgment for a GPL/nonfree FFmpeg or x264/x265 release.')
     parser.add_argument('--reuse-helper', action='store_true', help='Local iteration only; forbidden for releases.')
     args = parser.parse_args(argv)
+    # Even the internal DMG is ad-hoc signed. Only unsigned frontend builds may opt in.
+    if os.environ.get('VOSTAVO_INTERNAL_V5') == '1':
+        raise RuntimeError('Unset VOSTAVO_INTERNAL_V5 before packaging Vostavo.')
     if sys.platform != 'darwin' or platform.machine() != 'arm64':
         parser.error('This build requires an Apple Silicon Mac.')
     release = args.mode == 'release'

@@ -618,6 +618,21 @@ def test_local_signed_main_marks_only_ungated_test_build_before_signing(
         assert text.rstrip().endswith(warning)
 
 
+@pytest.mark.parametrize('arguments', [
+    ['--mode', 'release', '--identity', TEST_IDENTITY, '--notary-profile', 'mock-notary'],
+    ['--mode', 'release', '--identity', TEST_IDENTITY, '--local-sign-only', '--allow-drafts-disabled'],
+    ['--mode', 'internal'],
+])
+def test_v5_rejected_before_signing_or_building(tmp_path, monkeypatch, arguments):
+    _, build, _ = _main_inputs(tmp_path, monkeypatch)
+    monkeypatch.setenv('VOSTAVO_INTERNAL_V5', '1')
+    monkeypatch.setattr(build_macos, 'output', lambda *_: pytest.fail('signing lookup started'))
+    monkeypatch.setattr(build_macos, 'run', lambda *_, **__: pytest.fail('build work started'))
+    with pytest.raises(RuntimeError, match='VOSTAVO_INTERNAL_V5'):
+        build_macos.main(arguments)
+    assert not build.exists()
+
+
 def test_local_test_release_still_blocks_enabled_local_tutor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
