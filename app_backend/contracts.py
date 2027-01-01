@@ -70,6 +70,7 @@ CANONICAL_PRODUCT_API_ROUTES: tuple[str, ...] = (
     "/v1/history/{session_id}/audio",
     "/v1/history/{session_id}/resume",
     "/v1/history/{session_id}/resume-route",
+    "/v1/history/{session_id}/resume-request/{request_id}",
     "/v1/samples",
 )
 

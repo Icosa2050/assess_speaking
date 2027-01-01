@@ -189,6 +189,8 @@ export const createApiClient = (baseUrl?: string) => ({
     requestJson<UploadRequestLookupResponse>(`/v1/uploads/by-request/${pathSegment(requestId)}?${new URLSearchParams({ sha256: take.sha256, original_name: take.originalName })}`, { method: "GET" }, { ...options, baseUrl }),
   getAssessmentByRequest: (requestId: string, identity: { audioId: string; speakerId: string; sharingFingerprint: string }, options?: ClientOptions) =>
     requestJson<AssessmentRequestLookupResponse>(`/v1/assessments/by-request/${pathSegment(requestId)}?${new URLSearchParams({ audio_id: identity.audioId, speaker_id: identity.speakerId, sharing_fingerprint: identity.sharingFingerprint })}`, { method: "GET" }, { ...options, baseUrl }),
+  getHistoryResumeByRequest: (sessionId: string, requestId: string, sharingFingerprint: string, options?: ClientOptions) =>
+    requestJson<AssessmentRequestLookupResponse>(`/v1/history/${pathSegment(sessionId)}/resume-request/${pathSegment(requestId)}?${new URLSearchParams({ sharing_fingerprint: sharingFingerprint })}`, { method: "GET" }, { ...options, baseUrl }),
   getUploadLimits: (options?: ClientOptions) =>
     requestJson<{ max_bytes: number; available_bytes: number }>(
       "/v1/uploads/limits", { method: "GET" }, { ...options, baseUrl },

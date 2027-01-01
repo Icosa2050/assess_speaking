@@ -1192,6 +1192,34 @@ class BackendApiTests(unittest.TestCase):
             self.assertEqual(response.json()["detail"]["model"], "vendor/old")
             submit.assert_called_once()
 
+    def test_history_resume_receipt_uses_the_retained_recording_identity(self):
+        from app_backend.jobs import _write_json
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = build_backend_runtime_config(app_data_dir=tmpdir, port=8767)
+            app = create_app(config)
+            client = TestClient(app)
+            config.jobs_dir.mkdir(parents=True, exist_ok=True)
+            _write_json(config.jobs_dir / ("asmt_" + "a" * 32 + ".json"), {
+                "assessment_id": "asmt_" + "a" * 32, "status": "completed",
+                "request": {"audio_id": "aud_" + "b" * 32, "speaker_id": "Saved Learner"},
+                "payload": {"report": {"session_id": "saved-session"}},
+            })
+            receipt = {"assessment_id": "asmt_" + "c" * 32, "status": "failed", "report_id": None}
+            with mock.patch.object(app.state.job_manager, "lookup_assessment_request", return_value=receipt) as lookup:
+                response = client.get("/v1/history/saved-session/resume-request/receipt-one",
+                                      params={"sharing_fingerprint": "f" * 64})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), receipt)
+                lookup.assert_called_once_with("receipt-one", audio_id="aud_" + "b" * 32,
+                                               speaker_id="Saved Learner", sharing_fingerprint="f" * 64)
+            with mock.patch.object(app.state.job_manager, "lookup_assessment_request", return_value=None):
+                self.assertEqual(client.get("/v1/history/saved-session/resume-request/receipt-one",
+                                            params={"sharing_fingerprint": "f" * 64}).status_code, 404)
+            with mock.patch.object(app.state.job_manager, "lookup_assessment_request") as lookup:
+                self.assertEqual(client.get("/v1/history/another-session/resume-request/receipt-one",
+                                            params={"sharing_fingerprint": "f" * 64}).status_code, 410)
+                lookup.assert_not_called()
+
     def test_assessment_route_uses_saved_runtime_secret_when_request_omits_key(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             app_data_dir = Path(tmpdir) / "app-data"

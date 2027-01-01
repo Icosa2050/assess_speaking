@@ -940,6 +940,30 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 return assessment_resume_route(prior['assessment_id'])
         raise _http_error(404, ErrorCode.VALIDATION, "Recovery data is no longer retained.")
 
+    @app.get("/v1/history/{session_id}/resume-request/{request_id}",
+             response_model=AssessmentRequestLookupResponse, tags=[PRODUCT_API_TAG])
+    def history_resume_request(session_id: str, request_id: str,
+                               sharing_fingerprint: str) -> AssessmentRequestLookupResponse:
+        from app_backend.jobs import _read_json
+        retained = False
+        for path in runtime_config.jobs_dir.glob("*.json"):
+            prior = _read_json(path)
+            report = (prior.get("payload") or {}).get("report") or {}
+            if report.get("session_id") != session_id:
+                continue
+            retained = True
+            saved_request = prior.get("request") or {}
+            found = app.state.job_manager.lookup_assessment_request(
+                request_id, audio_id=str(saved_request.get("audio_id") or ""),
+                speaker_id=str(saved_request.get("speaker_id") or ""),
+                sharing_fingerprint=sharing_fingerprint)
+            if found is not None:
+                return AssessmentRequestLookupResponse(
+                    assessment_id=str(found["assessment_id"]), status=found["status"], report_id=found["report_id"])
+        if not retained:
+            raise _http_error(410, ErrorCode.VALIDATION, "Recovery data is no longer retained.")
+        raise _http_error(404, ErrorCode.VALIDATION, "Assessment request is not retained.")
+
     @app.post("/v1/assessments", response_model=AssessmentCreateResponse, tags=[PRODUCT_API_TAG])
     def create_assessment(request: AssessmentCreateRequest) -> AssessmentCreateResponse:
         if normalize_provider(request.provider) in {"chatgpt", "xai", "groq"}:

@@ -21,6 +21,7 @@ import { useAppStore, useAssessmentMode } from "@/lib/state/appStore";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { buildSessionDraft, hasReviewState } from "@/lib/state/sessionDraft";
 import { formatRecoveryAllowed } from "@/lib/setup/formatRecovery";
+import { findAcceptedHistoryResume, runningResumeJob, uncertainResumeResponse } from "@/lib/setup/resumeRecovery";
 
 import styles from "./ReviewRoute.module.css";
 
@@ -157,7 +158,7 @@ export const ReviewRoute = () => {
   const resumeInFlight = useRef(false);
   const [resumeConsentPending, setResumeConsentPending] = useState(false);
   const resumeConsentFingerprint = useRef<string | undefined>(undefined);
-  const resumeSubmission = useRef<{sessionId: string; requestId: string} | null>(null);
+  const resumeSubmission = useRef<{sessionId: string; requestId: string; fingerprint: string; uncertain: boolean} | null>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const locale = useAppStore((state) => state.preferences.uiLocale);
@@ -287,12 +288,40 @@ export const ReviewRoute = () => {
       return;
     }
     const rememberedConsent = rememberedCloudConsent(route);
+    const earlier = resumeSubmission.current;
+    if (!consentConfirmed && earlier?.sessionId === resumeSessionId && earlier.uncertain &&
+        earlier.fingerprint !== route.fingerprint) {
+      resumeInFlight.current = true;
+      setResuming(true);
+      let submitAfterLookup = false;
+      void (async () => {
+        const found = await findAcceptedHistoryResume(earlier.sessionId, earlier.requestId, earlier.fingerprint);
+        resumeSubmission.current = null;
+        if (found) {
+          setRecordingAssessing({assessmentId: found.assessment_id, status: "running", phase: "running",
+            progress: 0, error: "", reportPath: ""});
+        } else if (cloudFeedback && !rememberedConsent) {
+          resumeConsentFingerprint.current = route.fingerprint;
+          setResumeConsentPending(true);
+          setResumeError("");
+        } else {
+          submitAfterLookup = true;
+        }
+      })().catch(error => setResumeError(assessmentRequestError(error, translate, route.analysis.provider)))
+        .finally(() => {
+          resumeInFlight.current = false; setResuming(false);
+          if (submitAfterLookup) handleResume();
+        });
+      return;
+    }
+    const uncertainSameRequest = !consentConfirmed && resumeSubmission.current?.sessionId === resumeSessionId &&
+      resumeSubmission.current.fingerprint === route.fingerprint && resumeSubmission.current.uncertain;
     if (consentConfirmed && resumeConsentFingerprint.current !== route.fingerprint) {
       setResumeConsentPending(false);
       setResumeError(translate("sharing.changed"));
       return;
     }
-    if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
+    if (cloudFeedback && !consentConfirmed && !rememberedConsent && !uncertainSameRequest) {
       resumeConsentFingerprint.current = route.fingerprint;
       setResumeConsentPending(true);
       return;
@@ -303,7 +332,10 @@ export const ReviewRoute = () => {
     setResuming(true); setResumeError(""); setRunningResumeId("");
     const report = (review.payload.report || {}) as Record<string, unknown>;
     const id = String(report.session_id || review.reportId);
-    if (resumeSubmission.current?.sessionId !== id) resumeSubmission.current = {sessionId: id, requestId: crypto.randomUUID()};
+    if (consentConfirmed && requiresFreshTutorConsent(route)) resumeSubmission.current = null;
+    if (resumeSubmission.current?.sessionId !== id) resumeSubmission.current = {
+      sessionId: id, requestId: crypto.randomUUID(), fingerprint: route.fingerprint, uncertain: false,
+    };
     const requestId = resumeSubmission.current.requestId;
     const submit = async () => {
       const refreshed = await sharingQuery.refetch();
@@ -312,7 +344,10 @@ export const ReviewRoute = () => {
       if (currentRestriction) throw new AssessmentAgeError(currentRestriction);
       try { return await apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback, getFeedbackMode); }
       catch (error) {
-        if (!(error instanceof TypeError) || requiresFreshTutorConsent(route)) throw error;
+        if (uncertainResumeResponse(error) && resumeSubmission.current?.requestId === requestId) {
+          resumeSubmission.current.uncertain = true;
+        }
+        if (!uncertainResumeResponse(error) || requiresFreshTutorConsent(route)) throw error;
         return apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback, getFeedbackMode);
       }
     };
@@ -320,9 +355,10 @@ export const ReviewRoute = () => {
       resumeSubmission.current = null;
       setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
     }).catch(error => {
-      if (error instanceof ApiClientError && error.code === "resume_running" && error.assessmentId) {
-        setRunningResumeId(error.assessmentId);
-        setRunningResumeRoute([error.resumeProvider, error.resumeModel].filter(Boolean).join(" · "));
+      const running = runningResumeJob(error);
+      if (running) {
+        setRunningResumeId(running.jobId);
+        setRunningResumeRoute(running.routeLabel);
         setResumeError(translate("review.resume_running"));
         return;
       }

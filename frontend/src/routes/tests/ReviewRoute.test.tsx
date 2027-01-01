@@ -25,6 +25,8 @@ vi.mock("@/lib/api/client", () => ({
     getSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
     getResumeSharingRoute: vi.fn().mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64), audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" }, analysis: { provider: "ollama", model: "test", connection_id: "", host: "localhost", local: true, mode: "" }, fallback: null }),
     getAssessmentStatus: vi.fn(),
+    getAssessmentByRequest: vi.fn(),
+    getHistoryResumeByRequest: vi.fn(),
     resumeHistory: vi.fn(),
     getDiagnostics: vi.fn(),
     getReadiness: vi.fn().mockResolvedValue({ ready: true, checks: [
@@ -626,6 +628,210 @@ describe("Review route", () => {
     expect(mockedResumeHistory).toHaveBeenCalledOnce();
   });
 
+  it.each(["en", "it"] as const)("uses a new request ID after a running paid resume fails and is approved again (%s)", async locale => {
+    const route = { version: 1 as const, available: true, fingerprint: "r".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "new", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
+    mockedResumeHistory.mockRejectedValueOnce(Object.assign(new ApiClientError(409, { code: "resume_running", detail: "running" }),
+      { code: "resume_running", assessmentId: "asmt_running", resumeProvider: "openrouter", resumeModel: "vendor/old" }))
+      .mockResolvedValueOnce({ assessment_id: "asmt_new", status: "queued" });
+    mockedGetAssessmentStatus.mockResolvedValue({ assessment_id: "asmt_running", status: "failed", phase: "failed",
+      progress: 1, error: { code: "runtime_error", detail: "Earlier feedback failed" }, payload: null,
+      report_path: null, summary: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: null,
+        band: "", summary: "", payload: resumablePaidPayload },
+    } });
+    const resumeLabel = locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis";
+    const resume = await screen.findByRole("button", { name: resumeLabel });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+    const firstId = mockedResumeHistory.mock.calls[0][1];
+    fireEvent.click(within(await screen.findByRole("alert"))
+      .getByRole("button", { name: createTranslator(locale)("review.open_running_feedback") }));
+    await waitFor(() => expect(mockedGetAssessmentStatus).toHaveBeenCalledWith("asmt_running"));
+    fireEvent.click(await screen.findByRole("button", { name: resumeLabel }));
+    expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeVisible();
+    expect(mockedResumeHistory).toHaveBeenCalledOnce();
+    fireEvent.click(within(screen.getByTestId("review-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledTimes(2));
+    expect(mockedResumeHistory.mock.calls[1][1]).not.toBe(firstId);
+  });
+
+  it.each((["en", "it"] as const).flatMap(locale => ["network", "timeout", "server"].map(failure => ({ locale, failure }))))(
+    "replays an uncertain paid resume receipt without a new approval ($locale, $failure)", async ({ locale, failure }) => {
+    mockedResumeHistory.mockReset();
+    const route = { version: 1 as const, available: true, fingerprint: "s".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
+    const lostReply = failure === "network" ? new TypeError("Reply lost") : failure === "timeout"
+      ? new DOMException("Timed out", "AbortError") : new ApiClientError(503, { code: "runtime_error", detail: "Server unavailable" });
+    mockedResumeHistory.mockRejectedValueOnce(lostReply)
+      .mockResolvedValueOnce({ assessment_id: "asmt_accepted", status: "queued" });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: null,
+        band: "", summary: "", payload: resumablePaidPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+    const firstId = mockedResumeHistory.mock.calls[0][1];
+    fireEvent.click(resume);
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
+    expect(mockedResumeHistory.mock.calls[1][1]).toBe(firstId);
+    expect(mockedResumeHistory.mock.calls[1][2]).toBe(route.fingerprint);
+  });
+
+  it.each((["en", "it"] as const).flatMap(locale => ["other", "none"].flatMap(draftCase =>
+    ["running", "completed", "failed", "missing"].map(outcome => ({ locale, draftCase, outcome }))))) (
+    "checks the saved report receipt before changed-route approval ($locale, draft=$draftCase, outcome=$outcome)",
+    async ({ locale, draftCase, outcome }) => {
+      mockedResumeHistory.mockReset();
+      const oldRoute = { version: 1 as const, available: true, fingerprint: "v".repeat(64),
+        audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+        analysis: { provider: "openrouter", model: "vendor/old", connection_id: "old", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+      const newRoute = { ...oldRoute, fingerprint: "w".repeat(64),
+        analysis: { ...oldRoute.analysis, model: "vendor/new", connection_id: "new" } };
+      vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(oldRoute);
+      mockedResumeHistory.mockRejectedValueOnce(new TypeError("Reply lost"))
+        .mockResolvedValueOnce({ assessment_id: "asmt_new", status: "queued" });
+      const saved = { ...savedDraftFixture("other", "another-report"), submission: {
+        uploadRequestId: "upload-old", audioId: "aud_" + "a".repeat(32), assessmentRequestId: "",
+        assessmentId: "", requestFingerprint: oldRoute.fingerprint, frozenRequestBody: "",
+        lastConfirmedPhase: "upload" as const,
+      } };
+      const adapter = draftAdapterFixture(draftCase === "other" ? [saved] : []);
+      const { queryClient, store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale,
+        draftAdapter: adapter, appState: { ...validDraftState,
+          review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: null,
+            band: "", summary: "", payload: resumablePaidPayload },
+        } });
+      await waitFor(() => expect(adapter.list).toHaveBeenCalled());
+      const leaveRecovery = screen.queryByRole("button", { name: locale === "it" ? "Continua senza riprendere" : "Continue without resuming" });
+      if (leaveRecovery) fireEvent.click(leaveRecovery);
+      const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+      await waitFor(() => expect(resume).toBeEnabled());
+      fireEvent.click(resume);
+      fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent"))
+        .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+      await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+      const oldId = mockedResumeHistory.mock.calls[0][1];
+      await waitFor(() => expect(resume).toBeEnabled());
+      vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(newRoute);
+      await act(async () => { await queryClient.invalidateQueries({ queryKey: ["runtime", "resume-sharing", "report-1"] }); });
+      await waitFor(() => expect(within(screen.getByTestId("sharing-summary")).getByText(/vendor\/new/)).toBeVisible());
+      if (outcome !== "missing") vi.mocked(apiClient.getHistoryResumeByRequest).mockResolvedValueOnce({ assessment_id: "asmt_prior_resume",
+        status: outcome as "running" | "completed" | "failed", report_id: null });
+      else vi.mocked(apiClient.getHistoryResumeByRequest).mockRejectedValueOnce(new ApiClientError(404, {
+        code: "validation_error", detail: "not found",
+      }));
+      if (outcome === "completed" || outcome === "failed") mockedGetAssessmentStatus.mockResolvedValueOnce({
+        assessment_id: "asmt_prior_resume", status: outcome, phase: "done", progress: 1,
+        error: outcome === "failed" ? { code: "runtime_error", detail: "Feedback failed" } : null,
+        payload: null, report_path: null, summary: null,
+      });
+      fireEvent.click(resume);
+      await waitFor(() => expect(apiClient.getHistoryResumeByRequest).toHaveBeenCalledWith(
+        "report-1", oldId, oldRoute.fingerprint));
+      expect(apiClient.getAssessmentByRequest).not.toHaveBeenCalled();
+      expect(mockedResumeHistory).toHaveBeenCalledOnce();
+      if (outcome !== "missing") {
+        await waitFor(() => expect(mockedGetAssessmentStatus).toHaveBeenCalledWith("asmt_prior_resume"));
+        if (outcome === "completed" || outcome === "failed")
+          await waitFor(() => expect(store.getState().recording.job.status).toBe(outcome));
+        expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
+      } else {
+        expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeVisible();
+        fireEvent.click(within(screen.getByTestId("review-cloud-tutor-consent"))
+          .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+        await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledTimes(2));
+        expect(mockedResumeHistory.mock.calls[1][1]).not.toBe(oldId);
+        expect(mockedResumeHistory.mock.calls[1][2]).toBe(newRoute.fingerprint);
+      }
+    });
+
+  it.each(["en", "it"] as const)("continues on a remembered free route after a lost paid receipt was not accepted (%s)", async locale => {
+    mockedResumeHistory.mockReset().mockRejectedValueOnce(new TypeError("Reply lost"))
+      .mockResolvedValueOnce({ assessment_id: "asmt_free", status: "queued" });
+    const paid = { version: 1 as const, available: true, fingerprint: "v".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    const free = { ...paid, fingerprint: "f".repeat(64),
+      analysis: { ...paid.analysis, model: "vendor/free:free", connection_id: "free", mode: "free" } };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(paid);
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale,
+      appState: { ...validDraftState, review: { reportId: "report-1", transcript: "Saved transcript", scoreOverall: null,
+        band: "", summary: "", payload: resumablePaidPayload } } });
+    const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+    const oldId = mockedResumeHistory.mock.calls[0][1];
+    await waitFor(() => expect(resume).toBeEnabled());
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v3:${free.fingerprint}`, "yes");
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(free);
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["runtime", "resume-sharing", "report-1"] }); });
+    await waitFor(() => expect(within(screen.getByTestId("sharing-summary")).getByText(/vendor\/free:free/)).toBeVisible());
+    vi.mocked(apiClient.getHistoryResumeByRequest).mockRejectedValueOnce(new ApiClientError(404, {
+      code: "validation_error", detail: "not found",
+    }));
+    fireEvent.click(resume);
+    await waitFor(() => expect(apiClient.getHistoryResumeByRequest).toHaveBeenCalledWith("report-1", oldId, paid.fingerprint));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledTimes(2));
+    expect(mockedResumeHistory.mock.calls[1][1]).not.toBe(oldId);
+    expect(mockedResumeHistory.mock.calls[1][2]).toBe(free.fingerprint);
+    expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
+  });
+
+  it.each((["en", "it"] as const).flatMap(locale => [503, 410].map(status => ({ locale, status }))))(
+    "keeps the original resume receipt when its lookup fails ($locale, $status)", async ({ locale, status }) => {
+    mockedResumeHistory.mockReset().mockRejectedValueOnce(new TypeError("Reply lost"));
+    const oldRoute = { version: 1 as const, available: true, fingerprint: "v".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/old", connection_id: "old", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    const newRoute = { ...oldRoute, fingerprint: "w".repeat(64),
+      analysis: { ...oldRoute.analysis, model: "vendor/new", connection_id: "new" } };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(oldRoute);
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale,
+      appState: { ...validDraftState, review: { reportId: "report-1", transcript: "Saved transcript", scoreOverall: null,
+        band: "", summary: "", payload: resumablePaidPayload } } });
+    const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+    const oldId = mockedResumeHistory.mock.calls[0][1];
+    await waitFor(() => expect(resume).toBeEnabled());
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(newRoute);
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["runtime", "resume-sharing", "report-1"] }); });
+    await waitFor(() => expect(within(screen.getByTestId("sharing-summary")).getByText(/vendor\/new/)).toBeVisible());
+    vi.mocked(apiClient.getHistoryResumeByRequest).mockRejectedValue(new ApiClientError(status, {
+      code: "runtime_error", detail: "Lookup unavailable",
+    }));
+    fireEvent.click(resume);
+    await waitFor(() => expect(apiClient.getHistoryResumeByRequest).toHaveBeenCalledWith("report-1", oldId, oldRoute.fingerprint));
+    await waitFor(() => expect(resume).toBeEnabled());
+    expect(mockedResumeHistory).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
+    fireEvent.click(resume);
+    await waitFor(() => expect(apiClient.getHistoryResumeByRequest).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(apiClient.getHistoryResumeByRequest).mock.calls[1]).toEqual(["report-1", oldId, oldRoute.fingerprint]);
+    expect(mockedResumeHistory).toHaveBeenCalledOnce();
+  });
+
   it.each(["en", "it"] as const)("sends only one paid resume on a double confirmation (%s)", async locale => {
     const route = { version: 1 as const, available: true, fingerprint: "d".repeat(64),
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
@@ -648,12 +854,13 @@ describe("Review route", () => {
     finish({ assessment_id: "one-job", status: "queued" });
   });
 
-  it.each(["en", "it"] as const)("does not automatically repeat an uncertain paid resume (%s)", async locale => {
+  it.each(["en", "it"] as const)("replays an uncertain paid resume only on learner action (%s)", async locale => {
     const route = { version: 1 as const, available: true, fingerprint: "u".repeat(64),
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
-    mockedResumeHistory.mockRejectedValueOnce(new TypeError("Connection lost"));
+    mockedResumeHistory.mockRejectedValueOnce(new TypeError("Connection lost"))
+      .mockResolvedValueOnce({ assessment_id: "asmt_recovered", status: "queued" });
     renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
       ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
         band: "4", summary: "", payload: resumableReviewPayload },
@@ -665,10 +872,13 @@ describe("Review route", () => {
     fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent"))
       .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
     await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+    const requestId = mockedResumeHistory.mock.calls[0][1];
     await waitFor(() => expect(resume).toBeEnabled());
-    fireEvent.click(resume);
-    expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeVisible();
     expect(mockedResumeHistory).toHaveBeenCalledOnce();
+    fireEvent.click(resume);
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledTimes(2));
+    expect(mockedResumeHistory.mock.calls[1][1]).toBe(requestId);
+    expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
   });
 
   it.each(["en", "it"] as const)("keeps a charged cutoff take and requires fresh consent in %s", async locale => {

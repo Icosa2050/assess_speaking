@@ -14,6 +14,7 @@ import type { AssessmentStatusResponse, JsonRecord, SharingRoute } from "@/lib/a
 import { createTranslator } from "@/lib/i18n";
 import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
 import { formatRecoveryAllowed } from "@/lib/setup/formatRecovery";
+import { findAcceptedHistoryResume, findAcceptedResume, runningResumeJob } from "@/lib/setup/resumeRecovery";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { readAgeBand } from "@/lib/setup/ageGate";
 import { isReviewableTake } from "@/lib/recordingPolicy";
@@ -329,16 +330,11 @@ export const RehearsalRoute = () => {
           await persist(current, access);
         }
         if (!part.resumeJobId && part.resumeRequestId && part.resumeRequestFingerprint) {
-          if (!part.audioId) throw new Error(t("recording_missing"));
-          try {
-            const found = await apiClient.getAssessmentByRequest(part.resumeRequestId, {
-              audioId: part.audioId, speakerId: current.speaker,
-              sharingFingerprint: part.resumeRequestFingerprint,
-            });
-            part.resumeJobId = found.assessment_id;
-          } catch (cause) {
-            if (!(cause instanceof ApiClientError && cause.responseStatus === 404)) throw cause;
-          }
+          const found = part.audioId ? await findAcceptedResume(part.resumeRequestId, {
+            audioId: part.audioId, speakerId: current.speaker,
+            sharingFingerprint: part.resumeRequestFingerprint,
+          }) : await findAcceptedHistoryResume(oldReportId, part.resumeRequestId, part.resumeRequestFingerprint);
+          if (found) part.resumeJobId = found.assessment_id;
           part.resumeRequestId = undefined;
           part.resumeRequestFingerprint = undefined;
           await persist(current, access);
@@ -373,9 +369,9 @@ export const RehearsalRoute = () => {
             job = await apiClient.resumeHistory(oldReportId, part.resumeRequestId, route.fingerprint,
               cloudFeedback && (consentConfirmed || rememberedConsent), getFeedbackMode);
           } catch (cause) {
-            if (cause instanceof ApiClientError && cause.code === "resume_running" && cause.assessmentId) {
-              setResumeConflict({ index, jobId: cause.assessmentId,
-                routeLabel: [cause.resumeProvider, cause.resumeModel].filter(Boolean).join(" · ") });
+            const running = runningResumeJob(cause);
+            if (running) {
+              setResumeConflict({ index, ...running });
               throw new Error(translate("review.resume_running"));
             }
             if (cause instanceof ApiClientError && cause.responseStatus >= 400 && cause.responseStatus < 500 &&

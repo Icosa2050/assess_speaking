@@ -148,6 +148,14 @@ describe("api client", () => {
     );
   });
 
+  it("looks up a retained history resume by report and receipt without client audio identity", async () => {
+    await createApiClient("http://localhost:8771").getHistoryResumeByRequest("session/one", "receipt two", "a".repeat(64));
+    expect(fetchMock).toHaveBeenCalledWith(
+      `http://localhost:8771/v1/history/session%2Fone/resume-request/receipt%20two?sharing_fingerprint=${"a".repeat(64)}`,
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
   const cloudRoute: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
     audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
     analysis: { provider: "openrouter", model: "model:free", connection_id: "account", host: "openrouter.ai", local: false, mode: "free" },
