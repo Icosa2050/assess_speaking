@@ -177,10 +177,17 @@ export const ReviewRoute = () => {
   const savedScore = (retainedReport.scores as Record<string, unknown> | undefined)?.final;
   const hasProtectedEstimate = eligibilityState === "assessable" && typeof savedScore === "number";
   const canResumeGradedCoaching = Boolean(retainedReport.rubric) && warnings.includes("coaching_unavailable");
-  const unfinishedAnalysis = !formatUnsupported && !intentionallySkipped && (!retainedReport.rubric || interruptedAnalysis) &&
+  const resumeCandidate = !intentionallySkipped && (!retainedReport.rubric || interruptedAnalysis) &&
     (!hasProtectedEstimate || canResumeGradedCoaching);
   const resumeSessionId = String(retainedReport.session_id || review.reportId);
-  const sharingQuery = useQuery({ queryKey: ["runtime", "resume-sharing", resumeSessionId], queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && unfinishedAnalysis, retry: false });
+  const sharingQuery = useQuery({ queryKey: ["runtime", "resume-sharing", resumeSessionId], queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && resumeCandidate, retry: false });
+  const currentAnalysis = sharingQuery.data?.analysis;
+  const formatRecoveryReady = !formatUnsupported || Boolean(sharingQuery.data?.available && currentAnalysis && (
+    currentAnalysis.provider !== retainedInput.provider ||
+    (Boolean(retainedInput.llm_model) && currentAnalysis.model !== retainedInput.llm_model) ||
+    (Boolean(retainedInput.llm_connection_id) && currentAnalysis.connection_id !== retainedInput.llm_connection_id)
+  ));
+  const unfinishedAnalysis = resumeCandidate && formatRecoveryReady;
   const clearAttempt = useAppStore((state) => state.clearAttempt);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
   const setRecordingError = useAppStore((state) => state.setRecordingError);
@@ -280,7 +287,7 @@ export const ReviewRoute = () => {
     }
     let rememberedConsent = false;
     try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
-    if (cloudFeedback && !consentConfirmed && (!rememberedConsent || warnings.includes("paid_tutor_output_limit") || warnings.includes("paid_tutor_invalid_answer"))) {
+    if (cloudFeedback && !consentConfirmed && (!rememberedConsent || warnings.includes("paid_tutor_output_limit") || warnings.includes("paid_tutor_invalid_answer") || formatUnsupported)) {
       setResumeConsentPending(true);
       return;
     }

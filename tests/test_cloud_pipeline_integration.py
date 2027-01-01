@@ -142,6 +142,7 @@ def test_manual_paid_format_refusal_keeps_take_and_does_not_retry(tmp_path, lang
         report = status['payload']['report']
         assert status['payload']['transcript_full'] and report['tutor'] is None
         assert 'paid_tutor_format_unsupported' in report['warnings']
+        assert report['input']['llm_connection_id'] == paid
         assert [item['phase'] for item in app.dispatches() if item['phase'] in {'asr', 'tutor'}] == [
             'asr', 'tutor']
         assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success

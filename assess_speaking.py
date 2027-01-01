@@ -1195,6 +1195,7 @@ def run_assessment(
             "input": {
                 "provider": chosen_provider,
                 "llm_model": chosen_model,
+                "llm_connection_id": llm_connection_id,
                 "analysis_local": _analysis_endpoint_local(
                     chosen_llm_base_url, provider=chosen_provider, cloud_broker=cloud_broker),
                 "whisper_model": whisper_model,
