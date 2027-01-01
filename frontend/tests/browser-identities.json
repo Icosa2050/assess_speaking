@@ -446,6 +446,16 @@
       "v5/task.spec.ts",
       "v5",
       "a held take keeps its language when browsing Topics"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "make room for a fourth learner and start the same long question (en)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "make room for a fourth learner and start the same long question (it)"
     ]
   ],
   "connections": [

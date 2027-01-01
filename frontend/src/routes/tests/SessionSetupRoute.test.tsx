@@ -4,6 +4,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppFrame } from "@/App";
+import TaskRoute from "@/routes/TaskRoute";
+import { themeEntryId } from "@/lib/setup/sessionSetupContent";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
 import type { DesktopDraftStoreBridge, SavedDraft } from "@/lib/runtime/desktopBridge";
@@ -727,6 +729,44 @@ describe("Session Setup route", () => {
     fireEvent.click(button);
     fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     expect(await screen.findByTestId("runtime_setup.screen")).toBeVisible();
+  });
+
+  it("limits new learner input without cutting an existing name in Task", async () => {
+    const speakerId = "A".repeat(75);
+    renderWithProviders(<TaskRoute />, { appState: { draft: { speakerId, learningLanguage: "en" } } });
+    fireEvent.click(await screen.findByTestId("task.options"));
+    expect(await screen.findByTestId("setup.speaker_id")).toHaveAttribute("maxlength", "64");
+    expect(screen.getByTestId("setup.speaker_id")).toHaveValue(speakerId);
+  });
+
+  it("keeps existing topic IDs up to the Session Setup prompt suffix", () => {
+    expect(themeEntryId({ title: "Climate transitions", level: "B1" })).toBe("b1-climate-transitions");
+    expect(themeEntryId({ title: "La città!", level: "C1" })).toBe("c1-la-citt");
+    expect(themeEntryId({ title: "a".repeat(250), level: "B2" })).toBe("b2-" + "a".repeat(250));
+  });
+
+  it("checks the entire generated prompt, keeping the full topic when reopening a short label", async () => {
+    const first = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en" });
+    fireEvent.change(await screen.findByTestId("setup.speaker_id"), { target: { value: "Jo" } });
+    fireEvent.click(screen.getByTestId("setup.customize_details"));
+    choosePracticeLanguage("en");
+    fireEvent.click(screen.getByTestId("setup.advanced_topic"));
+    const field = screen.getByTestId("setup.custom_theme");
+    const topic = "a".repeat(300) + "è".repeat(5850);
+    fireEvent.change(field, { target: { value: topic } });
+    fireEvent.click(screen.getByTestId("setup.continue"));
+    expect(await screen.findByText(/This question is too long/)).toBeVisible();
+    expect(field).toHaveValue(topic);
+    const shorter = topic.slice(0, -100);
+    fireEvent.change(field, { target: { value: shorter } });
+    fireEvent.click(screen.getByTestId("setup.continue"));
+    await waitFor(() => expect(first.store.getState().draft.promptText).toContain(shorter));
+    const draft = first.store.getState().draft;
+    expect(draft.promptId).toBe("b1-" + "a".repeat(250) + "-b1");
+    expect(new TextEncoder().encode(draft.themeLabel).length).toBeLessThanOrEqual(1000);
+    first.unmount();
+    renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en", appState: { draft } });
+    expect(await screen.findByTestId("setup.custom_theme")).toHaveValue(shorter);
   });
 
   it("saves a custom theme for reuse and routes to speak when runtime is ready", async () => {

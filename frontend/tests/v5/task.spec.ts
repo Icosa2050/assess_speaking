@@ -57,6 +57,7 @@ test("topics, learner, cancel, custom question and repeat", async ({ page }) => 
   });
   await page.getByTestId("task.start").click();
   await expect(page.getByText(/Could not use local draft storage/).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Manage saved drafts" })).toBeVisible();
   await expect(page.getByTestId("task.prompt")).toHaveText("Why learn a language?");
   await page.getByTestId("task.start").click();
   await expect(page).toHaveURL(/\/speak$/);
@@ -134,3 +135,52 @@ test("a held take keeps its language when browsing Topics", async ({ page }, inf
   expect(await saved(page)).toEqual(original);
   expect(original.setup.learningLanguage).toBe("it");
 });
+
+for (const locale of ["en", "it"]) {
+  test(`make room for a fourth learner and start the same long question (${locale})`, async ({ page }) => {
+    const it = locale === "it";
+    await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+      ui_locale: locale, connections: [], active_connection_id: "", whisper_model: "large-v3-turbo",
+      tutor_intent: "unset", tutor_revision: 0,
+    } }));
+    await page.goto("/library");
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await page.getByTestId(`task.${locale}`).click();
+    await page.getByText(it ? "Scrivi una domanda" : "Write a prompt").click();
+    const question = "a".repeat(300) + "è".repeat(5850);
+    const field = page.getByRole("textbox");
+    const use = page.getByText(it ? "Usa la domanda" : "Use this prompt");
+    await field.fill(question + "à");
+    await use.click();
+    await expect(page.getByRole("alert")).toContainText(it ? "Accorciala" : "Shorten");
+    await expect(field).toHaveValue(question + "à");
+    await field.fill(question);
+    await use.click();
+    for (const speaker of ["Ada", "Bea", "Cleo", "Dan"]) {
+      await page.getByTestId("task.options").click();
+      await page.getByTestId("setup.speaker_id").fill(speaker);
+      await page.getByText(it ? "Applica" : "Apply", { exact: true }).click();
+      await page.getByTestId("task.start").click();
+      if (speaker === "Dan") break;
+      await expect(page).toHaveURL(/\/speak$/);
+      await page.goBack();
+    }
+    await expect(page.getByRole("alert")).toContainText(it ? "è pieno" : "storage is full");
+    await page.getByRole("button", { name: it ? "Gestisci bozze salvate" : "Manage saved drafts" }).click();
+    const entries = page.getByTestId("draft.entry");
+    await expect(entries).toHaveCount(3);
+    const discard = entries.filter({ hasText: "Ada" }).getByRole("button", {
+      name: it ? "Elimina bozza e registrazione" : "Discard draft and take",
+    });
+    await discard.click();
+    await discard.click();
+    await expect(entries).toHaveCount(2);
+    await page.getByText(it ? "Continua senza riprendere" : "Continue without resuming").click();
+    await page.getByTestId("task.start").click();
+    await expect(page).toHaveURL(/\/speak$/);
+    const entriesAfter = await page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1")!));
+    expect(entriesAfter.map((entry: { manifest: { setup: { speakerId: string } } }) =>
+      entry.manifest.setup.speakerId)).toEqual(["Bea", "Cleo", "Dan"]);
+    expect(entriesAfter[2].manifest.setup.promptText).toBe(question);
+  });
+}

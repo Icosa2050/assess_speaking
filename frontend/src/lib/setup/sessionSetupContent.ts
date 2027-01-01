@@ -1,6 +1,6 @@
 import sharedContent from "../../../../assessment_runtime/data/session_setup_content.json";
 
-import { TASK_FAMILY_OPTIONS, type CefrLevel, type DurationOption, type TaskFamily } from "@/lib/state/sessionDraft";
+import { TASK_FAMILY_OPTIONS, type CefrLevel, type DurationOption, type SessionDraft, type TaskFamily } from "@/lib/state/sessionDraft";
 
 export interface ThemeEntry {
   title: string;
@@ -209,11 +209,30 @@ export const themesForLanguageAndLevel = (
 ): ThemeEntry[] =>
   (library[languageCode]?.themes ?? []).filter((theme) => theme.level === level);
 
-export const themeEntryId = (theme: Pick<ThemeEntry, "title" | "level">): string => {
+// Setup::validate counts UTF-8 bytes. The ASCII slug shares 256 bytes with
+// either the Session Setup suffix (-b1) or the Task wrapper (task-…-xx).
+export const themeEntryId = (theme: Pick<ThemeEntry, "title" | "level">, wrapperBytes = 3): string => {
   const title =
     theme.title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "theme";
   const level = theme.level.trim().toLowerCase() || "b1";
-  return `${level}-${title}`;
+  return `${level}-${title}`.slice(0, 256 - wrapperBytes);
+};
+
+const utf8 = new TextEncoder();
+export const promptTooLong = (prompt: string) => utf8.encode(prompt).length > 12_000;
+export const draftThemeLabel = (title: string) => utf8.encode(title).length <= 1000
+  ? title : title.slice(0, utf8.encodeInto(title, new Uint8Array(997)).read) + "…";
+
+// The short label is for display only. Restore the full topic when editing the draft.
+export const draftThemeTitle = (draft: SessionDraft) => {
+  const { themeLabel, promptText } = draft;
+  if (!themeLabel.endsWith("…")) return themeLabel;
+  if (draftThemeLabel(promptText) === themeLabel) return promptText;
+  const templates = content.practice_brief_templates[draft.learningLanguage] ?? content.practice_brief_templates.en;
+  const [before, after = ""] = (templates[draft.taskFamily] ?? templates.free_monologue).split("{theme}");
+  if (!promptText.startsWith(before) || !promptText.endsWith(after)) return themeLabel;
+  const title = promptText.slice(before.length, promptText.length - after.length);
+  return draftThemeLabel(title) === themeLabel ? title : themeLabel;
 };
 
 export const buildPracticeBrief = (input: {
@@ -231,7 +250,7 @@ export const buildPracticeBrief = (input: {
       : minutes >= 1 ? templates.default_duration_minutes : templates.default_duration_seconds;
 
   return {
-    prompt: promptTemplate.replaceAll("{theme}", input.theme.trim()),
+    prompt: promptTemplate.replaceAll("{theme}", () => input.theme.trim()),
     successFocus: [
       durationTemplate
         .replaceAll("{minutes}", String(minutes))

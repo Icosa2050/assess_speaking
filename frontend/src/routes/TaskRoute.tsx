@@ -7,7 +7,7 @@ import { createTranslator, uiLocaleNativeName } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { MIN_REVIEW_SECONDS } from "@/lib/recordingPolicy";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
-import { themeEntryId } from "@/lib/setup/sessionSetupContent";
+import { draftThemeLabel, promptTooLong, themeEntryId } from "@/lib/setup/sessionSetupContent";
 import { initialPracticeLanguage, rememberPracticeLanguage } from "@/lib/setup/practiceLanguagePreference";
 import { useAppStore } from "@/lib/state/appStore";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
@@ -17,7 +17,6 @@ import styles from "./TaskRoute.module.css";
 
 const languages = ["en", "it"] as const;
 const topics = ["trip", "meal", "choice"];
-const utf8 = new TextEncoder();
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const defaultNameKey = "vostavo.default-learner.v1";
 
@@ -63,15 +62,11 @@ export default function TaskRoute() {
 
   function exercise(lang: typeof code, topic: string, question?: string) {
     const text = createTranslator(lang);
-    // Native drafts allow 256 bytes per ID. The slug is ASCII and task-…-xx adds eight.
-    const id = question ? themeEntryId({ title: question, level: draft.cefrLevel }).slice(0, 248) : topic;
-    // Keep the full prompt. Only shorten the label, leaving three UTF-8 bytes for the ellipsis.
-    const label = question && utf8.encode(question).length > 1000
-      ? question.slice(0, utf8.encodeInto(question, new Uint8Array(997)).read) + "…" : question;
+    const id = question ? themeEntryId({ title: question, level: draft.cefrLevel }, 8) : topic;
     return buildSessionDraft({
       speakerId: learner, cefrLevel: draft.cefrLevel, durationSec: draft.durationSec,
       learningLanguage: lang, learningLanguageLabel: uiLocaleNativeName(lang),
-      themeId: id, themeLabel: label || text(`task.${topic}`), promptId: `task-${id}-${lang}`,
+      themeId: id, themeLabel: question ? draftThemeLabel(question) : text(`task.${topic}`), promptId: `task-${id}-${lang}`,
       promptText: question || text(`task.${topic}_question`),
       taskFamily: topic === "trip" ? "travel_narrative" : question ? "free_monologue" : "personal_experience",
     });
@@ -124,7 +119,7 @@ export default function TaskRoute() {
     event.preventDefault();
     const question = String(new FormData(event.currentTarget).get("question")).trim();
     if (!question) return setError("setup.error_theme");
-    if (utf8.encode(question).length > 12_000) return setError("task.question_too_long");
+    if (promptTooLong(question)) return setError("task.question_too_long");
     choose(exercise(code, "custom", question));
   }}>
     <h2>{t("setup.custom_theme")}</h2>
@@ -155,6 +150,8 @@ export default function TaskRoute() {
     <div className={styles.action}>
       <strong>{t("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: task.durationSec })}</strong>
       {error && <p role="alert">{t(error)}</p>}
+      {recovery.supported && (recovery.hasStoredEntries || recovery.error) &&
+        <Button variant="quiet" onClick={recovery.manageDrafts}>{t("draft.manage_saved")}</Button>}
       {held ? resume : <Button size="large" data-testid="task.start" variant="primary" disabled={editing || busy}
         onClick={start}>{t("task.start")}</Button>}
     </div>
@@ -182,7 +179,7 @@ function Options({ task, onClose }: { task: SessionDraft; onClose: (changes?: Pa
       durationSec: Number(form.get("time")) as SessionDraft["durationSec"] });
   }}>
     <Link to="/library">{t("task.change")}</Link>
-    <label>{t("setup.speaker_id")}<input value={name} data-testid="setup.speaker_id"
+    <label>{t("setup.speaker_id")}<input value={name} maxLength={64} data-testid="setup.speaker_id"
       onChange={event => { setName(event.target.value); setInvalid(false); }} /></label>
     {invalid && <p role="alert">{t("setup.error_speaker_id")}</p>}
     {name.trim() && normalizedLearner(name) !== normalizedLearner(task.speakerId) && <p>{t("task.new_name")}</p>}
