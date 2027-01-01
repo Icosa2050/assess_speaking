@@ -703,8 +703,16 @@ class LlmClientTests(unittest.TestCase):
         mock_post.return_value = {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
         result = llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key")
         self.assertTrue(result["ok"])
+        self.assertTrue(result["output_cutoff"])
+        self.assertEqual(result["content_preview"], "")
         self.assertEqual(mock_post.call_count, 1)
         self.assertEqual(mock_post.call_args.args[1]["max_tokens"], 1024)
+
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_free_openrouter_connection_does_not_accept_output_cutoff(self, mock_post):
+        mock_post.return_value = {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+        with self.assertRaisesRegex(llm_client.LLMClientError, "truncated"):
+            llm_client.test_connection(provider="openrouter", model="vendor/model:free", api_key="fixture-key")
 
     @mock.patch("assessment_runtime.llm_client._chat_completion", return_value="")
     def test_paid_openrouter_connection_does_not_accept_empty_normal_reply(self, _mock_chat):

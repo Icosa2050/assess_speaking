@@ -6,6 +6,7 @@ import { createTranslator, semanticAttributes, SEMANTIC_IDS } from "@/lib/i18n";
 import { defaultModelForProvider, RECOMMENDED_LOCAL_TUTOR_MODEL } from "@/lib/setup/localTutor";
 import { TUTOR_CLOUD_MODELS } from "@/lib/setup/primaryTutorRoute";
 import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
+import { tutorDestinationMayBill } from "@/lib/setup/sharing";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 
 type RuntimeConnectionFormState =
@@ -831,7 +832,13 @@ export const RuntimeConnectionForm = ({
           </>
         ) : null}
 
-        {providerChoice === "openrouter" && normalizedDraft.model && !normalizedDraft.model.endsWith(":free") ? (
+        {normalizedDraft.model && tutorDestinationMayBill({
+          provider: providerChoice === "ollama_cloud" || providerChoice === "ollama_local" ? "ollama"
+            : providerChoice === "lmstudio_local" ? "lmstudio" : providerChoice,
+          model: normalizedDraft.model, connection_id: normalizedDraft.connection_id || "",
+          host: (() => { try { return new URL(normalizedDraft.base_url).hostname.toLowerCase(); } catch { return ""; } })(),
+          local: isLocalTutorConnection(normalizedDraft), mode: "",
+        }) ? (
           <p style={{ margin: 0, lineHeight: 1.55, color: "var(--color-text-muted)" }}>
             {translate("tutor.test_connection_may_charge")}
           </p>

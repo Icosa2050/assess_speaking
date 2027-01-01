@@ -418,6 +418,27 @@ describe("Home and Runtime Setup routes", () => {
         createTranslator(locale)("runtime_setup.test_error_generic")));
       expect(screen.getByTestId("runtime_connection.form_status")).not.toHaveTextContent(detail);
     }
+    for (const [detail, key] of [
+      ["HTTP 401: Unauthorized", "unauthorized"],
+      ["HTTP 404: The model was not found.", "model_missing"],
+      ["HTTP 402: Payment required", "credit"],
+      ["Network error: connection refused", "remote_unreachable"],
+      ["HTTP 429: Too many requests", "busy"],
+    ] as const) {
+      mockedPostRuntimeSettingsTestConnection.mockRejectedValueOnce(new ApiClientError(502, { code: "runtime_error", detail }));
+      fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+      await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent(
+        createTranslator(locale)(`runtime_setup.connection_errors.${key}`, key === "model_missing"
+          ? { app: "OpenRouter", model: connection.model } : { app: "OpenRouter" })));
+    }
+    mockedPostRuntimeSettingsTestConnection.mockResolvedValueOnce({
+      provider: "openrouter", base_url: connection.base_url, service_base_url: connection.base_url,
+      health_endpoint: `${connection.base_url}/models`, discovered_models: [connection.model],
+      tested_at: "2027-01-01T00:00:00Z", content_preview: "", output_cutoff: true,
+    });
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent(
+      createTranslator(locale)("runtime_setup.test_output_cutoff", { model: connection.model })));
   });
 
   it.each([["en", "Test connection", "Save and use connection"], ["it", "Verifica connessione", "Salva e usa la connessione"]] as const)(

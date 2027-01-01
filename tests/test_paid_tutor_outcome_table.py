@@ -842,8 +842,13 @@ def test_broker_pre_dispatch_refusals_keep_original_guidance(tmp_path, monkeypat
 def test_connection_probe_uses_one_post_and_no_assessment_charge_message(outcome, error_text):
     from assessment_runtime.llm_client import LLMClientError, test_connection
     with provider_server(outcome, None) as (base, posts):
-        with pytest.raises(LLMClientError, match=error_text) as failure:
-            test_connection(provider='openrouter', model='vendor/paid', base_url=base,
-                            api_key='fixture-key')
-    assert 'Tutor request failed' not in str(failure.value)
+        if outcome == 'cutoff':
+            result = test_connection(provider='openrouter', model='vendor/paid', base_url=base,
+                                     api_key='fixture-key')
+            assert result['ok'] and result['output_cutoff'] and result['content_preview'] == ''
+        else:
+            with pytest.raises(LLMClientError, match=error_text) as failure:
+                test_connection(provider='openrouter', model='vendor/paid', base_url=base,
+                                api_key='fixture-key')
+            assert 'Tutor request failed' not in str(failure.value)
     assert len(posts) == 1

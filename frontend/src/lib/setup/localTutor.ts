@@ -25,7 +25,7 @@ export const defaultModelForProvider = (providerChoice: string): string => {
   return "";
 };
 
-export type ConnectionErrorKind = "not_running" | "timeout" | "model_missing" | "unauthorized" | "denied" | "unknown";
+export type ConnectionErrorKind = "not_running" | "timeout" | "model_missing" | "unauthorized" | "denied" | "credit" | "busy" | "unknown";
 
 export const classifyConnectionError = (detail: string): ConnectionErrorKind => {
   const text = String(detail || "");
@@ -38,11 +38,13 @@ export const classifyConnectionError = (detail: string): ConnectionErrorKind => 
   // A status code alone is not evidence: providers also answer 404 for routing
   // or policy problems (OpenRouter "No endpoints match ..."), which must keep
   // their own message instead of being turned into "load the model".
-  if (/\bmodel\b[^\n]{0,120}?\b(not found|does not exist)\b|not found, try pulling|model_not_found/i.test(text)) {
+  if (/\bmodel\b[^\n]{0,120}?\b(not found|does not exist|is not loaded)\b|not found, try pulling|model_not_found/i.test(text)) {
     return "model_missing";
   }
   if (/http 403|forbidden|openrouter denied the request/i.test(text)) return "denied";
   if (/http 401|unauthori[sz]ed|invalid api key|incorrect api key|openrouter rejected the saved key/i.test(text)) return "unauthorized";
+  if (/http 402|insufficient (credit|balance)|out of credit/i.test(text)) return "credit";
+  if (/http (429|503)|rate limit|usage limit reached|service (is )?busy/i.test(text)) return "busy";
   return "unknown";
 };
 
@@ -86,6 +88,10 @@ export const describeConnectionError = ({
       return translate("runtime_setup.connection_errors.unauthorized", { app });
     case "denied":
       return translate("runtime_setup.connection_errors.denied", { app });
+    case "credit":
+      return translate("runtime_setup.connection_errors.credit", { app });
+    case "busy":
+      return translate("runtime_setup.connection_errors.busy", { app });
     default:
       return null;
   }

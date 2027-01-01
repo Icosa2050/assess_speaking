@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RuntimeConnectionForm } from "./RuntimeConnectionForm";
 vi.mock("@/lib/setup/tutorCapabilities", () => ({ LOCAL_TUTOR_ENABLED: true,
-  isLocalTutorConnection: (connection: { provider_choice: string } | null) =>
-    connection?.provider_choice === "ollama_local" || connection?.provider_choice === "lmstudio_local" }));
+  isLocalTutorConnection: (connection: { provider_choice: string; base_url?: string } | null) =>
+    connection?.provider_choice === "ollama_local" || connection?.provider_choice === "lmstudio_local" ||
+    /^http:\/\/(?:localhost|127\.0\.0\.1)(?::|\/)/.test(connection?.base_url || "") }));
 
 const models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
 afterEach(cleanup);
@@ -12,7 +13,7 @@ afterEach(cleanup);
 describe("OpenRouter Tutor model setup", () => {
   const draft = { label: "Tutor", base_url: "https://openrouter.ai/api/v1", provider_choice: "openrouter", model: "google/gemini-3.8-flash" };
 
-  it.each(["en", "it"] as const)("shows the connection-test charge note only for paid models (%s)", locale => {
+  it.each(["en", "it"] as const)("shows the connection-test charge note for billable models (%s)", locale => {
     const note = locale === "it" ? "Provare un modello a pagamento può comportare un piccolo addebito."
       : "Testing a paid model can cost a small amount.";
     const props = { locale, initialDraft: draft, initialSecretState: "present" as const,
@@ -20,6 +21,18 @@ describe("OpenRouter Tutor model setup", () => {
     const { rerender } = render(<RuntimeConnectionForm {...props} />);
     expect(screen.getByText(note)).toBeVisible();
     rerender(<RuntimeConnectionForm {...props} initialDraft={{ ...draft, model: "vendor/model:free" }} />);
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    for (const [provider_choice, base_url] of [
+      ["groq", "https://api.groq.com/openai/v1"], ["xai", "https://api.x.ai/v1"],
+      ["openai_compatible", "https://school.example/v1"],
+    ]) {
+      cleanup();
+      render(<RuntimeConnectionForm {...props} initialDraft={{ ...draft, provider_choice, base_url, model: "vendor/model" }} />);
+      expect(screen.getByText(note)).toBeVisible();
+    }
+    cleanup();
+    render(<RuntimeConnectionForm {...props} initialDraft={{ ...draft,
+      provider_choice: "openai_compatible", base_url: "http://127.0.0.1:1234/v1" }} />);
     expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 

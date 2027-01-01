@@ -594,6 +594,7 @@
     "back_home": "Zur Startseite",
     "testing_connection": "Verbindung wird getestet...",
     "test_message": "Verbindung zu {endpoint} erfolgreich. Das Modell {model} hat über {base_url} geantwortet. Vorschau: {preview}",
+    "test_output_cutoff": "Das Konto hat {model} erreicht, aber die Testantwort endete am Ausgabelimit. Das bestätigt nicht, dass das Modell Feedback im erforderlichen Format liefern kann.",
     "test_error": "Verbindungstest fehlgeschlagen: {detail}",
     "test_error_generic": "Die Verbindung konnte nicht geprüft werden. Prüfe Anbieter und Adresse und versuche es erneut.",
     "connection_diagnostics": "Verbindungsdiagnose",
@@ -630,7 +631,9 @@
       "ollama_model_missing": "Das Modell {model} ist noch nicht in Ollama. Lade hier das empfohlene Modell herunter oder wähle ein bereits installiertes Modell.",
       "model_missing": "{app} hat das Modell {model} nicht. Lade es in {app} und versuche es erneut.",
       "unauthorized": "{app} hat den API-Schlüssel nicht akzeptiert. Prüfe den Schlüssel und versuche es erneut.",
-      "denied": "{app} hat die Anfrage abgelehnt. Prüfe das Konto oder wähle eine andere Verbindung."
+      "denied": "{app} hat die Anfrage abgelehnt. Prüfe das Konto oder wähle eine andere Verbindung.",
+      "credit": "Für diesen Test ist bei {app} kein Guthaben verfügbar. Prüfe den Kontostand oder wähle eine andere Verbindung.",
+      "busy": "{app} ist beschäftigt oder hat ein Anfragelimit erreicht. Warte und teste erneut oder wähle eine andere Verbindung."
     },
     "microphone_test_quiet_settings": "Dein Mikrofon ist zu leise: Wir konnten dich kaum hören. Erhöhe den Eingangspegel in den Ton-Einstellungen oder sprich näher am Mikrofon und wähle dann „Erneut testen“.",
     "microphone_input_volume": "Mikrofonpegel",

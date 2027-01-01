@@ -594,6 +594,7 @@
     "back_home": "Back to home",
     "testing_connection": "Testing connection...",
     "test_message": "Connection to {endpoint} succeeded. Model {model} responded via {base_url}. Preview: {preview}",
+    "test_output_cutoff": "The account reached {model}, but the test answer stopped at the output limit. This does not confirm that the model can return feedback in the required format.",
     "test_error": "Connection test failed: {detail}",
     "test_error_generic": "Could not test the connection. Check the provider and address, then try again.",
     "connection_diagnostics": "Connection diagnostics",
@@ -630,7 +631,9 @@
       "ollama_model_missing": "Ollama does not have {model} yet. Download the recommended model here or choose a model already installed.",
       "model_missing": "{app} does not have the model {model}. Load it in {app}, then try again.",
       "unauthorized": "{app} did not accept the API key. Check the key, then try again.",
-      "denied": "{app} refused the request. Check the account or choose another connection."
+      "denied": "{app} refused the request. Check the account or choose another connection.",
+      "credit": "{app} has no credit available for this test. Check the account balance or choose another connection.",
+      "busy": "{app} is busy or has reached a request limit. Wait and test again, or choose another connection."
     },
     "microphone_test_quiet_settings": "Your microphone is too quiet: we could barely hear you. Raise the input level in Sound settings, or speak closer to the microphone, then select Test again.",
     "microphone_input_volume": "Microphone level",

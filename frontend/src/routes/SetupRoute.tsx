@@ -521,6 +521,7 @@ export const SetupRoute = () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
       setFormStatus("test-succeeded");
       setFormStatusMessage(
+        response.output_cutoff ? translate("runtime_setup.test_output_cutoff", { model: testedModel }) :
         translate("runtime_setup.test_message", {
           endpoint: response.health_endpoint,
           base_url: response.base_url,

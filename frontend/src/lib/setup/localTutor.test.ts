@@ -28,11 +28,17 @@ describe("localTutor", () => {
     ['HTTP 404: {"error":"model \'qwen3.5:4b\' not found"}', "model_missing"],
     ["HTTP 404: The model `gpt-x` does not exist or you do not have access to it.", "model_missing"],
     ['HTTP 404: {"error":{"code":"model_not_found"}}', "model_missing"],
+    ["Requested model missing-model is not loaded in LM Studio.", "model_missing"],
     ["HTTP 404: No endpoints match your zero-data-retention policy", "unknown"],
     ["HTTP 404", "unknown"],
     ["HTTP 404: The requested path does not exist", "unknown"],
     ["HTTP 401: Unauthorized", "unauthorized"],
     ["HTTP 403: Forbidden", "denied"],
+    ["HTTP 402: Payment required", "credit"],
+    ["HTTP 429: Too many requests", "busy"],
+    ["HTTP 503: Service unavailable", "busy"],
+    ["Groq usage limit reached. Wait and retry.", "busy"],
+    ["HTTP 502: Request rejected for a policy reason", "unknown"],
     ["OpenRouter could not be reached. Check the connection and try again.", "not_running"],
     ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
     ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
@@ -61,6 +67,8 @@ describe("localTutor", () => {
       ["OpenRouter could not be reached. Check the connection and try again.", "remote_unreachable"],
       ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
       ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
+      ["HTTP 402: Payment required", "credit"],
+      ["HTTP 429: Too many requests", "busy"],
     ] as const) {
       expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
         .toBe(t(`runtime_setup.connection_errors.${expected}`, { app: "OpenRouter" }));
@@ -74,6 +82,18 @@ describe("localTutor", () => {
       model: "llama3",
       translate,
     })).toBe("Ollama does not have llama3 yet. Download the recommended model here or choose a model already installed.");
+  });
+  it.each(["en", "it"] as const)("translates quota and unloaded-model guidance in %s", locale => {
+    const t = createTranslator(locale);
+    expect(describeConnectionError({
+      detail: "Groq usage limit reached. Wait and retry.", providerChoice: "groq", translate: t,
+    })).toBe(t("runtime_setup.connection_errors.busy", {
+      app: t("runtime_setup.provider_options.groq.label"),
+    }));
+    expect(describeConnectionError({
+      detail: "Requested model missing-model is not loaded in LM Studio.",
+      providerChoice: "lmstudio_local", model: "missing-model", translate: t,
+    })).toBe(t("runtime_setup.connection_errors.model_missing", { app: "LM Studio", model: "missing-model" }));
   });
   it.each(["en", "it"] as const)("shows model-download help for the sanitized Ollama 404 in %s", locale => {
     const t = createTranslator(locale);

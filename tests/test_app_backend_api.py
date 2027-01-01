@@ -893,6 +893,7 @@ class BackendApiTests(unittest.TestCase):
                     "test_payload": {
                         "tested_at": "2026-04-30T12:00:00+00:00",
                         "content_preview": "ok",
+                        "output_cutoff": True,
                     },
                 },
             ) as mock_test, mock.patch(
@@ -935,6 +936,7 @@ class BackendApiTests(unittest.TestCase):
                 self.assertEqual(tested_payload["provider"], "ollama")
                 self.assertEqual(tested_payload["discovered_models"], ["llama3", "qwen2.5"])
                 self.assertEqual(tested_payload["tested_at"], "2026-04-30T12:00:00+00:00")
+                self.assertTrue(tested_payload["output_cutoff"])
                 mock_test.assert_called_once()
 
                 status = client.get("/v1/runtime/whisper-models/large-v3-turbo")

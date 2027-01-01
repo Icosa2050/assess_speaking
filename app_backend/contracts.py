@@ -265,6 +265,7 @@ class RuntimeConnectionTestResponse(BaseModel):
     discovered_models: list[str] = Field(default_factory=list)
     tested_at: str = ""
     content_preview: str = ""
+    output_cutoff: bool = False
 
 
 class WhisperModelDownloadState(BaseModel):

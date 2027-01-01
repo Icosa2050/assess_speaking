@@ -20,16 +20,17 @@ export function requiresCloudConsent(route?: SharingRoute): boolean {
   return routeUsesCloud(route);
 }
 /** A route is billed if either Tutor destination can charge per request or its cost is unknown. */
-export function requiresFreshTutorConsent(route?: SharingRoute): boolean {
-  if (!route?.available) return false;
-  return [route.analysis, route.fallback].some(destination => {
+export function tutorDestinationMayBill(destination: SharingDestination | null): boolean {
     if (!destination || destination.local) return false;
     if (destination.provider === "openrouter") return !destination.model.endsWith(":free");
     if (destination.provider === "chatgpt") return false;
     // The backend's sharing destination supplies the parsed, lowercased hostname.
     if (destination.provider === "ollama" && destination.host === "ollama.com") return false;
     return true;
-  });
+}
+export function requiresFreshTutorConsent(route?: SharingRoute): boolean {
+  if (!route?.available) return false;
+  return [route.analysis, route.fallback].some(tutorDestinationMayBill);
 }
 export function rememberedCloudConsent(route: SharingRoute): boolean {
   if (requiresFreshTutorConsent(route)) return false;

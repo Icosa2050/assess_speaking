@@ -709,6 +709,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             discovered_models=[str(item) for item in list(result.get("models") or []) if str(item).strip()],
             tested_at=tested_at,
             content_preview=content_preview,
+            output_cutoff=bool((result.get("test_payload") or {}).get("output_cutoff")),
         )
 
     @app.post(

@@ -594,6 +594,7 @@
     "back_home": "Torna alla pagina iniziale",
     "testing_connection": "Test della connessione in corso…",
     "test_message": "Controllo di disponibilità superato su {endpoint}. Il test di funzionamento ha raggiunto {base_url} con il modello {model}. Anteprima: {preview}",
+    "test_output_cutoff": "L’account ha raggiunto {model}, ma la risposta di prova si è fermata al limite di output. Questo non conferma che il modello possa restituire il feedback nel formato richiesto.",
     "test_error": "Test della connessione fallito: {detail}",
     "test_error_generic": "Impossibile verificare la connessione. Controlla il provider e l’indirizzo, poi riprova.",
     "connection_diagnostics": "Diagnostica connessione",
@@ -630,7 +631,9 @@
       "ollama_model_missing": "Ollama non ha ancora {model}. Scarica qui il modello consigliato o scegli un modello già installato.",
       "model_missing": "{app} non ha il modello {model}. Caricalo in {app}, poi riprova.",
       "unauthorized": "{app} non ha accettato la chiave API. Controlla la chiave, poi riprova.",
-      "denied": "{app} ha rifiutato la richiesta. Controlla l’account o scegli un’altra connessione."
+      "denied": "{app} ha rifiutato la richiesta. Controlla l’account o scegli un’altra connessione.",
+      "credit": "{app} non ha credito disponibile per questa prova. Controlla il saldo dell’account o scegli un’altra connessione.",
+      "busy": "{app} è occupato o ha raggiunto un limite di richieste. Attendi e riprova, oppure scegli un’altra connessione."
     },
     "microphone_test_quiet_settings": "Il microfono è troppo basso: ti sentiamo appena. Alza il livello di ingresso nelle impostazioni Suono o parla più vicino al microfono, poi seleziona Ripeti il test.",
     "microphone_input_volume": "Livello microfono",

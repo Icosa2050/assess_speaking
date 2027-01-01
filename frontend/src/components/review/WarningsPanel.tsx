@@ -53,10 +53,6 @@ const warningMessage = (value: string, translate: Translate, report: unknown, lo
     return "";
   }
   if (normalized === "llm_skipped_manual_handoff") return "";
-  if (["paid_tutor_output_limit", "paid_tutor_invalid_answer"].includes(normalized) &&
-      paidTutorFailure(report, normalized)?.cost_usd === 0) {
-    return translate(`review.warning_codes.${normalized}_no_charge`);
-  }
   const cost = normalized.startsWith("paid_tutor_") ? paidTutorCost(report, normalized) : null;
   if (["paid_tutor_output_limit", "paid_tutor_invalid_answer"].includes(normalized) && cost === 0) {
     return translate(`review.warning_codes.${normalized}_no_charge`);
@@ -65,9 +61,6 @@ const warningMessage = (value: string, translate: Translate, report: unknown, lo
     `review.warning_codes.${normalized}_charged`, { amount: new Intl.NumberFormat(locale,
       { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(cost) });
   if (normalized === "llm_unavailable" && failedPaidTutorRequest(report)) {
-    if (paidTutorFailure(report, normalized)?.cost_usd === 0) {
-      return translate("review.warning_codes.llm_unavailable_paid_no_charge");
-    }
     const paidCost = paidTutorCost(report, normalized);
     return paidCost === 0 ? translate("review.warning_codes.llm_unavailable_paid_no_charge")
       : paidCost === null ? translate("review.warning_codes.llm_unavailable_paid")

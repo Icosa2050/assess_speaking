@@ -204,6 +204,7 @@ export interface RuntimeConnectionTestResponse {
   discovered_models: string[];
   tested_at: string;
   content_preview: string;
+  output_cutoff?: boolean;
 }
 
 export interface WhisperModelDownloadState {
