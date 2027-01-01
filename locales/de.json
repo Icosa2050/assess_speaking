@@ -19,6 +19,7 @@
     "access_limit_check_failed": "Das Ausgabenlimit konnte nicht geprüft werden. Versuche es erneut.",
     "access_reconnect": "Melde dich erneut bei OpenRouter an, um dieses Konto zu nutzen.",
     "access_manual_account": "Bearbeite dieses Konto in den Verbindungsdetails, um ein Modell auszuwählen.",
+    "access_price_unavailable": "Dieses Tutor-Modell ist zurzeit nicht verfügbar. Versuche es später erneut oder übe ohne Feedback.",
     "access_paid_model": "Wähle das geprüfte Tutor-Modell und versuche es erneut.",
     "access_free_model": "Derzeit ist kein kostenloses Tutor-Modell verfügbar. Du kannst ohne Feedback üben.",
     "access_free_check_failed": "Ob kostenloses Feedback verfügbar ist, konnte nicht geprüft werden. Versuche es später erneut.",

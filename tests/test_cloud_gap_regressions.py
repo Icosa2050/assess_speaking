@@ -339,6 +339,10 @@ def test_existing_signed_in_connection_needs_explicit_access_before_tutor_is_rea
         assert api.post(path, headers=headers, json={**payload, 'mode': 'free'}).json()['reason'] == 'free_model'
         monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'limit_required')
         assert api.post(path, headers=headers, json=payload).json()['reason'] == 'limit_required'
+        monkeypatch.setattr('app_backend.cloud_routes.paid_key_limit_status', lambda _: 'price_unavailable')
+        price = api.post(path, headers=headers, json=payload)
+        assert price.status_code == 400 and price.json()['reason'] == 'price_unavailable'
+        assert 'limit' not in price.json()['detail'].lower()
 
         def offline(_key=None):
             from app_core.openrouter_cloud import OpenRouterError

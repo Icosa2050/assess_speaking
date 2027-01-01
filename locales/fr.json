@@ -19,6 +19,7 @@
     "access_limit_check_failed": "Impossible de vérifier la limite de dépenses. Réessayez.",
     "access_reconnect": "Reconnectez-vous à OpenRouter pour utiliser ce compte.",
     "access_manual_account": "Modifiez ce compte dans les détails de la connexion pour choisir un modèle.",
+    "access_price_unavailable": "Ce modèle de Tuteur est indisponible pour le moment. Réessayez plus tard ou entraînez-vous sans retour.",
     "access_paid_model": "Choisissez le modèle de Tuteur déjà testé et réessayez.",
     "access_free_model": "Aucun modèle de Tuteur gratuit n’est disponible. Vous pouvez vous entraîner sans retour.",
     "access_free_check_failed": "Impossible de vérifier si les retours gratuits sont disponibles. Réessayez plus tard.",

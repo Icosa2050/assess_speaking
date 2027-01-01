@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app_core.cloud_policy import CloudPolicyError, CloudSettings, SpendingLedger, read_settings, usable_fallback_id, write_settings
 from app_core.openrouter_auth import OpenRouterAuth
-from app_core.openrouter_cloud import OpenRouterError, paid_key_limit_status, free_tutor_model_available, gate_passed_free_tutor_models
+from app_core.openrouter_cloud import PAID_TUTOR_MODEL, OpenRouterError, paid_key_limit_status, free_tutor_model_available, gate_passed_free_tutor_models
 from app_core.diagnostics import collect_readiness
 from app_core.runtime_connections import apply_connection_test
 from app_core.preference_lock import synchronized_preferences
@@ -37,9 +37,6 @@ class OpenRouterAccessChoice(BaseModel):
     mode: Literal['free', 'paid']
     model: str
     monthly_budget_usd: float = Field(gt=0, le=1000, allow_inf_nan=False)
-
-
-PAID_TUTOR_MODEL = 'google/gemini-4-hydrogen'
 
 
 class AccessRefused(HTTPException):
@@ -207,6 +204,8 @@ def install_cloud_routes(app, config, load_state):
                 limit_status = paid_key_limit_status(key)
             except (OpenRouterError, CloudPolicyError):
                 raise AccessRefused(503, 'limit_check_failed', 'Could not check the spending limit. Try again.') from None
+            if limit_status == 'price_unavailable':
+                raise AccessRefused(400, 'price_unavailable', 'This Tutor model cannot be used right now. Try again later or practise without feedback.')
             if limit_status == 'limit_exhausted':
                 raise AccessRefused(400, 'limit_exhausted', "This key's spending limit is used up. Raise its limit or wait for its reset, then check again.")
             if limit_status != 'ready':
@@ -263,6 +262,12 @@ def install_cloud_routes(app, config, load_state):
     def open_browser(attempt_id: str):
         if not manager.open_browser(attempt_id):
             raise HTTPException(400, detail='Open the provided sign-in link in your browser.')
+        return {'opened': True}
+
+    @router.post('/openrouter/key-settings/open-browser')
+    def open_key_settings():
+        if not manager.open_browser():
+            raise HTTPException(400, detail='Open the key settings link in your browser.')
         return {'opened': True}
 
     @router.post('/openrouter/cancel')

@@ -14,7 +14,7 @@ const record=(id:string, provider:string):RuntimeSettingsConnection=>({connectio
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 for (const locale of ["en", "it"] as const) {
   it.each(["limit_required", "limit_exhausted", "limit_check_failed", "reconnect", "manual_account",
-    "paid_model", "free_model", "free_check_failed"])("localizes access refusal %s (" + locale + ")", async reason => {
+    "price_unavailable", "paid_model", "free_model", "free_check_failed"])("localizes access refusal %s (" + locale + ")", async reason => {
     const t = createTranslator(locale);
     const account = { ...record("signed-in", "openrouter"), model: "", is_default: true, provider_metadata: { auth: "openrouter-pkce" } };
     const accepted = vi.fn();
@@ -24,10 +24,35 @@ for (const locale of ["en", "it"] as const) {
     renderWithProviders(<CloudSettingsPanel locale={locale} connections={[account]} tutorRevision={7} onAccessSaved={accepted} />);
     fireEvent.click(await screen.findByText(t("tutor_access.use_paid")));
     expect(await screen.findByText(t("tutor_access.access_" + reason))).toBeVisible();
+    const link = screen.queryByRole("link", { name: t("primary_setup.open_key_settings") });
+    if (reason === "limit_required" || reason === "limit_exhausted") {
+      expect(link).toHaveAttribute("href", "https://openrouter.ai/settings/keys");
+    } else {
+      expect(link).toBeNull();
+    }
     expect(screen.queryByText("Server fallback")).toBeNull();
     expect(accepted).not.toHaveBeenCalled();
   });
 }
+
+it("shows the key settings address when the desktop browser cannot open", async () => {
+  const t = createTranslator("en");
+  const account = { ...record("signed-in", "openrouter"), model: "", is_default: true, provider_metadata: { auth: "openrouter-pkce" } };
+  vi.stubGlobal("__TAURI_INTERNALS__", {});
+  const fetcher = vi.fn(async (url: string, _init?: RequestInit) => {
+    if (url.endsWith("/access")) return Response.json({ reason: "limit_required" }, { status: 400 });
+    if (url.endsWith("/open-browser")) return Response.json({}, { status: 400 });
+    return Response.json({ settings });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  renderWithProviders(<CloudSettingsPanel locale="en" connections={[account]} tutorRevision={7} />);
+  fireEvent.click(await screen.findByText(t("tutor_access.use_paid")));
+  fireEvent.click(await screen.findByRole("link", { name: t("primary_setup.open_key_settings") }));
+  const address = "https://openrouter.ai/settings/keys";
+  expect(await screen.findByRole("link", { name: address })).toHaveAttribute("href", address);
+  expect(fetcher).toHaveBeenCalledWith(expect.stringMatching(/openrouter\/key-settings\/open-browser$/),
+    expect.objectContaining({ method: "POST", headers: expect.objectContaining({ "X-Vostavo-Client": "desktop" }) }));
+});
 
 it.each([
   [400, "Set a spending limit on this account key before using paid Tutor feedback."],
