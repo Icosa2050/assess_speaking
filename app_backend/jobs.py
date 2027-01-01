@@ -373,8 +373,10 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 from app_core.cloud_policy import SpendingLimitError
                 raise SpendingLimitError(ErrorCode.REVIEW_LIMIT.value)
             if result.get("error_type") == "provider_rejected":
-                raise LLMClientError(result["error"], status=result.get("status"),
-                                     not_sent=bool(result.get("not_sent")))
+                error = LLMClientError(result["error"], status=result.get("status"),
+                                       not_sent=bool(result.get("not_sent")))
+                error.tutor_may_bill = result.get("tutor_may_bill")
+                raise error
             if result.get("error_type") == "paid_tutor_output_limit":
                 from assessment_runtime.llm_client import PaidTutorOutputLimitError
                 cloud_records.append({key: result.get(key) for key in ("provider", "model", "cost_usd")}
@@ -397,11 +399,16 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 raise PaidTutorFormatError(result["error"])
             if result.get("error_type") == "ollama_context_too_long":
                 raise OllamaContextTooLongError()
-            raise LLMClientError(result["error"])
+            error = LLMClientError(result["error"])
+            error.tutor_may_bill = result.get("tutor_may_bill")
+            raise error
         value = result["value"]
         if message["operation"] == "completion":
             last_reply = {key: value.get(key, "") for key in ("reply_cache_id", "reply_text_sha256")}
-            cloud_records.append({key: value.get(key) for key in ("provider", "model", "route", "cost_usd", "fallback_reason", "reservation_id", "cache_reused", "original_cost_usd")})
+            route = {key: value.get(key) for key in ("provider", "model", "route", "cost_usd", "fallback_reason", "reservation_id", "cache_reused", "original_cost_usd")}
+            if "tutor_may_bill" in value:
+                route["tutor_may_bill"] = value["tutor_may_bill"]
+            cloud_records.append(route)
         return value
 
     from assessment_runtime.cloud_transport import completion, provenance, before_send
@@ -884,7 +891,17 @@ class JobManager:
                         break
                     active.set()
                 try:
-                    result = {"value": runtime.handle(message), "rpc_id": message.get("rpc_id")}
+                    value = runtime.handle(message)
+                    if (message.get("operation") == "completion" and message.get("tutor_request") and
+                            isinstance(value, dict)):
+                        from app_core.tutor_billing import tutor_request_may_bill
+                        connection = getattr(runtime, 'last_completion_connection', None)
+                        if connection is not None:
+                            # The worker's primary snapshot may omit the broker's
+                            # actual endpoint or its selected fallback.
+                            value = {**value, "tutor_may_bill": tutor_request_may_bill(
+                                connection.provider_kind, connection.default_model, connection.base_url)}
+                    result = {"value": value, "rpc_id": message.get("rpc_id")}
                 except Exception as exc:  # quality: allow[broad-except] provider boundary returns safe typed application diagnostics
                     from app_core.cloud_policy import CloudPolicyError
                     from app_core.chatgpt_auth import ChatGPTAuthError
@@ -911,6 +928,9 @@ class JobManager:
                                             isinstance(exc, LLMClientError) and rejected_before_generation and
                                             not cost and (not dispatched or exc.safe_detail))
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
+                    if message.get('operation') == 'completion' and message.get('tutor_request') and connection is not None:
+                        result.update(provider=connection.provider_kind, model=connection.default_model,
+                                      tutor_may_bill=billable)
                     if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
                         result["error"] = ErrorCode.REVIEW_LIMIT.value
                     if (billable and dispatched and not rejected_before_generation and

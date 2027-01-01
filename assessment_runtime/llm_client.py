@@ -597,6 +597,19 @@ def _last_tutor_route() -> dict[str, Any] | None:
     return records[-1] if isinstance(records, list) and records and isinstance(records[-1], dict) else None
 
 
+def _tutor_route_may_bill(route: dict[str, Any] | None, primary_may_bill: bool,
+                          actual_may_bill: bool | None = None) -> bool:
+    # Broker replies classify the selected connection with its actual endpoint.
+    if isinstance(actual_may_bill, bool):
+        return actual_may_bill
+    if route is None:
+        return primary_may_bill
+    if isinstance(route.get("tutor_may_bill"), bool):
+        return route["tutor_may_bill"]
+    return primary_may_bill or tutor_request_may_bill(
+        str(route.get("provider") or ""), str(route.get("model") or ""), route.get("base_url"))
+
+
 def _validated_local_ollama_rubric(rubric: RubricResult, transcript: str | None,
                                    asr_words: list[dict[str, Any]] | None) -> RubricResult:
     # Optional style advice must not invalidate grounded scores or error
@@ -794,7 +807,9 @@ def generate_tutor(
     native_context_size = _ollama_retry_context(provider, base_url, prompt, 6144, max_validation_retries)
     for attempt in range(max_validation_retries + 1):
         reply_metadata: dict[str, Any] = {}
-        from assessment_runtime.cloud_transport import track_request_dispatched
+        from assessment_runtime.cloud_transport import provenance, track_request_dispatched
+        routes = provenance.get()
+        routes_before = len(routes) if isinstance(routes, list) else 0
         with track_request_dispatched() as send_state:
             try:
                 raw = _chat_completion(
@@ -812,10 +827,9 @@ def generate_tutor(
                 if isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError,
                                     PaidTutorRequestError, PaidTutorFormatError)):
                     raise
-                route = _last_tutor_route()
-                active_billed = billed_tutor or (route is not None and
-                                                 tutor_request_may_bill(str(route.get("provider") or ""),
-                                                                        str(route.get("model") or "")))
+                route = _last_tutor_route() if isinstance(routes, list) and len(routes) > routes_before else None
+                active_billed = _tutor_route_may_bill(route, billed_tutor,
+                                                      getattr(exc, "tutor_may_bill", None))
                 if active_billed and (exc.not_sent or not send_state['dispatched'] or
                         exc.status is not None and 400 <= exc.status < 500 and exc.status != 408 and
                         (exc.cost_usd is None or exc.cost_usd == 0)):
@@ -849,10 +863,8 @@ def generate_tutor(
         except SchemaValidationError as exc:
             _reject_cloud_reply()
             last_error = exc
-            last_record = _last_tutor_route()
-            paid_reply = billed_tutor or (last_record is not None and
-                                          tutor_request_may_bill(str(last_record.get("provider") or ""),
-                                                                 str(last_record.get("model") or "")))
+            last_record = _last_tutor_route() if isinstance(routes, list) and len(routes) > routes_before else None
+            paid_reply = _tutor_route_may_bill(last_record, billed_tutor)
             if paid_reply:
                 if isinstance(last_record, dict):
                     last_record["failure"] = "paid_tutor_invalid_answer"

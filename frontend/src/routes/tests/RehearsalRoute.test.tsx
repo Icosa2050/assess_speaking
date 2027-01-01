@@ -1123,7 +1123,9 @@ it("uploads a refused part from an older backup and analyses it on the first att
   const session = createRehearsal("en", "B1", "Alex", {
     provider: "ollama", model: "test", baseUrl: "", whisper: "small", feedbackLanguage: "en",
   });
-  session.parts = [{ ...session.parts[0], recorded: true, resumeAssessmentId: "old-refusal" }];
+  session.parts = [{ ...session.parts[0], recorded: true, resumeAssessmentId: "old-refusal",
+    resumeJobId: "old-job", resumeRequestId: "old-request", resumeRequestFingerprint: "a".repeat(64),
+    assessmentRequestId: "old-assessment", assessmentRequestFingerprint: "b".repeat(64) }];
   vi.mocked(withJournalLock).mockImplementation(async action => action({} as Parameters<typeof action>[0]));
   const fetch = vi.spyOn(window, "fetch").mockResolvedValueOnce(new Response("saved recording"))
     .mockResolvedValueOnce(new Response("{}")).mockResolvedValueOnce(new Response("{}"));
@@ -1133,6 +1135,9 @@ it("uploads a refused part from an older backup and analyses it on the first att
     }, new AbortController().signal, vi.fn());
   } finally { fetch.mockRestore(); }
   const restored = vi.mocked(stageRehearsals).mock.calls[0][0];
+  expect(restored.sessions[0].parts[0]).not.toHaveProperty("resumeJobId");
+  expect(restored.sessions[0].parts[0]).not.toHaveProperty("resumeRequestId");
+  expect(restored.sessions[0].parts[0]).not.toHaveProperty("assessmentRequestId");
   vi.mocked(listRehearsals).mockResolvedValue(restored.sessions);
   vi.mocked(getRehearsal).mockResolvedValue(restored.sessions[0]);
   vi.mocked(loadPartRecording).mockResolvedValue(restored.recordings[0].blob);

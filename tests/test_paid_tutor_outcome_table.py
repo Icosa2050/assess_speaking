@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from multiprocessing import Pipe
 import httpx
 import openai
 from pathlib import Path
@@ -49,38 +50,42 @@ def provider_server(outcome, cost):
 
         def do_POST(self):
             posts.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
-            if outcome == 'disconnect':
+            current_outcome = outcome[len(posts) - 1] if isinstance(outcome, (list, tuple)) else outcome
+            if current_outcome == 'disconnect':
                 self.close_connection = True
                 return
             usage = {'usage': {'cost': cost}} if cost is not None else {}
-            if outcome.startswith('format_'):
-                self.answer(int(outcome.split('_')[1]), {'error': 'response_format json_object is unsupported', **usage})
-            elif outcome.startswith('http_'):
-                self.answer(int(outcome.split('_')[1]), {'error': 'fixture rejection', **usage})
-            elif outcome == 'not_json':
+            if current_outcome.startswith('format_'):
+                self.answer(int(current_outcome.split('_')[1]), {'error': 'response_format json_object is unsupported', **usage})
+            elif current_outcome.startswith('http_'):
+                self.answer(int(current_outcome.split('_')[1]), {'error': 'fixture rejection', **usage})
+            elif current_outcome == 'not_json':
                 self.answer(200, b'<broken provider response>')
-            elif outcome == 'html_400':
+            elif current_outcome == 'html_400':
                 self.answer(400, b'<html>provider-private-body-should-not-leak</html>')
-            elif outcome == 'ollama_context_400':
+            elif current_outcome == 'ollama_context_400':
                 self.answer(400, {'error': 'the prompt is longer than the context length currently available to the model'})
-            elif outcome == 'model_missing_404':
+            elif current_outcome == 'model_missing_404':
                 self.answer(404, {'error': "model 'fixture' not found, try pulling it first"})
-            elif outcome == 'model_code_404':
+            elif current_outcome == 'model_code_404':
                 self.answer(404, {'error': {'code': 'model_not_found'}})
-            elif outcome == 'model_code_400':
+            elif current_outcome == 'model_code_400':
                 self.answer(400, {'error': {'code': 'model_not_found'}})
-            elif outcome == 'empty':
+            elif current_outcome == 'empty':
                 self.answer(200, {'choices': [{'message': {'content': None}, 'finish_reason': 'stop'}], **usage})
-            elif outcome == 'cutoff':
+            elif current_outcome == 'cutoff':
                 self.answer(200, {'choices': [{'message': {'content': None}, 'finish_reason': 'length'}], **usage})
-            elif outcome == 'refusal':
+            elif current_outcome == 'refusal':
                 self.answer(200, {'choices': [{'message': {'refusal': 'cannot answer', 'content': None}}], **usage})
-            elif outcome == 'missing':
+            elif current_outcome == 'missing':
                 self.answer(200, {**usage})
-            elif outcome == 'invalid':
+            elif current_outcome == 'invalid':
                 self.answer(200, {'choices': [{'message': {'content': '{}'}}], **usage})
+            elif current_outcome == 'valid':
+                from tests.test_tutor import payload
+                self.answer(200, {'choices': [{'message': {'content': json.dumps(payload())}}], **usage})
             else:
-                raise AssertionError(outcome)
+                raise AssertionError(current_outcome)
 
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     server.daemon_threads = True
@@ -139,7 +144,7 @@ def broker_reply(tmp_path, monkeypatch, base, managed, *, provider='openrouter',
 
 
 def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model='vendor/paid', language='en',
-                  lost_reply=False, billable_fallback_authorized=False):
+                  lost_reply=False, billable_fallback_authorized=False, credentials=None):
     import assess_speaking
     from tests.test_tutor import TRANSCRIPT
     asr = {'text': TRANSCRIPT, 'detected_language': 'en', 'language_probability': .99,
@@ -147,10 +152,11 @@ def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model=
            'words': [{'text': word, 't0': i, 't1': i + 1} for i, word in enumerate(TRANSCRIPT.split())]}
     job = tmp_path / 'job.json'
     _write_json(job, {'assessment_id': 'paid-case', 'status': 'queued'})
-    credentials = mock.Mock()
-    credentials.poll.return_value = not lost_reply
-    if not lost_reply:
-        credentials.recv.side_effect = lambda: {**reply, 'rpc_id': credentials.send.call_args.args[0]['rpc_id']}
+    if credentials is None:
+        credentials = mock.Mock()
+        credentials.poll.return_value = not lost_reply
+        if not lost_reply:
+            credentials.recv.side_effect = lambda: {**reply, 'rpc_id': credentials.send.call_args.args[0]['rpc_id']}
     def execute(_request, **_kwargs):
         with mock.patch.object(assess_speaking, 'load_audio_features',
                                return_value={'duration_sec': 90.0, 'pauses': []}):
@@ -171,6 +177,85 @@ def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model=
     if lost_reply:
         assert credentials.send.call_count == 1
     return saved['payload']['report']
+
+
+@pytest.mark.parametrize(('route', 'provider', 'model', 'outcomes', 'posts_expected', 'paid_warning'), [
+    ('local-compatible', 'openai_compatible', 'vendor/paid', ('valid',), 1, False),
+    ('local-compatible', 'openai_compatible', 'vendor/paid', ('invalid', 'valid'), 2, False),
+    ('remote-compatible', 'openai_compatible', 'vendor/paid', ('invalid', 'valid'), 1, True),
+    ('free-to-paid-backup', 'openrouter', 'vendor/free:free', ('http_429', 'invalid'), 2, True),
+    ('local-compatible', 'openai_compatible', 'vendor/paid', ('not_json',), 1, False),
+    ('remote-compatible', 'openai_compatible', 'vendor/paid', ('not_json',), 1, True),
+])
+def test_brokered_tutor_uses_actual_destination_billability(
+        tmp_path, monkeypatch, route, provider, model, outcomes, posts_expected, paid_warning):
+    import app_core.openrouter_cloud as openrouter
+    from app_core.tutor_billing import is_local_tutor_endpoint
+
+    monkeypatch.setenv('VOSTAVO_DEV_LOCAL_TUTOR', '1')
+    with provider_server(outcomes, None) as (base, posts):
+        if route == 'remote-compatible':
+            # The localhost fixture stands in for a remote compatible server.
+            monkeypatch.setattr('app_core.tutor_billing.is_local_tutor_endpoint', lambda _endpoint: False)
+        else:
+            assert is_local_tutor_endpoint(base)
+        if provider == 'openrouter':
+            monkeypatch.setattr(openrouter, 'BASE', base)
+        primary = ProviderConnection(connection_id='primary', provider_kind=provider, default_model=model,
+                                     base_url=base if provider == 'openai_compatible' else None,
+                                     secret_ref='fixture')
+        connections = [primary]
+        if route == 'free-to-paid-backup':
+            connections.append(ProviderConnection(connection_id='backup', provider_kind='openrouter',
+                                                  default_model='vendor/paid', secret_ref='fixture'))
+        settings = CloudSettings(openrouter_modes={
+            'primary': 'free', 'backup': 'paid'} if route == 'free-to-paid-backup' else {},
+            fallback_connection_id='backup' if route == 'free-to-paid-backup' else '',
+            paid_fallback_enabled=route == 'free-to-paid-backup')
+        state = SimpleNamespace(prefs=AppPreferences(connections=connections, active_connection_id='primary'))
+        runtime = CloudRuntime(tmp_path / 'app', state, lambda _connection: 'fixture-key', settings=settings)
+        manager = JobManager(build_backend_runtime_config(app_data_dir=tmp_path / 'app',
+                                                          cache_dir=tmp_path / 'cache', port=8767))
+        worker_channel, broker_channel = Pipe()
+        alive = Event()
+        alive.set()
+        process = mock.Mock()
+        process.is_alive.side_effect = alive.is_set
+        broker = Thread(target=manager._serve_cloud, args=(process, broker_channel, runtime, Event()), daemon=True)
+        broker.start()
+        try:
+            report = worker_report(tmp_path, monkeypatch, None, credentials=worker_channel,
+                                   provider=provider, model=model,
+                                   billable_fallback_authorized=route == 'free-to-paid-backup')
+        finally:
+            alive.clear()
+            worker_channel.close()
+            broker.join(2)
+            broker_channel.close()
+        assert not broker.is_alive()
+
+    assert len(posts) == posts_expected
+    if outcomes[0] == 'not_json':
+        assert ('charge may be unknown' in ' '.join(report['errors']).lower()) is paid_warning
+        if not paid_warning:
+            assert report['input']['cloud_routes'] == []  # No extra error route changes the signature.
+    else:
+        assert ('paid_tutor_invalid_answer' in report['warnings']) is paid_warning
+        assert report['input']['cloud_routes'][-1]['tutor_may_bill'] is paid_warning
+    if outcomes == ('valid',):
+        from copy import deepcopy
+        from assessment_runtime.runner import AssessmentRunRequest, _build_meta
+        without_transport_fact = deepcopy(report)
+        for item in without_transport_fact['input']['cloud_routes']:
+            item.pop('tutor_may_bill', None)
+        request = AssessmentRunRequest(audio=Path('synthetic.wav'), provider=provider, llm_model=model,
+                                       asr_provider='groq', expected_language='en', feedback_language='en',
+                                       target_cefr='B1')
+        actual = _build_meta(request=request, report=report, timestamp='2027-01-01T00:00:00Z')['practice']
+        original = _build_meta(request=request, report=without_transport_fact,
+                               timestamp='2027-01-01T00:00:00Z')['practice']
+        assert actual['analysis_signature'] == original['analysis_signature']
+        assert actual == original  # comparisonKey sees the same practice inputs.
 
 
 @pytest.mark.parametrize('managed', [True, False], ids=['managed', 'manual-broker'])
