@@ -381,6 +381,34 @@ class BackendJobsTests(unittest.TestCase):
                     manager.submit(request.model_copy(update={"sharing_fingerprint": "b" * 64}))
             submit.assert_not_called()
 
+    def _assert_live_resume_joins_across_cached_only(self, request_id: str):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            running = self._receipt_order_request().model_copy(update={"cached_only": True})
+            running_id = "asmt_" + "a" * 32
+            path = config.jobs_dir / f"{running_id}.json"
+            _write_json(path, {"assessment_id": running_id, "status": "running",
+                               "request": running.model_dump()})
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            manager._processes[running_id] = process
+            incoming = running.model_copy(update={"request_id": request_id, "cached_only": False})
+            with mock.patch.object(manager, "_submit") as submit:
+                self.assertEqual(manager.submit(incoming).assessment_id, running_id)
+            submit.assert_not_called()
+            self.assertTrue(_read_json(path)["request"]["cached_only"])
+            if request_id:
+                receipt = _read_json(_request_index_file(config.jobs_dir, request_id))
+                self.assertEqual(receipt["assessment_id"], running_id)
+                self.assertIn("joined_identity_sha256", receipt)
+
+    def test_live_resume_without_request_id_ignores_cached_only(self):
+        self._assert_live_resume_joins_across_cached_only("")
+
+    def test_live_resume_with_new_request_id_ignores_cached_only_and_saves_receipt(self):
+        self._assert_live_resume_joins_across_cached_only("joined")
+
     def test_page_restart_with_a_new_resume_id_finds_the_running_worker(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
             config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
