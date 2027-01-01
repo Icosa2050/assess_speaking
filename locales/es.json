@@ -12,6 +12,18 @@
     "ai_label": "Comentarios generados por IA. Pueden contener errores."
   },
   "tutor_access": {
+    "below_cent": "menos de 0,01",
+    "card_title": "Tutor y gastos",
+    "card_connect": "Configura los comentarios de pago",
+    "card_intro": "Usa una cuenta de OpenRouter con un límite de gasto. Al conectarla no se envían grabaciones ni textos.",
+    "card_google": "Google ofrece comentarios escritos a través de OpenRouter.",
+    "card_local": "Tu cuenta sigue conectada. No se envía nada al Tutor.",
+    "card_limit": "Límite mensual de la aplicación · quedan {left} de {total} USD",
+    "card_spent": "Gastado: {spent} USD · Reservado: {reserved} USD",
+    "card_reset": "El nuevo mes empieza el {date}. Los cargos pendientes siguen reservados.",
+    "login_expired": "El inicio de sesión ha caducado. Vuelve a conectar OpenRouter.",
+    "login_failed": "No se pudo iniciar sesión. Vuelve a conectar OpenRouter.",
+    "login_cancelled": "Inicio de sesión cancelado. Puedes conectarte más tarde.",
     "choice_changed": "La configuración del Tutor ha cambiado. Revísala y vuelve a elegir.",
     "practice_still_on": "Sigues practicando sin comentarios del tutor.",
     "access_limit_required": "Define un límite de gasto para esta clave en OpenRouter y vuelve a intentarlo.",

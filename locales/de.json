@@ -12,6 +12,18 @@
     "ai_label": "KI-generiertes Feedback. Es kann falsch sein."
   },
   "tutor_access": {
+    "below_cent": "weniger als 0,01",
+    "card_title": "Tutor und Ausgaben",
+    "card_connect": "Kostenpflichtiges Feedback einrichten",
+    "card_intro": "Verwende ein OpenRouter-Konto mit Ausgabenlimit. Beim Verbinden werden weder Aufnahmen noch Texte gesendet.",
+    "card_google": "Google gibt über OpenRouter schriftliches Feedback.",
+    "card_local": "Dein Konto bleibt verbunden. Der Tutor erhält keine Daten.",
+    "card_limit": "Monatslimit der App · noch {left} von {total} USD",
+    "card_spent": "Ausgegeben {spent} USD · Reserviert {reserved} USD",
+    "card_reset": "Der neue Monat beginnt am {date}. Ausstehende Beträge bleiben reserviert.",
+    "login_expired": "Die Anmeldung ist abgelaufen. Verbinde OpenRouter erneut.",
+    "login_failed": "Die Anmeldung ist fehlgeschlagen. Verbinde OpenRouter erneut.",
+    "login_cancelled": "Anmeldung abgebrochen. Du kannst dich später anmelden.",
     "choice_changed": "Die Tutor-Einstellungen haben sich geändert. Prüfe sie und wähle erneut.",
     "practice_still_on": "Du übst weiterhin ohne Feedback.",
     "access_limit_required": "Lege in OpenRouter ein Ausgabenlimit für diesen Schlüssel fest und versuche es erneut.",

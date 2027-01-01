@@ -1,3 +1,4 @@
+import { INTERNAL_V5 } from "@/lib/navigation";
 import { CurrentSharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,8 +20,8 @@ export type CloudSettings = {
   openrouter_modes: Record<string, string>; fallback_connection_id: string; paid_fallback_enabled: boolean;
   monthly_budget_usd: number; max_output_tokens: number;
 };
-type CloudResponse = { settings: CloudSettings; spending:
-  { status?: "ok"; spent_usd: number; reserved_usd: number; unresolved_requests: string[] } |
+export type CloudResponse = { settings: CloudSettings; spending:
+  { status?: "ok"; month?: string; spent_usd: number; reserved_usd: number; unresolved_requests: string[] } |
   { status: "unreadable" | "unavailable" } };
 const accessReasons = new Set(["limit_required", "limit_exhausted", "price_unavailable", "limit_check_failed", "reconnect",
   "manual_account", "paid_model", "free_model", "free_check_failed"]);
@@ -37,7 +38,7 @@ export async function cloudRequest<T>(path = "", method = "GET", body?: object):
   }
   return value as T;
 }
-function KeySettingsLink({ label }: { label: string }) {
+export function KeySettingsLink({ label }: { label: string }) {
   const [showAddress, setShowAddress] = useState(false);
   const address = "https://openrouter.ai/settings/keys";
   return <a href={address} target="_blank" rel="noopener noreferrer" onClick={event => {
@@ -110,15 +111,28 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
         const result=await cloudRequest<{status:string;detail?:string;connection_id?:string;became_active?:boolean}>(`/openrouter/attempts/${attempt}`);
       if(stopped)return;
       if(["waiting","processing"].includes(result.status)) {timer=setTimeout(()=>void poll(),1500);return;}
-        setAttempt("");setUrl("");setMessage(result.became_active === false ? "" : result.status==="connected"?translate("tutor_access.signed_in"):result.detail||result.status);
+      setAttempt(""); setUrl("");
+      const failure = result.status === "expired" || result.status === "cancelled" ? result.status : "failed";
+      setMessage(result.status === "connected" ? result.became_active === false ? "" : translate("tutor_access.signed_in")
+        : INTERNAL_V5 ? translate("tutor_access.login_" + failure) : result.detail || result.status);
         if (result.status === "connected" && result.connection_id) {
           signedInCallback.current?.(result.connection_id, result.became_active);
         }
       await refreshTutor(client);
-    } catch(error) {if(!stopped){setMessage(String(error));setAttempt("");}}}; void poll();
+    } catch (error) {
+      if (stopped) return;
+      setMessage(INTERNAL_V5 ? translate("tutor_access.login_failed") : String(error));
+      setAttempt("");
+      if (INTERNAL_V5) setUrl("");
+    }}; void poll();
     return()=>{stopped=true;clearTimeout(timer);};
     },[attempt, client, locale]);
-  const act=async(action:()=>Promise<void>)=>{setBusy(true);setMessage("");setAccessError(null);try{await action();}catch(error){setMessage(error instanceof Error?error.message:String(error));}finally{setBusy(false);}};
+  const act = async (action: () => Promise<void>, failure?: string) => {
+    setBusy(true); setMessage(""); setAccessError(null);
+    try { await action(); }
+    catch (error) { setMessage(failure ?? (error instanceof Error ? error.message : String(error))); }
+    finally { setBusy(false); }
+  };
   const update = (patch: Partial<CloudSettings>) => setSettings(current => {
     if (!current) return current;
     if ("fallback_connection_id" in patch || "paid_fallback_enabled" in patch) fallbackEdited.current = true;
@@ -189,7 +203,7 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
     })}>{removeAccountLabels[locale]}</Button></>}
     {connections.some(c=>c.provider_metadata.persistent === false) && <p>{recovery[2]}</p>}
     <h2>{t[0]}</h2><p>{t[18]}</p><p>{t[26]}</p>
-    <Button type="button" disabled={busy||Boolean(attempt)} onClick={()=>void act(async()=>{const result=await cloudRequest<{attempt_id:string;authorization_url:string}>("/openrouter/sign-in","POST");setAttempt(result.attempt_id);setUrl(result.authorization_url);await cloudRequest(`/openrouter/attempts/${result.attempt_id}/open-browser`,"POST");})}>{t[15]}</Button>
+    <Button type="button" disabled={busy||Boolean(attempt)} onClick={()=>void act(async()=>{const result=await cloudRequest<{attempt_id:string;authorization_url:string}>("/openrouter/sign-in","POST");setAttempt(result.attempt_id);setUrl(result.authorization_url);await cloudRequest(`/openrouter/attempts/${result.attempt_id}/open-browser`,"POST");}, INTERNAL_V5 ? translate("tutor_access.login_failed") : undefined)}>{t[15]}</Button>
     {url&&<a href={url} target="_blank" rel="noopener noreferrer">{t[16]}</a>}
     {attempt&&<Button type="button" onClick={()=>void act(async()=>{await cloudRequest("/openrouter/cancel","POST");setAttempt("");setUrl("");})}>{t[17]}</Button>}
       {settings && connections.filter(c => c.provider_key === "openrouter" && c.provider_metadata.auth === "openrouter-pkce" &&

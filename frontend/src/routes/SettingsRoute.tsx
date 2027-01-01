@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { chooseSilenceStop, stopOnSilence } from "@/components/speak/RecordingStage";
+import { TutorAccessCard } from "@/components/setup/TutorAccessCard";
 import { SavedConnectionsPanel } from "@/components/settings/SavedConnectionsPanel";
 import { Button } from "@/components/ui/Button";
 import { JournalPanel } from "@/components/settings/JournalPanel";
@@ -261,6 +262,11 @@ export const SettingsRoute = () => {
         <p style={{ margin: 0, lineHeight: 1.6, color: "var(--color-text-muted)" }}>{translate("settings.body")}</p>
         {!readinessQuery.isPending && !runtimeReady ? <p style={{ margin: 0, color: "var(--color-warning)", lineHeight: 1.6 }}>{translate("settings.needs_setup_info")}</p> : null}
       </section>
+      {INTERNAL_V5 && !runtimeSettingsQuery.isPending && mayUseAccountRoutes(readAgeBand()) && <TutorAccessCard locale={locale} active={activeConnection}
+        revision={runtimeSettingsQuery.data?.tutor_revision} intent={runtimeSettingsQuery.data?.tutor_intent}
+        repair={(section, connectionId) => navigate("/runtime-setup#runtime-setup-" + section, {
+          state: { connectionId, returnTo: "/settings", settingsFrom: returnOrigin, from: returnOrigin },
+        })} />}
       {INTERNAL_V5 && <label style={cardStyle}>
         <input type="checkbox" data-testid="record.silence" defaultChecked={stopOnSilence()}
           onChange={event => chooseSilenceStop(event.target.checked)} /> {translate("task.silence_option")}
@@ -283,7 +289,7 @@ export const SettingsRoute = () => {
         connected: secondary.label, active: activeConnection.label,
       })}</p> : null}
       {runtimeSettingsQuery.isError ? <p role="alert">{translate("settings.load_failed")}</p> : null}
-      <section style={cardStyle} data-testid="settings-feedback-mode">
+      {!INTERNAL_V5 && <section style={cardStyle} data-testid="settings-feedback-mode">
         <h2 style={{ margin: 0, fontSize: "1.2rem" }}>{translate("settings.feedback_mode_title")}</h2>
         <p style={{ margin: 0 }}>{translate("settings.feedback_mode_current", {
           mode: preferences.feedbackMode === "chatgpt_handoff"
@@ -305,7 +311,7 @@ export const SettingsRoute = () => {
           {translate("settings.feedback_mode_no_tutor")}{" "}
           <Button onClick={() => openSetup("__new__")}>{translate("settings.feedback_mode_open_setup")}</Button>
         </p>}
-      </section>
+      </section>}
       <section style={cardStyle}>
         <h2 style={{ margin: 0, fontSize: "1.2rem", color: "var(--color-text)" }}>
           {translate("settings.appearance")}
