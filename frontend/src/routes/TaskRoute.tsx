@@ -133,14 +133,14 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     <h2>{t("draft.resume_title")}</h2>{resume}
   </section>;
   if (!draft.speakerId && history.isPending) return <p role="status">{t("shell.loading")}</p>;
-  if (!draft.speakerId && !history.data) return <section className={styles.page}>
+  if (!draft.speakerId && !history.data) return <section className={`reading ${styles.page}`}>
     <p role="alert">{t("task.history_error")}</p>
     <div className={styles.row}>
       <Button onClick={() => void history.refetch()}>{t("first_run.check_again")}</Button>
       <Button onClick={() => updateDraft({ speakerId: defaultName(t("task.learner"), true) })}>{t("task.without_history")}</Button>
     </div>
   </section>;
-  if (library && custom) return <form className={styles.page} onSubmit={event => {
+  if (library && custom) return <form className={`reading ${styles.page}`} onSubmit={event => {
     event.preventDefault();
     const question = String(new FormData(event.currentTarget).get("question")).trim();
     if (!question) return setError("setup.error_theme");
@@ -153,7 +153,7 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     <div className={styles.row}><Button type="submit" variant="primary">{t("task.use")}</Button>
       <Button onClick={() => { setCustom(false); setError(""); }}>{t("common.cancel")}</Button></div>
   </form>;
-  if (library) return <section className={styles.page}>
+  if (library) return <section className={`reading ${styles.page}`}>
     <h2>{t("task.topics")}</h2>
     {held && resume}
     {picker}
@@ -163,17 +163,17 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     {!held && <><Button onClick={() => setCustom(true)}>{t("task.write")}</Button>
       <Link to="/rehearsal">{t("rehearsal.title")}</Link></>}
   </section>;
-  if (!language) return <section className={styles.page}>
+  if (!language) return <section className={`reading ${styles.page}`}>
     <h2>{t("task.language")}</h2><p>{t("task.change_language")}</p>{picker}
   </section>;
 
-  return <section className={styles.page}>
+  return <section className={`reading ${styles.page}`}>
     <strong><span lang={code}>{uiLocaleNativeName(code)}</span> · {task.cefrLevel} · {clock(task.durationSec)}</strong>
     <h2 data-testid="task.prompt" lang={code}>{task.promptText}</h2>
     {prepared && locale !== code && <details><summary data-testid="task.meaning">{t("task.meaning")}</summary>
       <p data-testid="task.translation" lang={locale}>{t(`task.${prepared}_question`)}</p></details>}
     <p>{t(`task.${prepared ?? "custom"}_aim`)}</p>
-    <div className={styles.action}>
+    <div className="accentPanel">
       <strong>{t("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: task.durationSec })}</strong>
       {error && <p role="alert">{t(error)}</p>}
       {manage}

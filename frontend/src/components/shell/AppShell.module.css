@@ -30,11 +30,16 @@
   width: 32px;
   height: 32px;
   border-radius: 12px;
-  background: var(--color-brand);
-  color: var(--color-surface);
+  background: var(--action-bg);
+  color: var(--action-text);
 }
 
+.top nav { gap: 4px; }
+
 .top .navLink {
+  color: var(--color-text-muted);
+  padding: 8px 11px;
+  overflow-wrap: anywhere;
   justify-content: center;
   min-height: 44px;
   font-size: .875rem;
@@ -43,6 +48,7 @@
 }
 
 .top .navLinkActive, .top .navLinkSectionActive {
+  border-color: var(--color-brand);
   color: var(--color-brand);
   background: var(--color-brand-tint);
 }
@@ -50,7 +56,7 @@
 @media (max-width: 860px) {
   .top, .top nav, .top > div { gap: 4px; justify-content: center; }
   .top { padding: 6px 12px; }
-  .top nav a { flex: 1 0 auto; }
+  .top nav a { flex: 1 0 auto; max-width: 100%; }
   .top .navLink { gap: 4px; padding: 8px; font-size: .8125rem; }
 }
 

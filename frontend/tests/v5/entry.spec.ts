@@ -1,3 +1,4 @@
+import { checkAppearance } from "./appearance";
 import { expect, test } from "../fixtures";
 import { injectDraftBridge } from "../draftRecoveryFixture";
 import { readyReadiness } from "../readinessStub";
@@ -45,6 +46,7 @@ for (const language of ["en", "it"] as const) {
     await expect(page.locator("html")).toHaveAttribute("lang", language);
     await expect(page.locator("html")).toHaveAttribute("data-theme", language === "it" ? "dark" : "light");
     const nav = page.getByRole("navigation");
+    await expect(page.locator("html[data-v5]")).toHaveCount(internal ? 1 : 0);
     const links = nav.getByRole("link");
     await expect(links).toHaveText(internal
       ? language === "it" ? ["Esercizi", "Argomenti", "Registrazioni"] : ["Practice", "Topics", "Recordings"]
@@ -88,9 +90,11 @@ for (const language of ["en", "it"] as const) {
       await page.screenshot({ path: info.outputPath("task-wide.png") });
       await page.setViewportSize({ width: 375, height: 740 });
       await expect(page.getByTestId("task.meaning")).toHaveCount(0);
+      await checkAppearance(page);
       await page.getByTestId("task.options").click();
       await expect(page.getByTestId("setup.speaker_id")).toHaveValue(language === "it" ? "Ospite" : "Learner");
       await page.screenshot({ path: info.outputPath("exercise.png"), fullPage: true });
+      await checkAppearance(page);
       await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
         ui_locale: language === "en" ? "it" : "en", connections: [], active_connection_id: "",
       } }));

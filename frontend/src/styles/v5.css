@@ -1,0 +1,81 @@
+/* The unsigned build opts in once. Other palettes supply their own semantic colors. */
+:root[data-v5] {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-display: Georgia, serif;
+  --font-size-body: .9375rem;
+  --line-height-body: 1.48;
+  --weight-semibold: 620;
+  --radius-control: 11px;
+  --radius-panel: 18px;
+  --control-height-large: 49px;
+  --action-bg: var(--color-brand);
+  --action-hover: var(--color-brand-hover);
+  --action-text: var(--color-on-brand);
+  --reading-gap: .875rem;
+  --panel-padding: clamp(1rem, 3.3vw, 1.8125rem);
+}
+
+:root[data-v5][data-palette="indigo"] {
+  --color-canvas: #fbfaf7;
+  --color-surface: #fff;
+  --color-text: #17243a;
+  --color-text-muted: #505d71;
+  --color-brand: #463ab5;
+  --color-brand-hover: #332982;
+  --color-brand-tint: #eeedff;
+  --color-border-decorative: #d8dce2;
+  --color-focus: var(--color-brand);
+  --action-bg: #493bb8;
+  --action-hover: #332982;
+  --action-text: #fff;
+}
+
+:root[data-v5][data-palette="indigo"][data-theme="dark"] {
+  --color-canvas: #161922;
+  --color-surface: #222735;
+  --color-text: #f4f3fc;
+  --color-text-muted: #c0c6d9;
+  --color-brand: #c2b9ff;
+  --color-brand-hover: #eeedff;
+  --color-brand-tint: #302c4b;
+  --color-border-decorative: #4a5269;
+}
+
+[data-v5] .reading {
+  width: min(100%, 610px);
+  margin: clamp(0px, 3vw - 24px, 10px) auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--reading-gap);
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+[data-v5] .reading h2 {
+  font: 500 clamp(1.9375rem, 4.6vw, 3rem)/1.1 var(--font-display);
+  letter-spacing: -.038em;
+  text-wrap: balance;
+  margin: 0;
+}
+
+[data-v5] .reading > strong {
+  font-size: .875rem;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  color: var(--color-brand);
+}
+
+[data-v5] .reading p { margin: 0; color: var(--color-text-muted); }
+[data-v5] .reading > p { font-size: 1.0625rem; color: var(--color-text); }
+[data-v5] .reading :is(a, summary) { color: var(--color-brand); font-weight: 600; }
+[data-v5] .reading details { border-top: 1px solid var(--color-border-decorative); }
+[data-v5] .reading summary { cursor: pointer; min-height: 46px; padding: 13px 0; }
+
+[data-v5] .accentPanel {
+  display: grid;
+  gap: var(--reading-gap);
+  background: var(--color-brand-tint);
+  border-radius: var(--radius-panel);
+  padding: var(--panel-padding);
+}
