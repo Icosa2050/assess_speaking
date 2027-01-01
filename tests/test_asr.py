@@ -66,6 +66,42 @@ class AsrTests(unittest.TestCase):
         self.assertEqual(result["compute_type_used"], "default")
         self.assertFalse(result["compute_fallback_used"])
 
+    def test_cached_only_transcription_never_resolves_a_missing_model_online(self):
+        for provider in ("faster_whisper", "faster_whisper_chunked"):
+            with self.subTest(provider=provider):
+                with (
+                    mock.patch.object(asr, "WhisperModel") as model,
+                    mock.patch.object(asr, "_resolve_cached_model_path", return_value=None),
+                    mock.patch.object(asr, "hf_hub_download") as hub_download,
+                    mock.patch.object(asr, "snapshot_download") as snapshot_download,
+                ):
+                    with self.assertRaises(asr.MissingLocalWhisperModelError):
+                        asr.transcribe_file(Path("sample.wav"), asr_provider=provider, cached_only=True)
+                    model.assert_not_called()
+                    hub_download.assert_not_called()
+                    snapshot_download.assert_not_called()
+
+    def test_cached_only_compute_fallback_uses_the_same_local_path(self):
+        class DummyModel:
+            calls = []
+
+            def __init__(self, model_ref, compute_type="default", download_root=None):
+                self.calls.append((model_ref, compute_type))
+                if compute_type == "default":
+                    raise RuntimeError("unsupported")
+
+            def transcribe(self, path, **kwargs):
+                return AsrTests._dummy_transcription_result()
+
+        snapshot = "/tmp/ready-whisper-snapshot"
+        with (
+            mock.patch.object(asr, "WhisperModel", DummyModel),
+            mock.patch.object(asr, "_resolve_cached_model_path", return_value=snapshot),
+        ):
+            result = asr.transcribe_file(Path("sample.wav"), cached_only=True)
+        self.assertEqual(DummyModel.calls, [(snapshot, "default"), (snapshot, "int8")])
+        self.assertTrue(result["compute_fallback_used"])
+
     def test_resolve_cached_model_path_prefers_main_ref(self):
         with mock.patch.dict(
             asr.os.environ,
