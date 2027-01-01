@@ -873,6 +873,28 @@ class BackendJobsTests(unittest.TestCase):
             self.assertEqual(outcomes, ["admitted"])
             submit.assert_called_once()
 
+    def test_cached_only_does_not_change_create_or_resume_replay_identity(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = build_backend_runtime_config(app_data_dir=root, cache_dir=Path(root) / "cache", port=8767)
+            manager = JobManager(config)
+            path = config.jobs_dir / "asmt_existing.json"
+            with mock.patch.object(manager, "_submit") as submit:
+                for resume in ("", "asmt_prior"):
+                    for cached_only in (False, True):
+                        request = AssessmentCreateRequest(audio_id="same-audio", request_id="same-id",
+                            whisper="tiny", provider="ollama", llm_model="test", expected_language="en",
+                            feedback_language="en", speaker_id="test", task_family="generic", theme="test",
+                            target_duration_sec=90, resume_assessment_id=resume, cached_only=cached_only)
+                        _write_json(path, {"assessment_id": "asmt_existing", "status": "running",
+                                           "request": request.model_dump()})
+                        replay = request.model_copy(update={"cached_only": not cached_only})
+                        with self.subTest(resume=resume, old=cached_only):
+                            self.assertEqual(manager.submit(replay).assessment_id, "asmt_existing")
+                            with self.assertRaises(AssessmentIdentityConflictError):
+                                manager.submit(replay.model_copy(update={"audio_id": "other"}))
+                            self.assertEqual(_read_json(path)["request"]["cached_only"], cached_only)
+                submit.assert_not_called()
+
     def test_legacy_request_replay_defaults_missing_input_method(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
             config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)

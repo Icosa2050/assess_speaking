@@ -749,7 +749,8 @@ class JobManager:
 
     def submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None,
                llm_connection_id: str = "", direct_key_reader=None) -> AssessmentCreateResponse:
-        identity = _sanitize_request_metadata(request.model_dump())
+        # Replaying an accepted job never starts a download or changes its worker policy.
+        identity = _sanitize_request_metadata(request.model_dump(exclude={"cached_only"})) if request.request_id else None
 
         def receipt_conflict(assessment_id: str, prior: dict[str, Any]) -> None:
             process = self._processes.get(assessment_id)
@@ -783,10 +784,6 @@ class JobManager:
                 if saved.get("request_id") != request.request_id:
                     continue
                 comparable = {key: saved.get(key) for key in identity}
-                comparable["cached_only"] = saved.get("cached_only", False)
-                if request.resume_assessment_id and comparable["cached_only"]:
-                    # A resume can inherit a stricter policy than its caller sent.
-                    comparable["cached_only"] = request.cached_only
                 if "input_method" not in saved:
                     # Jobs accepted before input_method existed used the upload policy.
                     comparable["input_method"] = "upload"
