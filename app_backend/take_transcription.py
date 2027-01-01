@@ -26,10 +26,12 @@ def _worker(sender, audio, language, model):
     try:
         result = asr.transcribe(audio, model, language=language, asr_provider=asr.DEFAULT_ASR_PROVIDER,
                                 cached_only=True, on_model_ready=ready)
-    except Exception as error:
+    except (OSError, ValueError, RuntimeError) as error:
         if not loaded and isinstance(error, (RuntimeError, ValueError)):
             asr.mark_unusable_snapshot(model)
         sender.send(('failed' if loaded else 'model', None))
+    except Exception:  # quality: allow[broad-except] never print a decoder traceback containing private paths
+        sender.send(('failed', None))
     else:
         sender.send(('ready', result))
 
