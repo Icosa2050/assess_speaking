@@ -20,6 +20,10 @@ describe("transcript uncertainty warnings", () => {
       amount: new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2,
         maximumFractionDigits: 4 }).format(.063).replaceAll("\u00a0", " "),
     }));
+    rerender(<WarningsPanel warnings={["llm_unavailable"]} report={{ input: { cloud_routes: [{
+      provider: "groq", model: "fixture-model", failure: "llm_unavailable", cost_usd: null,
+    }] } }} locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable_paid"));
     rerender(<WarningsPanel warnings={["llm_unavailable"]} report={report(null, "vendor/free:free")}
       locale={locale} translate={translate} requiresHumanReview={false} />);
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable"));
@@ -39,6 +43,13 @@ describe("transcript uncertainty warnings", () => {
       report={{ input: { cloud_routes: [{ failure: "paid_tutor_output_limit", cost_usd: null }] } }}
       locale={locale} translate={translate} requiresHumanReview={false} />);
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.paid_tutor_output_limit"));
+    rerender(<WarningsPanel warnings={["paid_tutor_output_limit"]}
+      report={{ input: { cloud_routes: [{ failure: "paid_tutor_output_limit", cost_usd: 0 }] } }}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.paid_tutor_output_limit_no_charge"));
+    expect(screen.getByTestId("review-warnings")).not.toHaveTextContent(
       translate("review.warning_codes.paid_tutor_output_limit"));
   });
   it.each(["en", "it"] as const)("separates invalid paid output from format refusal in %s", locale => {

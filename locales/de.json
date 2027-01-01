@@ -628,7 +628,8 @@
       "timeout": "{app} hat zu lange gebraucht. Prüfe, ob es läuft, und versuche es erneut.",
       "ollama_model_missing": "Das Modell {model} ist noch nicht in Ollama. Lade hier das empfohlene Modell herunter oder wähle ein bereits installiertes Modell.",
       "model_missing": "{app} hat das Modell {model} nicht. Lade es in {app} und versuche es erneut.",
-      "unauthorized": "{app} hat den API-Schlüssel nicht akzeptiert. Prüfe den Schlüssel und versuche es erneut."
+      "unauthorized": "{app} hat den API-Schlüssel nicht akzeptiert. Prüfe den Schlüssel und versuche es erneut.",
+      "denied": "{app} hat die Anfrage abgelehnt. Prüfe das Konto oder wähle eine andere Verbindung."
     },
     "microphone_test_quiet_settings": "Dein Mikrofon ist zu leise: Wir konnten dich kaum hören. Erhöhe den Eingangspegel in den Ton-Einstellungen oder sprich näher am Mikrofon und wähle dann „Erneut testen“.",
     "microphone_input_volume": "Mikrofonpegel",
@@ -1005,6 +1006,7 @@
       "llm_skipped_low_word_count": "Die Antwort war für eine KI-Bewertung zu kurz.",
       "llm_invalid_schema": "Die KI-Bewertung für diese Aufnahme konnte nicht bestätigt werden. Unten findest du allgemeine Übungshinweise; starte die Analyse erneut oder nimm noch einmal auf.",
       "paid_tutor_output_limit": "Das Tutor-Feedback wurde nicht fertiggestellt. Dieser Versuch könnte berechnet worden sein. Aufnahme und Transkript sind gespeichert. Für eine weitere kostenpflichtige Anfrage ist deine Zustimmung erneut nötig.",
+      "paid_tutor_output_limit_no_charge": "Das Tutor-Feedback wurde nicht fertiggestellt. Der Anbieter hat für diesen Versuch keine Kosten berechnet. Aufnahme und Transkript sind gespeichert. Für eine weitere kostenpflichtige Anfrage ist deine Zustimmung erneut nötig.",
       "paid_tutor_output_limit_charged": "Das Tutor-Feedback wurde nicht fertiggestellt. Für diesen Versuch wurden {amount} berechnet. Aufnahme und Transkript sind gespeichert. Für eine weitere kostenpflichtige Anfrage ist deine Zustimmung erneut nötig.",
       "paid_tutor_invalid_answer": "Die Tutor-Antwort konnte nicht verwendet werden. Dieser Versuch könnte berechnet worden sein. Aufnahme und Transkript sind gespeichert. Für eine weitere kostenpflichtige Anfrage ist deine Zustimmung erneut nötig.",
       "paid_tutor_invalid_answer_charged": "Die Tutor-Antwort konnte nicht verwendet werden. Für diesen Versuch wurden {amount} berechnet. Aufnahme und Transkript sind gespeichert. Für eine weitere kostenpflichtige Anfrage ist deine Zustimmung erneut nötig.",

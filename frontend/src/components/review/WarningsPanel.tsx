@@ -21,7 +21,7 @@ const listStyle = {
   lineHeight: 1.55,
 } as const;
 
-const paidTutorCost = (report: unknown, failureName: string): number | null => {
+const paidTutorFailure = (report: unknown, failureName: string): Record<string, unknown> | null => {
   if (!report || typeof report !== "object") return null;
   const input = (report as Record<string, unknown>).input;
   if (!input || typeof input !== "object") return null;
@@ -29,7 +29,11 @@ const paidTutorCost = (report: unknown, failureName: string): number | null => {
   if (!Array.isArray(routes)) return null;
   const failure = [...routes].reverse().find(item => item && typeof item === "object" &&
     (item as Record<string, unknown>).failure === failureName);
-  const value = failure && (failure as Record<string, unknown>).cost_usd;
+  return failure ? failure as Record<string, unknown> : null;
+};
+
+const paidTutorCost = (report: unknown, failureName: string): number | null => {
+  const value = paidTutorFailure(report, failureName)?.cost_usd;
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 };
 
@@ -39,9 +43,8 @@ export const failedPaidTutorRequest = (report: unknown): boolean => {
   const routes = input && typeof input === "object" && (input as Record<string, unknown>).cloud_routes;
   return Array.isArray(routes) && routes.some(item => item && typeof item === "object" &&
     (item as Record<string, unknown>).failure === "llm_unavailable" &&
-    (item as Record<string, unknown>).provider === "openrouter" &&
-    typeof (item as Record<string, unknown>).model === "string" &&
-    !(item as Record<string, string>).model.endsWith(":free"));
+    ((item as Record<string, unknown>).provider !== "openrouter" ||
+      !(item as Record<string, string>).model?.endsWith(":free")));
 };
 
 const warningMessage = (value: string, translate: Translate, report: unknown, locale: string): string => {
@@ -50,6 +53,9 @@ const warningMessage = (value: string, translate: Translate, report: unknown, lo
     return "";
   }
   if (normalized === "llm_skipped_manual_handoff") return "";
+  if (normalized === "paid_tutor_output_limit" && paidTutorFailure(report, normalized)?.cost_usd === 0) {
+    return translate("review.warning_codes.paid_tutor_output_limit_no_charge");
+  }
   const cost = normalized.startsWith("paid_tutor_") ? paidTutorCost(report, normalized) : null;
   if (["paid_tutor_output_limit", "paid_tutor_invalid_answer"].includes(normalized) && cost !== null) return translate(
     `review.warning_codes.${normalized}_charged`, { amount: new Intl.NumberFormat(locale,

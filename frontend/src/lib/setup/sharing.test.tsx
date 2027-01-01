@@ -1,4 +1,6 @@
 import "@testing-library/jest-dom/vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { MemoryRouter } from "react-router-dom";
 import { render, screen } from "@testing-library/react";
@@ -6,6 +8,9 @@ import { describe, expect, it } from "vitest";
 
 import { CloudConsentDetails, SharingSummary, cloudConsentKey, rememberCloudConsent, rememberedCloudConsent, requiresCloudConsent, requiresFreshTutorConsent } from "./sharing";
 import type { SharingRoute } from "@/lib/api/types";
+
+const billingRoutes = JSON.parse(readFileSync(resolve(process.cwd(), "../tests/fixtures/tutor_billing_routes.json"), "utf8")) as
+  { provider: string; model: string; host: string; local: boolean; billable: boolean }[];
 
 describe("cloud consent route", () => {
   it("never stores a billed yes but remembers a plan yes", () => {
@@ -32,23 +37,12 @@ describe("cloud consent route", () => {
       fallback: null };
     const destination = (provider: string, host: string, model = "test", local = false) =>
       ({ ...base.analysis, provider, host, model, local });
-    for (const [provider, host, model, local, billed] of [
-      ["openrouter", "openrouter.ai", "vendor/free:free", false, false],
-      ["openrouter", "openrouter.ai", "vendor/paid", false, true],
-      ["chatgpt", "api.openai.com", "gpt-test", false, false],
-      ["ollama", "ollama.com", "cloud-model", false, false],
-      ["ollama", "other.ollama.com", "cloud-model", false, true],
-      ["lmstudio", "remote.example", "model", false, true],
-      ["openai_compatible", "remote.example", "model", false, true],
-      ["xai", "api.x.ai", "model", false, true],
-      ["groq", "api.groq.com", "model", false, true],
-      ["future-provider", "example.test", "model", false, true],
-      ["ollama", "localhost", "local-model", true, false],
-    ] as const) {
+    for (const { provider, host, model, local, billable } of billingRoutes) {
       expect(requiresFreshTutorConsent({ ...base, analysis: destination(provider, host, model, local) }),
-        `${locale}: ${provider} at ${host}`).toBe(billed);
+        `${locale}: ${provider} at ${host}`).toBe(billable);
+      expect(requiresFreshTutorConsent({ ...base, fallback: destination(provider, host, model, local) }),
+        `${locale}: free primary, ${provider} fallback`).toBe(billable);
     }
-    expect(requiresFreshTutorConsent({ ...base, fallback: destination("openrouter", "openrouter.ai", "vendor/paid") })).toBe(true);
   });
 
   it.each(["en", "it"] as const)("explains plan allowance and fresh paid consent (%s)", locale => {

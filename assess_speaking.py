@@ -1100,6 +1100,12 @@ def run_assessment(
                 except PaidTutorFormatError as exc:
                     warnings.append("paid_tutor_format_unsupported")
                     errors.append(str(exc))
+                    routes = provenance.get()
+                    if isinstance(routes, list) and not any(isinstance(route, dict) and
+                            route.get("failure") == "paid_tutor_format_unsupported" for route in routes):
+                        routes.append({"provider": chosen_provider, "model": chosen_model,
+                                       "connection_id": llm_connection_id, "cost_usd": 0,
+                                       "request_sent": True, "failure": "paid_tutor_format_unsupported"})
                     llm_raw = json.dumps({"error": "paid_tutor_format_unsupported", "detail": str(exc)})
                 except PaidTutorInvalidAnswerError as exc:
                     warnings.append("paid_tutor_invalid_answer")

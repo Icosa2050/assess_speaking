@@ -349,6 +349,9 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             if result["error"] == ErrorCode.REVIEW_LIMIT.value:
                 from app_core.cloud_policy import SpendingLimitError
                 raise SpendingLimitError(ErrorCode.REVIEW_LIMIT.value)
+            if result.get("error_type") == "provider_rejected":
+                raise LLMClientError(result["error"], status=result.get("status"),
+                                     not_sent=bool(result.get("not_sent")))
             if result.get("error_type") == "paid_tutor_output_limit":
                 from assessment_runtime.llm_client import PaidTutorOutputLimitError
                 cloud_records.append({key: result.get(key) for key in ("provider", "model", "cost_usd")}
@@ -366,6 +369,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 raise PaidTutorRequestError(result.get("cost_usd"))
             if result.get("error_type") == "paid_tutor_format_unsupported":
                 from assessment_runtime.llm_client import PaidTutorFormatError
+                cloud_records.append({key: result.get(key) for key in ("provider", "model", "connection_id", "cost_usd", "request_sent")}
+                                     | {"failure": "paid_tutor_format_unsupported"})
                 raise PaidTutorFormatError(result["error"])
             if result.get("error_type") == "ollama_context_too_long":
                 raise OllamaContextTooLongError()
@@ -857,19 +862,22 @@ class JobManager:
                     from assessment_runtime.llm_client import (LLMClientError, OllamaContextTooLongError, PaidTutorOutputLimitError,
                                                                PaidTutorFormatError, PaidTutorInvalidAnswerError,
                                                                PaidTutorRequestError)
+                    rejected_before_generation = bool(getattr(exc, 'not_sent', False) or
+                        (getattr(exc, 'status', None) is not None and 400 <= exc.status < 500 and exc.status != 408))
                     safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
                                             OllamaContextTooLongError, PaidTutorOutputLimitError,
                                             PaidTutorFormatError, PaidTutorInvalidAnswerError,
                                             PaidTutorRequestError)) or (isinstance(exc, LLMClientError) and
-                                            runtime.last_completion_connection is not None and
-                                            runtime.last_completion_connection.provider_kind == 'openrouter' and
-                                            (getattr(exc, 'not_sent', False) or
-                                             (getattr(exc, 'status', None) is not None and
-                                              400 <= exc.status < 500 and exc.status != 408)) and
+                                            rejected_before_generation and
                                             getattr(exc, 'cost_usd', None) is None)
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
                     if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
                         result["error"] = ErrorCode.REVIEW_LIMIT.value
+                    if (message.get("tutor_request") and rejected_before_generation and
+                            getattr(exc, "cost_usd", None) is None):
+                        result["error_type"] = "provider_rejected"
+                        result["status"] = getattr(exc, "status", None)
+                        result["not_sent"] = bool(getattr(exc, "not_sent", False))
                     if isinstance(exc, OllamaContextTooLongError):
                         result["error_type"] = "ollama_context_too_long"
                     if isinstance(exc, PaidTutorOutputLimitError):
@@ -888,6 +896,10 @@ class JobManager:
                             result["model"] = connection.default_model
                     if isinstance(exc, PaidTutorFormatError):
                         result["error_type"] = "paid_tutor_format_unsupported"
+                        connection = runtime.last_completion_connection
+                        if connection is not None:
+                            result.update(provider=connection.provider_kind, model=connection.default_model,
+                                          connection_id=connection.connection_id, cost_usd=0, request_sent=True)
                 finally:
                     active.clear()
                 channel.send(result)

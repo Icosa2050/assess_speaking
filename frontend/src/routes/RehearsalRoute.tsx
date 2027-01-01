@@ -13,6 +13,7 @@ import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentStatusResponse, JsonRecord, SharingRoute } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
 import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
+import { formatRecoveryAllowed } from "@/lib/setup/formatRecovery";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { readAgeBand } from "@/lib/setup/ageGate";
 import { isReviewableTake } from "@/lib/recordingPolicy";
@@ -62,7 +63,7 @@ export const RehearsalRoute = () => {
   const [cloudConsentPending, setCloudConsentPending] = useState(false);
   const [resumeConsent, setResumeConsent] = useState<{ index: number; reportId: string; route: SharingRoute } | null>(null);
   const resumeInFlight = useRef(false);
-  const cloudConsentFingerprint = useRef<string | undefined>(undefined);
+  const cloudConsentTarget = useRef<{ sessionId: string; partId: string; fingerprint: string } | null>(null);
   const [reports, setReports] = useState<Record<string, JsonRecord>>({});
   const [reportLoadStates, setReportLoadStates] = useState<Record<string, "loading" | "failed">>({});
   const [deleteId, setDeleteId] = useState("");
@@ -198,17 +199,24 @@ export const RehearsalRoute = () => {
       if (!part.jobId) {
         if (!route?.available) throw new Error(translate("sharing.unavailable"));
         if (consentConfirmed && !consentChecked) {
-          if (cloudConsentFingerprint.current !== route.fingerprint) throw new Error(translate("sharing.changed"));
+          const target = cloudConsentTarget.current;
+          if (!target || target.fingerprint !== route.fingerprint) throw new Error(translate("sharing.changed"));
+          if (target.sessionId !== current.id || target.partId !== part.id) {
+            cloudConsentTarget.current = { sessionId: current.id, partId: part.id, fingerprint: route.fingerprint };
+            if (mounted.current) setSession(structuredClone(current));
+            setCloudConsentPending(true);
+            return;
+          }
           consentChecked = true;
         }
         const ageRestriction = assessmentFeedbackRestriction(readAgeBand(), route, getFeedbackMode());
         if (ageRestriction) throw new AssessmentAgeError(ageRestriction);
         if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
-          cloudConsentFingerprint.current = route?.fingerprint;
+          cloudConsentTarget.current = { sessionId: current.id, partId: part.id, fingerprint: route.fingerprint };
           setCloudConsentPending(true);
           return;
         }
-        cloudConsentFingerprint.current = undefined;
+        cloudConsentTarget.current = null;
         const refreshed = await sharingQuery.refetch();
         const refreshedAgeRestriction = assessmentFeedbackRestriction(readAgeBand(), refreshed.data, getFeedbackMode());
         if (refreshedAgeRestriction) throw new AssessmentAgeError(refreshedAgeRestriction);
@@ -226,6 +234,7 @@ export const RehearsalRoute = () => {
         part.assessmentRequestId = crypto.randomUUID();
         part.assessmentRequestFingerprint = refreshed.data.fingerprint;
         await persist(current, access);
+        abort.signal.throwIfAborted();
         let job;
         try { job = await apiClient.createAssessment({ request_id: part.assessmentRequestId, sharing_fingerprint: refreshed.data.fingerprint, cloud_feedback_consent: cloudFeedback && (consentConfirmed || rememberedConsent), audio_id: part.audioId, input_method: "record", whisper: refreshed.data.audio.local ? refreshed.data.audio.model : current.runtime.whisper,
           ...(part.resumeAssessmentId ? { resume_assessment_id: part.resumeAssessmentId } : {}),
@@ -310,6 +319,7 @@ export const RehearsalRoute = () => {
         const part = current?.parts[index];
         if (!current || !part?.reportId) throw new Error(t("recording_missing"));
         const oldReportId = part.reportId;
+        setStatus(t("analysing", { part: index + 1, total: current.parts.length }));
         if (!part.resumeJobId && part.resumeRequestId && part.resumeRequestFingerprint) {
           if (!part.audioId) throw new Error(t("recording_missing"));
           try {
@@ -329,12 +339,9 @@ export const RehearsalRoute = () => {
           const route = await apiClient.getResumeSharingRoute(oldReportId);
           if (!route.available) throw new Error(translate("sharing.unavailable"));
           const savedReport = record(record(reports[oldReportId]).report);
-          const savedInput = record(savedReport.input);
           const warnings = Array.isArray(savedReport.warnings) ? savedReport.warnings : [];
           if (warnings.includes("paid_tutor_format_unsupported") &&
-              route.analysis.provider === savedInput.provider &&
-              route.analysis.model === savedInput.llm_model &&
-              (!savedInput.llm_connection_id || route.analysis.connection_id === savedInput.llm_connection_id)) {
+              !formatRecoveryAllowed(savedReport, route)) {
             throw new Error(translate("review.warning_codes.paid_tutor_format_unsupported"));
           }
           const restriction = assessmentFeedbackRestriction(readAgeBand(), route, getFeedbackMode());
@@ -352,6 +359,7 @@ export const RehearsalRoute = () => {
           part.resumeRequestId = crypto.randomUUID();
           part.resumeRequestFingerprint = route.fingerprint;
           await persist(current, access);
+          abort.signal.throwIfAborted();
           let job;
           try {
             job = await apiClient.resumeHistory(oldReportId, part.resumeRequestId, route.fingerprint,
@@ -474,10 +482,10 @@ export const RehearsalRoute = () => {
             <button onClick={() => {
               const route = sharingQuery.data;
               if (!route?.available) return;
-              if (route.fingerprint === cloudConsentFingerprint.current) rememberCloudConsent(route);
+              if (route.fingerprint === cloudConsentTarget.current?.fingerprint) rememberCloudConsent(route);
               analyse(true);
             }}>{translate("tutor.consent_confirm")}</button>
-            <button onClick={() => { cloudConsentFingerprint.current = undefined; setCloudConsentPending(false); }}>{translate("tutor.consent_cancel")}</button>
+            <button onClick={() => { cloudConsentTarget.current = null; setCloudConsentPending(false); }}>{translate("tutor.consent_cancel")}</button>
           </div>
         </section>}
       </div>

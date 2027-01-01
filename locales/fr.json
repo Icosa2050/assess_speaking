@@ -628,7 +628,8 @@
       "timeout": "{app} a mis trop de temps à répondre. Vérifie qu’il est lancé, puis réessaie.",
       "ollama_model_missing": "Ollama ne possède pas encore {model}. Télécharge ici le modèle recommandé ou choisis un modèle déjà installé.",
       "model_missing": "{app} n’a pas le modèle {model}. Charge-le dans {app}, puis réessaie.",
-      "unauthorized": "{app} n’a pas accepté la clé API. Vérifie la clé, puis réessaie."
+      "unauthorized": "{app} n’a pas accepté la clé API. Vérifie la clé, puis réessaie.",
+      "denied": "{app} a refusé la demande. Vérifie le compte ou choisis une autre connexion."
     },
     "microphone_test_quiet_settings": "Ton micro est trop faible : on t’entend à peine. Augmente le niveau d’entrée dans les réglages Son ou parle plus près du micro, puis choisis Refaire le test.",
     "microphone_input_volume": "Niveau du micro",
@@ -1005,6 +1006,7 @@
       "llm_skipped_low_word_count": "La réponse était trop courte pour être notée par l’IA.",
       "llm_invalid_schema": "La note générée par l’IA n’a pas pu être vérifiée pour cet essai. Des conseils généraux figurent ci-dessous ; relance l’analyse ou enregistre un nouvel essai.",
       "paid_tutor_output_limit": "Le retour du tuteur s’est arrêté avant d’être terminé. Cette tentative a peut-être été facturée. L’enregistrement et la transcription sont sauvegardés. Une autre demande payante nécessite à nouveau ton accord.",
+      "paid_tutor_output_limit_no_charge": "Le retour du tuteur s’est arrêté avant d’être terminé. Le service n’a pas facturé cette tentative. L’enregistrement et la transcription sont sauvegardés. Une autre demande payante nécessite à nouveau ton accord.",
       "paid_tutor_output_limit_charged": "Le retour du tuteur s’est arrêté avant d’être terminé. Cette tentative a été facturée {amount}. L’enregistrement et la transcription sont sauvegardés. Une autre demande payante nécessite à nouveau ton accord.",
       "paid_tutor_invalid_answer": "La réponse du tuteur n’a pas pu être utilisée. Cette tentative a peut-être été facturée. L’enregistrement et la transcription sont sauvegardés. Une autre demande payante nécessite à nouveau ton accord.",
       "paid_tutor_invalid_answer_charged": "La réponse du tuteur n’a pas pu être utilisée. Cette tentative a été facturée {amount}. L’enregistrement et la transcription sont sauvegardés. Une autre demande payante nécessite à nouveau ton accord.",

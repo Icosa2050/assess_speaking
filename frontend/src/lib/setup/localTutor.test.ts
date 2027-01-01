@@ -32,9 +32,10 @@ describe("localTutor", () => {
     ["HTTP 404", "unknown"],
     ["HTTP 404: The requested path does not exist", "unknown"],
     ["HTTP 401: Unauthorized", "unauthorized"],
+    ["HTTP 403: Forbidden", "denied"],
     ["OpenRouter could not be reached. Check the connection and try again.", "not_running"],
     ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
-    ["OpenRouter denied the request. Check the account or choose another connection.", "unauthorized"],
+    ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
     ["Enter a model name or use a provider that exposes models in the health check.", "unknown"],
   ])("classifies %s as %s", (detail, kind) => {
     expect(classifyConnectionError(detail)).toBe(kind);
@@ -59,7 +60,7 @@ describe("localTutor", () => {
       ["Request timed out after 10.0s", "timeout"],
       ["OpenRouter could not be reached. Check the connection and try again.", "remote_unreachable"],
       ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
-      ["OpenRouter denied the request. Check the account or choose another connection.", "unauthorized"],
+      ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
     ] as const) {
       expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
         .toBe(t(`runtime_setup.connection_errors.${expected}`, { app: "OpenRouter" }));

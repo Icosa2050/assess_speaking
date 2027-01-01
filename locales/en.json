@@ -628,7 +628,8 @@
       "timeout": "{app} took too long to answer. Make sure it is running, then try again.",
       "ollama_model_missing": "Ollama does not have {model} yet. Download the recommended model here or choose a model already installed.",
       "model_missing": "{app} does not have the model {model}. Load it in {app}, then try again.",
-      "unauthorized": "{app} did not accept the API key. Check the key, then try again."
+      "unauthorized": "{app} did not accept the API key. Check the key, then try again.",
+      "denied": "{app} refused the request. Check the account or choose another connection."
     },
     "microphone_test_quiet_settings": "Your microphone is too quiet: we could barely hear you. Raise the input level in Sound settings, or speak closer to the microphone, then select Test again.",
     "microphone_input_volume": "Microphone level",
@@ -1005,6 +1006,7 @@
       "llm_skipped_low_word_count": "AI scoring was skipped because the response was too short.",
       "llm_invalid_schema": "AI scoring could not be verified for this take. General practice guidance is shown below; retry the analysis or record again.",
       "paid_tutor_output_limit": "Tutor feedback stopped before it finished. This attempt may have been charged. Your recording and transcript are saved. Another paid request needs your approval again.",
+      "paid_tutor_output_limit_no_charge": "Tutor feedback stopped before it finished. The provider reported no charge. Your recording and transcript are saved. Another paid request needs your approval again.",
       "paid_tutor_output_limit_charged": "Tutor feedback stopped before it finished. This attempt was charged {amount}. Your recording and transcript are saved. Another paid request needs your approval again.",
       "paid_tutor_invalid_answer": "The Tutor answer could not be used. This attempt may have been charged. Your recording and transcript are saved. Another paid request needs your approval again.",
       "paid_tutor_invalid_answer_charged": "The Tutor answer could not be used. This attempt was charged {amount}. Your recording and transcript are saved. Another paid request needs your approval again.",

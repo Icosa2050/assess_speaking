@@ -628,7 +628,8 @@
       "timeout": "{app} tardó demasiado en responder. Comprueba que se está ejecutando y vuelve a intentarlo.",
       "ollama_model_missing": "Ollama todavía no tiene {model}. Descarga aquí el modelo recomendado o elige uno ya instalado.",
       "model_missing": "{app} no tiene el modelo {model}. Cárgalo en {app} y vuelve a intentarlo.",
-      "unauthorized": "{app} no aceptó la clave de API. Revisa la clave y vuelve a intentarlo."
+      "unauthorized": "{app} no aceptó la clave de API. Revisa la clave y vuelve a intentarlo.",
+      "denied": "{app} rechazó la solicitud. Comprueba la cuenta o elige otra conexión."
     },
     "microphone_test_quiet_settings": "Tu micrófono suena demasiado bajo: apenas te oímos. Sube el nivel de entrada en los ajustes de Sonido o habla más cerca del micrófono y luego selecciona Probar de nuevo.",
     "microphone_input_volume": "Nivel del micrófono",
@@ -1005,6 +1006,7 @@
       "llm_skipped_low_word_count": "Se omitió la evaluación por IA porque la respuesta era demasiado corta.",
       "llm_invalid_schema": "No se pudo verificar la evaluación por IA de esta toma. Abajo se muestran consejos generales; vuelve a analizarla o graba otra toma.",
       "paid_tutor_output_limit": "La respuesta del tutor se interrumpió antes de terminar. Es posible que se haya cobrado este intento. La grabación y la transcripción están guardadas. Otra solicitud de pago requiere de nuevo tu autorización.",
+      "paid_tutor_output_limit_no_charge": "La respuesta del tutor se interrumpió antes de terminar. El servicio no cobró este intento. La grabación y la transcripción están guardadas. Otra solicitud de pago requiere de nuevo tu autorización.",
       "paid_tutor_output_limit_charged": "La respuesta del tutor se interrumpió antes de terminar. Se cobraron {amount} por este intento. La grabación y la transcripción están guardadas. Otra solicitud de pago requiere de nuevo tu autorización.",
       "paid_tutor_invalid_answer": "La respuesta del tutor no se pudo utilizar. Es posible que se haya cobrado este intento. La grabación y la transcripción están guardadas. Otra solicitud de pago requiere de nuevo tu autorización.",
       "paid_tutor_invalid_answer_charged": "La respuesta del tutor no se pudo utilizar. Se cobraron {amount} por este intento. La grabación y la transcripción están guardadas. Otra solicitud de pago requiere de nuevo tu autorización.",

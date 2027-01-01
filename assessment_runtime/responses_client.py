@@ -70,9 +70,9 @@ def complete(*, provider: str, model: str, prompt: str, api_key: str,
     except OpenAIError as exc:
         status = getattr(exc, 'status_code', None)
         if status in (401, 403):
-            raise ResponsesError('Account authorization failed. Reconnect your account.') from None
+            raise ResponsesError('Account authorization failed. Reconnect your account.', status=status) from None
         if status == 413 and provider == 'groq':
-            raise ResponsesError('Groq rejected the feedback request as too large. Try a shorter practice attempt or a provider with higher limits. Your recording is retained.') from None
+            raise ResponsesError('Groq rejected the feedback request as too large. Try a shorter practice attempt or a provider with higher limits. Your recording is retained.', status=status) from None
         if status == 429 and provider == 'groq':
             raise ResponsesError('Groq usage limit reached. Wait and retry; for long attempts, check your account token limits. Your recording is retained.', status=429) from None
         if status in (402, 429):

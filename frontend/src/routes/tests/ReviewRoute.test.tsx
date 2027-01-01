@@ -714,6 +714,27 @@ describe("Review route", () => {
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 
+  it.each(["en", "it"] as const)("offers saved Review recovery after a paid backup refused the format (%s)", async locale => {
+    const route = { version: 1 as const, available: true, fingerprint: "b".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/model:free", connection_id: "free", host: "openrouter.ai", local: false, mode: "free" },
+      fallback: { provider: "openrouter", model: "vendor/backup", connection_id: "backup", host: "openrouter.ai", local: false, mode: "paid" } };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { ...reviewPayload.report.input, provider: "openrouter", llm_model: "vendor/model:free", llm_connection_id: "free",
+        cloud_routes: [{ provider: "openrouter", model: "vendor/backup", connection_id: "backup",
+          failure: "paid_tutor_format_unsupported", cost_usd: 0, request_sent: true }] },
+      rubric: null, scores: { ...reviewPayload.report.scores, final: null }, warnings: ["paid_tutor_format_unsupported"] } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 0,
+        band: "", summary: "", payload },
+    } });
+    const resume = await screen.findByRole("button", { name: locale === "en" ? "Resume unfinished analysis" : "Riprendi l’analisi incompleta" });
+    fireEvent.click(resume);
+    expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeVisible();
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["en", "paid-new", "vendor/paid"], ["it", "paid-new", "vendor/paid"],
     ["en", "paid-old", "vendor/other"], ["it", "paid-old", "vendor/other"],

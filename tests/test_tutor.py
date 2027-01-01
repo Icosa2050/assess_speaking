@@ -4,6 +4,7 @@ import json
 import hashlib
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -425,6 +426,63 @@ def test_invalid_paid_tutor_answer_is_rejected_without_repair_request(invalid):
     complete.assert_called_once()
 
 
+@pytest.mark.parametrize("provider", ["groq", "xai"])
+@pytest.mark.parametrize("outcome", ["invalid", "truncated"])
+def test_billable_sdk_tutor_never_repairs_after_an_unusable_reply(provider, outcome):
+    sdk = mock.MagicMock()
+    sdk.__enter__.return_value = sdk
+    if provider == "groq":
+        result = mock.Mock()
+        result.model_dump.return_value = {"choices": [{"message": {"content": "{}"},
+            "finish_reason": "length" if outcome == "truncated" else "stop"}]}
+        sdk.chat.completions.create.return_value = result
+        expected = llm_client.PaidTutorOutputLimitError if outcome == "truncated" else llm_client.PaidTutorInvalidAnswerError
+    else:
+        events = ([SimpleNamespace(type="response.incomplete")] if outcome == "truncated" else [
+            SimpleNamespace(type="response.output_text.delta", delta="{}"),
+            SimpleNamespace(type="response.completed", response=SimpleNamespace(status="completed")),
+        ])
+        sdk.responses.create.return_value.__enter__.return_value = events
+        expected = llm_client.PaidTutorRequestError if outcome == "truncated" else llm_client.PaidTutorInvalidAnswerError
+    with mock.patch("assessment_runtime.responses_client.OpenAI", return_value=sdk), \
+         mock.patch("assessment_runtime.responses_client.DefaultHttpxClient"):
+        with pytest.raises(expected):
+            llm_client.generate_tutor(provider, "fixture-model", "prompt", transcript=TRANSCRIPT,
+                                      api_key="fixture-key")
+    if provider == "groq":
+        sdk.chat.completions.create.assert_called_once()
+    else:
+        sdk.responses.create.assert_called_once()
+
+
+@pytest.mark.parametrize("outcome", ["invalid", "truncated"])
+def test_unknown_cost_remote_tutor_never_repairs(outcome):
+    response = {"choices": [{"message": {"content": "{}"},
+        "finish_reason": "length" if outcome == "truncated" else "stop"}]}
+    with mock.patch.object(llm_client, "_post_json", return_value=response) as post:
+        with pytest.raises(llm_client.PaidTutorOutputLimitError if outcome == "truncated"
+                           else llm_client.PaidTutorInvalidAnswerError):
+            llm_client.generate_tutor("openai_compatible", "remote-model", "prompt", transcript=TRANSCRIPT,
+                                      base_url="https://remote.example/v1", api_key="fixture-key")
+    post.assert_called_once()
+
+
+def test_paid_invalid_reply_keeps_reported_cost_without_provenance_list():
+    from assessment_runtime.cloud_transport import provenance
+    response = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}],
+                "usage": {"cost": 0.014}}
+    token = provenance.set(None)
+    try:
+        with mock.patch.object(llm_client, "_post_json", return_value=response) as post:
+            with pytest.raises(llm_client.PaidTutorInvalidAnswerError) as caught:
+                llm_client.generate_tutor("openrouter", "vendor/paid", "prompt", transcript=TRANSCRIPT,
+                                          api_key="fixture-key")
+    finally:
+        provenance.reset(token)
+    post.assert_called_once()
+    assert caught.value.cost_usd == 0.014
+
+
 def test_empty_paid_tutor_answer_is_rejected_without_repair_request():
     with mock.patch.object(llm_client, "_chat_completion", side_effect=[
         llm_client.LLMClientError("Chat completion returned no assistant text"), json.dumps(payload())]) as complete:
@@ -440,6 +498,42 @@ def test_invalid_free_tutor_answer_still_repairs():
                                                transcript=TRANSCRIPT)
     assert result.scores["overall"] == 3
     assert complete.call_count == 2
+
+
+@pytest.mark.parametrize(("provider", "tutor_url"), [
+    ("chatgpt", None), ("ollama", "https://ollama.com"),
+])
+def test_plan_tutor_answer_still_repairs(provider, tutor_url):
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=["{}", json.dumps(payload())]) as complete:
+        result, _ = llm_client.generate_tutor(provider, "fixture-model", "prompt",
+                                               transcript=TRANSCRIPT, base_url=tutor_url)
+    assert result.scores["overall"] == 3
+    assert complete.call_count == 2
+
+
+@pytest.mark.parametrize(("scaled_delay", "times_out"), [(0.015, False), (0.075, True)])
+def test_paid_connection_probe_has_total_sixty_second_budget_without_resend(scaled_delay, times_out):
+    import time
+    from assessment_runtime.total_deadline import with_total_deadline
+
+    def scaled_deadline(call, seconds):
+        assert seconds == 60
+        return with_total_deadline(call, seconds / 1000)
+
+    def provider_reply(*_args):
+        time.sleep(scaled_delay)
+        answer = payload()
+        answer["errors"] = []
+        return {"choices": [{"message": {"content": json.dumps(answer)}, "finish_reason": "stop"}]}
+
+    with mock.patch("assessment_runtime.total_deadline.with_total_deadline", side_effect=scaled_deadline), \
+         mock.patch.object(llm_client, "_post_json", side_effect=provider_reply) as post:
+        if times_out:
+            with pytest.raises(llm_client.LLMClientError, match="Request timed out after 60.0s"):
+                llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key", timeout_sec=60)
+        else:
+            llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key", timeout_sec=60)
+    post.assert_called_once()
 
 
 @pytest.mark.parametrize(("status", "expected_error"), [
@@ -467,7 +561,7 @@ def test_paid_tutor_allows_240_seconds_without_changing_free_timeout():
 def test_paid_tutor_timeout_never_resends():
     with mock.patch.object(llm_client, "_chat_completion", side_effect=llm_client.LLMClientError(
         "Request timed out after 240.0s")) as complete:
-        with pytest.raises(llm_client.LLMClientError, match="timed out"):
+        with pytest.raises(llm_client.PaidTutorRequestError, match="may be unknown"):
             llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
                                       transcript=TRANSCRIPT)
     complete.assert_called_once()
@@ -476,7 +570,7 @@ def test_paid_tutor_timeout_never_resends():
 def test_paid_tutor_connection_loss_never_resends():
     with mock.patch.object(llm_client, "_chat_completion", side_effect=llm_client.LLMClientError(
         "Network error: connection lost")) as complete:
-        with pytest.raises(llm_client.LLMClientError, match="connection lost"):
+        with pytest.raises(llm_client.PaidTutorRequestError, match="may be unknown"):
             llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
                                       transcript=TRANSCRIPT)
     complete.assert_called_once()

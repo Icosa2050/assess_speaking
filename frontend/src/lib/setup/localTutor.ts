@@ -25,7 +25,7 @@ export const defaultModelForProvider = (providerChoice: string): string => {
   return "";
 };
 
-export type ConnectionErrorKind = "not_running" | "timeout" | "model_missing" | "unauthorized" | "unknown";
+export type ConnectionErrorKind = "not_running" | "timeout" | "model_missing" | "unauthorized" | "denied" | "unknown";
 
 export const classifyConnectionError = (detail: string): ConnectionErrorKind => {
   const text = String(detail || "");
@@ -41,7 +41,8 @@ export const classifyConnectionError = (detail: string): ConnectionErrorKind => 
   if (/\bmodel\b[^\n]{0,120}?\b(not found|does not exist)\b|not found, try pulling|model_not_found/i.test(text)) {
     return "model_missing";
   }
-  if (/http 40[13]|unauthori[sz]ed|forbidden|invalid api key|incorrect api key|openrouter rejected the saved key|openrouter denied the request/i.test(text)) return "unauthorized";
+  if (/http 403|forbidden|openrouter denied the request/i.test(text)) return "denied";
+  if (/http 401|unauthori[sz]ed|invalid api key|incorrect api key|openrouter rejected the saved key/i.test(text)) return "unauthorized";
   return "unknown";
 };
 
@@ -83,6 +84,8 @@ export const describeConnectionError = ({
         : translate("runtime_setup.connection_errors.model_missing", { app, model: modelName });
     case "unauthorized":
       return translate("runtime_setup.connection_errors.unauthorized", { app });
+    case "denied":
+      return translate("runtime_setup.connection_errors.denied", { app });
     default:
       return null;
   }

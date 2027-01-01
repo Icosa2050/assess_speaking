@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from assess_core.schemas import CompactFeedback, CompactFix, PRACTICE_LANGUAGES, UI_LANGUAGES, RubricResult, SchemaValidationError
 from app_core.runtime_providers import normalize_provider, runtime_base_url, service_base_url
+from app_core.tutor_billing import tutor_request_may_bill
 from assessment_runtime.output_validation import (
     UncertainTranscriptEvidenceError,
     generation_json_schema,
@@ -83,7 +84,7 @@ class PaidTutorRequestError(LLMClientError):
 
     def __init__(self, cost_usd: float | None = None) -> None:
         detail = ("Paid Tutor request failed; its charge may be unknown." if cost_usd is None else
-                  f"Paid Tutor request failed; OpenRouter reported a charge of ${cost_usd:g}.")
+                  f"Paid Tutor request failed; the provider reported a charge of ${cost_usd:g}.")
         super().__init__(detail)
         self.cost_usd = cost_usd
 
@@ -394,7 +395,7 @@ def _chat_completion(
             return complete(provider=normalized_provider, model=model, prompt=prompt,
                             api_key=(api_key() if callable(api_key) else api_key) or "", timeout_sec=timeout_sec, schema=schema)
         except ResponsesError as exc:
-            raise LLMClientError(str(exc)) from None
+            raise LLMClientError(str(exc), status=exc.status) from None
     headers = {"Content-Type": "application/json"}
     resolved_url = runtime_base_url(normalized_provider, base_url)
     resolved_api_key = api_key
@@ -459,7 +460,7 @@ def _chat_completion(
         # a pinned :free model remains a free route without private routing.
         from app_core.openrouter_cloud import PRIVATE_PROVIDER_POLICY
         payload["provider"] = {**payload.get("provider", {}), **PRIVATE_PROVIDER_POLICY}
-    paid_tutor = normalized_provider == "openrouter" and tutor_request and not model.endswith(":free")
+    paid_tutor = tutor_request and tutor_request_may_bill(normalized_provider, model, base_url)
     try:
         if normalized_provider == "openrouter" and tutor_request:
             from assessment_runtime.total_deadline import with_total_deadline
@@ -522,12 +523,12 @@ def _chat_completion(
                                  usage.get("cost") is not None else None)
             except CloudPolicyError:
                 reported_cost = None
-            if reported_cost == 0:
-                raise LLMClientError('OpenRouter returned no usable Tutor answer and reported no charge.') from exc
-            if 'returned no assistant text' in str(exc).lower():
-                raise PaidTutorInvalidAnswerError(reported_cost) from exc
             if 'truncated' in str(exc).lower():
                 raise PaidTutorOutputLimitError(reported_cost) from exc
+            if reported_cost == 0:
+                raise LLMClientError('The provider returned no usable Tutor answer and reported no charge.') from exc
+            if 'returned no assistant text' in str(exc).lower():
+                raise PaidTutorInvalidAnswerError(reported_cost) from exc
             raise PaidTutorRequestError(reported_cost) from exc
         raise
 
@@ -561,6 +562,12 @@ def _reject_cloud_reply() -> None:
     transport = completion.get()
     if transport is not None:
         transport({"operation": "reject_reply"})
+
+
+def _last_tutor_route() -> dict[str, Any] | None:
+    from assessment_runtime.cloud_transport import provenance
+    records = provenance.get()
+    return records[-1] if isinstance(records, list) and records and isinstance(records[-1], dict) else None
 
 
 def _validated_local_ollama_rubric(rubric: RubricResult, transcript: str | None,
@@ -753,6 +760,7 @@ def generate_tutor(
     last_error: Exception | None = None
     attempt_prompt = prompt
     paid_openrouter = normalize_provider(provider) == "openrouter" and not model.endswith(":free")
+    billed_tutor = tutor_request_may_bill(provider, model, base_url)
     # An Italian reply on 1 Jan 2027 used 10,301 output tokens and completed;
     # the former 8,192-token limit would have cut it off.
     output_limit = 16384 if paid_openrouter else 8192
@@ -772,12 +780,28 @@ def generate_tutor(
                 reply_metadata=reply_metadata,
             )
         except LLMClientError as exc:
-            if isinstance(exc, PaidTutorOutputLimitError):
+            if isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError,
+                                PaidTutorRequestError, PaidTutorFormatError)):
                 raise
-            if paid_openrouter and "returned no assistant text" in str(exc).lower():
-                raise PaidTutorInvalidAnswerError() from exc
-            if paid_openrouter and "truncated" in str(exc).lower():
-                raise PaidTutorOutputLimitError() from exc
+            route = _last_tutor_route()
+            active_billed = billed_tutor or (route is not None and
+                                             tutor_request_may_bill(str(route.get("provider") or ""),
+                                                                    str(route.get("model") or "")))
+            if active_billed and (exc.not_sent or exc.status is not None and 400 <= exc.status < 500 and exc.status != 408):
+                raise
+            cost = route.get("cost_usd") if route else reply_metadata.get("cost_usd")
+            if active_billed and "returned no assistant text" in str(exc).lower():
+                if route is not None:
+                    route["failure"] = "paid_tutor_invalid_answer"
+                raise PaidTutorInvalidAnswerError(cost) from exc
+            if active_billed and "truncated" in str(exc).lower():
+                if route is not None:
+                    route["failure"] = "paid_tutor_output_limit"
+                raise PaidTutorOutputLimitError(cost) from exc
+            if active_billed:
+                if route is not None:
+                    route["failure"] = "llm_unavailable"
+                raise PaidTutorRequestError(cost) from exc
             if attempt >= max_validation_retries or "truncated" not in str(exc).lower():
                 raise
             last_error = exc
@@ -793,16 +817,15 @@ def generate_tutor(
         except SchemaValidationError as exc:
             _reject_cloud_reply()
             last_error = exc
-            from assessment_runtime.cloud_transport import provenance
-            records = provenance.get()
-            last_record = records[-1] if isinstance(records, list) and records else None
-            paid_reply = paid_openrouter or (isinstance(last_record, dict) and
-                                             last_record.get("provider") == "openrouter" and
-                                             not str(last_record.get("model") or "").endswith(":free"))
+            last_record = _last_tutor_route()
+            paid_reply = billed_tutor or (last_record is not None and
+                                          tutor_request_may_bill(str(last_record.get("provider") or ""),
+                                                                 str(last_record.get("model") or "")))
             if paid_reply:
                 if isinstance(last_record, dict):
                     last_record["failure"] = "paid_tutor_invalid_answer"
-                raise PaidTutorInvalidAnswerError(last_record.get("cost_usd") if isinstance(last_record, dict) else None) from exc
+                cost = last_record.get("cost_usd") if last_record is not None else reply_metadata.get("cost_usd")
+                raise PaidTutorInvalidAnswerError(cost) from exc
             if attempt < max_validation_retries:
                 attempt_prompt = prompt + f"\nYour previous JSON failed structural validation: {_bounded_validation_error(exc)}. Return the complete Tutor JSON; copy quotes exactly from the transcript."
     raise LLMSchemaError(f"Failed to produce valid Tutor output: {last_error}")

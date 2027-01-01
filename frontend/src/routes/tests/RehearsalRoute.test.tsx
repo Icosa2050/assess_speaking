@@ -124,8 +124,9 @@ const openFailedPaidPart = async (locale: "en" | "it", warning: string, cost: nu
     checks: { ...assessableChecks, content_validity_pass: contentUnverified ? null : true },
     eligibility: { state: contentUnverified ? "content_unverified" : "assessable" }, rubric: null, warnings: [warning],
     input: { provider: "openrouter", llm_model: "vendor/paid", llm_connection_id: "paid",
-      feedback_language: locale, cloud_routes: [{ provider: "openrouter", model: "vendor/paid", failure: warning,
-        cost_usd: cost }] }, coaching: { coach_summary: "Rule-based advice.", next_focus: "Practise the sequence." } };
+      feedback_language: locale, cloud_routes: [{ provider: "openrouter", model: "vendor/paid", connection_id: "paid",
+        failure: warning, cost_usd: cost, request_sent: true }] },
+    coaching: { coach_summary: "Rule-based advice.", next_focus: "Practise the sequence." } };
   const route = { version: 1 as const, available: true, fingerprint: "p".repeat(64),
     audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
     analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai",
@@ -415,6 +416,21 @@ it.each(["en", "it"] as const)("requires another model before resuming an unsupp
   fireEvent.click(screen.getByTestId("rehearsal-resume-0"));
   expect(await screen.findByTestId("rehearsal-resume-consent-0")).toBeVisible();
 });
+
+it.each(["en", "it"] as const)("offers saved-part recovery after a paid backup refused the format (%s)", async locale => {
+  const { report, route } = await openFailedPaidPart(locale, "paid_tutor_format_unsupported");
+  report.input.provider = "openrouter";
+  report.input.llm_model = "vendor/model:free";
+  report.input.llm_connection_id = "free";
+  report.input.cloud_routes = [{ provider: "openrouter", model: "vendor/backup", connection_id: "backup",
+    failure: "paid_tutor_format_unsupported", cost_usd: 0, request_sent: true }];
+  vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ ...route,
+    analysis: { ...route.analysis, model: "vendor/model:free", connection_id: "free", mode: "free" },
+    fallback: { ...route.analysis, model: "vendor/backup", connection_id: "backup" } });
+  fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
+  expect(await screen.findByTestId("rehearsal-resume-consent-0")).toBeVisible();
+  expect(apiClient.resumeHistory).not.toHaveBeenCalled();
+});
 const openTwoPartFeedback = async (locale: "en" | "it", provider: string, host: string, model: string,
   { existingJobs = 0, routeAvailable = true }: { existingJobs?: number; routeAvailable?: boolean } = {}) => {
   const session = createRehearsal("en", "B1", "Alex", {
@@ -542,6 +558,68 @@ it.each([
     await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledTimes(2));
   }
   await waitFor(() => expect(vi.mocked(saveRehearsal).mock.lastCall?.[0].parts.every(part => part.reportId)).toBe(true));
+});
+
+it.each(["en", "it"] as const)("asks for the new part when another tab finishes the consented part (%s)", async locale => {
+  const session = await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid");
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  const consent = await screen.findByTestId("rehearsal-cloud-tutor-consent");
+  expect(consent).toHaveTextContent(createTranslator(locale)("rehearsal.part", { number: 1, total: 2 }));
+  session.parts[0].reportId = "other-tab-report";
+  fireEvent.click(within(consent).getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  await waitFor(() => expect(screen.getByTestId("rehearsal-cloud-tutor-consent"))
+    .toHaveTextContent(createTranslator(locale)("rehearsal.part", { number: 2, total: 2 })));
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByTestId("rehearsal-cloud-tutor-consent"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledOnce());
+  expect(vi.mocked(apiClient.createAssessment).mock.calls[0][0].prompt_id).toBe(session.parts[1].id);
+});
+
+it.each(["en", "it"] as const)("pause during the analysis receipt write sends nothing and asks again (%s)", async locale => {
+  const session = await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid");
+  const write = deferred<void>();
+  vi.mocked(saveRehearsal).mockImplementation(async next => {
+    if (next.parts[0].assessmentRequestId && !next.parts[0].jobId) await write.promise;
+    return next;
+  });
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-cloud-tutor-consent"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  await waitFor(() => expect(session.parts[0].assessmentRequestId).toBeTruthy());
+  fireEvent.click(screen.getByTestId("rehearsal-pause-analysis"));
+  await act(async () => { write.resolve(); });
+  await waitFor(() => expect(screen.queryByTestId("rehearsal-pause-analysis")).not.toBeInTheDocument());
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
+  expect(session.parts[0].assessmentRequestId).toBeTruthy();
+  vi.mocked(apiClient.getAssessmentByRequest).mockRejectedValueOnce(Object.assign(
+    new ApiClientError(404, { code: "validation_error", detail: "Not found" }), { responseStatus: 404 }));
+  fireEvent.click(screen.getByTestId("rehearsal-analyse"));
+  expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
+});
+
+it.each(["en", "it"] as const)("pause during the saved-part receipt write sends nothing and asks again (%s)", async locale => {
+  const { session } = await openFailedPaidPart(locale, "paid_tutor_invalid_answer", 0.063);
+  const write = deferred<void>();
+  vi.mocked(saveRehearsal).mockImplementation(async next => {
+    if (next.parts[0].resumeRequestId && !next.parts[0].resumeJobId) await write.promise;
+    return next;
+  });
+  fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-resume-consent-0"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  await waitFor(() => expect(session.parts[0].resumeRequestId).toBeTruthy());
+  fireEvent.click(screen.getByTestId("rehearsal-pause-analysis"));
+  await act(async () => { write.resolve(); });
+  await waitFor(() => expect(screen.queryByTestId("rehearsal-pause-analysis")).not.toBeInTheDocument());
+  expect(apiClient.resumeHistory).not.toHaveBeenCalled();
+  expect(session.parts[0].resumeRequestId).toBeTruthy();
+  vi.mocked(apiClient.getAssessmentByRequest).mockRejectedValueOnce(Object.assign(
+    new ApiClientError(404, { code: "validation_error", detail: "Not found" }), { responseStatus: 404 }));
+  fireEvent.click(screen.getByTestId("rehearsal-resume-0"));
+  expect(await screen.findByTestId("rehearsal-resume-consent-0")).toBeVisible();
+  expect(apiClient.resumeHistory).not.toHaveBeenCalled();
 });
 
 it.each(["en", "it"] as const)("keeps a failed paid rehearsal part open without starting the next (%s)", async locale => {

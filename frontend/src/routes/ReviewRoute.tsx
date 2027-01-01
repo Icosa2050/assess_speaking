@@ -20,6 +20,7 @@ import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
 import { useAppStore, useAssessmentMode } from "@/lib/state/appStore";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { buildSessionDraft, hasReviewState } from "@/lib/state/sessionDraft";
+import { formatRecoveryAllowed } from "@/lib/setup/formatRecovery";
 
 import styles from "./ReviewRoute.module.css";
 
@@ -183,12 +184,7 @@ export const ReviewRoute = () => {
     (!hasProtectedEstimate || canResumeGradedCoaching);
   const resumeSessionId = String(retainedReport.session_id || review.reportId);
   const sharingQuery = useQuery({ queryKey: ["runtime", "resume-sharing", resumeSessionId], queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && resumeCandidate, retry: false });
-  const currentAnalysis = sharingQuery.data?.analysis;
-  const formatRecoveryReady = !formatUnsupported || Boolean(sharingQuery.data?.available && currentAnalysis && (
-    currentAnalysis.provider !== retainedInput.provider ||
-    (Boolean(retainedInput.llm_model) && currentAnalysis.model !== retainedInput.llm_model) ||
-    (Boolean(retainedInput.llm_connection_id) && currentAnalysis.connection_id !== retainedInput.llm_connection_id)
-  ));
+  const formatRecoveryReady = !formatUnsupported || formatRecoveryAllowed(retainedReport, sharingQuery.data);
   const olderPaidCoaching = canResumeGradedCoaching && [sharingQuery.data?.analysis, sharingQuery.data?.fallback]
     .some(destination => destination?.provider === "openrouter" && !destination.model.endsWith(":free"));
   const unfinishedAnalysis = resumeCandidate && formatRecoveryReady && !olderPaidCoaching;

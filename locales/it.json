@@ -628,7 +628,8 @@
       "timeout": "{app} ha impiegato troppo a rispondere. Verifica che sia in esecuzione, poi riprova.",
       "ollama_model_missing": "Ollama non ha ancora {model}. Scarica qui il modello consigliato o scegli un modello già installato.",
       "model_missing": "{app} non ha il modello {model}. Caricalo in {app}, poi riprova.",
-      "unauthorized": "{app} non ha accettato la chiave API. Controlla la chiave, poi riprova."
+      "unauthorized": "{app} non ha accettato la chiave API. Controlla la chiave, poi riprova.",
+      "denied": "{app} ha rifiutato la richiesta. Controlla l’account o scegli un’altra connessione."
     },
     "microphone_test_quiet_settings": "Il microfono è troppo basso: ti sentiamo appena. Alza il livello di ingresso nelle impostazioni Suono o parla più vicino al microfono, poi seleziona Ripeti il test.",
     "microphone_input_volume": "Livello microfono",
@@ -1005,6 +1006,7 @@
       "llm_skipped_low_word_count": "La valutazione IA è stata saltata perché la risposta era troppo breve.",
       "llm_invalid_schema": "La valutazione IA di questa registrazione non è stata verificata. Qui sotto trovi consigli generali; ripeti l'analisi o registra di nuovo.",
       "paid_tutor_output_limit": "Il feedback del Tutor si è interrotto prima di essere completato. Questo tentativo potrebbe essere stato addebitato. La registrazione e la trascrizione sono salvate. Un’altra richiesta a pagamento richiede di nuovo la tua conferma.",
+      "paid_tutor_output_limit_no_charge": "Il feedback del Tutor si è interrotto prima di essere completato. Il servizio non ha addebitato questo tentativo. La registrazione e la trascrizione sono salvate. Un’altra richiesta a pagamento richiede di nuovo la tua conferma.",
       "paid_tutor_output_limit_charged": "Il feedback del Tutor si è interrotto prima di essere completato. Per questo tentativo sono stati addebitati {amount}. La registrazione e la trascrizione sono salvate. Un’altra richiesta a pagamento richiede di nuovo la tua conferma.",
       "paid_tutor_invalid_answer": "La risposta del Tutor non era utilizzabile. Questo tentativo potrebbe essere stato addebitato. La registrazione e la trascrizione sono salvate. Un’altra richiesta a pagamento richiede di nuovo la tua conferma.",
       "paid_tutor_invalid_answer_charged": "La risposta del Tutor non era utilizzabile. Per questo tentativo sono stati addebitati {amount}. La registrazione e la trascrizione sono salvate. Un’altra richiesta a pagamento richiede di nuovo la tua conferma.",

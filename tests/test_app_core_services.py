@@ -966,7 +966,7 @@ class AppShellServiceTests(unittest.TestCase):
 
     @mock.patch("app_core.services.llm_health_check")
     @mock.patch("app_core.services.test_llm_connection")
-    def test_test_runtime_connection_keeps_default_timeout_for_remote_provider(self, mock_test_connection, mock_health_check):
+    def test_test_runtime_connection_allows_a_slow_openrouter_probe_with_short_health_check(self, mock_test_connection, mock_health_check):
         mock_health_check.return_value = {
             "provider": "openrouter",
             "endpoint": "https://openrouter.ai/api/v1/models",
@@ -985,7 +985,8 @@ class AppShellServiceTests(unittest.TestCase):
             base_url="https://openrouter.ai/api/v1",
         )
 
-        self.assertEqual(mock_test_connection.call_args.kwargs["timeout_sec"], 10.0)
+        self.assertEqual(mock_health_check.call_args.kwargs["timeout_sec"], 10.0)
+        self.assertEqual(mock_test_connection.call_args.kwargs["timeout_sec"], 60.0)
 
     def test_whisper_model_status_marks_uncached_model(self):
         status = whisper_model_status("definitely-not-a-real-whisper-model")

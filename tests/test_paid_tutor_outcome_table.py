@@ -148,6 +148,7 @@ def worker_report(tmp_path, monkeypatch, reply):
     ('empty', .014, 'paid_tutor_invalid_answer', True),
     ('empty', None, 'paid_tutor_invalid_answer', False),
     ('cutoff', .014, 'paid_tutor_output_limit', True),
+    ('cutoff', 0, 'paid_tutor_output_limit', False),
     ('cutoff', None, 'paid_tutor_output_limit', False),
     ('refusal', .014, 'llm_unavailable', True),
     ('missing', .014, 'llm_unavailable', True),
@@ -175,11 +176,19 @@ def test_paid_outcome_reaches_worker_once(tmp_path, monkeypatch, managed, outcom
     assert warning in report['warnings']
     expected_type = (None if outcome == 'invalid' else
                      'paid_tutor_request_failed' if charged and outcome.startswith(('format_', 'http_')) else
+                     'provider_rejected' if outcome.startswith('http_4') and not charged else
                      warning if warning.startswith('paid_tutor_') else
                      'paid_tutor_request_failed' if outcome in {'refusal', 'missing', 'not_json', 'disconnect', 'http_502'} else None)
     assert reply.get('error_type') == expected_type
+    if expected_type == 'provider_rejected':
+        assert reply['status'] == int(outcome.removeprefix('http_'))
     routes = report['input']['cloud_routes']
     charged_routes = [route for route in routes if route.get('failure')]
+    if outcome.startswith('format_') and not charged:
+        assert charged_routes[-1] == {
+            'provider': 'openrouter', 'model': 'vendor/paid', 'connection_id': 'paid',
+            'cost_usd': 0, 'request_sent': True, 'failure': 'paid_tutor_format_unsupported'}
+        charged_routes = []
     if charged or (outcome in {'empty', 'cutoff', 'invalid', 'not_json', 'disconnect', 'http_502'}):
         assert charged_routes[-1]['cost_usd'] == cost
     else:
@@ -196,6 +205,7 @@ def test_paid_outcome_reaches_worker_once(tmp_path, monkeypatch, managed, outcom
     ('empty', .014, 'PaidTutorInvalidAnswerError'),
     ('empty', None, 'PaidTutorInvalidAnswerError'),
     ('cutoff', .014, 'PaidTutorOutputLimitError'),
+    ('cutoff', 0, 'PaidTutorOutputLimitError'),
     ('cutoff', None, 'PaidTutorOutputLimitError'),
     ('refusal', .014, 'PaidTutorRequestError'),
     ('missing', .014, 'PaidTutorRequestError'),
