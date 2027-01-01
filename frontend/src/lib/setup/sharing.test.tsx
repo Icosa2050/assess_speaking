@@ -17,7 +17,7 @@ describe("cloud consent route", () => {
     expect(screen.getByText(locale === "en" ? "Your audio goes to groq for speech recognition."
       : "L’audio viene inviato a groq per il riconoscimento vocale.")).toBeVisible();
     expect(screen.getByText(locale === "en" ? /This may incur a charge/ : /Potrebbero esserci costi/)).toBeVisible();
-    expect(screen.queryByText(/5–7|21/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/4–8|21/)).not.toBeInTheDocument();
   });
   it.each(["en", "it"] as const)("shows the measured Hydrogen estimate only on its global paid route (%s)", locale => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
@@ -26,7 +26,7 @@ describe("cloud consent route", () => {
       fallback: null };
     const { rerender } = render(<CloudConsentDetails route={route} locale={locale} />);
     expect(screen.getByText(locale === "en" ? "If you connect a different account or key, we will ask you again." : "Se colleghi un altro account o un'altra chiave, te lo chiederemo di nuovo.")).toBeVisible();
-    expect(screen.getByText(locale === "en" ? /5–7 US cents.*21 US cents/ : /5–7 centesimi di dollaro.*21 centesimi di dollaro/)).toBeVisible();
+    expect(screen.getByText(locale === "en" ? /4–8 US cents.*21 US cents/ : /4–8 centesimi di dollaro.*21 centesimi di dollaro/)).toBeVisible();
     rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, model: "vendor/old-model" } }} locale={locale} />);
     expect(screen.queryByText(/4–5/)).not.toBeInTheDocument();
     rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, host: "eu.openrouter.ai" } }} locale={locale} />);

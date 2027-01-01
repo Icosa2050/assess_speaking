@@ -135,7 +135,7 @@ for (const language of ["en", "it"] as const) {
     const access = panel.getByRole("button", { name: language === "en" ? "Use paid Tutor feedback" : "Usa il feedback del Tutor a pagamento" });
     await expect(access).toBeVisible();
     await expect(panel).toContainText(language === "en" ? "No free Tutor model" : "Nessun modello Tutor gratuito");
-    await expect(panel).toContainText(language === "en" ? "Usually 5–7 US cents per feedback" : "Di solito 5–7 centesimi di dollaro per feedback");
+    await expect(panel).toContainText(language === "en" ? "Usually 4–8 US cents per feedback" : "Di solito 4–8 centesimi di dollaro per feedback");
     await page.screenshot({ path: testInfo.outputPath(`${language}-access-choice.png`), fullPage: true });
     const before = await (await request.get(`${backend}/v1/runtime/cloud`, { headers })).json();
     expect(before.settings.openrouter_modes).toEqual({});
@@ -165,7 +165,7 @@ for (const language of ["en", "it"] as const) {
     await page.getByTestId("speak.submit").click();
     const consent = page.getByTestId("speak-cloud-tutor-consent");
     await expect(consent).toBeVisible();
-    await expect(consent).toContainText(language === "en" ? "Usually 5–7 US cents per feedback" : "Di solito 5–7 centesimi di dollaro per feedback");
+    await expect(consent).toContainText(language === "en" ? "Usually 4–8 US cents per feedback" : "Di solito 4–8 centesimi di dollaro per feedback");
     await page.screenshot({ path: testInfo.outputPath(`${language}-send-confirmation.png`), fullPage: true });
     await consent.getByRole("button", { name: language === "en" ? "Agree and get Tutor feedback" : "Acconsento e ricevo il feedback" }).click();
     await expect(page).toHaveURL(/\/review$/, { timeout: 60_000 });

@@ -666,6 +666,8 @@ def generate_tutor(
     last_error: Exception | None = None
     attempt_prompt = prompt
     paid_openrouter = normalize_provider(provider) == "openrouter" and not model.endswith(":free")
+    # An Italian reply on 1 Jan 2027 used 10,301 output tokens and completed;
+    # the former 8,192-token limit would have cut it off.
     output_limit = 16384 if paid_openrouter else 8192
     native_context_size = _ollama_retry_context(provider, base_url, prompt, 6144, max_validation_retries)
     for attempt in range(max_validation_retries + 1):
