@@ -35,6 +35,16 @@
 :global([data-theme="dark"]) .danger { color: var(--color-canvas); }
 .small { min-height: 36px; padding: 6px 12px; }
 .large { min-height: var(--control-height-large); padding: 10px 20px; }
+:global([data-v5]) .button { padding: 9px 15px; line-height: 1.28; }
+:global([data-v5]) .primary:not(:disabled) {
+  color: var(--action-text);
+  background: var(--action-bg);
+  border-color: var(--action-border);
+}
+:global([data-v5]) .button.primary:is(:hover, :active):not(:disabled) {
+  background: var(--action-hover);
+}
+:global([data-v5]) .large { padding: 12px 21px; }
 .button:disabled { background: var(--color-disabled-surface); border-color: var(--color-border-control); color: var(--color-disabled-text); cursor: not-allowed; }
 .loadingStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .field { display: grid; gap: 6px; min-width: 0; }

@@ -1,3 +1,4 @@
+import { checkAppearance } from "./appearance";
 import { expect, test } from "../fixtures";
 import { injectDraftBridge } from "../draftRecoveryFixture";
 import { readyReadiness } from "../readinessStub";
@@ -45,6 +46,7 @@ for (const language of ["en", "it"] as const) {
     await expect(page.locator("html")).toHaveAttribute("lang", language);
     await expect(page.locator("html")).toHaveAttribute("data-theme", language === "it" ? "dark" : "light");
     const nav = page.getByRole("navigation");
+    await expect(page.locator("html[data-v5]")).toHaveCount(internal ? 1 : 0);
     const links = nav.getByRole("link");
     await expect(links).toHaveText(internal
       ? language === "it" ? ["Esercizi", "Argomenti", "Registrazioni"] : ["Practice", "Topics", "Recordings"]
@@ -85,12 +87,25 @@ for (const language of ["en", "it"] as const) {
       await expect(prompt).toHaveAttribute("lang", language);
       await expect(prompt).toContainText(language === "en" ? "Tell the story" : "Racconta un viaggio");
       await page.setViewportSize({ width: 1100, height: 760 });
+      await expect(prompt).toHaveCSS("font-size", "48px");
+      const panel = page.locator(".accentPanel");
+      await expect(panel.locator("strong")).toHaveText(language === "it"
+        ? "Registra almeno 30 secondi. Cerca di arrivare a 90 secondi."
+        : "Record at least 30 seconds. Aim for 90 seconds.");
+      const start = page.getByTestId("task.start");
+      await expect(start).toHaveAccessibleName(language === "it" ? "Inizia" : "Start");
+      await expect(start.locator('svg[aria-hidden="true"]')).toBeVisible();
+      await expect(panel).toHaveCSS("border-top-width", "0px");
+      await expect(panel).toHaveCSS("border-radius", "18px");
+      await expect(panel).toHaveCSS("padding-top", "23px");
       await page.screenshot({ path: info.outputPath("task-wide.png") });
       await page.setViewportSize({ width: 375, height: 740 });
       await expect(page.getByTestId("task.meaning")).toHaveCount(0);
+      await checkAppearance(page);
       await page.getByTestId("task.options").click();
       await expect(page.getByTestId("setup.speaker_id")).toHaveValue(language === "it" ? "Ospite" : "Learner");
       await page.screenshot({ path: info.outputPath("exercise.png"), fullPage: true });
+      await checkAppearance(page);
       await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
         ui_locale: language === "en" ? "it" : "en", connections: [], active_connection_id: "",
       } }));

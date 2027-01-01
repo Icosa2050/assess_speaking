@@ -1,0 +1,48 @@
+[data-v5] .reading {
+  width: min(100%, 610px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--reading-gap);
+  overflow-wrap: anywhere;
+}
+
+[data-v5] .reading h2 {
+  font: 500 clamp(1.9375rem, 4.6vw, 3rem)/1.1 var(--font-display);
+  letter-spacing: -.038em;
+  text-wrap: balance;
+  margin: -2px 0 2px;
+}
+
+[data-v5] .reading > strong {
+  font-size: .875rem;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  color: var(--color-brand);
+}
+
+[data-v5] .reading p { margin: 0; color: var(--color-text-muted); }
+[data-v5] .reading > p { font-size: 1.0625rem; color: var(--color-text); }
+[data-v5] .reading :is(a, summary) { color: var(--color-brand); font-weight: 600; }
+[data-v5] .reading details { border-top: 1px solid var(--color-border-decorative); }
+[data-v5] .reading summary { cursor: pointer; min-height: 46px; padding: 13px 0; }
+[data-v5] .reading form { display: grid; gap: var(--reading-gap); }
+[data-v5] .reading label { display: grid; gap: 6px; min-width: 0; font-weight: var(--weight-semibold); }
+[data-v5] .reading :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 9px 12px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  font-weight: 450;
+}
+
+[data-v5] .accentPanel {
+  display: grid;
+  gap: var(--reading-gap);
+  background: var(--color-brand-tint);
+  border-radius: var(--radius-panel);
+  padding: var(--panel-padding);
+}

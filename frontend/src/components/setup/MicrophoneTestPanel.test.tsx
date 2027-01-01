@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/renderWithProviders";
+import { createTranslator } from "@/lib/i18n";
 import controlStyles from "@/components/ui/controls.module.css";
 import { AppStoreProvider, createAppStore } from "@/lib/state/appStore";
 import { MicrophoneTestPanel, useMicrophoneTest } from "./MicrophoneTestPanel";
@@ -10,6 +11,10 @@ import { persistMicrophoneChoice } from "@/lib/setup/microphoneCheck";
 import { clearMicrophoneCaptures, readMicrophoneCaptures } from "@/lib/setup/microphoneDiagnostics";
 
 const getUserMedia = vi.fn();
+const build = vi.hoisted(() => ({ v5: false }));
+vi.mock("@/lib/navigation", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/navigation")>(), get INTERNAL_V5() { return build.v5; },
+}));
 const track = { label: "Test Mic", stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn(), getSettings: () => ({ deviceId: "tested-mic" }) };
 const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
 const close = vi.fn().mockResolvedValue(undefined);
@@ -78,6 +83,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  build.v5 = false;
   delete (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__;
   delete (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__;
   vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();
@@ -473,6 +479,57 @@ const statusText = () => screen.getByTestId("microphone-test-status").textConten
 const desktop = (bridge: Record<string, unknown>) => {
   (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__ = bridge;
 };
+
+it("keeps waiting for a v5 permission reply and releases a late grant after Stop", async () => {
+  build.v5 = true;
+  let grant!: (value: typeof stream) => void;
+  getUserMedia.mockImplementationOnce(() => new Promise(resolve => { grant = resolve; }));
+  renderWithProviders(<Test />);
+  click(); await tick(90_000);
+  expect(startLabel()).toBe("runtime_setup.microphone_test_stop");
+  expect(screen.getByTestId("microphone-test-help")).toHaveTextContent("microphone_permission_waiting_help");
+  click();
+  await act(async () => grant(stream));
+  expect(track.stop).toHaveBeenCalledOnce();
+  expect(recorderStarts).toBe(0);
+});
+
+for (const language of ["en", "it"] as const) {
+  const Panel = () => <MicrophoneTestPanel test={useMicrophoneTest()} translate={createTranslator(language)} />;
+  const steps = language === "en" ? /Privacy & Security › Microphone/ : /Privacy e sicurezza › Microfono/;
+  const label = language === "en" ? "Open System Settings" : "Apri Impostazioni di Sistema";
+  it.each(["absent", "fails", "opens"])("v5 denial keeps manual steps and retry when shortcut %s (" + language + ")", async mode => {
+    build.v5 = true;
+    const open = vi.fn(async () => { if (mode === "fails") throw Error("unavailable"); });
+    desktop({ openMicrophonePrivacy: mode === "absent" ? undefined : open, openSoundInputSettings: vi.fn() });
+    getUserMedia.mockRejectedValueOnce(new DOMException("blocked", "NotAllowedError"));
+    renderWithProviders(<Panel />);
+    click(); await tick(0);
+    expect(screen.queryByTestId("microphone-open-sound-settings")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    const shortcut = screen.queryByRole("button", { name: label });
+    if (mode === "absent") expect(shortcut).toBeNull();
+    else {
+      fireEvent.click(shortcut!); await tick(0);
+      expect(open).toHaveBeenCalledOnce();
+      if (mode === "fails") expect(screen.queryByRole("button", { name: label })).toBeNull();
+    }
+    expect(screen.getByTestId("microphone-test-help")).toHaveTextContent(steps);
+    click(); await tick(0);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+  });
+
+  it("explains how to correct quiet and distorted sound in v5 (" + language + ")", async () => {
+    build.v5 = true;
+    const { store } = renderWithProviders(<Panel />);
+    for (const status of ["quiet", "distorted", "clipping"] as const) {
+      act(() => store.getState().setMicrophoneStatus(status));
+      expect(screen.getByTestId("microphone-level-guidance")).toHaveTextContent(language === "en"
+        ? /closer.*farther away/i : /avvicinati.*allontanati/i);
+    }
+  });
+}
 
 it("judges only the settled input, not the voice-processing gain ramp", async () => {
   // Quiet while VPIO's gain converges, normal speech afterwards: the ramp must not fail the sample.
