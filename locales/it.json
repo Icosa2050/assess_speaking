@@ -646,7 +646,7 @@
     "check": "Prova del microfono",
     "stop_check": "Interrompi la prova",
     "after_check": "La registrazione inizierà dopo la verifica.",
-    "example": "Di’ «Oggi ho fatto un giro».",
+    "example": "Di’ «Oggi ho fatto un giro al parco».",
     "countdown": "Il microfono funziona. La registrazione inizia tra {count}…",
     "interrupted": "La registrazione non è iniziata",
     "visible": "Tieni aperta e visibile questa finestra e lascia il microfono collegato, poi riprova.",

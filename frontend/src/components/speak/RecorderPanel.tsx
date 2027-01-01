@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
 import { preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
 import { INTERNAL_V5 } from "@/lib/navigation";
-import { forgetInlineCheck } from "@/lib/setup/microphoneCheck";
+import { forgetInlineCheck, listAudioInputs, rememberedInputMissing } from "@/lib/setup/microphoneCheck";
 import { addSettledRead, emptyLevels, settledVerdict, SETTLE_MIN_MS } from "@/lib/setup/inputSettle";
 import { normalizeTakeMime } from "@/lib/state/draftStore";
 import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
@@ -712,8 +712,9 @@ export const RecorderPanel = ({
       rememberInputSettings(stream);
       const track = stream.getAudioTracks?.()[0] ?? stream.getTracks()[0];
       if (!track || track.readyState === "ended") throw new DOMException("Microphone input ended", "NotFoundError");
-      if (automatic && ((automatic.deviceId && track.getSettings?.().deviceId !== automatic.deviceId) ||
-          (automatic.groupId && track.getSettings?.().groupId !== automatic.groupId))) {
+      const inputChanged = () => automatic && ((automatic.deviceId && track.getSettings?.().deviceId !== automatic.deviceId) ||
+        (automatic.groupId && track.getSettings?.().groupId !== automatic.groupId));
+      if (automatic && inputChanged()) {
         // The default can move without the selected setting changing. Recheck once.
         if (automatic.remembered) {
           cleanupRecorder();
@@ -826,7 +827,7 @@ export const RecorderPanel = ({
           let last = Date.now();
           const tick = (count: number) => {
             if (requestIdRef.current !== requestId || recorderRef.current !== recorder) return;
-            if (interrupted.current || windowIsCovered() || Date.now() - last > 2000 ||
+            if (interrupted.current || windowIsCovered() || Date.now() - last > 2000 || (!count && inputChanged()) ||
                 track.readyState === "ended" || track.muted || Date.now() - latestEncodedAt > RECENT_ENCODED_FRAME_MS) {
               onAutomatic?.("interrupted");
               return;
@@ -1080,14 +1081,22 @@ export const RecorderPanel = ({
       onAutomatic?.("interrupted");
     };
     const cleanup = watchStart(interrupt);
-    navigator.mediaDevices?.addEventListener?.("devicechange", interrupt);
+    let live = true;
+    const changed = async () => {
+      // Permission can reveal labels and IDs. Only a visible list can prove
+      // removal. The live track itself identifies a changed system default.
+      const inputs = await listAudioInputs();
+      if (live && inputs?.some(input => input.deviceId) && rememberedInputMissing(automatic.deviceId, inputs)) interrupt();
+    };
+    navigator.mediaDevices?.addEventListener?.("devicechange", changed);
     const timer = window.setTimeout(() => {
       if (interrupted.current || Date.now() - automatic.at > 2000) return interrupt();
       void handleStartRecording();
     }, 0);
     return () => {
       window.clearTimeout(timer);
-      navigator.mediaDevices?.removeEventListener?.("devicechange", interrupt);
+      live = false;
+      navigator.mediaDevices?.removeEventListener?.("devicechange", changed);
       cleanup();
     };
   }, [automatic]);

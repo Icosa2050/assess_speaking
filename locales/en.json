@@ -646,7 +646,7 @@
     "check": "Microphone check",
     "stop_check": "Stop test",
     "after_check": "Recording will start after this check.",
-    "example": "Say “I went for a walk today.”",
+    "example": "Say “I went for a walk in the park today.”",
     "countdown": "Microphone works. Recording starts in {count}…",
     "interrupted": "Recording didn’t start",
     "visible": "Keep this window visible and your microphone connected, then start again.",

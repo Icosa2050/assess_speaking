@@ -193,6 +193,35 @@ it.each([true, false])("rechecks a changed input only once (remembered %s)", asy
   expect(instances).toHaveLength(0);
 });
 
+it.each(["opening", "warm-up", "countdown"].flatMap(phase =>
+  ["same", "added", "hidden", "removed", "moved"].map(change => ({ phase, change }))))(
+  "checks the actual input on devicechange during $phase ($change)", async ({ phase, change }) => {
+    safetyCapture(() => 0.02);
+    const started = vi.fn(), count = vi.fn(), result = vi.fn();
+    let groupId = "group";
+    const track = { stop: vi.fn(), getSettings: () => ({ deviceId: "mic", groupId }) };
+    const ids = change === "removed" ? ["other"] : change === "hidden" ? [""] : change === "added" ? ["mic", "other"] : ["mic"];
+    const devices = Object.assign(new EventTarget(), {
+      enumerateDevices: vi.fn(async () => ids.map(deviceId => ({ kind: "audioinput", deviceId }))),
+      getUserMedia: vi.fn(async () => {
+        if (phase === "opening") devices.dispatchEvent(new Event("devicechange"));
+        return { getTracks: () => [track] };
+      }),
+    });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+    render(<RecorderPanel {...props} automatic={{ deviceId: "mic", groupId: "group", at: Date.now() }}
+      onAutomatic={result} onCountdown={count} onRecordingStarted={started} onFileSelected={vi.fn()} />);
+    await advanceSafety(phase === "countdown" ? 2000 : 100);
+    expect(devices.getUserMedia).toHaveBeenCalledOnce();
+    expect(count.mock.calls.length > 0).toBe(phase === "countdown");
+    if (change === "moved") groupId = "other";
+    if (phase !== "opening") devices.dispatchEvent(new Event("devicechange"));
+    await advanceSafety(5000);
+    const interrupted = change === "removed" || change === "moved";
+    expect(result).toHaveBeenCalledWith(interrupted ? "interrupted" : null);
+    expect(started).toHaveBeenCalledTimes(interrupted ? 0 : 1);
+  });
+
 it.each(["finish", "sleep", "hide", "cancel"])("counts down after encoder warm-up before the take (%s)", async action => {
   const instances = safetyCapture(() => 0.02);
   const started = vi.fn(), count = vi.fn(), selected = vi.fn(), result = vi.fn();
