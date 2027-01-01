@@ -342,6 +342,69 @@ it.each(["en", "it"] as const)("finds a running saved-part resume after restart 
   expect(apiClient.getAssessmentStatus).toHaveBeenCalledWith("resumed-job", expect.anything());
 });
 
+it.each(["en", "it"] as const)("finds a saved-part job after its submit reply is lost (%s)", async locale => {
+  const { session, route } = await openFailedPaidPart(locale, "paid_tutor_invalid_answer", 0.063);
+  vi.mocked(apiClient.resumeHistory).mockRejectedValueOnce(new TypeError("Reply lost"));
+  fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-resume-consent-0"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  await waitFor(() => expect(apiClient.resumeHistory).toHaveBeenCalledOnce());
+  const requestId = vi.mocked(apiClient.resumeHistory).mock.calls[0][1];
+  expect(session.parts[0].resumeRequestId).toBe(requestId);
+  expect(session.parts[0].resumeRequestFingerprint).toBe(route.fingerprint);
+  vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "accepted-job", status: "queued", report_id: null });
+  vi.mocked(apiClient.getAssessmentStatus).mockResolvedValue({ assessment_id: "accepted-job", phase: "done",
+    progress: 1, status: "completed", payload: { report: { session_id: "recovered-report" } } } as
+    Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>);
+  fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
+  await waitFor(() => expect(session.parts[0].reportId).toBe("recovered-report"));
+  expect(apiClient.getAssessmentByRequest).toHaveBeenCalledWith(requestId, {
+    audioId: "saved-audio", speakerId: "Alex", sharingFingerprint: route.fingerprint,
+  });
+  expect(apiClient.resumeHistory).toHaveBeenCalledOnce();
+});
+
+it.each(["en", "it"] as const)("finds the same saved-part job after reopening Rehearsal (%s)", async locale => {
+  const { session, route } = await openFailedPaidPart(locale, "paid_tutor_invalid_answer", 0.063);
+  let stored = structuredClone(session);
+  vi.mocked(getRehearsal).mockImplementation(async () => structuredClone(stored));
+  vi.mocked(listRehearsals).mockImplementation(async () => [structuredClone(stored)]);
+  vi.mocked(saveRehearsal).mockImplementation(async next => { stored = structuredClone(next); return next; });
+  vi.mocked(apiClient.resumeHistory).mockRejectedValueOnce(new TypeError("Reply lost"));
+  fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-resume-consent-0"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  await waitFor(() => expect(apiClient.resumeHistory).toHaveBeenCalledOnce());
+  const requestId = vi.mocked(apiClient.resumeHistory).mock.calls[0][1];
+  expect(stored.parts[0].resumeRequestId).toBe(requestId);
+  cleanup();
+  vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "accepted-job", status: "queued", report_id: null });
+  vi.mocked(apiClient.getAssessmentStatus).mockResolvedValue({ assessment_id: "accepted-job", phase: "done",
+    progress: 1, status: "completed", payload: { report: { session_id: "recovered-report" } } } as
+    Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>);
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
+  await waitFor(() => expect(stored.parts[0].reportId).toBe("recovered-report"));
+  expect(apiClient.getAssessmentByRequest).toHaveBeenCalledWith(requestId, {
+    audioId: "saved-audio", speakerId: "Alex", sharingFingerprint: route.fingerprint,
+  });
+  expect(apiClient.resumeHistory).toHaveBeenCalledOnce();
+});
+
+it("clears a saved-part resume receipt after a clear preflight refusal", async () => {
+  const { session } = await openFailedPaidPart("en", "paid_tutor_invalid_answer", 0.063);
+  vi.mocked(apiClient.resumeHistory).mockRejectedValueOnce(Object.assign(
+    new ApiClientError(402, { code: "review_limit", detail: "limit" }), { responseStatus: 402, code: "review_limit" }));
+  fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-resume-consent-0"))
+    .getByRole("button", { name: createTranslator("en")("tutor.consent_confirm") }));
+  await waitFor(() => expect(apiClient.resumeHistory).toHaveBeenCalledOnce());
+  await waitFor(() => expect(session.parts[0].resumeRequestId).toBeUndefined());
+  expect(session.parts[0].resumeRequestFingerprint).toBeUndefined();
+});
+
 it.each(["en", "it"] as const)("requires another model before resuming an unsupported saved part (%s)", async locale => {
   const { route } = await openFailedPaidPart(locale, "paid_tutor_format_unsupported");
   fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));

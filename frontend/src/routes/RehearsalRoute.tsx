@@ -310,6 +310,21 @@ export const RehearsalRoute = () => {
         const part = current?.parts[index];
         if (!current || !part?.reportId) throw new Error(t("recording_missing"));
         const oldReportId = part.reportId;
+        if (!part.resumeJobId && part.resumeRequestId && part.resumeRequestFingerprint) {
+          if (!part.audioId) throw new Error(t("recording_missing"));
+          try {
+            const found = await apiClient.getAssessmentByRequest(part.resumeRequestId, {
+              audioId: part.audioId, speakerId: current.speaker,
+              sharingFingerprint: part.resumeRequestFingerprint,
+            });
+            part.resumeJobId = found.assessment_id;
+          } catch (cause) {
+            if (!(cause instanceof ApiClientError && cause.responseStatus === 404)) throw cause;
+          }
+          part.resumeRequestId = undefined;
+          part.resumeRequestFingerprint = undefined;
+          await persist(current, access);
+        }
         if (!part.resumeJobId) {
           const route = await apiClient.getResumeSharingRoute(oldReportId);
           if (!route.available) throw new Error(translate("sharing.unavailable"));
@@ -334,9 +349,26 @@ export const RehearsalRoute = () => {
             throw new Error(translate("sharing.changed"));
           }
           setResumeConsent(null);
-          const job = await apiClient.resumeHistory(oldReportId, crypto.randomUUID(), route.fingerprint,
-            cloudFeedback && (consentConfirmed || rememberedConsent), getFeedbackMode);
+          part.resumeRequestId = crypto.randomUUID();
+          part.resumeRequestFingerprint = route.fingerprint;
+          await persist(current, access);
+          let job;
+          try {
+            job = await apiClient.resumeHistory(oldReportId, part.resumeRequestId, route.fingerprint,
+              cloudFeedback && (consentConfirmed || rememberedConsent), getFeedbackMode);
+          } catch (cause) {
+            if (cause instanceof ApiClientError && cause.responseStatus >= 400 && cause.responseStatus < 500 &&
+                cause.responseStatus !== 408 && (cause.responseStatus !== 409 ||
+                  ["sharing_changed", "review_limit", "validation_error"].includes(cause.code))) {
+              part.resumeRequestId = undefined;
+              part.resumeRequestFingerprint = undefined;
+              await persist(current, access);
+            }
+            throw cause;
+          }
           part.resumeJobId = job.assessment_id;
+          part.resumeRequestId = undefined;
+          part.resumeRequestFingerprint = undefined;
           await persist(current, access);
         }
         setStatus(t("analysing", { part: index + 1, total: current.parts.length }));
