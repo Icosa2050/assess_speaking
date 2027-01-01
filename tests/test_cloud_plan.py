@@ -1161,8 +1161,8 @@ def test_paid_tutor_cutoff_settles_charge_without_caching_a_reply(tmp_path, monk
     (502, PaidTutorRequestError, None, 'may be unknown'),
     ('502-cost', PaidTutorRequestError, .021, 'charge of \\$0.021'),
     ('402-cost', PaidTutorRequestError, .005, 'charge of \\$0.005'),
-    ('502-zero', OpenRouterError, 0, 'request failed'),
-    ('refusal-zero', OpenRouterError, 0, 'reported no charge'),
+    ('502-zero', PaidTutorRequestError, 0, 'reported no charge'),
+    ('refusal-zero', PaidTutorRequestError, 0, 'reported no charge'),
     ('refusal', PaidTutorRequestError, .014, 'charge of \\$0.014'),
 ])
 def test_paid_rejection_and_charge_text_agree_with_ledger(tmp_path, monkeypatch, reply, error_type, cost, message):
