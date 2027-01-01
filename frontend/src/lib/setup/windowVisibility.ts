@@ -5,7 +5,7 @@ export const windowIsCovered = (): boolean =>
   document.visibilityState === "hidden" || (window as OcclusionWindow).__VOSTAVO_OCCLUDED__ === true;
 
 /** Count only time in which WebKit can answer a microphone request. */
-export const visibleDeadline = (milliseconds: number, onCovered: (covered: boolean) => void) => {
+export const visibleDeadline = (milliseconds: number, onCovered: (covered: boolean) => void, paused = false) => {
   let remaining = milliseconds;
   let startedAt = 0;
   let timer: number | undefined;
@@ -21,7 +21,7 @@ export const visibleDeadline = (milliseconds: number, onCovered: (covered: boole
     }
     const covered = windowIsCovered();
     onCovered(covered);
-    if (!covered) {
+    if (!covered && !paused) {
       startedAt = Date.now();
       timer = window.setTimeout(() => {
         timer = undefined;
@@ -36,6 +36,7 @@ export const visibleDeadline = (milliseconds: number, onCovered: (covered: boole
   update();
   return {
     timeout,
+    resume: () => { if (paused) { paused = false; update(); } },
     dispose: () => {
       disposed = true;
       if (timer !== undefined) window.clearTimeout(timer);

@@ -634,6 +634,9 @@
     "microphone_test_quiet_settings": "Your microphone is too quiet: we could barely hear you. Raise the input level in Sound settings, or speak closer to the microphone, then select Test again.",
     "microphone_input_volume": "Microphone level",
     "microphone_input_volume_device": "Changes the macOS input level of {device}. Nothing else changes it.",
+    "microphone_open_privacy": "Open System Settings",
+    "microphone_privacy_manual": "Open System Settings manually and follow the steps above.",
+    "microphone_distance": "Move closer if you sound quiet, or farther away if the sound is distorted.",
     "microphone_open_sound_settings": "Open Sound settings",
     "microphone_in_use": "In use: {device}",
     "microphone_pick_unavailable": "Your chosen microphone is not available. In use instead: {device}"

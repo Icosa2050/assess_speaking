@@ -88,6 +88,7 @@ export interface DesktopRuntimeBridge {
   /** Only called for the learner's own slider move. */
   setMicrophoneInputVolume?: (deviceLabel: string | null, volume: number) => Promise<MicrophoneInputVolume | null>;
   openSoundInputSettings?: () => Promise<void>;
+  openMicrophonePrivacy?: () => Promise<void>;
   draftStore?: DesktopDraftStoreBridge;
 }
 
@@ -157,6 +158,7 @@ export const readDesktopRuntimeBridge = (): DesktopRuntimeBridge => {
     microphoneInputVolume: typeof candidate?.microphoneInputVolume === "function" ? candidate.microphoneInputVolume : undefined,
     setMicrophoneInputVolume: typeof candidate?.setMicrophoneInputVolume === "function" ? candidate.setMicrophoneInputVolume : undefined,
     openSoundInputSettings: typeof candidate?.openSoundInputSettings === "function" ? candidate.openSoundInputSettings : undefined,
+    openMicrophonePrivacy: typeof candidate?.openMicrophonePrivacy === "function" ? candidate.openMicrophonePrivacy : undefined,
     draftStore: isDraftStore(candidate?.draftStore) ? candidate.draftStore : undefined,
     draftStorageMode: candidate?.draftStorageMode === "device-only" || candidate?.draftStorageMode === "development-fallback"
       ? candidate.draftStorageMode : undefined,

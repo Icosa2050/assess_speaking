@@ -435,6 +435,16 @@
     [
       "v5/task.spec.ts",
       "v5",
+      "microphone denial, device change and retest after reopening (en)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "microphone denial, device change and retest after reopening (it)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
       "topics, learner, cancel, custom question and repeat"
     ],
     [

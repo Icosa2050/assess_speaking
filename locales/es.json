@@ -634,6 +634,9 @@
     "microphone_test_quiet_settings": "Tu micrófono suena demasiado bajo: apenas te oímos. Sube el nivel de entrada en los ajustes de Sonido o habla más cerca del micrófono y luego selecciona Probar de nuevo.",
     "microphone_input_volume": "Nivel del micrófono",
     "microphone_input_volume_device": "Cambia el nivel de entrada de macOS de {device}. Nada más lo cambia.",
+    "microphone_open_privacy": "Abrir Ajustes del Sistema",
+    "microphone_privacy_manual": "Abre Ajustes del Sistema manualmente y sigue los pasos anteriores.",
+    "microphone_distance": "Acércate al micrófono si se te oye bajo o aléjate si el sonido se distorsiona.",
     "microphone_open_sound_settings": "Abrir ajustes de Sonido",
     "microphone_in_use": "En uso: {device}",
     "microphone_pick_unavailable": "El micrófono elegido no está disponible. En uso en su lugar: {device}"

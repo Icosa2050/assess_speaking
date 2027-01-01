@@ -2,6 +2,7 @@ import { boundedAudioGraphClose, connectInputMeter, microphoneContext, rememberI
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAppStore, useAppStoreApi } from "@/lib/state/appStore";
+import { INTERNAL_V5 } from "@/lib/navigation";
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
 import { deviceChangeInvalidates, listAudioInputs, MICROPHONE_CHECK_MAX_AGE_DAYS, persistMicrophoneChoice, readMicrophoneChoice } from "@/lib/setup/microphoneCheck";
 import { Button } from "@/components/ui/Button";
@@ -145,7 +146,8 @@ export const useMicrophoneTest = () => {
       finish("unsupported"); return;
     }
     setPhase("requesting");
-    const requestDeadline = visibleDeadline(15_000, setWindowCovered);
+    // In v5 the learner can take as long as needed to answer the permission prompt.
+    const requestDeadline = visibleDeadline(15_000, setWindowCovered, INTERNAL_V5);
     resources.current.requestDeadline = requestDeadline;
     const timedOut = requestDeadline.timeout;
     try {
@@ -168,6 +170,7 @@ export const useMicrophoneTest = () => {
       const stream = await Promise.race([streamPromise, timedOut]);
       if (current !== generation.current) { stopStaleStream(stream); return; }
       resources.current.stream = stream;
+      requestDeadline.resume();
       // WebKit's voice-processing capture can remain empty when its recorder starts
       // before the audio graph is running. Keep the RC2 start order.
       await Promise.race([resumed, timedOut]);
@@ -316,7 +319,7 @@ export const useMicrophoneTest = () => {
         if (current === generation.current) setDeviceId("");
         finish("missing"); return;
       }
-      finish(error instanceof Error && error.name === "TimeoutError" ? "timeout" : microphoneErrorStatus(error));
+      finish(error instanceof Error && error.name === "TimeoutError" ? (INTERNAL_V5 ? "error" : "timeout") : microphoneErrorStatus(error));
     }
   }, [release, clearPreview, setStatus, setPassed, deviceId, voiceProcessing, setDeviceId, refreshDevices]);
   retryNoDataRef.current = () => { void start(true); };
@@ -394,13 +397,25 @@ export const useMicrophoneTest = () => {
   const enableProcessing = () => changeProcessing(true);
   return { status, passed, phase, windowCovered, level, peak, remaining, playbackReady, preview, listened, devices, deviceId, voiceProcessing,
     selectedLabel, captureDiagnostic,
-    inUse, inputVolume, changeInputVolume, enableProcessing, openSoundSettings,
+    inUse, inputVolume, changeInputVolume, enableProcessing, openSoundSettings, openPrivacy: bridge.openMicrophonePrivacy,
     start: () => { void start(false); }, stop, confirm, reject, selectDevice, changeProcessing, markListened: () => setListened(true) };
 };
 
 const RETRY_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout", "busy", "missing", "short", "no_data", "error", "unsupported"]);
 const PERMISSION_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["denied", "timeout"]);
 const LEVEL_STATUSES: ReadonlySet<MicrophoneStatus> = new Set(["quiet", "silent"]);
+
+export function MicrophonePrivacyButton({ open, translate }: {
+  open?: () => Promise<void>;
+  translate: (key: string) => string;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (!open) return null;
+  if (failed) return <p role="alert">{translate("runtime_setup.microphone_privacy_manual")}</p>;
+  return <Button variant="primary" onClick={async () => {
+    try { await open(); } catch { setFailed(true); }
+  }}>{translate("runtime_setup.microphone_open_privacy")}</Button>;
+}
 
 export const MicrophoneTestPanel = ({ test, translate }: {
   test: ReturnType<typeof useMicrophoneTest>;
@@ -418,7 +433,8 @@ export const MicrophoneTestPanel = ({ test, translate }: {
     (test.status !== "error" || Boolean(test.captureDiagnostic));
   const captureDiagnostic = !active && ["short", "error", "no_data"].includes(test.status)
     ? test.captureDiagnostic : null;
-  const startVariant = active || reviewable || test.passed || processingRecovery ? "secondary" : "primary";
+  const denied = INTERNAL_V5 && !active && test.status === "denied";
+  const startVariant = active || reviewable || test.passed || processingRecovery || (denied && test.openPrivacy) ? "secondary" : "primary";
   const help = test.phase === "requesting" && test.windowCovered ? translate("runtime_setup.microphone_window_covered")
     : test.phase === "requesting" ? translate("runtime_setup.microphone_permission_waiting_help")
     : !active && PERMISSION_STATUSES.has(test.status) ? translate("runtime_setup.microphone_permission_blocked_help")
@@ -432,7 +448,7 @@ export const MicrophoneTestPanel = ({ test, translate }: {
     : processingRecovery ? "runtime_setup.microphone_test_recover_processing"
     : test.status === "quiet" && !test.inputVolume ? "runtime_setup.microphone_test_quiet_settings"
     : `runtime_setup.microphone_test_${test.status}`;
-  const showSoundSettings = Boolean(test.openSoundSettings) && (!test.inputVolume || tooQuiet);
+  const showSoundSettings = !denied && Boolean(test.openSoundSettings) && (!test.inputVolume || tooQuiet);
   return (
     <section id="runtime-setup-microphone" className={styles.panel} aria-labelledby="microphone-test-title">
       <div className={styles.header}>
@@ -467,7 +483,8 @@ export const MicrophoneTestPanel = ({ test, translate }: {
             {translate("runtime_setup.microphone_input_volume_device", { device: test.inputVolume.device })}
           </p>
         </div> : null}
-        <p data-testid="microphone-level-guidance">{translate(test.peak >= 0.98 ? "runtime_setup.microphone_test_clipping" : "runtime_setup.microphone_adjustment")}</p>
+        {!denied && <p data-testid="microphone-level-guidance">{translate(INTERNAL_V5 ? "runtime_setup.microphone_distance"
+          : test.peak >= 0.98 ? "runtime_setup.microphone_test_clipping" : "runtime_setup.microphone_adjustment")}</p>}
         {test.preview ? <div className={panelStyles.playback}>
           <p>{translate("runtime_setup.microphone_listen")}</p>
           <audio data-testid="microphone-test-playback" controls={test.playbackReady} aria-disabled={!test.playbackReady} src={test.preview} onEnded={test.markListened} />
@@ -496,6 +513,7 @@ export const MicrophoneTestPanel = ({ test, translate }: {
                 {translate("runtime_setup.microphone_reject")}
               </Button>
             </> : null}
+            {denied && <MicrophonePrivacyButton open={test.openPrivacy} translate={translate} />}
             {showSoundSettings ? <Button type="button" data-testid="microphone-open-sound-settings" onClick={test.openSoundSettings}>
               {translate("runtime_setup.microphone_open_sound_settings")}
             </Button> : null}

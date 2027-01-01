@@ -10,6 +10,32 @@ test.beforeEach(async ({ page }) => {
 
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1")!)[0].manifest);
 
+for (const language of ["en", "it"]) {
+  test(`microphone denial, device change and retest after reopening (${language})`, async ({ page }) => {
+    await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+      ui_locale: language, connections: [], active_connection_id: "", whisper_model: "large-v3-turbo",
+      tutor_intent: "unset", tutor_revision: 0,
+    } }));
+    await page.goto("/runtime-setup#runtime-setup-microphone");
+    const start = page.getByTestId("microphone-test-start");
+    await expect(page.locator("html")).toHaveAttribute("lang", language);
+    await page.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError"); };
+    });
+    await start.click();
+    await expect(page.getByTestId("microphone-test-help")).toContainText(language === "it"
+      ? "Privacy e sicurezza › Microfono" : "Privacy & Security › Microphone");
+    await page.reload();
+    await expect(page.getByTestId("microphone-test-help")).toHaveCount(0);
+    const input = page.getByTestId("microphone-device");
+    await input.selectOption({ index: 1 });
+    await start.click();
+    await expect(page.getByTestId("microphone-test-playback")).toBeVisible({ timeout: 15_000 });
+    await input.selectOption("");
+    await expect(page.getByTestId("microphone-test-playback")).toHaveCount(0);
+  });
+}
+
 test("topics, learner, cancel, custom question and repeat", async ({ page }) => {
   await page.route("**/v1/history", route => route.fulfill({ status: 500 }));
   await page.goto("/");
@@ -115,7 +141,7 @@ test("older custom draft keeps its exact duration and replacement needs confirma
   await page.reload();
   await page.getByRole("button", { name: "Resume", exact: true }).click();
   await expect(page.getByTestId("task.prompt")).toHaveText("Parla di Roma.");
-  await expect(page.getByText("Record at least 30 seconds. Aim for 75 seconds.")).toBeVisible();
+  await expect(page.getByText("Record at least 30 seconds. Aim for 60 seconds.")).toBeVisible();
   await expect(page.getByTestId("task.meaning")).toHaveCount(0);
   await page.getByTestId("task.options").click();
   await expect(page.getByTestId("setup.duration")).toHaveValue("60");
