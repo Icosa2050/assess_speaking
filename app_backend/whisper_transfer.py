@@ -20,6 +20,9 @@ from assessment_runtime.asr import (
     MODEL_DOWNLOAD_BYTES, _check_download_disk_space, _model_repo_id, _snapshot_ready,
 )
 
+_PROGRESS_RESET = 8 * 1024 * 1024
+_MAX_ATTEMPTS = 32
+_WAITS = (1, 3, 10)
 _SMALL = {"config.json", "tokenizer.json", "vocabulary.txt", "vocabulary.json", "preprocessor_config.json"}
 
 
@@ -35,11 +38,17 @@ def _https_only(request):
 
 def _stream(client, url, output, size, report):
     validator = None
-    for attempt in range(3):
+    failures = checkpoint = 0
+    for attempt in range(_MAX_ATTEMPTS):
         if attempt:
-            for _ in range(5 * attempt):
+            if output.tell() >= checkpoint + _PROGRESS_RESET:
+                checkpoint, failures = output.tell(), 0
+            if failures == len(_WAITS):
+                break
+            for _ in range(10 * _WAITS[failures]):
                 report("retrying", output.tell())
                 time.sleep(.1)
+            failures += 1
         offset = output.tell()
         headers = {"Accept-Encoding": "identity"}
         if offset:
@@ -48,6 +57,14 @@ def _stream(client, url, output, size, report):
                 headers["If-Range"] = validator
         try:
             with client.stream("GET", url, headers=headers) as response:
+                status = response.status_code
+                if status in {429, 500, 502, 503, 504} or (offset and status == 403):
+                    continue  # Resolve the original URL again, not a stale signed redirect.
+                if offset and status == 416:
+                    output.seek(0)
+                    output.truncate()
+                    validator = None
+                    continue
                 response.raise_for_status()
                 etag = response.headers.get("etag")
                 if response.status_code == 206:
@@ -68,7 +85,7 @@ def _stream(client, url, output, size, report):
                 if output.tell() == size:
                     return
         except httpx.TransportError:
-            if attempt == 2:
+            if failures == len(_WAITS) and output.tell() < checkpoint + _PROGRESS_RESET:
                 raise
     raise ModelIntegrityError("Incomplete transcription model")
 
@@ -142,13 +159,18 @@ class WhisperTransfer:
             blob = folder / "blobs" / digest
             link = snapshot / "model.bin"
             with WeakFileLock(lock, timeout=5):
-                if not blob.is_file():
+                if blob.is_symlink() or not blob.is_file() or blob.stat().st_size != item.size:
                     url = hf_hub_url(repo, "model.bin", revision=info.sha, endpoint=self.api.endpoint)
                     self._fetch(url, blob, item.size, report)
                 if blob.is_symlink() or blob.stat().st_size != item.size:
                     raise ModelIntegrityError("Invalid cached model")
-                if not link.exists():
-                    link.symlink_to(os.path.relpath(blob, snapshot))
+                atomic_json(snapshot / ".vostavo-weights.json", dict(blob=digest, size=item.size))
+                temporary = snapshot / f".model.bin.{uuid4().hex}"
+                try:
+                    temporary.symlink_to(os.path.relpath(blob, snapshot))
+                    temporary.replace(link)
+                finally:
+                    temporary.unlink(missing_ok=True)
                 if link.resolve() != blob or not _snapshot_ready(snapshot):
                     raise ModelIntegrityError("Incomplete transcription model")
                 ref = folder / "refs" / "main"

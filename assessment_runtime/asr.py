@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+import json
 import os
 import shutil
 import tempfile
@@ -449,6 +450,23 @@ def _resolve_cached_model_path(model_size: str) -> str | None:
 
 
 def _snapshot_ready(path: Path) -> bool:
+    # Newly verified snapshots can detect truncation or a redirected link
+    # offline. Existing Hub snapshots have no Vostavo metadata.
+    marker = path / ".vostavo-weights.json"
+    weights = path / "model.bin"
+    try:
+        blobs = path.parent.parent / "blobs"
+        if path.parent.name == "snapshots" and weights.is_symlink():
+            if Path(os.path.abspath(path / weights.readlink())).parent != blobs.absolute():
+                return False
+        if marker.is_file():
+            expected = json.loads(marker.read_text(encoding="utf-8"))
+            blob = weights.resolve(strict=True)
+            if (blob.parent != blobs or blob.name != expected["blob"]
+                    or blob.stat().st_size != expected["size"]):
+                return False
+    except (OSError, KeyError, ValueError, TypeError, RuntimeError):
+        return False
     return (
         path.is_dir()
         and (path / "config.json").is_file()

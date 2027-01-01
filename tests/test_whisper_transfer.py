@@ -133,7 +133,7 @@ def test_failed_or_cancelled_transfer_never_publishes(tmp_path, hub, failure):
     assert not list(tmp_path.rglob(SHA))
 
 
-def test_stuck_reads_end_after_three_attempts(monkeypatch):
+def test_stuck_reads_end_after_three_retries(monkeypatch):
     calls = []
     def timeout(request):
         calls.append(request)
@@ -141,7 +141,7 @@ def test_stuck_reads_end_after_three_attempts(monkeypatch):
     monkeypatch.setattr(time, "sleep", lambda _: None)
     with httpx.Client(transport=httpx.MockTransport(timeout)) as client, pytest.raises(httpx.ReadTimeout):
         _stream(client, "https://example.org/model", BytesIO(), len(WEIGHTS), lambda *_: None)
-    assert len(calls) == 3
+    assert len(calls) == 4
 
 
 def test_redirect_policy():
@@ -161,7 +161,7 @@ def test_interrupted_publication_never_looks_half_ready(tmp_path, hub, monkeypat
             raise OSError("interrupted")
         return replace(path, target)
     def linking(path, dest, *args, **kwargs):
-        if stage == "link" and path.name == "model.bin":
+        if stage == "link" and path.name.startswith(".model.bin."):
             raise OSError("interrupted")
         return link(path, dest, *args, **kwargs)
     with monkeypatch.context() as m:
@@ -207,3 +207,64 @@ WhisperTransfer(root / "data", root / "cache", api=HfApi(endpoint=sys.argv[2], t
     transfer(tmp_path, hub.url).recover()
     assert partial.exists() == replaced
     assert unrelated.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize("status", [403, 416, 429, 500, 502, 503, 504, 404])
+def test_retry_response_after_interruption(status, monkeypatch):
+    seen = []
+    def request(req):
+        seen.append(req.headers.get("Range"))
+        if len(seen) == 1:
+            return httpx.Response(200, content=b"one")
+        if len(seen) == 2:
+            return httpx.Response(status)
+        if status == 416:
+            return httpx.Response(200, content=b"onetwo")
+        return httpx.Response(206, headers={"Content-Range": "bytes 3-5/6"}, content=b"two")
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    with httpx.Client(transport=httpx.MockTransport(request)) as client:
+        output = BytesIO()
+        if status == 404:
+            with pytest.raises(httpx.HTTPStatusError):
+                _stream(client, "https://example.org/model", output, 6, lambda *_: None)
+            assert len(seen) == 2
+        else:
+            _stream(client, "https://example.org/model", output, 6, lambda *_: None)
+            assert output.getvalue() == b"onetwo"
+            assert seen == [None, "bytes=3-", None if status == 416 else "bytes=3-"]
+
+
+def test_repeated_progress_resets_retries_but_not_overall_limit(monkeypatch):
+    from app_backend import whisper_transfer as module
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    monkeypatch.setattr(module, "_PROGRESS_RESET", 8)
+    calls = []
+    def advance(req):
+        offset = len(calls)*8
+        calls.append(offset)
+        return httpx.Response(206, headers={"Content-Range": f"bytes {offset}-9999/10000"}, content=b"moremore")
+    with httpx.Client(transport=httpx.MockTransport(advance)) as client, pytest.raises(ModelIntegrityError):
+        _stream(client, "https://example.org/model", BytesIO(), 10000, lambda *_: None)
+    assert len(calls) == module._MAX_ATTEMPTS > 4
+
+
+@pytest.mark.parametrize("damage", ["truncated", "dangling", "elsewhere"])
+def test_retry_repairs_blob_and_link_without_writing_through_them(tmp_path, hub, damage):
+    task = transfer(tmp_path, hub.url)
+    task.download(MODEL, progress_callback=lambda event: None)
+    link, = task.cache.rglob("model.bin")
+    outside = tmp_path / "outside"
+    if damage == "truncated":
+        link.write_bytes(b"short")
+    else:
+        if damage == "elsewhere":
+            outside.write_bytes(WEIGHTS)
+        link.unlink()
+        link.symlink_to(outside)
+    if damage == "elsewhere":
+        (link.parent / ".vostavo-weights.json").unlink()  # older Hub snapshot
+    assert not _snapshot_ready(link.parent)
+    task.download(MODEL, progress_callback=lambda event: None)
+    assert link.resolve().name == SHA and link.read_bytes() == WEIGHTS
+    assert _snapshot_ready(link.parent)
+    assert outside.exists() == (damage == "elsewhere")
