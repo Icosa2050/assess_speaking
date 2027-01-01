@@ -2,17 +2,21 @@
 :root[data-v5] {
   --font-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --font-display: Georgia, serif;
-  --font-size-body: .9375rem;
+  --font-size-body: 1rem;
   --line-height-body: 1.48;
   --weight-semibold: 620;
   --radius-control: 11px;
   --radius-panel: 18px;
+  --radius-card: var(--radius-panel);
+  --shadow-card: none;
+  --motion-fast: 150ms;
   --control-height-large: 49px;
   --action-bg: var(--color-brand);
   --action-hover: var(--color-brand-hover);
   --action-text: var(--color-on-brand);
+  --action-border: var(--action-bg);
   --reading-gap: .875rem;
-  --panel-padding: clamp(1rem, 3.3vw, 1.8125rem);
+  --panel-padding: clamp(16px, 2.4vw, 23px);
 }
 
 :root[data-v5][data-palette="indigo"] {
@@ -24,6 +28,7 @@
   --color-brand-hover: #332982;
   --color-brand-tint: #eeedff;
   --color-border-decorative: #d8dce2;
+  --color-border-control: #798399;
   --color-focus: var(--color-brand);
   --action-bg: #493bb8;
   --action-hover: #332982;
@@ -39,16 +44,17 @@
   --color-brand-hover: #eeedff;
   --color-brand-tint: #302c4b;
   --color-border-decorative: #4a5269;
+  --color-border-control: #95a2b9;
+  --action-border: var(--color-border-control);
 }
 
 [data-v5] .reading {
   width: min(100%, 610px);
-  margin: clamp(0px, 3vw - 24px, 10px) auto;
+  margin: 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--reading-gap);
-  font-size: 1rem;
   overflow-wrap: anywhere;
 }
 
@@ -56,7 +62,7 @@
   font: 500 clamp(1.9375rem, 4.6vw, 3rem)/1.1 var(--font-display);
   letter-spacing: -.038em;
   text-wrap: balance;
-  margin: 0;
+  margin: -2px 0 2px;
 }
 
 [data-v5] .reading > strong {
@@ -71,6 +77,17 @@
 [data-v5] .reading :is(a, summary) { color: var(--color-brand); font-weight: 600; }
 [data-v5] .reading details { border-top: 1px solid var(--color-border-decorative); }
 [data-v5] .reading summary { cursor: pointer; min-height: 46px; padding: 13px 0; }
+[data-v5] .reading form { display: grid; gap: var(--reading-gap); }
+[data-v5] .reading label { display: grid; gap: 6px; min-width: 0; font-weight: var(--weight-semibold); }
+[data-v5] .reading :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 9px 12px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-control);
+  font-weight: 450;
+}
 
 [data-v5] .accentPanel {
   display: grid;

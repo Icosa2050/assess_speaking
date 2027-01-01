@@ -87,6 +87,11 @@ for (const language of ["en", "it"] as const) {
       await expect(prompt).toHaveAttribute("lang", language);
       await expect(prompt).toContainText(language === "en" ? "Tell the story" : "Racconta un viaggio");
       await page.setViewportSize({ width: 1100, height: 760 });
+      await expect(prompt).toHaveCSS("font-size", "48px");
+      const panel = page.locator(".accentPanel");
+      await expect(panel).toHaveCSS("border-top-width", "0px");
+      await expect(panel).toHaveCSS("border-radius", "18px");
+      await expect(panel).toHaveCSS("padding-top", "23px");
       await page.screenshot({ path: info.outputPath("task-wide.png") });
       await page.setViewportSize({ width: 375, height: 740 });
       await expect(page.getByTestId("task.meaning")).toHaveCount(0);

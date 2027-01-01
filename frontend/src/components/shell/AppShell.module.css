@@ -21,7 +21,8 @@
 .top h1 {
   margin: 0;
   font-size: 1.3125rem;
-  letter-spacing: -.04em;
+  font-weight: 780;
+  letter-spacing: -.043em;
 }
 
 .top h1 span {
@@ -37,6 +38,7 @@
 .top nav { gap: 4px; }
 
 .top .navLink {
+  line-height: 1.28;
   color: var(--color-text-muted);
   padding: 8px 11px;
   overflow-wrap: anywhere;
@@ -58,6 +60,22 @@
   .top { padding: 6px 12px; }
   .top nav a { flex: 1 0 auto; max-width: 100%; }
   .top .navLink { gap: 4px; padding: 8px; font-size: .8125rem; }
+}
+
+:global([data-v5]) .container:has(:global(.reading)) {
+  max-width: 960px;
+  padding: clamp(20px, 3vw, 34px) clamp(18px, 5.6vw, 65px) 36px;
+}
+@media (max-width: 680px) {
+  :global([data-v5]) .container:has(:global(.reading)) { padding: 18px 16px; }
+  .top h1 { font-size: 1.1875rem; }
+  .top nav { order: 1; width: 100%; }
+}
+@media (max-width: 500px) {
+  .top h1 { font-size: 1.125rem; }
+}
+@media (max-width: 330px) {
+  :global([data-v5]) .container:has(:global(.reading)) { padding: 12px 9px; }
 }
 
 .skipLink {

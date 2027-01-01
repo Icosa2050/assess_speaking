@@ -1,5 +1,5 @@
 import { expect, type Page } from "../fixtures";
-import en from "../../../locales/en.json";
+import en from "../../../locales/en.json" with { type: "json" };
 
 export async function checkAppearance(page: Page) {
   const title = page.getByTestId("task.prompt");
