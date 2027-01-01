@@ -36,12 +36,14 @@ describe("localTutor", () => {
     ["HTTP 403: Forbidden", "denied"],
     ["HTTP 402: Payment required", "credit"],
     ["HTTP 429: Too many requests", "busy"],
+    ["OpenRouter has reached its request limit. Try later or choose another connection.", "busy"],
     ["HTTP 503: Service unavailable", "busy"],
     ["Groq usage limit reached. Wait and retry.", "busy"],
     ["HTTP 502: Request rejected for a policy reason", "unknown"],
     ["OpenRouter could not be reached. Check the connection and try again.", "not_running"],
     ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
     ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
+    ["No private (zero-retention) endpoint is available under the paid privacy policy for vendor/model. Choose another model in Vostavo, or check the OpenRouter guardrail: https://openrouter.ai/workspaces/default/guardrails", "private_route"],
     ["Enter a model name or use a provider that exposes models in the health check.", "unknown"],
   ])("classifies %s as %s", (detail, kind) => {
     expect(classifyConnectionError(detail)).toBe(kind);
@@ -69,10 +71,19 @@ describe("localTutor", () => {
       ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
       ["HTTP 402: Payment required", "credit"],
       ["HTTP 429: Too many requests", "busy"],
+      ["OpenRouter has reached its request limit. Try later or choose another connection.", "busy"],
     ] as const) {
       expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
         .toBe(t(`runtime_setup.connection_errors.${expected}`, { app: "OpenRouter" }));
     }
+  });
+
+  it.each(["en", "it"] as const)("explains an OpenRouter private-route refusal without showing its raw message (%s)", locale => {
+    const t = createTranslator(locale);
+    const detail = "The OpenRouter workspace guardrail blocks every endpoint for vendor/model. Choose another model in Vostavo, or check the OpenRouter guardrail: https://openrouter.ai/workspaces/default/guardrails";
+    expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
+      .toBe(t("runtime_setup.connection_errors.private_route"));
+    expect(classifyConnectionError("HTTP 404: No endpoints match some unrelated rule")).toBe("unknown");
   });
 
   it("points to the in-app download when Ollama lacks the model", () => {

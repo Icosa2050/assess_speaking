@@ -633,7 +633,8 @@
       "unauthorized": "{app} no aceptó la clave de API. Revisa la clave y vuelve a intentarlo.",
       "denied": "{app} rechazó la solicitud. Comprueba la cuenta o elige otra conexión.",
       "credit": "{app} no tiene crédito disponible para esta prueba. Comprueba el saldo de la cuenta o elige otra conexión.",
-      "busy": "{app} está ocupado o ha alcanzado un límite de solicitudes. Espera y vuelve a probar, o elige otra conexión."
+      "busy": "{app} está ocupado o ha alcanzado un límite de solicitudes. Espera y vuelve a probar, o elige otra conexión.",
+      "private_route": "No hay una ruta privada de OpenRouter disponible para este modelo. Elige aquí otro Tutor o modelo, o revisa las restricciones de tu espacio de OpenRouter."
     },
     "microphone_test_quiet_settings": "Tu micrófono suena demasiado bajo: apenas te oímos. Sube el nivel de entrada en los ajustes de Sonido o habla más cerca del micrófono y luego selecciona Probar de nuevo.",
     "microphone_input_volume": "Nivel del micrófono",

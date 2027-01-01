@@ -424,6 +424,8 @@ describe("Home and Runtime Setup routes", () => {
       ["HTTP 402: Payment required", "credit"],
       ["Network error: connection refused", "remote_unreachable"],
       ["HTTP 429: Too many requests", "busy"],
+      ["OpenRouter has reached its request limit. Try later or choose another connection.", "busy"],
+      ["The OpenRouter workspace guardrail blocks every endpoint for vendor/paid. Choose another model in Vostavo, or check the OpenRouter guardrail: https://openrouter.ai/workspaces/default/guardrails", "private_route"],
     ] as const) {
       mockedPostRuntimeSettingsTestConnection.mockRejectedValueOnce(new ApiClientError(502, { code: "runtime_error", detail }));
       fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
