@@ -8,7 +8,7 @@ import { renderWithProviders } from "@/test/renderWithProviders";
 import { createRehearsal } from "@/lib/rehearsal/session";
 import { getRehearsal, listRehearsals, loadPartRecording, saveRehearsal, stageRehearsals, withJournalLock } from "@/lib/rehearsal/storage";
 import { commitLearnerRestore } from "@/lib/rehearsal/maintenance";
-import { apiClient } from "@/lib/api/client";
+import { apiClient, ApiClientError } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
 
 const assessableChecks = { language_pass: true, topic_pass: true, content_validity_pass: true,
@@ -61,6 +61,7 @@ vi.mock("@/lib/api/client", () => ({
     getResumeSharingRoute: vi.fn(),
     resumeHistory: vi.fn(),
     getHistoryDetail: vi.fn(),
+    getAssessmentByRequest: vi.fn(),
     getUploadLimits: vi.fn(),
     uploadAudio: vi.fn(),
     createAssessment: vi.fn(),
@@ -76,6 +77,7 @@ beforeEach(() => {
   }), phase: "speaking" as const };
   vi.mocked(listRehearsals).mockResolvedValue([session]);
   vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(loadPartRecording).mockResolvedValue(undefined);
 });
 
 const savedTutor = {
@@ -418,15 +420,21 @@ it.each([
 ] as const)("uses one consent per billed rehearsal part, all parts for plan (%s, %s)", async (locale, provider, host, model, billed) => {
   const session = await openTwoPartFeedback(locale, provider, host, model);
   fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toHaveTextContent(
+    createTranslator(locale)("rehearsal.part", { number: 1, total: 2 }));
   fireEvent.click(within(await screen.findByTestId("rehearsal-cloud-tutor-consent"))
     .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
   await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledTimes(billed ? 1 : 2));
   if (billed) {
     await waitFor(() => expect(session.parts[0].reportId).toBeTruthy());
     expect(session.parts[1].reportId).toBeUndefined();
-    expect(screen.getByText(createTranslator(locale)("rehearsal.feedback_parts_remaining", { done: 1, remaining: 1 }))).toBeVisible();
+    expect(screen.getByText(locale === "en"
+      ? "Feedback for 1 of 2 parts. Each paid part needs your approval."
+      : "Feedback per 1 parti su 2. Ogni parte a pagamento richiede la tua conferma.")).toBeVisible();
     fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
     expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
+    expect(screen.getByTestId("rehearsal-cloud-tutor-consent")).toHaveTextContent(
+      createTranslator(locale)("rehearsal.part", { number: 2, total: 2 }));
     expect(apiClient.createAssessment).toHaveBeenCalledOnce();
     fireEvent.click(within(screen.getByTestId("rehearsal-cloud-tutor-consent"))
       .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
@@ -445,9 +453,71 @@ it.each(["en", "it"] as const)("keeps a failed paid rehearsal part open without 
   expect(await screen.findByRole("alert")).toHaveTextContent("Tutor unavailable");
   expect(apiClient.createAssessment).toHaveBeenCalledOnce();
   expect(session.parts.every(part => !part.reportId)).toBe(true);
+  vi.mocked(apiClient.getAssessmentByRequest).mockRejectedValueOnce(Object.assign(
+    new ApiClientError(404, { code: "runtime_error", detail: "not found" }), { responseStatus: 404 }));
   fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
   expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
   expect(apiClient.createAssessment).toHaveBeenCalledOnce();
+});
+
+it.each(["en", "it"] as const)("finds a lost paid job after restart even when the route changed (%s)", async locale => {
+  const session = await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid");
+  vi.mocked(apiClient.createAssessment).mockRejectedValueOnce(new TypeError("reply lost"));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-cloud-tutor-consent"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("reply lost");
+  const oldId = session.parts[0].assessmentRequestId;
+  expect(oldId).toMatch(/^[a-f0-9-]{36}$/);
+  expect(vi.mocked(apiClient.createAssessment).mock.calls[0][0].request_id).toBe(oldId);
+  expect(session.parts[0].assessmentRequestFingerprint).toBe("m".repeat(64));
+  expect(apiClient.createAssessment).toHaveBeenCalledOnce();
+  cleanup();
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: false, fingerprint: "n".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "vendor/new-paid", connection_id: "new", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null });
+  vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "old-job", status: "running", report_id: null });
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  await waitFor(() => expect(apiClient.getAssessmentByRequest).toHaveBeenCalledWith(oldId, {
+    audioId: session.parts[0].audioId, speakerId: "Alex", sharingFingerprint: "m".repeat(64),
+  }));
+  await waitFor(() => expect(session.parts[0].reportId).toBe("report-old-job"));
+  expect(apiClient.createAssessment).toHaveBeenCalledOnce();
+});
+
+it.each(["en", "it"] as const)("asks again with a new id if the old paid request was not accepted (%s)", async locale => {
+  const session = await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid");
+  vi.mocked(apiClient.createAssessment).mockRejectedValueOnce(new TypeError("reply lost"));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-cloud-tutor-consent"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("reply lost");
+  const oldId = session.parts[0].assessmentRequestId;
+  cleanup();
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "n".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider: "openrouter", model: "vendor/new-paid", connection_id: "new", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null });
+  vi.mocked(apiClient.getAssessmentByRequest).mockRejectedValue(Object.assign(
+    new ApiClientError(404, { code: "runtime_error", detail: "not found" }), { responseStatus: 404 }));
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
+  expect(apiClient.getAssessmentByRequest).toHaveBeenCalledWith(oldId, {
+    audioId: session.parts[0].audioId, speakerId: "Alex", sharingFingerprint: "m".repeat(64),
+  });
+  expect(apiClient.createAssessment).toHaveBeenCalledOnce();
+  fireEvent.click(within(screen.getByTestId("rehearsal-cloud-tutor-consent"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledTimes(2));
+  const sent = vi.mocked(apiClient.createAssessment).mock.calls[1][0];
+  expect(sent.request_id).toMatch(/^[a-f0-9-]{36}$/);
+  expect(sent.request_id).not.toBe(oldId);
+  expect(sent.sharing_fingerprint).toBe("n".repeat(64));
 });
 
 it.each(["en", "it"] as const)("only polls an accepted paid job after restart, then asks for the next part (%s)", async locale => {

@@ -1576,7 +1576,7 @@
     "save_part": "Salva la parte e continua",
     "review": "Rivedi tutta la simulazione",
     "review_body": "Ascolta ogni parte e confronta le misure. Scegli un obiettivo e ripeti una parte. I punteggi descrivono la pratica delle singole parti, non un risultato d’esame.",
-    "feedback_parts_remaining": "{done} parti hanno il feedback; {remaining} devono ancora riceverlo. Ogni parte a pagamento richiede la tua conferma.",
+    "feedback_parts_remaining": "Feedback per {done} parti su {total}. Ogni parte a pagamento richiede la tua conferma.",
     "practice_review_body": "Ascolta ogni parte, leggi la trascrizione e ripeti una parte. Il feedback del Tutor non è disponibile in questa versione.",
     "analyse": "Analizza le parti salvate / riprendi l’analisi",
     "transcribe": "Trascrivi le parti salvate / riprendi la trascrizione",

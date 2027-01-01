@@ -1576,7 +1576,7 @@
     "save_part": "Teil speichern und weiter",
     "review": "Gesamte Sprechprobe durchsehen",
     "review_body": "Hör dir jeden Teil an und vergleiche die Messwerte. Wähle einen Schwerpunkt und wiederhole einen Teil. Die Werte sind Übungsfeedback pro Teil, kein Prüfungsergebnis.",
-    "feedback_parts_remaining": "Für {done} Teile liegt Feedback vor; {remaining} warten noch darauf. Jeder kostenpflichtige Teil braucht deine Zustimmung.",
+    "feedback_parts_remaining": "Feedback für {done} von {total} Teilen. Für jeden kostenpflichtigen Teil ist deine Zustimmung nötig.",
     "practice_review_body": "Hör dir jeden Teil an, lies das Transkript und wiederhole einen Teil. Tutor-Feedback ist in dieser Version nicht verfügbar.",
     "analyse": "Gespeicherte Teile analysieren / Analyse fortsetzen",
     "transcribe": "Gespeicherte Teile transkribieren / Transkription fortsetzen",

@@ -1576,7 +1576,7 @@
     "save_part": "Enregistrer la partie et continuer",
     "review": "Revoir toute la répétition",
     "review_body": "Écoute chaque partie et compare ses mesures. Choisis un point à travailler et refais une partie. Les scores sont un retour d’entraînement par partie, pas un résultat d’examen.",
-    "feedback_parts_remaining": "{done} parties ont un retour ; {remaining} attendent encore. Chaque partie payante nécessite votre accord.",
+    "feedback_parts_remaining": "Retour pour {done} parties sur {total}. Chaque partie payante nécessite votre accord.",
     "practice_review_body": "Écoute chaque partie, lis sa transcription et refais une partie. Le retour du Tutor est indisponible dans cette version.",
     "analyse": "Analyser les parties enregistrées / reprendre l’analyse",
     "transcribe": "Transcrire les parties enregistrées / reprendre la transcription",

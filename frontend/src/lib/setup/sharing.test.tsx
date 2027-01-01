@@ -57,7 +57,7 @@ describe("cloud consent route", () => {
       analysis: { provider: "chatgpt", model: "gpt-test", connection_id: "account", host: "api.openai.com", local: false, mode: "" },
       fallback: null };
     const { rerender } = render(<CloudConsentDetails route={route} locale={locale} />);
-    expect(screen.getByText(locale === "en" ? /uses your plan's allowance/i : /quota del tuo piano/i)).toBeVisible();
+    expect(screen.getByText(locale === "en" ? /uses your plan’s allowance/i : /quota del tuo piano/i)).toBeVisible();
     expect(screen.queryByText(locale === "en" ? /may incur a charge/i : /potrebbero esserci costi/i)).not.toBeInTheDocument();
     rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, provider: "xai", host: "api.x.ai" } }} locale={locale} />);
     expect(screen.getByText(locale === "en" ? /ask before every paid feedback/i : /prima di ogni feedback a pagamento/i)).toBeVisible();

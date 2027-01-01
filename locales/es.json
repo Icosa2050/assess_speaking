@@ -1576,7 +1576,7 @@
     "save_part": "Guardar parte y continuar",
     "review": "Revisar el ensayo completo",
     "review_body": "Escucha cada parte y compara sus mediciones. Elige un aspecto en el que centrarte y repite una parte. Las puntuaciones son comentarios de práctica por parte, no un resultado de examen.",
-    "feedback_parts_remaining": "{done} partes tienen comentarios; {remaining} siguen pendientes. Cada parte de pago necesita tu autorización.",
+    "feedback_parts_remaining": "Comentarios para {done} de {total} partes. Cada parte de pago necesita tu autorización.",
     "practice_review_body": "Escucha cada parte, lee su transcripción y repite una parte. Los comentarios del Tutor no están disponibles en esta versión.",
     "analyse": "Analizar las partes guardadas / reanudar el análisis",
     "transcribe": "Transcribir las partes guardadas / reanudar la transcripción",
