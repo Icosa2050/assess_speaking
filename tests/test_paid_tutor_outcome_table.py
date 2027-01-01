@@ -3,6 +3,8 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import httpx
+import openai
 from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
@@ -55,6 +57,8 @@ def provider_server(outcome, cost):
                 self.answer(int(outcome.split('_')[1]), {'error': 'fixture rejection', **usage})
             elif outcome == 'not_json':
                 self.answer(200, b'<broken provider response>')
+            elif outcome == 'html_400':
+                self.answer(400, b'<html>provider-private-body-should-not-leak</html>')
             elif outcome == 'empty':
                 self.answer(200, {'choices': [{'message': {'content': None}, 'finish_reason': 'stop'}], **usage})
             elif outcome == 'cutoff':
@@ -80,27 +84,30 @@ def provider_server(outcome, cost):
         thread.join(timeout=1)
 
 
-def broker_reply(tmp_path, monkeypatch, base, managed):
+def broker_reply(tmp_path, monkeypatch, base, managed, *, provider='openrouter', model='vendor/paid',
+                 key_reader=None, verify_route=lambda: None):
     import app_core.openrouter_cloud as openrouter
     from assessment_runtime import llm_client
-    if managed:
+    if managed and provider == 'openrouter':
         monkeypatch.setattr(openrouter, 'BASE', base)
-    else:
+    elif provider == 'openrouter' and base is not None:
         real_urlopen = urllib_request.urlopen
         def local_urlopen(req, timeout):
             local = urllib_request.Request(base + '/chat/completions', data=req.data,
                                            headers=dict(req.header_items()), method='POST')
             return real_urlopen(local, timeout=timeout)
         monkeypatch.setattr(llm_client.request, 'urlopen', local_urlopen)
-    connection = ProviderConnection(connection_id='paid', provider_kind='openrouter',
-                                    default_model='vendor/paid', secret_ref='fixture')
+    connection = ProviderConnection(connection_id='paid', provider_kind=provider,
+                                    default_model=model, secret_ref='fixture',
+                                    base_url=base if provider == 'openai_compatible' else None)
     state = SimpleNamespace(prefs=AppPreferences(connections=[connection], active_connection_id='paid'))
-    runtime = CloudRuntime(tmp_path / 'app', state, lambda _connection: 'fixture-key',
-                           settings=CloudSettings(openrouter_modes={'paid': 'paid'} if managed else {}))
+    runtime = CloudRuntime(tmp_path / 'app', state, key_reader or (lambda _connection: 'fixture-key'),
+                           settings=CloudSettings(openrouter_modes={'paid': 'paid'} if managed else {}),
+                           verify_route=verify_route)
     manager = JobManager(build_backend_runtime_config(app_data_dir=tmp_path / 'app',
                                                       cache_dir=tmp_path / 'cache', port=8767))
-    message = {'rpc_id': 'paid-case', 'operation': 'completion', 'provider': 'openrouter',
-               'model': 'vendor/paid', 'prompt': 'fixture Tutor prompt', 'timeout': 240,
+    message = {'rpc_id': 'paid-case', 'operation': 'completion', 'provider': provider,
+               'model': model, 'prompt': 'fixture Tutor prompt', 'timeout': 240,
                'json_object': True, 'tutor_request': True, 'max_output_tokens': 16384}
     alive = {'value': True}
     process = mock.Mock()
@@ -113,7 +120,7 @@ def broker_reply(tmp_path, monkeypatch, base, managed):
     return channel.send.call_args.args[0]
 
 
-def worker_report(tmp_path, monkeypatch, reply):
+def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model='vendor/paid', language='en'):
     import assess_speaking
     from tests.test_tutor import TRANSCRIPT
     asr = {'text': TRANSCRIPT, 'detected_language': 'en', 'language_probability': .99,
@@ -127,15 +134,15 @@ def worker_report(tmp_path, monkeypatch, reply):
     def execute(_request, **_kwargs):
         with mock.patch.object(assess_speaking, 'load_audio_features',
                                return_value={'duration_sec': 90.0, 'pauses': []}):
-            output = assess_speaking.run_assessment(Path('synthetic.wav'), provider='openrouter',
-                llm_model='vendor/paid', asr_provider='groq', cloud_asr=lambda: asr,
-                cloud_broker=True, expected_language='en', feedback_language='en', min_word_count=1)
+            output = assess_speaking.run_assessment(Path('synthetic.wav'), provider=provider,
+                llm_model=model, asr_provider='groq', cloud_asr=lambda: asr,
+                cloud_broker=True, expected_language='en', feedback_language=language, min_word_count=1)
         return AssessmentRunResult(meta={}, output=output, stdout_json='{}', report=output['report'],
                                    report_path=None, saved_payload=output)
     monkeypatch.setattr('app_backend.jobs.validate_audio_duration', lambda _, *, input_method: None)
     monkeypatch.setattr('app_backend.jobs.execute_assessment_run', execute)
     _job_worker(str(job), {'cloud_broker': True, 'asr_provider': 'groq', 'whisper': 'tiny',
-        'provider': 'openrouter', 'llm_model': 'vendor/paid', 'theme': 'travel', 'task_family': 'generic',
+        'provider': provider, 'llm_model': model, 'theme': 'travel', 'task_family': 'generic',
         'speaker_id': 'test', 'target_duration_sec': 90, 'log_dir': str(tmp_path),
         'input_method': 'record'}, str(tmp_path / 'take.wav'), credentials)
     saved = _read_json(job)
@@ -240,6 +247,159 @@ def test_direct_manual_paid_outcome_uses_one_post(outcome, cost, error_type):
     if error_type.startswith('PaidTutor'):
         assert getattr(failure.value, 'cost_usd', None) == cost
     assert len(posts) == 1
+
+
+@pytest.mark.parametrize(('provider', 'language'), [('groq', 'en'), ('xai', 'it')])
+@pytest.mark.parametrize(('outcome', 'charged', 'expected_text'), [
+    ('no_key', False, 'Connect your account'),
+    ('offline', False, 'could not be reached'),
+    ('http_400', False, 'selected model'),
+    ('http_404', False, 'selected model'),
+    ('http_422', False, 'selected model'),
+    ('http_401', False, 'Reconnect your account'),
+    ('http_429', False, ''),
+    ('http_500', True, 'charge may be unknown'),
+])
+def test_sdk_dispatch_outcomes_direct_and_broker(tmp_path, monkeypatch, provider, language,
+                                                 outcome, charged, expected_text):
+    from assessment_runtime.llm_client import generate_tutor, PaidTutorRequestError
+    request = httpx.Request('POST', 'https://fixture.invalid')
+    errors = {
+        400: openai.BadRequestError,
+        401: openai.AuthenticationError,
+        404: openai.NotFoundError,
+        422: openai.UnprocessableEntityError,
+        429: openai.RateLimitError,
+        500: openai.InternalServerError,
+    }
+    sdk = mock.MagicMock()
+    sdk.__enter__.return_value = sdk
+    if outcome == 'offline':
+        failure = openai.APIConnectionError(request=request)
+        failure.__cause__ = httpx.ConnectError('offline')
+    elif outcome.startswith('http_'):
+        status = int(outcome.removeprefix('http_'))
+        failure = errors[status]('fixture error', response=httpx.Response(status, request=request), body=None)
+    else:
+        failure = None
+    sdk.chat.completions.create.side_effect = failure
+    sdk.responses.create.side_effect = failure
+    key = '' if outcome == 'no_key' else 'fixture-key'
+    with mock.patch('assessment_runtime.responses_client.OpenAI', return_value=sdk), \
+         mock.patch('assessment_runtime.responses_client.DefaultHttpxClient'):
+        with pytest.raises(Exception) as direct:
+            generate_tutor(provider, 'fixture-model', 'Tutor', transcript='A short answer.', api_key=key)
+        reply = broker_reply(tmp_path, monkeypatch, None, False, provider=provider,
+                             model='fixture-model', key_reader=lambda _connection: key)
+        report = worker_report(tmp_path, monkeypatch, reply, provider=provider,
+                               model='fixture-model', language=language)
+    assert isinstance(direct.value, PaidTutorRequestError) is charged
+    if expected_text:
+        assert expected_text.lower() in str(direct.value).lower()
+    assert reply['error_type'] == ('paid_tutor_request_failed' if charged else 'provider_rejected')
+    assert ('charge may be unknown' in ' '.join(report['errors'])) is charged
+    assert ('reported a charge' in ' '.join(report['errors'])) is False
+    calls = sdk.chat.completions.create.call_count if provider == 'groq' else sdk.responses.create.call_count
+    assert calls == (0 if outcome == 'no_key' else 2)
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize('outcome', ['key_read_failed', 'account_changed'])
+def test_broker_preflight_failure_keeps_its_help_without_claiming_a_charge(tmp_path, monkeypatch,
+                                                                           language, outcome):
+    from app_core.cloud_policy import CloudPolicyError
+    def failed():
+        raise CloudPolicyError('The selected account changed. Review the connection.')
+    key_reader = (lambda _connection: failed()) if outcome == 'key_read_failed' else None
+    verify_route = failed if outcome == 'account_changed' else lambda: None
+    reply = broker_reply(tmp_path, monkeypatch, None, False, key_reader=key_reader,
+                         verify_route=verify_route)
+    report = worker_report(tmp_path, monkeypatch, reply, language=language)
+    assert reply['error_type'] == 'provider_rejected'
+    assert reply['not_sent'] is True
+    assert 'selected account changed' in reply['error']
+    assert 'charge may be unknown' not in ' '.join(report['errors'])
+
+
+def test_direct_openrouter_key_read_failure_does_not_claim_a_charge():
+    from assessment_runtime.cloud_transport import before_send
+    from assessment_runtime.llm_client import generate_tutor, LLMClientError
+    def failed():
+        raise LLMClientError('The account session ended. Reconnect your account.')
+    token = before_send.set(failed)
+    try:
+        with pytest.raises(LLMClientError, match='session ended') as caught:
+            generate_tutor('openrouter', 'vendor/paid', 'Tutor', transcript='A short answer.',
+                           api_key='fixture-key')
+    finally:
+        before_send.reset(token)
+    assert type(caught.value) is LLMClientError
+
+
+def test_direct_openrouter_missing_key_stops_before_a_paid_send():
+    from assessment_runtime.llm_client import generate_tutor, LLMClientError
+    with pytest.raises(LLMClientError, match='OPENROUTER_API_KEY is not set') as caught:
+        generate_tutor('openrouter', 'vendor/paid', 'Tutor', transcript='A short answer.', api_key='')
+    assert type(caught.value) is LLMClientError
+
+
+def test_worker_broker_hook_refuses_before_submitting_an_rpc():
+    from assessment_runtime.cloud_transport import completion
+    from assessment_runtime.llm_client import generate_tutor, LLMClientError
+    def refused(_message):
+        raise LLMClientError('The selected account changed. Review the connection.')
+    token = completion.set(refused)
+    try:
+        with pytest.raises(LLMClientError, match='selected account changed') as caught:
+            generate_tutor('openrouter', 'vendor/paid', 'Tutor', transcript='A short answer.')
+    finally:
+        completion.reset(token)
+    assert type(caught.value) is LLMClientError
+
+
+def test_remote_rejection_does_not_expose_provider_body_direct_or_through_broker(tmp_path, monkeypatch):
+    from assessment_runtime.llm_client import generate_tutor, LLMClientError
+    with provider_server('html_400', None) as (base, posts):
+        with pytest.raises(LLMClientError) as direct:
+            generate_tutor('openai_compatible', 'remote-model', 'Tutor', transcript='A short answer.',
+                           base_url=base, api_key='fixture-key')
+        reply = broker_reply(tmp_path, monkeypatch, base, False, provider='openai_compatible',
+                             model='remote-model')
+    assert len(posts) == 2
+    assert 'HTTP 400' in str(direct.value)
+    assert 'provider-private-body' not in str(direct.value)
+    assert reply['error_type'] == 'provider_rejected'
+    assert 'provider-private-body' not in reply['error']
+    assert 'HTTP 400' in reply['error']
+
+
+def test_broker_converts_only_post_dispatch_policy_failure_to_unknown_charge(tmp_path, monkeypatch):
+    from app_core.cloud_policy import CloudPolicyError
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    def failed_after_dispatch(_self, _connection, _message):
+        mark_request_dispatched()
+        raise CloudPolicyError('Provider settlement could not be verified.')
+    monkeypatch.setattr(CloudRuntime, '_complete', failed_after_dispatch)
+    reply = broker_reply(tmp_path, monkeypatch, None, False)
+    assert reply['error_type'] == 'paid_tutor_request_failed'
+    assert reply['error'] == 'Paid Tutor request failed; its charge may be unknown.'
+
+
+@pytest.mark.parametrize('error_kind', ['policy', 'account', 'client'])
+def test_broker_pre_dispatch_refusals_keep_original_guidance(tmp_path, monkeypatch, error_kind):
+    from app_core.cloud_policy import CloudPolicyError
+    from app_core.chatgpt_auth import ChatGPTAuthError
+    from assessment_runtime.llm_client import LLMClientError
+    errors = {'policy': CloudPolicyError, 'account': ChatGPTAuthError, 'client': LLMClientError}
+    def failed_before_dispatch(_self, _connection, _message):
+        raise errors[error_kind]('The selected account changed. Review the connection.')
+    monkeypatch.setattr(CloudRuntime, '_complete', failed_before_dispatch)
+    reply = broker_reply(tmp_path, monkeypatch, None, False)
+    report = worker_report(tmp_path, monkeypatch, reply)
+    assert reply['error_type'] == 'provider_rejected'
+    assert reply['not_sent'] is True
+    assert 'selected account changed' in reply['error']
+    assert 'charge may be unknown' not in ' '.join(report['errors'])
 
 
 @pytest.mark.parametrize(('outcome', 'error_text'), [

@@ -332,6 +332,11 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             message = {**message, **last_reply}
         message = {**message, "rpc_id": uuid4().hex}
         try:
+            if message.get('operation') == 'completion' and message.get('tutor_request'):
+                # The worker cannot see a provider POST after the broker accepts
+                # this RPC. A lost broker reply has an unknown billing outcome.
+                from assessment_runtime.cloud_transport import mark_request_dispatched
+                mark_request_dispatched()
             credentials.send(message)
             if not credentials.poll(CLOUD_ASR_RESPONSE_TIMEOUT_SEC if message.get("operation") == "asr" else CLOUD_LLM_RESPONSE_TIMEOUT_SEC):
                 cloud_transport_dead = True
@@ -862,22 +867,35 @@ class JobManager:
                     from assessment_runtime.llm_client import (LLMClientError, OllamaContextTooLongError, PaidTutorOutputLimitError,
                                                                PaidTutorFormatError, PaidTutorInvalidAnswerError,
                                                                PaidTutorRequestError)
-                    rejected_before_generation = bool(getattr(exc, 'not_sent', False) or
-                        (getattr(exc, 'status', None) is not None and 400 <= exc.status < 500 and exc.status != 408))
+                    from app_core.tutor_billing import tutor_request_may_bill
+                    connection = runtime.last_completion_connection
+                    billable = bool(message.get('tutor_request') and connection is not None and
+                                    tutor_request_may_bill(connection.provider_kind, connection.default_model,
+                                                           connection.base_url))
+                    dispatched = bool(runtime.last_completion_dispatched and not getattr(exc, 'not_sent', False))
+                    status = getattr(exc, 'status', None)
+                    cost = getattr(exc, 'cost_usd', None)
+                    rejected_before_generation = bool(not dispatched or
+                        (status is not None and 400 <= status < 500 and status != 408 and not cost))
                     safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
                                             OllamaContextTooLongError, PaidTutorOutputLimitError,
                                             PaidTutorFormatError, PaidTutorInvalidAnswerError,
                                             PaidTutorRequestError)) or (isinstance(exc, LLMClientError) and
-                                            rejected_before_generation and
-                                            getattr(exc, 'cost_usd', None) is None)
+                                            rejected_before_generation and not cost)
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
                     if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
                         result["error"] = ErrorCode.REVIEW_LIMIT.value
-                    if (message.get("tutor_request") and rejected_before_generation and
-                            getattr(exc, "cost_usd", None) is None):
+                    if (billable and dispatched and cost != 0 and not rejected_before_generation and
+                            not isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError,
+                                                 PaidTutorFormatError, PaidTutorRequestError))):
+                        from assessment_runtime.llm_client import PaidTutorRequestError
+                        paid_error = PaidTutorRequestError(cost)
+                        result["error"] = str(paid_error)
+                        result.update(error_type="paid_tutor_request_failed", cost_usd=cost)
+                    if (message.get("tutor_request") and rejected_before_generation and not cost):
                         result["error_type"] = "provider_rejected"
-                        result["status"] = getattr(exc, "status", None)
-                        result["not_sent"] = bool(getattr(exc, "not_sent", False))
+                        result["status"] = status
+                        result["not_sent"] = not dispatched
                     if isinstance(exc, OllamaContextTooLongError):
                         result["error_type"] = "ollama_context_too_long"
                     if isinstance(exc, PaidTutorOutputLimitError):

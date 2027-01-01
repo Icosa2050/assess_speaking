@@ -193,6 +193,9 @@ def private_route_error(model: str, body: object) -> str | None:
 
 def request_json(client, method, url, *, private_model=None, free_model=False, **kwargs):
     try:
+        if method == 'POST':
+            from assessment_runtime.cloud_transport import mark_request_dispatched
+            mark_request_dispatched()
         response = client.request(method, url, **kwargs)
         if response.status_code >= 400:
             try:
@@ -355,6 +358,10 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             else:
                 result = send()
         except (OpenRouterError, TimeoutError) as exc:
+            if isinstance(exc, TimeoutError):
+                # The deadline returns while its POST thread may still run.
+                from assessment_runtime.cloud_transport import mark_request_dispatched
+                mark_request_dispatched()
             status = getattr(exc, 'status', None)
             reported_cost = getattr(exc, 'cost_usd', None)
             rejected_before_generation = bool(getattr(exc, 'not_sent', False) or

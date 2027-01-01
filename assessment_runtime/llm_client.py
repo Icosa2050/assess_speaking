@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import http.client
+import errno
 import json
 import os
 import re
 import socket
+import ssl
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Callable
@@ -101,7 +103,7 @@ def _http_error_detail(exc: error.HTTPError, limit: int = 600) -> str:
 
 
 def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeout_sec: float) -> dict[str, Any]:
-    from assessment_runtime.cloud_transport import before_send
+    from assessment_runtime.cloud_transport import before_send, mark_request_dispatched
     if read_key := before_send.get():
         headers = headers.copy()
         headers.pop("Authorization", None)
@@ -114,6 +116,7 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
         method="POST",
     )
     try:
+        mark_request_dispatched()
         with request.urlopen(req, timeout=timeout_sec) as response:
             raw = response.read().decode("utf-8")
     except error.HTTPError as exc:
@@ -150,11 +153,17 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
                     429: 'OpenRouter has reached its request limit. Try later or choose another connection.',
                 }.get(exc.code, f'OpenRouter rejected the request (HTTP {exc.code}). Choose another model or connection.')
             raise LLMClientError(safe, status=exc.code, cost_usd=reported_cost) from exc
-        raise LLMClientError(f"HTTP {exc.code}: {detail[:600]}", status=exc.code, cost_usd=reported_cost) from exc
+        safe = ("This model does not support response_format json_object. Choose another model or connection."
+                if format_refusal else
+                f"HTTP {exc.code}: The provider rejected the request. Check the account, model or connection.")
+        raise LLMClientError(safe, status=exc.code, cost_usd=reported_cost) from exc
     except (TimeoutError, socket.timeout) as exc:
         raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
     except error.URLError as exc:
-        not_sent = isinstance(exc.reason, (ConnectionRefusedError, socket.gaierror))
+        not_sent = (isinstance(exc.reason, (ConnectionRefusedError, socket.gaierror,
+                                            ssl.SSLCertVerificationError)) or
+                    isinstance(exc.reason, OSError) and exc.reason.errno in
+                    {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ENETDOWN})
         detail = ('OpenRouter could not be reached. Check the connection and try again.' if not_sent and
                   url.startswith('https://openrouter.ai/api/v1/') else f"Network error: {exc.reason}")
         raise LLMClientError(detail, not_sent=not_sent) from exc
@@ -395,7 +404,7 @@ def _chat_completion(
             return complete(provider=normalized_provider, model=model, prompt=prompt,
                             api_key=(api_key() if callable(api_key) else api_key) or "", timeout_sec=timeout_sec, schema=schema)
         except ResponsesError as exc:
-            raise LLMClientError(str(exc), status=exc.status) from None
+            raise LLMClientError(str(exc), status=exc.status, not_sent=exc.not_sent) from None
     headers = {"Content-Type": "application/json"}
     resolved_url = runtime_base_url(normalized_provider, base_url)
     resolved_api_key = api_key
@@ -468,8 +477,10 @@ def _chat_completion(
         else:
             result = _post_json(url, payload, headers, timeout_sec)
     except TimeoutError as exc:
-        if paid_tutor:
-            raise PaidTutorRequestError() from exc
+        # A total-deadline thread can still reach the POST after the caller
+        # times out, so its billing outcome must remain unknown.
+        from assessment_runtime.cloud_transport import mark_request_dispatched
+        mark_request_dispatched()
         raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
     except LLMClientError as exc:
         if normalized_provider != "openrouter":
@@ -477,8 +488,7 @@ def _chat_completion(
         rejected_before_generation = exc.not_sent or (exc.status is not None and 400 <= exc.status < 500 and exc.status != 408)
         if payload.get("response_format", {}).get("type") == "json_schema":
             # Generation must never silently downgrade endpoint/schema constraints.
-            if paid_tutor and ((exc.cost_usd is not None and exc.cost_usd > 0) or
-                               (exc.cost_usd is None and not rejected_before_generation)):
+            if paid_tutor and exc.cost_usd is not None and exc.cost_usd > 0:
                 raise PaidTutorRequestError(exc.cost_usd) from exc
             raise
         message = str(exc).lower()
@@ -487,8 +497,7 @@ def _chat_completion(
         format_refusal = require_json_object and ("response_format" in message or "json_object" in message)
         if paid_tutor and format_refusal and rejected_before_generation and not exc.cost_usd:
             raise PaidTutorFormatError("This model cannot return the format Tutor feedback needs. Choose another model or connection.") from exc
-        if paid_tutor and ((exc.cost_usd is not None and exc.cost_usd > 0) or
-                           (exc.cost_usd is None and not rejected_before_generation)):
+        if paid_tutor and exc.cost_usd is not None and exc.cost_usd > 0:
             raise PaidTutorRequestError(exc.cost_usd) from exc
         if paid_tutor:
             raise
@@ -767,6 +776,9 @@ def generate_tutor(
     native_context_size = _ollama_retry_context(provider, base_url, prompt, 6144, max_validation_retries)
     for attempt in range(max_validation_retries + 1):
         reply_metadata: dict[str, Any] = {}
+        from assessment_runtime.cloud_transport import request_dispatched
+        send_state = {'dispatched': False}
+        send_token = request_dispatched.set(lambda: send_state.__setitem__('dispatched', True))
         try:
             raw = _chat_completion(
                 provider, model, attempt_prompt, max(timeout_sec, 240) if paid_openrouter else timeout_sec, openrouter_api_key,
@@ -787,7 +799,11 @@ def generate_tutor(
             active_billed = billed_tutor or (route is not None and
                                              tutor_request_may_bill(str(route.get("provider") or ""),
                                                                     str(route.get("model") or "")))
-            if active_billed and (exc.not_sent or exc.status is not None and 400 <= exc.status < 500 and exc.status != 408):
+            if active_billed and exc.cost_usd == 0:
+                raise
+            if active_billed and exc.cost_usd is None and (exc.not_sent or
+                    not send_state['dispatched'] or
+                    exc.status is not None and 400 <= exc.status < 500 and exc.status != 408):
                 raise
             cost = route.get("cost_usd") if route else reply_metadata.get("cost_usd")
             if active_billed and "returned no assistant text" in str(exc).lower():
@@ -806,6 +822,8 @@ def generate_tutor(
                 raise
             last_error = exc
             continue
+        finally:
+            request_dispatched.reset(send_token)
         if paid_openrouter and "cost_usd" in reply_metadata:
             from assessment_runtime.cloud_transport import provenance
             records = provenance.get()

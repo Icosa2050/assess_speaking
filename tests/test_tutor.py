@@ -406,10 +406,11 @@ def test_truncated_cloud_tutor_retries_the_same_single_stage_response():
 
 
 def test_truncated_paid_tutor_does_not_send_a_second_request():
-    with mock.patch.object(llm_client, "_chat_completion", side_effect=[
-        llm_client.LLMClientError("Chat completion was truncated before a final answer"),
-        json.dumps(payload()),
-    ]) as complete:
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    def sent_then_truncated(*_args, **_kwargs):
+        mark_request_dispatched()
+        raise llm_client.LLMClientError("Chat completion was truncated before a final answer")
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=sent_then_truncated) as complete:
         with pytest.raises(llm_client.PaidTutorOutputLimitError):
             llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
                                       transcript=TRANSCRIPT)
@@ -484,8 +485,11 @@ def test_paid_invalid_reply_keeps_reported_cost_without_provenance_list():
 
 
 def test_empty_paid_tutor_answer_is_rejected_without_repair_request():
-    with mock.patch.object(llm_client, "_chat_completion", side_effect=[
-        llm_client.LLMClientError("Chat completion returned no assistant text"), json.dumps(payload())]) as complete:
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    def sent_then_empty(*_args, **_kwargs):
+        mark_request_dispatched()
+        raise llm_client.LLMClientError("Chat completion returned no assistant text")
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=sent_then_empty) as complete:
         with pytest.raises(llm_client.PaidTutorInvalidAnswerError):
             llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
                                       transcript=TRANSCRIPT)
@@ -559,8 +563,11 @@ def test_paid_tutor_allows_240_seconds_without_changing_free_timeout():
 
 
 def test_paid_tutor_timeout_never_resends():
-    with mock.patch.object(llm_client, "_chat_completion", side_effect=llm_client.LLMClientError(
-        "Request timed out after 240.0s")) as complete:
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    def sent_then_timeout(*_args, **_kwargs):
+        mark_request_dispatched()
+        raise llm_client.LLMClientError("Request timed out after 240.0s")
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=sent_then_timeout) as complete:
         with pytest.raises(llm_client.PaidTutorRequestError, match="may be unknown"):
             llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
                                       transcript=TRANSCRIPT)
@@ -568,8 +575,11 @@ def test_paid_tutor_timeout_never_resends():
 
 
 def test_paid_tutor_connection_loss_never_resends():
-    with mock.patch.object(llm_client, "_chat_completion", side_effect=llm_client.LLMClientError(
-        "Network error: connection lost")) as complete:
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    def sent_then_lost(*_args, **_kwargs):
+        mark_request_dispatched()
+        raise llm_client.LLMClientError("Network error: connection lost")
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=sent_then_lost) as complete:
         with pytest.raises(llm_client.PaidTutorRequestError, match="may be unknown"):
             llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
                                       transcript=TRANSCRIPT)

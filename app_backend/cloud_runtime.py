@@ -24,6 +24,7 @@ class CloudRuntime:
         self.cache_root = cache_root
         self.fallback = False
         self.last_completion_connection = None
+        self.last_completion_dispatched = False
         self.cancelled = lambda: False
 
     def _key(self, connection):
@@ -61,6 +62,8 @@ class CloudRuntime:
                               cached=cached_chunk if cache else None, cancelled=self.cancelled)
         if message['operation'] != 'completion' or not self.primary:
             raise CloudPolicyError('Unsupported cloud operation or missing saved connection.')
+        self.last_completion_connection = None
+        self.last_completion_dispatched = False
         if message['provider'] != self.primary.provider_kind or message['model'] != self.primary.default_model:
             raise CloudPolicyError('The assessment provider snapshot does not match its saved connection.')
         fallback_id = usable_fallback_id(self.settings, self.primary.connection_id)
@@ -85,6 +88,7 @@ class CloudRuntime:
 
     def _cached_complete(self, connection, message):
         self.last_completion_connection = connection
+        self.last_completion_dispatched = False
         paid_tutor = (connection is not None and connection.provider_kind == 'openrouter'
                       and not connection.default_model.endswith(':free') and bool(message.get('tutor_request')))
         message = {**message, 'timeout': 240 if paid_tutor else min(message['timeout'], 120),
@@ -101,6 +105,16 @@ class CloudRuntime:
             # OpenRouter Tutor and retained coaching use JSON mode regardless of
             # the source provider; Gemini does not accept their strict schemas.
             message = {**message, 'schema': None, 'json_object': True}
+        from assessment_runtime.cloud_transport import request_dispatched
+        sent = {'value': False}
+        token = request_dispatched.set(lambda: sent.__setitem__('value', True))
+        try:
+            return self._cached_complete_with_marker(connection, message)
+        finally:
+            self.last_completion_dispatched = sent['value']
+            request_dispatched.reset(token)
+
+    def _cached_complete_with_marker(self, connection, message):
         if not self.cache_root or connection is None:
             return self._complete(connection, message)
         from assessment_runtime.checkpoints import StageCache
