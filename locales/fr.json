@@ -654,6 +654,7 @@
     "meaning": "Afficher le sens",
     "options": "Options de l’exercice",
     "apply": "Appliquer",
+    "target": "Enregistrez au moins {minimum} secondes. Essayez de parler pendant {goal} secondes.",
     "start": "Commencer",
     "trip": "Un lieu où tu aimerais retourner",
     "trip_question": "Raconte un voyage dont tu te souviens. Pourquoi aimerais-tu y retourner ?",

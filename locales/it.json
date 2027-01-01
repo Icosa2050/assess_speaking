@@ -654,6 +654,7 @@
     "meaning": "Mostra il significato",
     "options": "Opzioni dell’esercizio",
     "apply": "Applica",
+    "target": "Registra almeno {minimum} secondi. Cerca di arrivare a {goal} secondi.",
     "start": "Inizia",
     "trip": "Un posto in cui tornare",
     "trip_question": "Racconta un viaggio che ricordi. Perché ci torneresti?",

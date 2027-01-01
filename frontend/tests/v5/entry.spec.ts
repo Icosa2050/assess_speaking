@@ -89,6 +89,12 @@ for (const language of ["en", "it"] as const) {
       await page.setViewportSize({ width: 1100, height: 760 });
       await expect(prompt).toHaveCSS("font-size", "48px");
       const panel = page.locator(".accentPanel");
+      await expect(panel.locator("strong")).toHaveText(language === "it"
+        ? "Registra almeno 30 secondi. Cerca di arrivare a 90 secondi."
+        : "Record at least 30 seconds. Aim for 90 seconds.");
+      const start = page.getByTestId("task.start");
+      await expect(start).toHaveAccessibleName(language === "it" ? "Inizia" : "Start");
+      await expect(start.locator('svg[aria-hidden="true"]')).toBeVisible();
       await expect(panel).toHaveCSS("border-top-width", "0px");
       await expect(panel).toHaveCSS("border-radius", "18px");
       await expect(panel).toHaveCSS("padding-top", "23px");

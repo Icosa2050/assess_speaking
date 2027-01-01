@@ -654,6 +654,7 @@
     "meaning": "Bedeutung anzeigen",
     "options": "Übungsoptionen",
     "apply": "Übernehmen",
+    "target": "Nimm mindestens {minimum} Sekunden auf. Versuche, {goal} Sekunden lang zu sprechen.",
     "start": "Starten",
     "trip": "Ein Ort, an den du zurückkehren möchtest",
     "trip_question": "Erzähle von einer Reise, an die du dich erinnerst. Warum würdest du wieder dorthin fahren?",

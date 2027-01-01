@@ -654,6 +654,7 @@
     "meaning": "Ver el significado",
     "options": "Opciones del ejercicio",
     "apply": "Aplicar",
+    "target": "Graba al menos {minimum} segundos. Intenta hablar durante {goal} segundos.",
     "start": "Empezar",
     "trip": "Un lugar al que volver",
     "trip_question": "Cuenta un viaje que recuerdes. ¿Por qué volverías?",

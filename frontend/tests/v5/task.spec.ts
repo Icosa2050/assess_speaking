@@ -115,6 +115,7 @@ test("older custom draft keeps its exact duration and replacement needs confirma
   await page.reload();
   await page.getByRole("button", { name: "Resume", exact: true }).click();
   await expect(page.getByTestId("task.prompt")).toHaveText("Parla di Roma.");
+  await expect(page.getByText("Record at least 30 seconds. Aim for 75 seconds.")).toBeVisible();
   await expect(page.getByTestId("task.meaning")).toHaveCount(0);
   await page.getByTestId("task.options").click();
   await expect(page.getByTestId("setup.duration")).toHaveValue("60");
