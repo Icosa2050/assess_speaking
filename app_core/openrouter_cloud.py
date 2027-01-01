@@ -328,7 +328,8 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             raise
         if reservation:
             ledger.record_reply(reservation, original, (result.get('usage') or {}).get('cost'))
-        from assessment_runtime.llm_client import PaidTutorOutputLimitError, _extract_assistant_message_text
+        from assessment_runtime.llm_client import (LLMClientError, PaidTutorInvalidAnswerError,
+                                                   PaidTutorOutputLimitError, _extract_assistant_message_text)
         choices = result.get('choices')
         if (tutor_request and mode == 'paid' and isinstance(choices, list) and choices
                 and isinstance(choices[0], dict) and choices[0].get('finish_reason') == 'length'):
@@ -338,7 +339,19 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             except CloudPolicyError:
                 known_cost = None
             raise PaidTutorOutputLimitError(known_cost)
-        return {'text': _extract_assistant_message_text(result), 'provider': 'openrouter', 'model': model,
+        try:
+            text = _extract_assistant_message_text(result)
+        except LLMClientError as exc:
+            if not (tutor_request and mode == 'paid' and not free_model
+                    and 'returned no assistant text' in str(exc).lower()):
+                raise
+            try:
+                reported_cost = (result.get('usage') or {}).get('cost')
+                known_cost = float(money(reported_cost)) if reported_cost is not None else None
+            except CloudPolicyError:
+                known_cost = None
+            raise PaidTutorInvalidAnswerError(known_cost) from exc
+        return {'text': text, 'provider': 'openrouter', 'model': model,
                 'route': result.get('provider'), 'cost_usd': (result.get('usage') or {}).get('cost'), 'reservation_id': reservation}
 
 

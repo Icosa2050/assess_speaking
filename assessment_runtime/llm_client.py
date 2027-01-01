@@ -61,6 +61,18 @@ class LLMSchemaError(LLMClientError):
     """The provider answered, but its output failed the required schema."""
 
 
+class PaidTutorInvalidAnswerError(LLMSchemaError):
+    """A paid Tutor reply could not be used; consent cannot fund a repair call."""
+
+    def __init__(self, cost_usd: float | None = None) -> None:
+        super().__init__("Paid Tutor feedback could not be used. The recording and transcript are saved.")
+        self.cost_usd = cost_usd
+
+
+class PaidTutorFormatError(LLMClientError):
+    """A paid Tutor model refused the JSON format required for feedback."""
+
+
 class LLMTranscriptUncertaintyError(LLMSchemaError):
     """Claimed issues could not be separated from uncertain ASR evidence."""
 
@@ -418,6 +430,8 @@ def _chat_completion(
         message = str(exc).lower()
         if (not require_json_object) or ("response_format" not in message and "json_object" not in message):
             raise
+        if tutor_request and not model.endswith(":free"):
+            raise PaidTutorFormatError("This model cannot return the format Tutor feedback needs. Choose another model or connection.") from exc
         fallback_payload = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
@@ -669,6 +683,8 @@ def generate_tutor(
         except LLMClientError as exc:
             if isinstance(exc, PaidTutorOutputLimitError):
                 raise
+            if paid_openrouter and "returned no assistant text" in str(exc).lower():
+                raise PaidTutorInvalidAnswerError() from exc
             if paid_openrouter and "truncated" in str(exc).lower():
                 raise PaidTutorOutputLimitError() from exc
             if attempt >= max_validation_retries or "truncated" not in str(exc).lower():
@@ -680,6 +696,16 @@ def generate_tutor(
         except SchemaValidationError as exc:
             _reject_cloud_reply()
             last_error = exc
+            from assessment_runtime.cloud_transport import provenance
+            records = provenance.get()
+            last_record = records[-1] if isinstance(records, list) and records else None
+            paid_reply = paid_openrouter or (isinstance(last_record, dict) and
+                                             last_record.get("provider") == "openrouter" and
+                                             not str(last_record.get("model") or "").endswith(":free"))
+            if paid_reply:
+                if isinstance(last_record, dict):
+                    last_record["failure"] = "paid_tutor_invalid_answer"
+                raise PaidTutorInvalidAnswerError() from exc
             if attempt < max_validation_retries:
                 attempt_prompt = prompt + f"\nYour previous JSON failed structural validation: {_bounded_validation_error(exc)}. Return the complete Tutor JSON; copy quotes exactly from the transcript."
     raise LLMSchemaError(f"Failed to produce valid Tutor output: {last_error}")
@@ -882,6 +908,7 @@ def test_connection(
         openrouter_app_title=openrouter_app_title,
         require_json_object=normalized_provider in {"openrouter", "chatgpt", "xai", "groq"},
         extra_payload=probe_payload,
+        tutor_request=normalized_provider == "openrouter" and not model.endswith(":free"),
     )
     if not isinstance(content, str):
         typename = type(content).__name__

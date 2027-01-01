@@ -35,6 +35,7 @@
     "missing_model": "This connection still needs a Tutor model. Choose paid Tutor feedback below to finish setup.",
     "paid_explain": "Use Gemini 4 Hydrogen for Tutor feedback. Each feedback may incur a charge. Vostavo limits this connection to {budget} USD per month; your account key also needs a spending limit.",
     "estimated_price": "Usually {cents} US cents per feedback. At today’s prices, a very long recording costs at most about {maximum} US cents.",
+    "choose_another_connection": "Choose another model or connection",
     "use_paid": "Use paid Tutor feedback",
     "resting_backup": "{label} is your main account right now, so it isn’t used as a backup.",
     "free_unavailable": "No free Tutor model has passed the quality check yet.",
@@ -1000,6 +1001,9 @@
       "llm_invalid_schema": "AI scoring could not be verified for this take. General practice guidance is shown below; retry the analysis or record again.",
       "paid_tutor_output_limit": "Tutor feedback stopped before it finished. This attempt may have been charged. Your recording and transcript are saved. To try again, confirm a new paid request below.",
       "paid_tutor_output_limit_charged": "Tutor feedback stopped before it finished. This attempt was charged {amount}. Your recording and transcript are saved. To try again, confirm a new paid request below.",
+      "paid_tutor_invalid_answer": "The Tutor answer could not be used. This attempt may have been charged. Your recording and transcript are saved. To try again, confirm a new paid request below.",
+      "paid_tutor_invalid_answer_charged": "The Tutor answer could not be used. This attempt was charged {amount}. Your recording and transcript are saved. To try again, confirm a new paid request below.",
+      "paid_tutor_format_unsupported": "This model cannot return the format Tutor feedback needs. Your recording and transcript are saved. Choose another model or connection.",
       "asr_pause_mismatch": "Pause timing looked inconsistent in the transcript analysis, so timing metrics may be less reliable.",
       "language_detection_uncertain": "Language detection was uncertain, so AI scoring checked the response content."
     },

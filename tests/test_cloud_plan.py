@@ -1257,13 +1257,16 @@ def test_invalid_feedback_reply_is_unpublished_and_explicit_resume_can_regenerat
 
 @pytest.mark.parametrize('status', [400,401,402,403,422,429,408,503])
 def test_definite_paid_rejection_releases_estimate_but_uncertain_failure_retains_it(tmp_path, monkeypatch, status):
+    sends = []
     def handler(request):
         if request.url.path.endswith('/models'): return httpx.Response(200,json=catalog('vendor/model','.000001','.000002'))
         if request.url.path.endswith('/key'): return httpx.Response(200,json={'data':{'limit':5,'limit_remaining':5}})
+        sends.append(request)
         return httpx.Response(status,json={'error':{'code':status}})
     transport(monkeypatch,handler)
     with pytest.raises(OpenRouterError):
         complete(root=tmp_path,connection=connection('vendor/model'),api_key='fixture-key',mode='paid',settings=CloudSettings(),prompt='test',schema=None,timeout=2)
+    assert len(sends) == 1
     summary = SpendingLedger(tmp_path).summary()
     assert bool(summary['unresolved_requests']) == (status in {408,503})
     assert summary['spent_usd'] == 0

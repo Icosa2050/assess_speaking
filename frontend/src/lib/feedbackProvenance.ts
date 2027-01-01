@@ -4,7 +4,7 @@ const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 const fallbackWarnings = new Set([
-  "coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "paid_tutor_output_limit", "llm_skipped_manual_handoff",
+  "coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "paid_tutor_output_limit", "paid_tutor_invalid_answer", "paid_tutor_format_unsupported", "llm_skipped_manual_handoff",
   "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch",
 ]);
 

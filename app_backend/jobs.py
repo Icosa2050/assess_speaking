@@ -350,6 +350,13 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 from assessment_runtime.llm_client import PaidTutorOutputLimitError
                 cloud_records.append({"cost_usd": result.get("cost_usd"), "failure": "paid_tutor_output_limit"})
                 raise PaidTutorOutputLimitError(result.get("cost_usd"))
+            if result.get("error_type") == "paid_tutor_invalid_answer":
+                from assessment_runtime.llm_client import PaidTutorInvalidAnswerError
+                cloud_records.append({"cost_usd": result.get("cost_usd"), "failure": "paid_tutor_invalid_answer"})
+                raise PaidTutorInvalidAnswerError(result.get("cost_usd"))
+            if result.get("error_type") == "paid_tutor_format_unsupported":
+                from assessment_runtime.llm_client import PaidTutorFormatError
+                raise PaidTutorFormatError(result["error"])
             if result.get("error_type") == "ollama_context_too_long":
                 raise OllamaContextTooLongError()
             raise LLMClientError(result["error"])
@@ -823,9 +830,11 @@ class JobManager:
                     from app_core.chatgpt_auth import ChatGPTAuthError
                     from assessment_runtime.responses_client import ResponsesError
                     from assessment_runtime.groq_asr import GroqASRError
-                    from assessment_runtime.llm_client import OllamaContextTooLongError, PaidTutorOutputLimitError
+                    from assessment_runtime.llm_client import (OllamaContextTooLongError, PaidTutorOutputLimitError,
+                                                               PaidTutorFormatError, PaidTutorInvalidAnswerError)
                     safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
-                                            OllamaContextTooLongError, PaidTutorOutputLimitError))
+                                            OllamaContextTooLongError, PaidTutorOutputLimitError,
+                                            PaidTutorFormatError, PaidTutorInvalidAnswerError))
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
                     if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
                         result["error"] = ErrorCode.REVIEW_LIMIT.value
@@ -834,6 +843,11 @@ class JobManager:
                     if isinstance(exc, PaidTutorOutputLimitError):
                         result["error_type"] = "paid_tutor_output_limit"
                         result["cost_usd"] = exc.cost_usd
+                    if isinstance(exc, PaidTutorInvalidAnswerError):
+                        result["error_type"] = "paid_tutor_invalid_answer"
+                        result["cost_usd"] = exc.cost_usd
+                    if isinstance(exc, PaidTutorFormatError):
+                        result["error_type"] = "paid_tutor_format_unsupported"
                 finally:
                     active.clear()
                 channel.send(result)

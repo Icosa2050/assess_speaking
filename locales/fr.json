@@ -35,6 +35,7 @@
     "missing_model": "Il manque encore un modèle Tutor pour cette connexion. Choisissez ci-dessous les commentaires payants du Tutor pour terminer la configuration.",
     "paid_explain": "Utilisez Gemini 4 Hydrogen pour les commentaires du Tutor. Chaque commentaire peut entraîner des frais. Vostavo limite cette connexion à {budget} USD par mois ; la clé du compte doit aussi avoir un plafond de dépenses.",
     "estimated_price": "En général, {cents} cents américains par retour. Aux prix actuels, un enregistrement très long coûte au maximum environ {maximum} cents américains.",
+    "choose_another_connection": "Choisir un autre modèle ou une autre connexion",
     "use_paid": "Utiliser le Tutor payant",
     "resting_backup": "{label} est votre compte principal pour le moment et ne sert donc pas de compte de secours.",
     "free_unavailable": "Aucun modèle Tutor gratuit n’a encore réussi le contrôle de qualité.",
@@ -1000,6 +1001,9 @@
       "llm_invalid_schema": "La note générée par l’IA n’a pas pu être vérifiée pour cet essai. Des conseils généraux figurent ci-dessous ; relance l’analyse ou enregistre un nouvel essai.",
       "paid_tutor_output_limit": "Le retour du tuteur s’est arrêté avant d’être terminé. Cette tentative a peut-être été facturée. L’enregistrement et la transcription sont sauvegardés. Pour réessayer, confirme une nouvelle demande payante ci-dessous.",
       "paid_tutor_output_limit_charged": "Le retour du tuteur s’est arrêté avant d’être terminé. Cette tentative a été facturée {amount}. L’enregistrement et la transcription sont sauvegardés. Pour réessayer, confirme une nouvelle demande payante ci-dessous.",
+      "paid_tutor_invalid_answer": "La réponse du tuteur n’a pas pu être utilisée. Cette tentative a peut-être été facturée. L’enregistrement et la transcription sont sauvegardés. Pour réessayer, confirme une nouvelle demande payante ci-dessous.",
+      "paid_tutor_invalid_answer_charged": "La réponse du tuteur n’a pas pu être utilisée. Cette tentative a été facturée {amount}. L’enregistrement et la transcription sont sauvegardés. Pour réessayer, confirme une nouvelle demande payante ci-dessous.",
+      "paid_tutor_format_unsupported": "Ce modèle ne peut pas fournir le format requis pour le retour du tuteur. L’enregistrement et la transcription sont sauvegardés. Choisis un autre modèle ou une autre connexion.",
       "asr_pause_mismatch": "La durée des pauses semblait incohérente dans l’analyse de la transcription. Les mesures temporelles peuvent donc être moins fiables.",
       "language_detection_uncertain": "La détection de la langue était incertaine. L’IA a donc vérifié le contenu de la réponse lors de la notation."
     },

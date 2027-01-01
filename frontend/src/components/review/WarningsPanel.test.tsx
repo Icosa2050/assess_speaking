@@ -22,6 +22,28 @@ describe("transcript uncertainty warnings", () => {
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(
       translate("review.warning_codes.paid_tutor_output_limit"));
   });
+  it.each(["en", "it"] as const)("separates invalid paid output from format refusal in %s", locale => {
+    const translate = createTranslator(locale);
+    const { rerender } = render(<WarningsPanel warnings={["paid_tutor_invalid_answer"]}
+      report={{ input: { cloud_routes: [{ failure: "paid_tutor_invalid_answer", cost_usd: 0.01 }] } }}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.paid_tutor_invalid_answer_charged", {
+        amount: new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2,
+          maximumFractionDigits: 4 }).format(0.01).replaceAll("\u00a0", " "),
+      }));
+    rerender(<WarningsPanel warnings={["paid_tutor_invalid_answer"]}
+      report={{ input: { cloud_routes: [{ failure: "paid_tutor_invalid_answer", cost_usd: null }] } }}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.paid_tutor_invalid_answer"));
+    rerender(<MemoryRouter><WarningsPanel warnings={["paid_tutor_format_unsupported"]}
+      locale={locale} translate={translate} requiresHumanReview={false} /></MemoryRouter>);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.paid_tutor_format_unsupported"));
+    expect(screen.getByTestId("review-warnings")).not.toHaveTextContent("charged");
+    expect(screen.getByTestId("review-choose-another-connection")).toHaveAttribute("href", "/runtime-setup#runtime-setup-cloud");
+  });
   it.each(["en", "it"] as const)("shows the context-limit warning and recording link in %s", locale => {
     render(<MemoryRouter><WarningsPanel warnings={["llm_context_too_long"]}
       translate={createTranslator(locale)} requiresHumanReview={false} /></MemoryRouter>);

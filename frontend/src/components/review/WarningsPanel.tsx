@@ -21,26 +21,27 @@ const listStyle = {
   lineHeight: 1.55,
 } as const;
 
-const paidTutorCost = (report: unknown): number | null => {
+const paidTutorCost = (report: unknown, failureName: string): number | null => {
   if (!report || typeof report !== "object") return null;
   const input = (report as Record<string, unknown>).input;
   if (!input || typeof input !== "object") return null;
   const routes = (input as Record<string, unknown>).cloud_routes;
   if (!Array.isArray(routes)) return null;
   const failure = [...routes].reverse().find(item => item && typeof item === "object" &&
-    (item as Record<string, unknown>).failure === "paid_tutor_output_limit");
+    (item as Record<string, unknown>).failure === failureName);
   const value = failure && (failure as Record<string, unknown>).cost_usd;
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 };
 
-const warningMessage = (value: string, translate: Translate, cost: number | null, locale: string): string => {
+const warningMessage = (value: string, translate: Translate, report: unknown, locale: string): string => {
   const normalized = String(value || "").trim();
   if (!normalized) {
     return "";
   }
   if (normalized === "llm_skipped_manual_handoff") return "";
-  if (normalized === "paid_tutor_output_limit" && cost !== null) return translate(
-    "review.warning_codes.paid_tutor_output_limit_charged", { amount: new Intl.NumberFormat(locale,
+  const cost = normalized.startsWith("paid_tutor_") ? paidTutorCost(report, normalized) : null;
+  if (["paid_tutor_output_limit", "paid_tutor_invalid_answer"].includes(normalized) && cost !== null) return translate(
+    `review.warning_codes.${normalized}_charged`, { amount: new Intl.NumberFormat(locale,
       { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(cost) });
 
   const mapping: Record<string, string> = {
@@ -53,6 +54,8 @@ const warningMessage = (value: string, translate: Translate, cost: number | null
     llm_skipped_low_word_count: "review.warning_codes.llm_skipped_low_word_count",
     llm_invalid_schema: "review.warning_codes.llm_invalid_schema",
     paid_tutor_output_limit: "review.warning_codes.paid_tutor_output_limit",
+    paid_tutor_invalid_answer: "review.warning_codes.paid_tutor_invalid_answer",
+    paid_tutor_format_unsupported: "review.warning_codes.paid_tutor_format_unsupported",
     asr_pause_mismatch: "review.warning_codes.asr_pause_mismatch",
     language_detection_uncertain: "review.warning_codes.language_detection_uncertain",
   };
@@ -89,9 +92,8 @@ export const WarningsPanel = ({
   translate: Translate;
   warnings: string[];
 }) => {
-  const cost = paidTutorCost(report);
   const warningItems = [...new Set(warnings
-    .map((item) => warningMessage(item, translate, cost, locale))
+    .map((item) => warningMessage(item, translate, report, locale))
     .filter((item) => item.trim().length > 0))];
   const hasContent = requiresHumanReview || warningItems.length > 0 || failedGates.length > 0;
 
@@ -136,6 +138,11 @@ export const WarningsPanel = ({
           </ul>
           {warnings.includes("llm_context_too_long") && (
             <Link to="/session-setup" data-testid="review-record-again">{translate("review.record_again")}</Link>
+          )}
+          {warnings.includes("paid_tutor_format_unsupported") && (
+            <Link to="/runtime-setup#runtime-setup-cloud" data-testid="review-choose-another-connection">
+              {translate("tutor_access.choose_another_connection")}
+            </Link>
           )}
         </div>
       ) : null}

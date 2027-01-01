@@ -77,6 +77,74 @@ def test_paid_cutoff_keeps_reported_charge_with_retained_take(tmp_path, language
         assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == .063
         assert len([item for item in app.dispatches() if item['phase'] == 'tutor']) == 1
         assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+        app.set_scenario('free', language)
+        retry = app.request('POST', f"/v1/assessments/{status['assessment_id']}/resume", json={
+            'request_id': 'fixture-fresh-consent', 'cloud_feedback_consent': True})
+        recovered = app.wait(retry['assessment_id'])
+        assert recovered['payload']['report']['tutor']
+        assert [item['phase'] for item in app.dispatches() if item['phase'] in {'asr', 'tutor'}] == [
+            'asr', 'tutor', 'tutor']
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize('groq_asr', [False, True])
+@pytest.mark.parametrize('invalid_mode', ['schema', 'plain-paid', 'broken-paid', 'empty-paid'])
+def test_invalid_paid_reply_requires_fresh_consent_without_retranscribing(tmp_path, language, groq_asr, invalid_mode):
+    with backend(tmp_path, invalid_mode, language) as app:
+        _, paid = app.configure(groq_asr=groq_asr)
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        identity = app.submit(language=language, paid=True)
+        status = app.wait(identity)
+        assert status['status'] == 'completed'
+        report = status['payload']['report']
+        assert report['tutor'] is None and 'paid_tutor_invalid_answer' in report['warnings']
+        assert status['payload']['transcript_full']
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+        assert report['input']['cloud_routes'][-1]['cost_usd'] == .01
+        assert report['input']['cloud_routes'][-1]['failure'] == 'paid_tutor_invalid_answer'
+        before = app.dispatches()
+        assert len([item for item in before if item['phase'] == 'tutor']) == 1
+        route = app.request('GET', f'/v1/assessments/{identity}/resume-route')
+        refused = app.api.post(f'/v1/assessments/{identity}/resume', json={
+            'request_id': 'fixture-no-consent', 'sharing_fingerprint': route['fingerprint'],
+            'cloud_feedback_consent': False})
+        assert refused.status_code == 400
+        assert app.dispatches() == before
+        app.set_scenario('free', language)
+        retry = app.request('POST', f'/v1/assessments/{identity}/resume', json={
+            'request_id': 'fixture-fresh-consent', 'cloud_feedback_consent': True})
+        recovered = app.wait(retry['assessment_id'])
+        assert recovered['payload']['report']['tutor']
+        assert [item['phase'] for item in app.dispatches() if item['phase'] in {'asr', 'tutor'}] == [
+            'asr', 'tutor', 'tutor']
+
+
+def test_invalid_paid_fallback_answer_does_not_send_repair(tmp_path):
+    with backend(tmp_path, 'paid-fallback-schema') as app:
+        app.configure(fallback=True)
+        status = app.wait(app.submit())
+        report = status['payload']['report']
+        assert report['tutor'] is None and 'paid_tutor_invalid_answer' in report['warnings']
+        sends = [item['route'] for item in app.dispatches() if item['phase'] == 'tutor']
+        assert sends == ['free', 'paid']
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+def test_manual_paid_format_refusal_keeps_take_and_does_not_retry(tmp_path, language):
+    with backend(tmp_path, 'format-refusal', language) as app:
+        _, paid = app.configure(groq_asr=True)
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        settings = app.request('GET', '/v1/runtime/cloud')['settings']
+        settings['openrouter_modes'].pop(paid)
+        app.request('PUT', '/v1/runtime/cloud', json=settings)
+        status = app.wait(app.submit(language=language, paid=True))
+        assert status['status'] == 'completed'
+        report = status['payload']['report']
+        assert status['payload']['transcript_full'] and report['tutor'] is None
+        assert 'paid_tutor_format_unsupported' in report['warnings']
+        assert [item['phase'] for item in app.dispatches() if item['phase'] in {'asr', 'tutor'}] == [
+            'asr', 'tutor']
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
 
 
 def test_legacy_cloud_resume_requires_consent_in_current_request(tmp_path):

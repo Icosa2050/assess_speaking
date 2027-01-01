@@ -257,7 +257,7 @@ def test_openrouter_connection_probe_cannot_accept_plain_ok():
             llm_client.test_connection(provider="openrouter", model="model", api_key="test-placeholder")
 
 
-def test_openrouter_connection_probe_matches_tutor_json_fallback_and_timeout():
+def test_free_openrouter_connection_probe_matches_tutor_json_fallback_and_timeout():
     def respond(_url, payload, _headers, _timeout):
         if "response_format" in payload:
             raise llm_client.LLMClientError("json_object unsupported")
@@ -265,7 +265,7 @@ def test_openrouter_connection_probe_matches_tutor_json_fallback_and_timeout():
         return {"choices": [{"message": {"content": example}}]}
 
     with mock.patch.object(llm_client, "_post_json", side_effect=respond) as post:
-        result = llm_client.test_connection(provider="openrouter", model="model", api_key="test-placeholder", timeout_sec=7)
+        result = llm_client.test_connection(provider="openrouter", model="vendor/model:free", api_key="test-placeholder", timeout_sec=7)
     assert result["ok"]
     assert post.call_count == 2
     first, fallback = (call.args[1] for call in post.call_args_list)

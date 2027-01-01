@@ -35,6 +35,7 @@
     "missing_model": "Esta conexión aún necesita un modelo Tutor. Elige abajo los comentarios del Tutor de pago para terminar la configuración.",
     "paid_explain": "Usa Gemini 4 Hydrogen para recibir comentarios del Tutor. Cada respuesta puede tener un coste. Vostavo limita esta conexión a {budget} USD al mes; la clave de la cuenta también necesita un límite de gasto.",
     "estimated_price": "Normalmente, {cents} centavos de dólar estadounidense por respuesta. A los precios actuales, una grabación muy larga cuesta como máximo unos {maximum} centavos de dólar estadounidense.",
+    "choose_another_connection": "Elegir otro modelo o conexión",
     "use_paid": "Usar comentarios de pago del Tutor",
     "resting_backup": "{label} es ahora tu cuenta principal, así que no se usa como cuenta de respaldo.",
     "free_unavailable": "Ningún modelo gratuito del Tutor ha superado aún la prueba de calidad.",
@@ -1000,6 +1001,9 @@
       "llm_invalid_schema": "No se pudo verificar la evaluación por IA de esta toma. Abajo se muestran consejos generales; vuelve a analizarla o graba otra toma.",
       "paid_tutor_output_limit": "La respuesta del tutor se interrumpió antes de terminar. Es posible que se haya cobrado este intento. La grabación y la transcripción están guardadas. Para volver a intentarlo, confirma una nueva solicitud de pago abajo.",
       "paid_tutor_output_limit_charged": "La respuesta del tutor se interrumpió antes de terminar. Se cobraron {amount} por este intento. La grabación y la transcripción están guardadas. Para volver a intentarlo, confirma una nueva solicitud de pago abajo.",
+      "paid_tutor_invalid_answer": "La respuesta del tutor no se pudo utilizar. Es posible que se haya cobrado este intento. La grabación y la transcripción están guardadas. Para volver a intentarlo, confirma una nueva solicitud de pago abajo.",
+      "paid_tutor_invalid_answer_charged": "La respuesta del tutor no se pudo utilizar. Se cobraron {amount} por este intento. La grabación y la transcripción están guardadas. Para volver a intentarlo, confirma una nueva solicitud de pago abajo.",
+      "paid_tutor_format_unsupported": "Este modelo no puede devolver el formato que necesita el tutor. La grabación y la transcripción están guardadas. Elige otro modelo o conexión.",
       "asr_pause_mismatch": "Se detectaron incoherencias en la duración de las pausas al analizar la transcripción. Los indicadores temporales pueden ser menos fiables.",
       "language_detection_uncertain": "No se pudo detectar el idioma con certeza, por lo que la evaluación por IA comprobó el contenido de la respuesta."
     },

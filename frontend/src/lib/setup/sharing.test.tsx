@@ -8,6 +8,17 @@ import { CloudConsentDetails, SharingSummary, cloudConsentKey, requiresCloudCons
 import type { SharingRoute } from "@/lib/api/types";
 
 describe("cloud consent route", () => {
+  it.each(["en", "it"] as const)("names Groq audio but shows no Tutor price for a manual paid route (%s)", locale => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "g".repeat(64),
+      audio: { provider: "groq", model: "whisper-large-v3", connection_id: "audio", host: "api.groq.com", local: false, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" },
+      fallback: null };
+    render(<CloudConsentDetails route={route} locale={locale} />);
+    expect(screen.getByText(locale === "en" ? "Your audio goes to groq for speech recognition."
+      : "L’audio viene inviato a groq per il riconoscimento vocale.")).toBeVisible();
+    expect(screen.getByText(locale === "en" ? /This may incur a charge/ : /Potrebbero esserci costi/)).toBeVisible();
+    expect(screen.queryByText(/5–7|21/)).not.toBeInTheDocument();
+  });
   it.each(["en", "it"] as const)("shows the measured Hydrogen estimate only on its global paid route (%s)", locale => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },

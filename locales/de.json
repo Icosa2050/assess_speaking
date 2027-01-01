@@ -35,6 +35,7 @@
     "missing_model": "Für diese Verbindung fehlt noch ein Tutor-Modell. Wähle unten kostenpflichtiges Tutor-Feedback, um die Einrichtung abzuschließen.",
     "paid_explain": "Gemini 4 Hydrogen für Tutor-Feedback verwenden. Für jedes Feedback können Kosten entstehen. Vostavo begrenzt diese Verbindung auf {budget} USD pro Monat; der Kontoschlüssel braucht ebenfalls ein Ausgabenlimit.",
     "estimated_price": "Gewöhnlich {cents} US-Cent pro Feedback. Bei den heutigen Preisen kostet eine sehr lange Aufnahme höchstens etwa {maximum} US-Cent.",
+    "choose_another_connection": "Anderes Modell oder andere Verbindung wählen",
     "use_paid": "Kostenpflichtiges Tutor-Feedback nutzen",
     "resting_backup": "{label} ist gerade dein Hauptkonto und wird deshalb nicht als Ersatzkonto verwendet.",
     "free_unavailable": "Noch kein kostenloses Tutor-Modell hat die Qualitätsprüfung bestanden.",
@@ -1000,6 +1001,9 @@
       "llm_invalid_schema": "Die KI-Bewertung für diese Aufnahme konnte nicht bestätigt werden. Unten findest du allgemeine Übungshinweise; starte die Analyse erneut oder nimm noch einmal auf.",
       "paid_tutor_output_limit": "Das Tutor-Feedback wurde nicht fertiggestellt. Dieser Versuch könnte berechnet worden sein. Aufnahme und Transkript sind gespeichert. Bestätige unten eine neue kostenpflichtige Anfrage, wenn du es erneut versuchen möchtest.",
       "paid_tutor_output_limit_charged": "Das Tutor-Feedback wurde nicht fertiggestellt. Für diesen Versuch wurden {amount} berechnet. Aufnahme und Transkript sind gespeichert. Bestätige unten eine neue kostenpflichtige Anfrage, wenn du es erneut versuchen möchtest.",
+      "paid_tutor_invalid_answer": "Die Tutor-Antwort konnte nicht verwendet werden. Dieser Versuch könnte berechnet worden sein. Aufnahme und Transkript sind gespeichert. Bestätige unten eine neue kostenpflichtige Anfrage, wenn du es erneut versuchen möchtest.",
+      "paid_tutor_invalid_answer_charged": "Die Tutor-Antwort konnte nicht verwendet werden. Für diesen Versuch wurden {amount} berechnet. Aufnahme und Transkript sind gespeichert. Bestätige unten eine neue kostenpflichtige Anfrage, wenn du es erneut versuchen möchtest.",
+      "paid_tutor_format_unsupported": "Dieses Modell kann das für Tutor-Feedback nötige Format nicht liefern. Aufnahme und Transkript sind gespeichert. Wähle ein anderes Modell oder eine andere Verbindung.",
       "asr_pause_mismatch": "Die Pausenmessung wirkt in der Transkriptanalyse uneinheitlich, daher können Zeitmetriken weniger verlässlich sein.",
       "language_detection_uncertain": "Die Sprache konnte nicht sicher erkannt werden. Deshalb wurde der Inhalt zusätzlich von der KI geprüft."
     },

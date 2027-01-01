@@ -85,7 +85,7 @@ def install_transport(root):
             return httpx.Response(200, json={'text': case['text'], 'language': 'english' if case['language'] == 'en' else 'italian', 'words': [{'word': word, 'start': i * .35, 'end': i * .35 + .3} for i, word in enumerate(words)]})
         mode = scenario['mode']
         if phase in ('rubric', 'coaching', 'tutor'):
-            if mode in ('paid-fallback', 'disabled') and route == 'free':
+            if mode in ('paid-fallback', 'paid-fallback-schema', 'disabled') and route == 'free':
                 return httpx.Response(429, json={'error': 'fixture quota'})
             if mode == 'auth':
                 return httpx.Response(401, json={'error': 'fixture auth'})
@@ -108,6 +108,9 @@ def install_transport(root):
                 assert route == 'paid'
                 return httpx.Response(200, json={'usage': {'cost': .063}, 'choices': [
                     {'message': {'content': None}, 'finish_reason': 'length'}]})
+            if mode == 'format-refusal' and phase == 'tutor':
+                assert route == 'paid'
+                return httpx.Response(400, json={'error': 'response_format json_object is unsupported'})
             from tests.test_generation_validation import rubric_payload
             value = rubric_payload()
             if phase == 'tutor':
@@ -132,9 +135,16 @@ def install_transport(root):
                                   else 'Registra una nuova risposta di 90 secondi con un esempio chiaro.'),
                     'feedback_language': language, 'practice_language': language,
                 }
-            if mode == 'schema':
+            if mode in ('schema', 'paid-fallback-schema'):
                 value = {'invalid': True}
             text = json.dumps(value)
+            if phase == 'tutor' and mode == 'plain-paid':
+                text = 'Sorry, I cannot assess this.'
+            if phase == 'tutor' and mode == 'broken-paid':
+                text = '{"scores":'
+            if phase == 'tutor' and mode == 'empty-paid':
+                return httpx.Response(200, json={'choices': [
+                    {'message': {'content': None}, 'finish_reason': 'stop'}], 'usage': {'cost': .01}})
             if path.endswith('/responses'):
                 assert request.headers['Authorization'] == 'Bearer fixture-renewed'
                 events = [{'type': 'response.output_text.delta', 'delta': text}, {'type': 'response.completed', 'response': {'id': 'fixture', 'status': 'completed'}}]
@@ -148,6 +158,16 @@ def install_transport(root):
         def __init__(self, **kw):
             super().__init__(transport=httpx.MockTransport(handler), trust_env=False, **kw)
     httpx.Client = FixtureClient
+    from assessment_runtime import llm_client
+    original_post_json = llm_client._post_json
+    def fixture_post_json(url, payload, headers, timeout_sec):
+        if json.loads((root / 'scenario.json').read_text())['mode'] == 'format-refusal':
+            assert url.endswith('/chat/completions') and payload['response_format'] == {'type': 'json_object'}
+            with (root / 'dispatch.jsonl').open('a') as log:
+                log.write(json.dumps({'phase': 'tutor', 'route': 'paid', 'path': '/chat/completions', 'pid': os.getpid()}) + '\n')
+            raise llm_client.LLMClientError('HTTP 400: response_format json_object is unsupported')
+        return original_post_json(url, payload, headers, timeout_sec)
+    llm_client._post_json = fixture_post_json
     def handler2(request):
         value = handler(request)
         return httpx2.Response(value.status_code, headers=dict(value.headers), content=value.content)

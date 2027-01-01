@@ -539,6 +539,51 @@ describe("Review route", () => {
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 
+  it.each(["en", "it"] as const)("requires fresh consent after an invalid paid answer in %s", async locale => {
+    const cloudRoute = { version: 1 as const, available: true, fingerprint: "i".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(cloudRoute);
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v4:${cloudRoute.fingerprint}`, "yes");
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { ...reviewPayload.report.input, provider: "openrouter", cloud_routes: [{
+        provider: "openrouter", model: "vendor/paid", cost_usd: 0.01,
+        failure: "paid_tutor_invalid_answer" }] }, rubric: null,
+      scores: { ...reviewPayload.report.scores, final: null }, warnings: ["paid_tutor_invalid_answer"] } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 0,
+        band: "", summary: "", payload },
+    } });
+    expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
+      createTranslator(locale)("review.warning_codes.paid_tutor_invalid_answer_charged", {
+        amount: new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2,
+          maximumFractionDigits: 4 }).format(0.01).replaceAll("\u00a0", " ") }));
+    expect(screen.getByText("Full transcript text")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: locale === "en" ? "Resume unfinished analysis" : "Riprendi l’analisi incompleta" }));
+    expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeInTheDocument();
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
+  it.each(["en", "it"] as const)("changes connection instead of retrying an unsupported paid format in %s", async locale => {
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { ...reviewPayload.report.input, provider: "openrouter" }, rubric: null,
+      scores: { ...reviewPayload.report.scores, final: null }, warnings: ["paid_tutor_format_unsupported"] } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 0,
+        band: "", summary: "", payload },
+    } });
+    expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
+      createTranslator(locale)("review.warning_codes.paid_tutor_format_unsupported"));
+    expect(screen.getByText("Full transcript text")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: locale === "en" ? "Resume unfinished analysis" : "Riprendi l’analisi incompleta" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("review-action-try-again")).not.toBeInTheDocument();
+    const choose = screen.getByRole("button", { name: createTranslator(locale)("tutor_access.choose_another_connection") });
+    fireEvent.click(choose);
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["16_17", "Vostavo is for adults. You must be 18 or older to use this app."],
     ["under_16", "Vostavo is for adults. You must be 18 or older to use this app."],

@@ -416,6 +416,41 @@ def test_truncated_paid_tutor_does_not_send_a_second_request():
     assert complete.call_args.kwargs["extra_payload"] == {"max_tokens": 16384}
 
 
+@pytest.mark.parametrize("invalid", ["{}", "Sorry, I cannot assess this.", '{"scores":'])
+def test_invalid_paid_tutor_answer_is_rejected_without_repair_request(invalid):
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=[invalid, json.dumps(payload())]) as complete:
+        with pytest.raises(llm_client.PaidTutorInvalidAnswerError):
+            llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
+                                      transcript=TRANSCRIPT)
+    complete.assert_called_once()
+
+
+def test_empty_paid_tutor_answer_is_rejected_without_repair_request():
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=[
+        llm_client.LLMClientError("Chat completion returned no assistant text"), json.dumps(payload())]) as complete:
+        with pytest.raises(llm_client.PaidTutorInvalidAnswerError):
+            llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
+                                      transcript=TRANSCRIPT)
+    complete.assert_called_once()
+
+
+def test_invalid_free_tutor_answer_still_repairs():
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=["{}", json.dumps(payload())]) as complete:
+        result, _ = llm_client.generate_tutor("openrouter", "vendor/model:free", "prompt",
+                                               transcript=TRANSCRIPT)
+    assert result.scores["overall"] == 3
+    assert complete.call_count == 2
+
+
+@pytest.mark.parametrize("status", [400, 404, 502])
+def test_paid_json_format_refusal_never_sends_compatibility_request_even_in_connection_probe(status):
+    with mock.patch.object(llm_client, "_post_json", side_effect=llm_client.LLMClientError(
+        f"HTTP {status}: response_format json_object is unsupported")) as send:
+        with pytest.raises(llm_client.PaidTutorFormatError):
+            llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key")
+    send.assert_called_once()
+
+
 def test_paid_tutor_allows_240_seconds_without_changing_free_timeout():
     with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(payload())) as complete:
         llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
@@ -429,6 +464,15 @@ def test_paid_tutor_timeout_never_resends():
     with mock.patch.object(llm_client, "_chat_completion", side_effect=llm_client.LLMClientError(
         "Request timed out after 240.0s")) as complete:
         with pytest.raises(llm_client.LLMClientError, match="timed out"):
+            llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
+                                      transcript=TRANSCRIPT)
+    complete.assert_called_once()
+
+
+def test_paid_tutor_connection_loss_never_resends():
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=llm_client.LLMClientError(
+        "Network error: connection lost")) as complete:
+        with pytest.raises(llm_client.LLMClientError, match="connection lost"):
             llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
                                       transcript=TRANSCRIPT)
     complete.assert_called_once()

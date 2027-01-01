@@ -165,8 +165,9 @@ export const ReviewRoute = () => {
   const retainedInput = (retainedReport.input || {}) as Record<string, unknown>;
   const handoffReport = retainedInput.provider === "chatgpt_handoff";
   const warnings = Array.isArray(retainedReport.warnings) ? retainedReport.warnings : [];
+  const formatUnsupported = warnings.includes("paid_tutor_format_unsupported");
   const interruptedAnalysis = warnings.some(warning =>
-    ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "paid_tutor_output_limit"].includes(String(warning)));
+    ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "paid_tutor_output_limit", "paid_tutor_invalid_answer", "paid_tutor_format_unsupported"].includes(String(warning)));
   const eligibilityState = reviewEligibilityState(review.payload);
   // An unavailable rubric can itself make content unverified. Keep recovery for
   // that interruption, while excluding deliberate skips and invalid speech.
@@ -176,7 +177,7 @@ export const ReviewRoute = () => {
   const savedScore = (retainedReport.scores as Record<string, unknown> | undefined)?.final;
   const hasProtectedEstimate = eligibilityState === "assessable" && typeof savedScore === "number";
   const canResumeGradedCoaching = Boolean(retainedReport.rubric) && warnings.includes("coaching_unavailable");
-  const unfinishedAnalysis = !intentionallySkipped && (!retainedReport.rubric || interruptedAnalysis) &&
+  const unfinishedAnalysis = !formatUnsupported && !intentionallySkipped && (!retainedReport.rubric || interruptedAnalysis) &&
     (!hasProtectedEstimate || canResumeGradedCoaching);
   const resumeSessionId = String(retainedReport.session_id || review.reportId);
   const sharingQuery = useQuery({ queryKey: ["runtime", "resume-sharing", resumeSessionId], queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && unfinishedAnalysis, retry: false });
@@ -279,7 +280,7 @@ export const ReviewRoute = () => {
     }
     let rememberedConsent = false;
     try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
-    if (cloudFeedback && !consentConfirmed && (!rememberedConsent || warnings.includes("paid_tutor_output_limit"))) {
+    if (cloudFeedback && !consentConfirmed && (!rememberedConsent || warnings.includes("paid_tutor_output_limit") || warnings.includes("paid_tutor_invalid_answer"))) {
       setResumeConsentPending(true);
       return;
     }
@@ -410,12 +411,12 @@ export const ReviewRoute = () => {
       </section>}
 
       <ReviewResult locale={locale} summary={summary} translate={translate} />
-      {missingTutorFeedback && <section style={cardStyle} aria-label={translate(handoffReport ? "tutor_access.review_setup" : "review.try_again")}>
+      {missingTutorFeedback && <section style={cardStyle} aria-label={translate(formatUnsupported ? "tutor_access.choose_another_connection" : handoffReport ? "tutor_access.review_setup" : "review.try_again")}>
         <p role="status" style={{margin:0}}>{translate(handoffReport ? "tutor_access.review_practice" : "tutor_access.review_missing")}</p>
         {handoffReport && <Button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-cloud", {state:{returnTo:"/review"}})}>
           {translate("tutor_access.review_setup")}</Button>}
-        {!handoffReport && <Button type="button" onClick={() => navigate("/runtime-setup#runtime-setup-cloud", {state:{returnTo:"/review"}})}>
-          {translate("tutor_access.check_setup")}</Button>}
+        {!handoffReport && <Button type="button" variant={formatUnsupported ? "primary" : undefined} onClick={() => navigate("/runtime-setup#runtime-setup-cloud", {state:{returnTo:"/review"}})}>
+          {translate(formatUnsupported ? "tutor_access.choose_another_connection" : "tutor_access.check_setup")}</Button>}
       </section>}
       {handoffReport && <div className={styles.actionRow}>
         <Button variant="primary" onClick={handleTryAgain} data-testid="review-action-try-again">{translate("review.try_again")}</Button>
@@ -548,7 +549,7 @@ export const ReviewRoute = () => {
             <div
               className={styles.actionRow}
             >
-              <Button
+              {!formatUnsupported && <Button
                 variant="primary"
                 onClick={handleTryAgain}
                 data-testid="review-action-try-again"
@@ -556,7 +557,7 @@ export const ReviewRoute = () => {
               >
                 <Icon name="play" size={18} />
                 {translate("review.try_again")}
-              </Button>
+              </Button>}
               <Button
                 variant="secondary"
                 onClick={handleChangeTask}

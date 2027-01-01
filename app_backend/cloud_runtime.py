@@ -163,7 +163,8 @@ class CloudRuntime:
                     try:
                         text = _chat_completion('openrouter', connection.default_model, message['prompt'], message['timeout'], key,
                                                 api_key=key, base_url='https://openrouter.ai/api/v1', extra_payload=extra,
-                                                require_json_object=bool(message.get('json_object')))
+                                                require_json_object=bool(message.get('json_object')),
+                                                tutor_request=bool(message.get('tutor_request')))
                     except LLMClientError as exc:
                         if message.get('tutor_request') and not connection.default_model.endswith(':free') and 'truncated' in str(exc).lower():
                             raise PaidTutorOutputLimitError() from exc
