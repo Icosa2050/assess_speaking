@@ -285,6 +285,25 @@ def _delete_candidates(candidates: list[Path], *, dry_run: bool) -> tuple[int, i
     return deleted_file_count, freed_bytes, warnings
 
 
+def _old_orphaned_job_receipts(jobs_dir: Path, *, now: datetime | None) -> list[Path]:
+    cutoff = _normalize_now(now) - timedelta(days=DEFAULT_JOB_METADATA_RETENTION_DAYS)
+    found: list[Path] = []
+    for path in (jobs_dir / "request-index").glob("*.json"):
+        if path.is_symlink() or not re.fullmatch(r"[0-9a-f]{64}\.json", path.name):
+            continue
+        try:
+            modified = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        assessment_id = payload.get("assessment_id") if isinstance(payload, dict) else None
+        if (modified <= cutoff and isinstance(assessment_id, str) and
+                re.fullmatch(r"asmt_[0-9a-f]{32}", assessment_id) and
+                not (jobs_dir / f"{assessment_id}.json").exists()):
+            found.append(path)
+    return sorted(found)
+
+
 def execute_cleanup(
     runtime_config: BackendRuntimeConfig,
     target: CleanupTarget,
@@ -303,7 +322,8 @@ def execute_cleanup(
             # A failed job deletion must retain its receipts for recovery.
             removed_ids = {path.stem for path in candidates if path.parent == runtime_config.jobs_dir and
                            re.fullmatch(r"asmt_[0-9a-f]{32}", path.stem) and (dry_run or not path.exists())}
-            receipts = request_index_files_for_jobs(runtime_config.jobs_dir, removed_ids)
+            receipts = sorted(set(request_index_files_for_jobs(runtime_config.jobs_dir, removed_ids)) |
+                              set(_old_orphaned_job_receipts(runtime_config.jobs_dir, now=now)))
             count, size, failures = _delete_candidates(receipts, dry_run=dry_run)
             deleted_file_count += count
             freed_bytes += size

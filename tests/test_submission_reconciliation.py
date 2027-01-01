@@ -214,6 +214,46 @@ def test_retention_removes_joined_index_only_after_its_job(tmp_path, monkeypatch
     assert not job.exists() and not index.exists()
 
 
+def test_retention_retries_old_receipt_after_job_deletion_succeeds(tmp_path):
+    config = build_backend_runtime_config(app_data_dir=tmp_path, port=8875)
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    old = now - timedelta(days=60)
+    job_id = 'asmt_' + 'c' * 32
+    job = config.jobs_dir / f'{job_id}.json'
+    job.write_text(json.dumps({'assessment_id': job_id, 'status': 'completed',
+                               'completed_at': old.isoformat()}), encoding='utf-8')
+    index = _request_index_file(config.jobs_dir, 'old-joined-id')
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_text(json.dumps({'assessment_id': job_id,
+                                 'joined_identity_sha256': 'a' * 64,
+                                 'joined_lookup_sha256': 'b' * 64}), encoding='utf-8')
+    os.utime(index, (old.timestamp(), old.timestamp()))
+    unlink = Path.unlink
+    def fail_receipt(path, *args, **kwargs):
+        if path == index:
+            raise PermissionError('receipt is locked')
+        return unlink(path, *args, **kwargs)
+    with patch.object(Path, 'unlink', fail_receipt):
+        first = execute_cleanup(config, CleanupTarget.JOBS, now=now)
+    assert first.warnings and not job.exists() and index.exists()
+    assert execute_cleanup(config, CleanupTarget.JOBS, now=now).deleted_file_count == 1
+    assert not index.exists()
+
+
+def test_retention_keeps_young_orphan_receipt(tmp_path):
+    config = build_backend_runtime_config(app_data_dir=tmp_path, port=8875)
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    index = _request_index_file(config.jobs_dir, 'young-joined-id')
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_text(json.dumps({'assessment_id': 'asmt_' + 'd' * 32,
+                                 'joined_identity_sha256': 'a' * 64,
+                                 'joined_lookup_sha256': 'b' * 64}), encoding='utf-8')
+    recent = now - timedelta(days=2)
+    os.utime(index, (recent.timestamp(), recent.timestamp()))
+    assert execute_cleanup(config, CleanupTarget.JOBS, now=now).deleted_file_count == 0
+    assert index.exists()
+
+
 def test_assessment_metadata_limits_match_replayable_receipt_capacity():
     request = {"audio_id": "aud_one", "whisper": "small", "provider": "ollama", "llm_model": "test",
                "expected_language": "en", "feedback_language": "en", "speaker_id": "Alex",
