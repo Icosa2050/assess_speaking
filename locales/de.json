@@ -34,7 +34,7 @@
     "missing_choice": "Du bist angemeldet, musst für diese Verbindung aber noch den Tutor-Zugriff wählen.",
     "missing_model": "Für diese Verbindung fehlt noch ein Tutor-Modell. Wähle unten kostenpflichtiges Tutor-Feedback, um die Einrichtung abzuschließen.",
     "paid_explain": "Gemini 4 Hydrogen für Tutor-Feedback verwenden. Für jedes Feedback können Kosten entstehen. Vostavo begrenzt diese Verbindung auf {budget} USD pro Monat; der Kontoschlüssel braucht ebenfalls ein Ausgabenlimit.",
-    "estimated_price": "In gemessenen englischen und italienischen Durchläufen meist etwa {cents} Cent. Mit dem vollen Antwortlimit solltest du für eine ähnliche Anfrage bis zu etwa {maximum} Cent einplanen. Längere Transkripte oder Preisänderungen können mehr kosten.",
+    "estimated_price": "Gewöhnlich {cents} US-Cent pro Feedback. Bei den heutigen Preisen kostet eine sehr lange Aufnahme höchstens etwa {maximum} US-Cent.",
     "use_paid": "Kostenpflichtiges Tutor-Feedback nutzen",
     "resting_backup": "{label} ist gerade dein Hauptkonto und wird deshalb nicht als Ersatzkonto verwendet.",
     "free_unavailable": "Noch kein kostenloses Tutor-Modell hat die Qualitätsprüfung bestanden.",

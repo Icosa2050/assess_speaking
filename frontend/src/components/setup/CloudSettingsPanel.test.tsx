@@ -126,7 +126,7 @@ for (const [locale, paidLabel, savedLabel] of [
   }));
   renderWithProviders(<CloudSettingsPanel locale={locale} connections={[signedIn]} tutorRevision={7} onAccessReady={ready} onNextStep={next} />);
   expect(await screen.findByText(/Gemini 4 Hydrogen/)).toBeVisible();
-  expect(screen.getByText(locale === "en" ? /5–7 cents.*15 cents/ : /5–7 centesimi.*15 centesimi/)).toBeVisible();
+  expect(screen.getByText(locale === "en" ? /5–7 US cents.*21 US cents/ : /5–7 centesimi di dollaro.*21 centesimi di dollaro/)).toBeVisible();
   expect(screen.queryByRole("button", {name:/free Tutor feedback|feedback gratuito del Tutor/})).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", {name:locale === "en" ? "Save cloud settings" : "Salva impostazioni cloud"}));
   expect(await screen.findByText(savedLabel)).toBeVisible();

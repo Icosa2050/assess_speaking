@@ -34,7 +34,7 @@
     "missing_choice": "Has iniciado sesión, pero aún debes elegir el acceso al Tutor para esta conexión.",
     "missing_model": "Esta conexión aún necesita un modelo Tutor. Elige abajo los comentarios del Tutor de pago para terminar la configuración.",
     "paid_explain": "Usa Gemini 4 Hydrogen para recibir comentarios del Tutor. Cada respuesta puede tener un coste. Vostavo limita esta conexión a {budget} USD al mes; la clave de la cuenta también necesita un límite de gasto.",
-    "estimated_price": "Normalmente, unos {cents} céntimos en las pruebas medidas en inglés e italiano. Con la respuesta completa, prevé hasta unos {maximum} céntimos para una solicitud similar. Una transcripción más larga o un cambio de precio puede costar más.",
+    "estimated_price": "Normalmente, {cents} centavos de dólar estadounidense por respuesta. A los precios actuales, una grabación muy larga cuesta como máximo unos {maximum} centavos de dólar estadounidense.",
     "use_paid": "Usar comentarios de pago del Tutor",
     "resting_backup": "{label} es ahora tu cuenta principal, así que no se usa como cuenta de respaldo.",
     "free_unavailable": "Ningún modelo gratuito del Tutor ha superado aún la prueba de calidad.",

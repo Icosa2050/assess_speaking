@@ -34,7 +34,7 @@
     "missing_choice": "You are signed in, but this connection still needs a Tutor access choice.",
     "missing_model": "This connection still needs a Tutor model. Choose paid Tutor feedback below to finish setup.",
     "paid_explain": "Use Gemini 4 Hydrogen for Tutor feedback. Each feedback may incur a charge. Vostavo limits this connection to {budget} USD per month; your account key also needs a spending limit.",
-    "estimated_price": "Usually about {cents} cents in measured English and Italian runs. With the full response allowance, plan for up to about {maximum} cents for a similar request. Longer transcripts or price changes can cost more.",
+    "estimated_price": "Usually {cents} US cents per feedback. At today’s prices, a very long recording costs at most about {maximum} US cents.",
     "use_paid": "Use paid Tutor feedback",
     "resting_backup": "{label} is your main account right now, so it isn’t used as a backup.",
     "free_unavailable": "No free Tutor model has passed the quality check yet.",

@@ -938,6 +938,49 @@ def test_global_hydrogen_tutor_request_matches_quality_gate_fields(tmp_path, mon
     assert original == body
 
 
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize('duration', [300, 1200])
+def test_fast_speech_full_context_reservation_fits_displayed_current_price(tmp_path, monkeypatch, language, duration):
+    import re
+    from assessment_runtime.tutor import tutor_prompt
+    from app_backend.uploads import MAX_UPLOAD_SECONDS, MAX_RECORDING_SECONDS
+    assert {MAX_RECORDING_SECONDS, MAX_UPLOAD_SECONDS} == {300, 1200}
+    cases = json.loads((Path(__file__).parent.parent / 'benchmarks/feedback_quality/corpus_synthetic.json').read_text())
+    case = max((item for item in cases if item['language'] == language),
+               key=lambda item: len(item['transcript'].encode('utf-8')))
+    words = case['transcript'].split()
+    count = duration * 300 // 60  # intentionally fast 300 spoken words per minute
+    transcript = ' '.join((words * ((count + len(words) - 1) // len(words)))[:count])
+    recent = [f"{transcript[i * 25:(i + 1) * 25]} → {transcript[(i + 1) * 25:(i + 2) * 25]}"
+              for i in range(5)]
+    prompt = tutor_prompt(transcript, language=language, feedback_language=language,
+                          target_cefr='C1', theme=case['theme'], target_duration_sec=duration,
+                          recent_errors=recent)
+    prices = json.loads((Path(__file__).parent / 'fixtures/openrouter_text_prices.json').read_text())['google/gemini-4-hydrogen']
+    shown = re.search(r'HYDROGEN_UPPER_COST_CENTS = "(\d+)"',
+                      (Path(__file__).parent.parent / 'frontend/src/lib/setup/primaryTutorRoute.ts').read_text())
+    assert shown is not None
+    reservations = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json={'data': [{'id': 'google/gemini-4-hydrogen',
+                'pricing': prices, 'supported_parameters': ['response_format', 'temperature']}]})
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        body = json.loads(request.content)
+        assert body['max_tokens'] == 16384 and body['response_format'] == {'type': 'json_object'}
+        rows = json.loads((tmp_path / 'cloud-spending.json').read_text())['requests']
+        reservations.append(Decimal(list(rows.values())[-1]['amount']))
+        return httpx.Response(200, json={'usage': {'cost': .01}, 'choices': [{'message': {'content': '{}'}}]})
+    transport(monkeypatch, handler)
+    complete(root=tmp_path, connection=connection('google/gemini-4-hydrogen'), api_key='fixture-key',
+             mode='paid', settings=CloudSettings().model_copy(update={'max_output_tokens': 16384}),
+             prompt=prompt, schema=None, timeout=240, json_object=True, tutor_request=True,
+             tutor_temperature=.2)
+    assert len(reservations) == 1
+    assert reservations[0] <= Decimal(shown.group(1)) / 100, (language, duration, reservations[0])
+
+
 def test_manual_paid_tutor_cutoff_uses_typed_failure_without_automatic_resend(tmp_path, monkeypatch):
     from app_backend.cloud_runtime import CloudRuntime
     from assessment_runtime.llm_client import LLMClientError, PaidTutorOutputLimitError
