@@ -880,7 +880,7 @@ class BackendApiTests(unittest.TestCase):
 
     def test_runtime_test_connection_and_whisper_endpoints_return_local_runtime_payloads(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            config = build_backend_runtime_config(log_dir=tmpdir, port=8773)
+            config = build_backend_runtime_config(app_data_dir=tmpdir, cache_dir=Path(tmpdir) / "cache", port=8773)
             client = TestClient(create_app(config))
             with mock.patch(
                 "app_backend.app.test_runtime_connection",
