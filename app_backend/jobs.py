@@ -407,6 +407,10 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 raise PaidTutorFormatError(result["error"])
             if result.get("error_type") == "ollama_context_too_long":
                 raise OllamaContextTooLongError(status=result.get("status"), cost_usd=result.get("cost_usd"))
+            if result.get("error_type") == "free_tutor_output_limit":
+                from assessment_runtime.llm_client import TutorOutputLimitError
+                raise TutorOutputLimitError(
+                    "Tutor feedback was truncated before it was complete. The recording and transcript are saved.")
             error = LLMClientError(result["error"])
             error.tutor_may_bill = result.get("tutor_may_bill")
             raise error
@@ -939,7 +943,7 @@ class JobManager:
                     from app_core.chatgpt_auth import ChatGPTAuthError
                     from assessment_runtime.responses_client import ResponsesError
                     from assessment_runtime.groq_asr import GroqASRError
-                    from assessment_runtime.llm_client import (LLMClientError, OllamaContextTooLongError, PaidTutorOutputLimitError,
+                    from assessment_runtime.llm_client import (LLMClientError, OllamaContextTooLongError, TutorOutputLimitError, PaidTutorOutputLimitError,
                                                                PaidTutorFormatError, PaidTutorInvalidAnswerError,
                                                                PaidTutorRequestError)
                     from app_core.tutor_billing import tutor_request_may_bill
@@ -981,6 +985,10 @@ class JobManager:
                         result["not_sent"] = not dispatched
                     if isinstance(exc, OllamaContextTooLongError) and not (billable and cost is not None and cost > 0):
                         result.update(error_type="ollama_context_too_long", status=status, cost_usd=cost)
+                    if message.get('tutor_request') and not billable and isinstance(exc, TutorOutputLimitError):
+                        # Only a free or plan route may use the existing one-time
+                        # repair. The error text is fixed here, never a provider body.
+                        result.update(error=str(exc), error_type="free_tutor_output_limit")
                     if isinstance(exc, PaidTutorOutputLimitError):
                         result["error_type"] = "paid_tutor_output_limit"
                         result["cost_usd"] = exc.cost_usd

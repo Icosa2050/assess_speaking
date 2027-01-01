@@ -53,6 +53,13 @@ class LLMClientError(RuntimeError):
         self.safe_detail = safe_detail
 
 
+class TutorOutputLimitError(LLMClientError):
+    """A fixed, provider-independent cut-off signal for free Tutor repair."""
+
+    def __init__(self, detail: str = "Chat completion was truncated before a final answer") -> None:
+        super().__init__(detail)
+
+
 class PaidTutorOutputLimitError(LLMClientError):
     """A paid Tutor reply ended before feedback was available."""
 
@@ -309,7 +316,7 @@ def _extract_assistant_message_text(result: dict[str, Any]) -> str:
     if not isinstance(message, dict):
         raise LLMClientError("Unexpected chat completion payload: assistant message is not an object")
     if choice.get("finish_reason") == "length":
-        raise LLMClientError("Chat completion was truncated before a final answer")
+        raise TutorOutputLimitError()
     if message.get("refusal"):
         raise LLMClientError("Chat completion refused the request")
     candidate = _coerce_message_text(message.get("content"))
@@ -371,7 +378,7 @@ def _ollama_native_payload(model: str, prompt: str, extra_payload: dict[str, Any
 
 def _extract_ollama_native_text(result: dict[str, Any]) -> str:
     if result.get("done_reason") == "length" or result.get("done") is False:
-        raise LLMClientError("Ollama response was truncated before a final answer")
+        raise TutorOutputLimitError("Ollama response was truncated before a final answer")
     message = result.get("message")
     if not isinstance(message, dict):
         raise LLMClientError("Unexpected Ollama response: missing assistant message")

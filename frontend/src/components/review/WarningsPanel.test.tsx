@@ -6,6 +6,15 @@ import { MemoryRouter } from "react-router-dom";
 import { WarningsPanel } from "./WarningsPanel";
 
 describe("transcript uncertainty warnings", () => {
+  it.each(["en", "it"] as const)("shows the retained free Tutor failure in %s without a charge warning", locale => {
+    const translate = createTranslator(locale);
+    render(<WarningsPanel warnings={["llm_unavailable"]} report={{ input: { cloud_routes: [] } }}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.llm_unavailable"));
+    expect(screen.getByTestId("review-warnings")).not.toHaveTextContent(
+      translate("review.warning_codes.llm_unavailable_paid"));
+  });
   it.each(["en", "it"] as const)("shows possible or exact charge only after a paid Tutor send in %s", locale => {
     const translate = createTranslator(locale);
     const report = (cost_usd: number | null, model = "vendor/paid") => ({ input: { cloud_routes: [{
