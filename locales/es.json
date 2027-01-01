@@ -693,6 +693,7 @@
     "load_error": "No se pudieron abrir las grabaciones. Vuelve a intentarlo."
   },
   "task": {
+    "online_unavailable": "La transcripción en línea aún no está disponible en esta versión. Puedes transcribir en este Mac.",
     "parallel": "Puedes grabar mientras este Mac descarga 1,6 GB para transcribir tu voz aquí. Necesitas 2,1 GB de espacio libre.",
     "download": "Descargar modelo (1,6 GB)",
     "installed": "Tu voz se transcribe en este Mac.",

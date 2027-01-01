@@ -460,7 +460,8 @@ def _sample_items() -> list[SampleItem]:
 
 
 # An absent header preserves legacy clients. Online transcription needs separate approval.
-AudioRoute = Annotated[Literal["local"] | None, Header(alias="X-Vostavo-Audio-Route")]
+AudioRoute = Annotated[Literal["local", "defer"] | None, Header(alias="X-Vostavo-Audio-Route")]
+AudioPreview = Annotated[Literal["local", "defer", "online"] | None, Header(alias="X-Vostavo-Audio-Route")]
 
 
 def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
@@ -914,10 +915,13 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     def route_settings(audio_route):
         from app_core.cloud_policy import read_settings
         settings = read_settings(runtime_config.app_data.root)
-        return settings.model_copy(update={"asr_provider": "local"}) if audio_route == "local" else settings
+        return settings.model_copy(update={"asr_provider": "local"}) if audio_route is not None else settings
 
     @app.post("/v1/assessment-route", tags=[PRODUCT_API_TAG])
-    def sharing_route(selection: dict, audio_route: AudioRoute = None):
+    def sharing_route(selection: dict, audio_route: AudioPreview = None):
+        if audio_route == "online":
+            return dict(version=1, available=False, reason="online_unavailable", fingerprint="",
+                        audio=None, analysis=None, fallback=None)
         from app_backend.sharing import assessment_route
         from app_core.cloud_policy import SpendingLedger
         with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
@@ -926,7 +930,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                                     ledger=SpendingLedger(root))
 
     @app.get("/v1/runtime/sharing", tags=[PRODUCT_API_TAG])
-    def current_sharing_route(audio_route: AudioRoute = None):
+    def current_sharing_route(audio_route: AudioPreview = None):
         return sharing_route({}, audio_route)
 
     @app.get("/v1/assessments/by-request/{request_id}", response_model=AssessmentRequestLookupResponse, tags=[PRODUCT_API_TAG])
@@ -941,7 +945,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         )
 
     @app.get("/v1/assessments/{assessment_id}/resume-route", tags=[PRODUCT_API_TAG])
-    def assessment_resume_route(assessment_id: str, audio_route: AudioRoute = None):
+    def assessment_resume_route(assessment_id: str, audio_route: AudioPreview = None):
         from app_backend.jobs import _read_json, _job_file
         with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
             prior = _read_json(_job_file(runtime_config.jobs_dir, assessment_id))
@@ -952,7 +956,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             return sharing_route({'whisper': prior['request']['whisper']}, audio_route)
 
     @app.get("/v1/history/{session_id}/resume-route", tags=[PRODUCT_API_TAG])
-    def history_resume_route(session_id: str, audio_route: AudioRoute = None):
+    def history_resume_route(session_id: str, audio_route: AudioPreview = None):
         from app_backend.jobs import _read_json
         for path in runtime_config.jobs_dir.glob("*.json"):
             prior = _read_json(path)

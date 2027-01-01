@@ -693,6 +693,7 @@
     "load_error": "Aufnahmen konnten nicht geöffnet werden. Versuche es erneut."
   },
   "task": {
+    "online_unavailable": "Online-Transkription ist in dieser Version noch nicht verfügbar. Du kannst auf diesem Mac transkribieren.",
     "parallel": "Du kannst aufnehmen, während dieser Mac 1,6 GB für die lokale Transkription lädt. Halte 2,1 GB Speicherplatz frei.",
     "download": "Modell laden (1,6 GB)",
     "installed": "Deine Aufnahme wird auf diesem Mac transkribiert.",

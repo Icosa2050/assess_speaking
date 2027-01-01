@@ -440,6 +440,7 @@ export interface SharingDestination {
   provider: string; model: string; connection_id: string; host: string; local: boolean; mode: string;
 }
 export interface SharingRoute {
+  reason?: "online_unavailable";
   tutor?: { action: string };
   version: 1; available: boolean; fingerprint: string;
   audio: SharingDestination; analysis: SharingDestination; fallback: SharingDestination | null;

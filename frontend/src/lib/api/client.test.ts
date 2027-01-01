@@ -167,7 +167,9 @@ describe("api client", () => {
     theme: "Practice", target_duration_sec: 60, cloud_feedback_consent: true,
   };
 
-  it.each([false, true])("uses cached-only transcription on create and both resumes only in v5 (%s)", async internal => {
+  it.each(["legacy", "local", "defer", "online"])("binds lookups, create and both resumes to %s", async choice => {
+    const internal = choice !== "legacy";
+    localStorage.setItem("vostavo.transcription.v1", choice);
     const build = vi.spyOn(navigation, "INTERNAL_V5", "get").mockReturnValue(internal);
     try {
       fetchMock.mockImplementation(async () => jsonResponse(cloudRoute));
@@ -179,11 +181,11 @@ describe("api client", () => {
       await client.getSharingRoute(assessment);
       await client.getResumeSharingRoute("session");
       for (const [, init] of fetchMock.mock.calls) {
-        expect(init.headers["X-Vostavo-Audio-Route"]).toBe(internal ? "local" : undefined);
+        expect(init.headers["X-Vostavo-Audio-Route"]).toBe(!internal ? undefined : choice === "online" ? "online" : "local");
       }
       const bodies = fetchMock.mock.calls.filter(([url]) => /\/assessments$|\/resume$/.test(String(url)));
       expect(bodies.map(([, init]) => JSON.parse(init.body).cached_only)).toEqual(Array(3).fill(internal || undefined));
-    } finally { build.mockRestore(); }
+    } finally { build.mockRestore(); localStorage.removeItem("vostavo.transcription.v1"); }
   });
 
   it.each(["under_16", "16_17", "under_18", "corrupt"] as const)("blocks every assessment mutation for %s", async age => {

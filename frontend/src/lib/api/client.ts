@@ -1,4 +1,4 @@
-import { choice } from "@/lib/setup/transcriptionChoice";
+import { audioRoute } from "@/lib/setup/transcriptionChoice";
 import { INTERNAL_V5 } from "@/lib/navigation";
 import { buildApiUrl, desktopSessionHeaders } from "@/lib/runtime/environment";
 import { assertAssessmentAgeBeforeMutation, type ReadAssessmentMode } from "@/lib/setup/assessmentAgePolicy";
@@ -150,7 +150,7 @@ export class ApiClientError extends Error {
 
 const assessmentJson = <T>(route: FrozenApiRoute, init: RequestInit, options: JsonRequestOptions) =>
   requestJson<T>(route, init, INTERNAL_V5
-    ? { ...options, headers: { ...options.headers, "X-Vostavo-Audio-Route": choice() } }
+    ? { ...options, headers: { ...options.headers, "X-Vostavo-Audio-Route": audioRoute() } }
     : options);
 
 const requestJson = async <TResponse>(

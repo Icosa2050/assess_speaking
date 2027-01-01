@@ -1,3 +1,4 @@
+import { useSharingKey } from "@/lib/setup/transcriptionChoice";
 import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, requiresFreshTutorConsent, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -186,7 +187,7 @@ export const ReviewRoute = () => {
   const resumeCandidate = !intentionallySkipped && (!retainedReport.rubric || interruptedAnalysis) &&
     (!hasProtectedEstimate || canResumeGradedCoaching);
   const resumeSessionId = String(retainedReport.session_id || review.reportId);
-  const sharingQuery = useQuery({ queryKey: ["runtime", "resume-sharing", resumeSessionId], queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && resumeCandidate, retry: false });
+  const sharingQuery = useQuery({ queryKey: useSharingKey("resume-sharing", resumeSessionId), queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && resumeCandidate, retry: false });
   const formatRecoveryReady = !formatUnsupported || formatRecoveryAllowed(retainedReport, sharingQuery.data);
   const olderPaidCoaching = canResumeGradedCoaching && requiresFreshTutorConsent(sharingQuery.data);
   const unfinishedAnalysis = resumeCandidate && formatRecoveryReady && !olderPaidCoaching;

@@ -693,6 +693,7 @@
     "load_error": "Impossible d’ouvrir les enregistrements. Réessayez."
   },
   "task": {
+    "online_unavailable": "La transcription en ligne n’est pas encore disponible dans cette version. Tu peux transcrire sur ce Mac.",
     "parallel": "Vous pouvez enregistrer pendant que ce Mac télécharge 1,6 Go pour transcrire votre voix sur place. Prévoyez 2,1 Go d’espace libre.",
     "download": "Télécharger le modèle (1,6 Go)",
     "installed": "Votre voix est transcrite sur ce Mac.",

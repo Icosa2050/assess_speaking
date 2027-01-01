@@ -693,6 +693,7 @@
     "load_error": "Couldn’t open your recordings. Try again."
   },
   "task": {
+    "online_unavailable": "Online transcription isn’t available in this version. You can transcribe on this Mac instead.",
     "parallel": "Start recording while this Mac downloads 1.6 GB to transcribe your speech locally. Allow 2.1 GB of free space.",
     "download": "Download model (1.6 GB)",
     "installed": "Your speech is transcribed on this Mac.",

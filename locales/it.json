@@ -693,6 +693,7 @@
     "load_error": "Impossibile aprire le registrazioni. Riprova."
   },
   "task": {
+    "online_unavailable": "La trascrizione online non è disponibile in questa versione. Puoi trascrivere su questo Mac.",
     "parallel": "Puoi registrare mentre il Mac scarica 1,6 GB per trascrivere la tua voce sul dispositivo. Servono 2,1 GB di spazio libero.",
     "download": "Scarica il modello (1,6 GB)",
     "installed": "La tua voce viene trascritta su questo Mac.",
