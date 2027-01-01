@@ -21,7 +21,8 @@ it.each([
   ["backup refused, unchanged", report(destination("vendor/backup", "backup")), route(destination("vendor/main", "main"), destination("vendor/backup", "backup")), true],
   ["backup refused, changed", report(destination("vendor/backup", "backup")), route(destination("vendor/main", "main"), destination("vendor/other", "backup")), true],
   ["backup refused, removed", report(destination("vendor/backup", "backup")), route(), true],
-  ["backup refused, now the main model", report(destination("vendor/backup", "backup")), route(destination("vendor/backup", "new")), false],
+  ["backup refused, now a different main connection for the same model", report(destination("vendor/backup", "backup")), route(destination("vendor/backup", "new")), true],
+  ["backup refused, now the same connection is main", report(destination("vendor/backup", "backup")), route(destination("vendor/backup", "backup")), false],
   ["legacy report, unchanged", report(null), route(), false],
   ["legacy report, changed", report(null), route(destination("vendor/other", "main")), true],
 ] as const)("allows format recovery when %s", (_name, saved, current, expected) => {

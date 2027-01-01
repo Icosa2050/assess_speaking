@@ -417,7 +417,9 @@ it.each(["en", "it"] as const)("requires another model before resuming an unsupp
   expect(await screen.findByTestId("rehearsal-resume-consent-0")).toBeVisible();
 });
 
-it.each(["en", "it"] as const)("offers saved-part recovery after a paid backup refused the format (%s)", async locale => {
+it.each([
+  ["en", false], ["it", false], ["en", true], ["it", true],
+] as const)("offers saved-part recovery after a paid backup refused the format (%s, new main: %s)", async (locale, newMain) => {
   const { report, route } = await openFailedPaidPart(locale, "paid_tutor_format_unsupported");
   report.input.provider = "openrouter";
   report.input.llm_model = "vendor/model:free";
@@ -425,7 +427,8 @@ it.each(["en", "it"] as const)("offers saved-part recovery after a paid backup r
   report.input.cloud_routes = [{ provider: "openrouter", model: "vendor/backup", connection_id: "backup",
     failure: "paid_tutor_format_unsupported", cost_usd: 0, request_sent: true }];
   vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue({ ...route,
-    analysis: { ...route.analysis, model: "vendor/model:free", connection_id: "free", mode: "free" },
+    analysis: { ...route.analysis, model: newMain ? "vendor/backup" : "vendor/model:free",
+      connection_id: newMain ? "replacement" : "free", mode: newMain ? "paid" : "free" },
     fallback: { ...route.analysis, model: "vendor/backup", connection_id: "backup" } });
   fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
   expect(await screen.findByTestId("rehearsal-resume-consent-0")).toBeVisible();

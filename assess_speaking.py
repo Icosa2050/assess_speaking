@@ -1113,7 +1113,7 @@ def run_assessment(
                     routes = provenance.get()
                     if isinstance(routes, list) and not any(isinstance(route, dict) and
                             route.get("failure") == "paid_tutor_invalid_answer" for route in routes):
-                        routes.append({"provider": "openrouter", "model": chosen_model,
+                        routes.append({"provider": chosen_provider, "model": chosen_model,
                                        "cost_usd": exc.cost_usd, "failure": "paid_tutor_invalid_answer"})
                     llm_raw = json.dumps({"error": "paid_tutor_invalid_answer", "detail": str(exc)})
                 except PaidTutorOutputLimitError as exc:
@@ -1122,7 +1122,7 @@ def run_assessment(
                     routes = provenance.get()
                     if isinstance(routes, list) and not any(isinstance(route, dict) and
                             route.get("failure") == "paid_tutor_output_limit" for route in routes):
-                        routes.append({"provider": "openrouter", "model": chosen_model,
+                        routes.append({"provider": chosen_provider, "model": chosen_model,
                                        "cost_usd": exc.cost_usd, "failure": "paid_tutor_output_limit"})
                     llm_raw = json.dumps({"error": "paid_tutor_output_limit", "detail": str(exc)})
                 except PaidTutorRequestError as exc:
@@ -1133,8 +1133,13 @@ def run_assessment(
                         routes = []
                         provenance.set(routes)
                     if not any(isinstance(route, dict) and route.get("failure") == "llm_unavailable" for route in routes):
-                        routes.append({"provider": "openrouter", "model": chosen_model,
-                                       "cost_usd": exc.cost_usd, "failure": "llm_unavailable"})
+                        route = {"cost_usd": exc.cost_usd, "failure": "llm_unavailable"}
+                        from assessment_runtime.cloud_transport import billable_fallback_authorized
+                        from app_core.tutor_billing import tutor_request_may_bill
+                        if not (cloud_broker and billable_fallback_authorized.get() and
+                                not tutor_request_may_bill(chosen_provider, chosen_model, chosen_llm_base_url)):
+                            route.update(provider=chosen_provider, model=chosen_model)
+                        routes.append(route)
                     llm_raw = json.dumps({"error": "llm_unavailable", "detail": str(exc)})
                 except LLMSchemaError as exc:
                     warnings.append("llm_invalid_schema")

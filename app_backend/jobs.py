@@ -386,10 +386,11 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             cloud_records.append({key: value.get(key) for key in ("provider", "model", "route", "cost_usd", "fallback_reason", "reservation_id", "cache_reused", "original_cost_usd")})
         return value
 
-    from assessment_runtime.cloud_transport import completion, provenance, before_send
+    from assessment_runtime.cloud_transport import completion, provenance, before_send, billable_fallback_authorized
     guard_token = before_send.set(current_access_token if request_payload.get("direct_account") else None)
     transport_token = completion.set(cloud_request if request_payload.get("cloud_broker") else None)
     provenance_token = provenance.set(cloud_records)
+    fallback_token = billable_fallback_authorized.set(bool(request_payload.get("billable_fallback_authorized")))
     if asr_alarm_supported:
         # The default signal action kills a worker even if native ASR is stuck
         # in a C extension and Python cannot run a signal handler.
@@ -486,6 +487,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         before_send.reset(guard_token)
         completion.reset(transport_token)
         provenance.reset(provenance_token)
+        billable_fallback_authorized.reset(fallback_token)
 
 
 class AssessmentIdentityConflictError(ValueError):
@@ -732,6 +734,13 @@ class JobManager:
             "llm_connection_id": llm_connection_id,
             "direct_account": direct_key_reader is not None,
         }
+        if cloud_runtime is not None and cloud_runtime.primary is not None:
+            from app_core.cloud_policy import usable_fallback_id
+            from app_core.tutor_billing import tutor_request_may_bill
+            fallback_id = usable_fallback_id(cloud_runtime.settings, cloud_runtime.primary.connection_id)
+            fallback = cloud_runtime.connections.get(fallback_id) if fallback_id else None
+            worker_request["billable_fallback_authorized"] = bool(fallback is not None and
+                tutor_request_may_bill(fallback.provider_kind, fallback.default_model, fallback.base_url))
         created_at = _now_iso()
         payload = {
             "assessment_id": assessment_id,
@@ -887,13 +896,15 @@ class JobManager:
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
                     if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
                         result["error"] = ErrorCode.REVIEW_LIMIT.value
-                    if (billable and dispatched and cost != 0 and not rejected_before_generation and
+                    if (billable and dispatched and not rejected_before_generation and
                             not isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError,
                                                  PaidTutorFormatError, PaidTutorRequestError))):
                         from assessment_runtime.llm_client import PaidTutorRequestError
                         paid_error = PaidTutorRequestError(cost)
                         result["error"] = str(paid_error)
                         result.update(error_type="paid_tutor_request_failed", cost_usd=cost)
+                        if connection is not None:
+                            result.update(provider=connection.provider_kind, model=connection.default_model)
                     if (message.get("tutor_request") and rejected_before_generation and not cost):
                         result["error_type"] = "provider_rejected"
                         result["status"] = status

@@ -714,10 +714,14 @@ describe("Review route", () => {
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 
-  it.each(["en", "it"] as const)("offers saved Review recovery after a paid backup refused the format (%s)", async locale => {
+  it.each([
+    ["en", false], ["it", false], ["en", true], ["it", true],
+  ] as const)("offers saved Review recovery after a paid backup refused the format (%s, new main: %s)", async (locale, newMain) => {
     const route = { version: 1 as const, available: true, fingerprint: "b".repeat(64),
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
-      analysis: { provider: "openrouter", model: "vendor/model:free", connection_id: "free", host: "openrouter.ai", local: false, mode: "free" },
+      analysis: { provider: "openrouter", model: newMain ? "vendor/backup" : "vendor/model:free",
+        connection_id: newMain ? "replacement" : "free", host: "openrouter.ai", local: false,
+        mode: newMain ? "paid" : "free" },
       fallback: { provider: "openrouter", model: "vendor/backup", connection_id: "backup", host: "openrouter.ai", local: false, mode: "paid" } };
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,

@@ -139,6 +139,9 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
             reported_cost = None
         format_refusal = (exc.code in {400, 404} and
                           ('response_format' in detail.lower() or 'json_object' in detail.lower()))
+        if (exc.code == 400 and
+                'the prompt is longer than the context length currently available to the model' in detail.lower()):
+            raise OllamaContextTooLongError() from exc
         if private_openrouter and exc.code == 404 and not format_refusal:
             from app_core.openrouter_cloud import private_route_error
             try:
@@ -805,13 +808,14 @@ def generate_tutor(
                 active_billed = billed_tutor or (route is not None and
                                                  tutor_request_may_bill(str(route.get("provider") or ""),
                                                                         str(route.get("model") or "")))
-                if active_billed and exc.cost_usd == 0:
+                from assessment_runtime.cloud_transport import billable_fallback_authorized
+                active_billed = active_billed or (billable_fallback_authorized.get() and send_state['dispatched'])
+                if active_billed and (exc.not_sent or not send_state['dispatched'] or
+                        exc.status is not None and 400 <= exc.status < 500 and exc.status != 408 and
+                        (exc.cost_usd is None or exc.cost_usd == 0)):
                     raise
-                if active_billed and exc.cost_usd is None and (exc.not_sent or
-                        not send_state['dispatched'] or
-                        exc.status is not None and 400 <= exc.status < 500 and exc.status != 408):
-                    raise
-                cost = route.get("cost_usd") if route else reply_metadata.get("cost_usd")
+                cost = (exc.cost_usd if exc.cost_usd is not None else
+                        route.get("cost_usd") if route else reply_metadata.get("cost_usd"))
                 if active_billed and "returned no assistant text" in str(exc).lower():
                     if route is not None:
                         route["failure"] = "paid_tutor_invalid_answer"

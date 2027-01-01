@@ -21,5 +21,5 @@ export function formatRecoveryAllowed(report: unknown, route?: SharingRoute | nu
     (!input.llm_connection_id || input.llm_connection_id === failed.connection_id);
   if (failedPrimary) return !same(route.analysis, failed);
   // The backup refused. A retry tries the main Tutor first, even when the backup is unchanged.
-  return route.analysis.provider !== failed.provider || route.analysis.model !== failed.model;
+  return !same(route.analysis, failed);
 }

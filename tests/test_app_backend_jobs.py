@@ -23,6 +23,36 @@ from test_schemas import _report_data
 
 
 class BackendJobsTests(unittest.TestCase):
+    def test_billable_fallback_is_saved_in_worker_job_snapshot(self):
+        from app_backend.cloud_runtime import CloudRuntime
+        from app_core.cloud_policy import CloudSettings
+        from app_core.state import AppPreferences, ProviderConnection
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as app_dir, \
+                    tempfile.TemporaryDirectory() as cache_dir:
+                config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+                manager = JobManager(config)
+                upload = manager.register_upload(data=b"audio", filename="clip.wav")
+                connections = [ProviderConnection(connection_id="free", provider_kind="openrouter",
+                    default_model="vendor/free:free", secret_ref="fixture")]
+                if enabled:
+                    connections.append(ProviderConnection(connection_id="paid", provider_kind="openrouter",
+                        default_model="vendor/paid", secret_ref="fixture"))
+                settings = CloudSettings(openrouter_modes={"free": "free", **({"paid": "paid"} if enabled else {})},
+                    fallback_connection_id="paid" if enabled else "", paid_fallback_enabled=enabled)
+                state = SimpleNamespace(prefs=AppPreferences(connections=connections, active_connection_id="free"))
+                runtime = CloudRuntime(app_dir, state, lambda _connection: "fixture", settings=settings)
+                request = AssessmentCreateRequest(audio_id=upload.audio_id, whisper="tiny", provider="openrouter",
+                    llm_model="vendor/free:free", expected_language="en", feedback_language="en",
+                    speaker_id="test", task_family="generic", theme="test", target_duration_sec=90,
+                    input_method="record")
+                with mock.patch.object(manager._ctx, "Process") as process:
+                    created = manager.submit(request, cloud_runtime=runtime)
+                worker_request = process.call_args.kwargs["args"][1]
+                saved = _read_json(config.jobs_dir / f"{created.assessment_id}.json")
+                self.assertIs(worker_request["billable_fallback_authorized"], enabled)
+                self.assertIs(saved["request"]["billable_fallback_authorized"], enabled)
+
     def test_old_graded_coaching_never_sends_to_paid_tutor(self):
         from app_backend.cloud_runtime import CloudRuntime
         from app_core.cloud_policy import CloudSettings

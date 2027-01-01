@@ -6,6 +6,7 @@ completion = ContextVar('cloud_completion', default=None)
 provenance = ContextVar('cloud_provenance', default=None)
 before_send = ContextVar('direct_before_send', default=None)
 request_dispatched = ContextVar('cloud_request_dispatched', default=None)
+billable_fallback_authorized = ContextVar('billable_fallback_authorized', default=False)
 
 
 def mark_request_dispatched():

@@ -59,6 +59,8 @@ def provider_server(outcome, cost):
                 self.answer(200, b'<broken provider response>')
             elif outcome == 'html_400':
                 self.answer(400, b'<html>provider-private-body-should-not-leak</html>')
+            elif outcome == 'ollama_context_400':
+                self.answer(400, {'error': 'the prompt is longer than the context length currently available to the model'})
             elif outcome == 'empty':
                 self.answer(200, {'choices': [{'message': {'content': None}, 'finish_reason': 'stop'}], **usage})
             elif outcome == 'cutoff':
@@ -99,7 +101,7 @@ def broker_reply(tmp_path, monkeypatch, base, managed, *, provider='openrouter',
         monkeypatch.setattr(llm_client.request, 'urlopen', local_urlopen)
     connection = ProviderConnection(connection_id='paid', provider_kind=provider,
                                     default_model=model, secret_ref='fixture',
-                                    base_url=base if provider == 'openai_compatible' else None)
+                                    base_url=base if provider in {'openai_compatible', 'ollama'} else None)
     state = SimpleNamespace(prefs=AppPreferences(connections=[connection], active_connection_id='paid'))
     runtime = CloudRuntime(tmp_path / 'app', state, key_reader or (lambda _connection: 'fixture-key'),
                            settings=CloudSettings(openrouter_modes={'paid': 'paid'} if managed else {}),
@@ -120,7 +122,8 @@ def broker_reply(tmp_path, monkeypatch, base, managed, *, provider='openrouter',
     return channel.send.call_args.args[0]
 
 
-def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model='vendor/paid', language='en'):
+def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model='vendor/paid', language='en',
+                  lost_reply=False, billable_fallback_authorized=False):
     import assess_speaking
     from tests.test_tutor import TRANSCRIPT
     asr = {'text': TRANSCRIPT, 'detected_language': 'en', 'language_probability': .99,
@@ -129,8 +132,9 @@ def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model=
     job = tmp_path / 'job.json'
     _write_json(job, {'assessment_id': 'paid-case', 'status': 'queued'})
     credentials = mock.Mock()
-    credentials.poll.return_value = True
-    credentials.recv.side_effect = lambda: {**reply, 'rpc_id': credentials.send.call_args.args[0]['rpc_id']}
+    credentials.poll.return_value = not lost_reply
+    if not lost_reply:
+        credentials.recv.side_effect = lambda: {**reply, 'rpc_id': credentials.send.call_args.args[0]['rpc_id']}
     def execute(_request, **_kwargs):
         with mock.patch.object(assess_speaking, 'load_audio_features',
                                return_value={'duration_sec': 90.0, 'pauses': []}):
@@ -144,9 +148,12 @@ def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model=
     _job_worker(str(job), {'cloud_broker': True, 'asr_provider': 'groq', 'whisper': 'tiny',
         'provider': provider, 'llm_model': model, 'theme': 'travel', 'task_family': 'generic',
         'speaker_id': 'test', 'target_duration_sec': 90, 'log_dir': str(tmp_path),
-        'input_method': 'record'}, str(tmp_path / 'take.wav'), credentials)
+        'input_method': 'record', 'billable_fallback_authorized': billable_fallback_authorized},
+        str(tmp_path / 'take.wav'), credentials)
     saved = _read_json(job)
     assert saved['status'] == 'completed', saved.get('error')
+    if lost_reply:
+        assert credentials.send.call_count == 1
     return saved['payload']['report']
 
 
@@ -233,6 +240,103 @@ def test_reported_zero_cost_reaches_worker_without_another_send(
     assert report['input']['cloud_routes'][-1]['cost_usd'] == 0
     if managed:
         assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == 0
+
+
+@pytest.mark.parametrize(('outcome', 'cost', 'warning'), [
+    ('empty', 0, 'paid_tutor_invalid_answer'),
+    ('http_500', 0, 'llm_unavailable'),
+    ('http_500', .014, 'llm_unavailable'),
+])
+def test_remote_compatible_cost_reaches_direct_and_broker_report(tmp_path, monkeypatch, outcome, cost, warning):
+    from assessment_runtime.llm_client import generate_tutor
+    # The local HTTP fixture stands in for a remote compatible endpoint.
+    monkeypatch.setattr('app_core.tutor_billing.is_local_tutor_endpoint', lambda _endpoint: False)
+    with provider_server(outcome, cost) as (base, posts):
+        with pytest.raises(Exception) as direct:
+            generate_tutor('openai_compatible', 'vendor/paid', 'Tutor', transcript='A short answer.',
+                           base_url=base, api_key='fixture-key', max_validation_retries=1)
+        reply = broker_reply(tmp_path, monkeypatch, base, False, provider='openai_compatible')
+        report = worker_report(tmp_path, monkeypatch, reply, provider='openai_compatible')
+    assert len(posts) == 2
+    assert direct.value.cost_usd == cost
+    assert reply['cost_usd'] == cost
+    assert warning in report['warnings']
+    assert report['input']['cloud_routes'][-1]['cost_usd'] == cost
+    expected = 'reported no charge' if cost == 0 else 'reported a charge'
+    assert expected in str(direct.value).lower() or (outcome == 'empty' and cost > 0)
+    assert expected in ' '.join(report['errors']).lower() or (outcome == 'empty' and cost > 0)
+
+
+@pytest.mark.parametrize('outcome', ['empty', 'cutoff'])
+def test_synthesized_groq_failure_names_destination(tmp_path, monkeypatch, outcome):
+    import assessment_runtime.responses_client as responses_client
+    choices = [{'message': {'content': None}, 'finish_reason': 'length' if outcome == 'cutoff' else 'stop'}]
+    sdk = mock.MagicMock()
+    sdk.__enter__.return_value = sdk
+    sdk.chat.completions.create.return_value.model_dump.return_value = {'choices': choices}
+    with mock.patch.object(responses_client, 'OpenAI', return_value=sdk), \
+         mock.patch.object(responses_client, 'DefaultHttpxClient'):
+        reply = broker_reply(tmp_path, monkeypatch, None, False, provider='groq', model='fixture-model')
+    assert sdk.chat.completions.create.call_count == 1
+    assert reply['error_type'] == 'paid_tutor_request_failed'
+    assert (reply['provider'], reply['model']) == ('groq', 'fixture-model')
+
+
+def test_real_ollama_context_refusal_keeps_shorter_recording_help(tmp_path, monkeypatch):
+    from assessment_runtime.llm_client import _chat_completion, OllamaContextTooLongError
+    with provider_server('ollama_context_400', None) as (base, posts):
+        with pytest.raises(OllamaContextTooLongError):
+            _chat_completion('ollama', 'fixture', 'Tutor', 10, None, base_url=base,
+                             native_context_size=8192, tutor_request=True)
+        reply = broker_reply(tmp_path, monkeypatch, base, False, provider='ollama', model='fixture')
+        report = worker_report(tmp_path, monkeypatch, reply, provider='ollama', model='fixture')
+    assert len(posts) == 2
+    assert reply['error_type'] == 'ollama_context_too_long'
+    assert 'llm_context_too_long' in report['warnings']
+    assert 'shorter recording' in ' '.join(report['errors']).lower()
+
+
+@pytest.mark.parametrize('billable_fallback_authorized', [False, True])
+def test_lost_free_broker_reply_only_warns_of_charge_when_paid_fallback_authorized(
+        tmp_path, monkeypatch, billable_fallback_authorized):
+    report = worker_report(tmp_path, monkeypatch, None, model='vendor/free:free', lost_reply=True,
+                           billable_fallback_authorized=billable_fallback_authorized)
+    errors = ' '.join(report['errors']).lower()
+    assert ('charge may be unknown' in errors) is billable_fallback_authorized
+    if billable_fallback_authorized:
+        route = report['input']['cloud_routes'][-1]
+        assert route['failure'] == 'llm_unavailable'
+        assert route['cost_usd'] is None
+        assert 'provider' not in route and 'model' not in route
+
+
+@pytest.mark.parametrize('provider', ['xai', 'groq'])
+@pytest.mark.parametrize(('failure', 'warning'), [
+    ('PaidTutorInvalidAnswerError', 'paid_tutor_invalid_answer'),
+    ('PaidTutorOutputLimitError', 'paid_tutor_output_limit'),
+    ('PaidTutorRequestError', 'llm_unavailable'),
+])
+def test_direct_paid_failure_record_names_selected_provider(tmp_path, monkeypatch, provider, failure, warning):
+    import assess_speaking
+    from assessment_runtime import llm_client
+    from tests.test_tutor import TRANSCRIPT
+    asr = {'text': TRANSCRIPT, 'detected_language': 'en', 'language_probability': .99,
+           'compute_type_used': 'fixture', 'compute_fallback_used': False,
+           'words': [{'text': word, 't0': i, 't1': i + 1} for i, word in enumerate(TRANSCRIPT.split())]}
+    audio = tmp_path / 'take.wav'
+    audio.write_bytes(b'fixture audio')
+    monkeypatch.setattr(assess_speaking, 'load_audio_features',
+                        lambda _audio, **_kwargs: {'duration_sec': 90.0, 'pauses': []})
+    with mock.patch.object(assess_speaking, 'generate_tutor',
+                           side_effect=getattr(llm_client, failure)(.014)):
+        output = assess_speaking.run_assessment(audio, provider=provider,
+            llm_model='fixture-model', llm_api_key='fixture-key', asr_provider='groq',
+            cloud_asr=lambda: asr, expected_language='en', feedback_language='en',
+            min_word_count=1, stage_cache_dir=tmp_path / 'stages')
+    report = output['report']
+    assert warning in report['warnings']
+    assert report['input']['cloud_routes'][-1]['provider'] == provider
+    assert report['input']['cloud_routes'][-1]['model'] == 'fixture-model'
 
 
 @pytest.mark.parametrize(('outcome', 'cost', 'error_type'), [

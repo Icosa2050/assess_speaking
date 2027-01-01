@@ -160,7 +160,8 @@ class CloudRuntime:
                 extra['max_tokens'] = message['max_output_tokens']
             return {'text': _chat_completion(connection.provider_kind, connection.default_model, message['prompt'], message['timeout'], None,
                                              api_key=key, base_url=connection.base_url, extra_payload=extra, require_json_object=True,
-                                             native_context_size=message.get('native_context_size')),
+                                             native_context_size=message.get('native_context_size'),
+                                             tutor_request=bool(message.get('tutor_request'))),
                     'provider': connection.provider_kind, 'model': connection.default_model, 'cost_usd': None}
         key = self._key(connection)
         if connection.provider_kind == 'openrouter':

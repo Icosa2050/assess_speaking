@@ -24,6 +24,10 @@ describe("transcript uncertainty warnings", () => {
       provider: "groq", model: "fixture-model", failure: "llm_unavailable", cost_usd: null,
     }] } }} locale={locale} translate={translate} requiresHumanReview={false} />);
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable_paid"));
+    rerender(<WarningsPanel warnings={["llm_unavailable"]} report={{ input: { cloud_routes: [{
+      failure: "llm_unavailable", cost_usd: null,
+    }] } }} locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable_paid"));
     rerender(<WarningsPanel warnings={["llm_unavailable"]} report={report(null, "vendor/free:free")}
       locale={locale} translate={translate} requiresHumanReview={false} />);
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable"));

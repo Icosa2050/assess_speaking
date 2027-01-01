@@ -135,7 +135,7 @@ def test_total_deadline_thread_notifies_enclosing_send_marker():
     ('502', PaidTutorRequestError, None, 'may be unknown', None),
     ('200-refusal', PaidTutorRequestError, None, 'charge of \\$0.014', .014),
     ('402-cost', PaidTutorRequestError, None, 'charge of \\$0.005', .005),
-    ('200-refusal-zero', LLMClientError, None, 'reported no charge', None),
+    ('200-refusal-zero', PaidTutorRequestError, None, 'reported no charge', 0),
 ])
 def test_manual_paid_rejection_keeps_charge_classification(kind, error_type, status, text, cost):
     def respond(req, timeout):
@@ -159,5 +159,5 @@ def test_manual_paid_rejection_keeps_charge_classification(kind, error_type, sta
                              tutor_request=True)
     assert getattr(failure.value, 'status', None) == status
     assert getattr(failure.value, 'cost_usd', None) == cost
-    if kind in {'401', '402', '403', '404', '429', 'connect', '200-refusal-zero'}:
+    if kind in {'401', '402', '403', '404', '429', 'connect'}:
         assert not isinstance(failure.value, PaidTutorRequestError)
