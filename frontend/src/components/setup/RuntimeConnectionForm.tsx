@@ -327,6 +327,13 @@ export const RuntimeConnectionForm = ({
 
   const providerChoice = !LOCAL_TUTOR_ENABLED && LOCAL_PROVIDER_CHOICES.has(normalizedDraft.provider_choice)
     ? "openrouter" : normalizedDraft.provider_choice || "openrouter";
+  const testDestinationMayBill = tutorDestinationMayBill({
+    provider: providerChoice === "ollama_cloud" || providerChoice === "ollama_local" ? "ollama"
+      : providerChoice === "lmstudio_local" ? "lmstudio" : providerChoice,
+    model: normalizedDraft.model, connection_id: normalizedDraft.connection_id || "",
+    host: (() => { try { return new URL(normalizedDraft.base_url).hostname.toLowerCase(); } catch { return ""; } })(),
+    local: isLocalTutorConnection(normalizedDraft), mode: "",
+  });
   const openRouterCustomModel = customOpenRouterModel || (providerChoice === "openrouter" &&
     Boolean(normalizedDraft.model) && !TUTOR_CLOUD_MODELS.some((model) => model.id === normalizedDraft.model));
   const copyRoot = variant === "settings" ? "settings" : "runtime_setup";
@@ -832,13 +839,7 @@ export const RuntimeConnectionForm = ({
           </>
         ) : null}
 
-        {normalizedDraft.model && tutorDestinationMayBill({
-          provider: providerChoice === "ollama_cloud" || providerChoice === "ollama_local" ? "ollama"
-            : providerChoice === "lmstudio_local" ? "lmstudio" : providerChoice,
-          model: normalizedDraft.model, connection_id: normalizedDraft.connection_id || "",
-          host: (() => { try { return new URL(normalizedDraft.base_url).hostname.toLowerCase(); } catch { return ""; } })(),
-          local: isLocalTutorConnection(normalizedDraft), mode: "",
-        }) ? (
+        {testDestinationMayBill ? (
           <p style={{ margin: 0, lineHeight: 1.55, color: "var(--color-text-muted)" }}>
             {translate("tutor.test_connection_may_charge")}
           </p>

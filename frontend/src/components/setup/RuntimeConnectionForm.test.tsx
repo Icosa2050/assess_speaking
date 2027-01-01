@@ -36,6 +36,21 @@ describe("OpenRouter Tutor model setup", () => {
     expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
+  it.each(["en", "it"] as const)("warns when testing a remote connection with model discovery (%s)", locale => {
+    const onTest = vi.fn();
+    const note = locale === "it" ? "Provare un modello a pagamento può comportare un piccolo addebito."
+      : "Testing a paid model can cost a small amount.";
+    const props = { locale, initialSecretState: "present" as const, onTest, onSave: vi.fn() };
+    const { rerender } = render(<RuntimeConnectionForm {...props} initialDraft={{ ...draft,
+      provider_choice: "openai_compatible", base_url: "https://school.example/v1", model: "" }} />);
+    expect(screen.getByText(note)).toBeVisible();
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    expect(onTest).toHaveBeenCalledWith(expect.objectContaining({ model: "" }));
+    rerender(<RuntimeConnectionForm {...props} initialDraft={{ ...draft,
+      provider_choice: "openai_compatible", base_url: "http://127.0.0.1:1234/v1", model: "" }} />);
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
   it("keeps an existing local provider selected in development mode", () => {
     render(<RuntimeConnectionForm locale="en" initialDraft={{ connection_id: "saved-local", label: "Local Tutor",
       base_url: "http://localhost:11434/v1", provider_choice: "ollama_local", model: "fixture-model" }}
