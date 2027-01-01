@@ -62,8 +62,8 @@ class PaidTutorOutputLimitError(LLMClientError):
 
 
 class OllamaContextTooLongError(LLMClientError):
-    def __init__(self) -> None:
-        super().__init__(OLLAMA_TOO_LONG_MESSAGE)
+    def __init__(self, *, status: int | None = None, cost_usd: float | None = None) -> None:
+        super().__init__(OLLAMA_TOO_LONG_MESSAGE, status=status, cost_usd=cost_usd)
 
 
 class LLMSchemaError(LLMClientError):
@@ -141,7 +141,7 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
                           ('response_format' in detail.lower() or 'json_object' in detail.lower()))
         if (exc.code == 400 and
                 'the prompt is longer than the context length currently available to the model' in detail.lower()):
-            raise OllamaContextTooLongError() from exc
+            raise OllamaContextTooLongError(status=exc.code, cost_usd=reported_cost) from exc
         host = (urlsplit(url).hostname or '').lower()
         provider_is_openrouter = host == 'openrouter.ai' or host.endswith('.openrouter.ai')
         model_missing = ('model_not_found' in detail.lower() or
@@ -149,7 +149,7 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
                          re.search(r'\bmodel\b[^\n]{0,120}?\b(not found|does not exist)\b', detail, re.I))
         if exc.code in {400, 404} and model_missing and not provider_is_openrouter:
             raise LLMClientError(f'HTTP {exc.code}: The model was not found.',
-                                 status=exc.code, safe_detail=True) from exc
+                                 status=exc.code, cost_usd=reported_cost, safe_detail=True) from exc
         if private_openrouter and exc.code == 404 and not format_refusal:
             from app_core.openrouter_cloud import private_route_error
             try:

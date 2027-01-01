@@ -64,11 +64,11 @@ def provider_server(outcome, cost):
             elif current_outcome == 'html_400':
                 self.answer(400, b'<html>provider-private-body-should-not-leak</html>')
             elif current_outcome == 'ollama_context_400':
-                self.answer(400, {'error': 'the prompt is longer than the context length currently available to the model'})
+                self.answer(400, {'error': 'the prompt is longer than the context length currently available to the model', **usage})
             elif current_outcome == 'model_missing_404':
-                self.answer(404, {'error': "model 'fixture' not found, try pulling it first"})
+                self.answer(404, {'error': "model 'fixture' not found, try pulling it first", **usage})
             elif current_outcome == 'model_code_404':
-                self.answer(404, {'error': {'code': 'model_not_found'}})
+                self.answer(404, {'error': {'code': 'model_not_found'}, **usage})
             elif current_outcome == 'model_code_400':
                 self.answer(400, {'error': {'code': 'model_not_found'}})
             elif current_outcome == 'empty':
@@ -366,6 +366,55 @@ def test_remote_compatible_cost_reaches_direct_and_broker_report(tmp_path, monke
     expected = 'reported no charge' if cost == 0 else 'reported a charge'
     assert expected in str(direct.value).lower() or (outcome == 'empty' and cost > 0)
     assert expected in ' '.join(report['errors']).lower() or (outcome == 'empty' and cost > 0)
+
+
+@pytest.mark.parametrize('cost', [None, 0, .014], ids=['unknown', 'zero', 'positive'])
+@pytest.mark.parametrize(('outcome', 'status'), [
+    ('ollama_context_400', 400), ('model_code_404', 404), ('invalid', None),
+])
+def test_remote_compatible_refusal_and_invalid_cost_survives_direct_and_broker(
+        tmp_path, monkeypatch, outcome, status, cost):
+    from assessment_runtime.llm_client import LLMClientError, _chat_completion, generate_tutor
+
+    # Loopback is only the HTTP fixture; the selected Tutor endpoint is remote.
+    monkeypatch.setattr('app_core.tutor_billing.is_local_tutor_endpoint', lambda _endpoint: False)
+    with provider_server(outcome, cost) as (base, posts):
+        if status is not None:
+            with pytest.raises(LLMClientError) as transport:
+                _chat_completion('openai_compatible', 'vendor/paid', 'Tutor', 10, None,
+                                 api_key='fixture-key', base_url=base, tutor_request=True)
+            assert transport.value.status == status
+            assert transport.value.cost_usd == cost
+        with pytest.raises(LLMClientError) as direct:
+            generate_tutor('openai_compatible', 'vendor/paid', 'Tutor', transcript='A short answer.',
+                           base_url=base, api_key='fixture-key')
+        reply = broker_reply(tmp_path, monkeypatch, base, False, provider='openai_compatible')
+        report = worker_report(tmp_path, monkeypatch, reply, provider='openai_compatible')
+    assert len(posts) == (3 if status is not None else 2)
+    assert direct.value.cost_usd == cost
+    assert (reply.get('value') or reply).get('cost_usd') == cost
+    if status is not None:
+        expected_type = ('paid_tutor_request_failed' if cost is not None and cost > 0 else
+                         'ollama_context_too_long' if status == 400 else 'provider_rejected')
+        assert reply['error_type'] == expected_type
+    errors = ' '.join(report['errors']).lower()
+    if cost is not None and cost > 0:
+        assert report['input']['cloud_routes'][-1]['cost_usd'] == cost
+        expected_warning = 'llm_unavailable' if status is not None else 'paid_tutor_invalid_answer'
+        assert expected_warning in report['warnings']
+        if status is not None:
+            assert f'reported a charge of ${cost:g}' in errors
+    elif status == 400:
+        assert 'llm_context_too_long' in report['warnings']
+        assert 'charge may be unknown' not in errors
+    elif status == 404:
+        assert 'model was not found' in errors
+        assert 'charge may be unknown' not in errors
+        assert 'reported a charge' not in errors
+    else:
+        assert 'paid_tutor_invalid_answer' in report['warnings']
+    if cost == 0 and status is None:
+        assert 'reported no charge' in errors
 
 
 @pytest.mark.parametrize('outcome', ['empty', 'cutoff'])

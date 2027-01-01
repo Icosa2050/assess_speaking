@@ -374,7 +374,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 raise SpendingLimitError(ErrorCode.REVIEW_LIMIT.value)
             if result.get("error_type") == "provider_rejected":
                 error = LLMClientError(result["error"], status=result.get("status"),
-                                       not_sent=bool(result.get("not_sent")))
+                                       not_sent=bool(result.get("not_sent")), cost_usd=result.get("cost_usd"))
                 error.tutor_may_bill = result.get("tutor_may_bill")
                 raise error
             if result.get("error_type") == "paid_tutor_output_limit":
@@ -398,7 +398,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                                      | {"failure": "paid_tutor_format_unsupported"})
                 raise PaidTutorFormatError(result["error"])
             if result.get("error_type") == "ollama_context_too_long":
-                raise OllamaContextTooLongError()
+                raise OllamaContextTooLongError(status=result.get("status"), cost_usd=result.get("cost_usd"))
             error = LLMClientError(result["error"])
             error.tutor_may_bill = result.get("tutor_may_bill")
             raise error
@@ -945,9 +945,10 @@ class JobManager:
                     if (message.get("tutor_request") and rejected_before_generation and not cost):
                         result["error_type"] = "provider_rejected"
                         result["status"] = status
+                        result["cost_usd"] = cost
                         result["not_sent"] = not dispatched
-                    if isinstance(exc, OllamaContextTooLongError):
-                        result["error_type"] = "ollama_context_too_long"
+                    if isinstance(exc, OllamaContextTooLongError) and not (billable and cost is not None and cost > 0):
+                        result.update(error_type="ollama_context_too_long", status=status, cost_usd=cost)
                     if isinstance(exc, PaidTutorOutputLimitError):
                         result["error_type"] = "paid_tutor_output_limit"
                         result["cost_usd"] = exc.cost_usd
