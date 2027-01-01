@@ -28,9 +28,9 @@ describe("cloud consent route", () => {
     expect(screen.getByText(locale === "en" ? "If you connect a different account or key, we will ask you again." : "Se colleghi un altro account o un'altra chiave, te lo chiederemo di nuovo.")).toBeVisible();
     expect(screen.getByText(locale === "en" ? /4–8 US cents.*21 US cents/ : /4–8 centesimi di dollaro.*21 centesimi di dollaro/)).toBeVisible();
     rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, model: "vendor/old-model" } }} locale={locale} />);
-    expect(screen.queryByText(/4–5/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/4–8/)).not.toBeInTheDocument();
     rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, host: "eu.openrouter.ai" } }} locale={locale} />);
-    expect(screen.queryByText(/4–5/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/4–8/)).not.toBeInTheDocument();
   });
   it("describes practice-only sharing without an empty model label", () => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "a".repeat(64),

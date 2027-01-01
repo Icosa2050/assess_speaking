@@ -517,7 +517,6 @@ describe("Review route", () => {
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model: "google/gemini-4-hydrogen", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(cloudRoute);
-    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v4:${cloudRoute.fingerprint}`, "yes");
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,
       input: { ...reviewPayload.report.input, provider: "openrouter", cloud_routes: [{
         provider: "openrouter", model: "google/gemini-4-hydrogen", cost_usd: 0.063,
@@ -528,6 +527,9 @@ describe("Review route", () => {
       review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 0,
         band: "", summary: "", payload },
     } });
+    const consentKey = `vostavo.tutor.cloud-consent.v4:${cloudRoute.fingerprint}`;
+    window.localStorage.setItem(consentKey, "yes");
+    expect(window.localStorage.getItem(consentKey)).toBe("yes");
     expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
       createTranslator(locale)("review.warning_codes.paid_tutor_output_limit_charged", {
         amount: new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2,
@@ -544,7 +546,6 @@ describe("Review route", () => {
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(cloudRoute);
-    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v4:${cloudRoute.fingerprint}`, "yes");
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,
       input: { ...reviewPayload.report.input, provider: "openrouter", cloud_routes: [{
         provider: "openrouter", model: "vendor/paid", cost_usd: 0.01,
@@ -555,6 +556,9 @@ describe("Review route", () => {
       review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 0,
         band: "", summary: "", payload },
     } });
+    const consentKey = `vostavo.tutor.cloud-consent.v4:${cloudRoute.fingerprint}`;
+    window.localStorage.setItem(consentKey, "yes");
+    expect(window.localStorage.getItem(consentKey)).toBe("yes");
     expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
       createTranslator(locale)("review.warning_codes.paid_tutor_invalid_answer_charged", {
         amount: new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2,
