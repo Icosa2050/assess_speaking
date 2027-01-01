@@ -1,3 +1,4 @@
+import { TranscriptionChoice } from "@/components/task/TranscriptionChoice";
 import { useHideMenu, useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, requiresFreshTutorConsent, tutorMayBillFromReceipt, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -725,7 +726,7 @@ export const SpeakRoute = () => {
 
   // Keep the take and its controls mounted while readiness reloads for a different route.
   if (!guardTarget && typeof micStep === "string") {
-    return <TaskMicrophone initial={micStep} onReady={setMicStep} onExit={exitMicrophone} />;
+    return <><TaskMicrophone initial={micStep} onReady={setMicStep} onExit={exitMicrophone} /><TranscriptionChoice compact /></>;
   }
   if (!INTERNAL_V5 && (runtimeQuery.isPending || runtimeSettingsQuery.isPending || (speakingChecksPending && !holdsTake))) {
     return draft.retryOfSessionId ? <Card as="section" role="status" data-testid="speak-retry-runtime-check">
@@ -1622,6 +1623,7 @@ export const SpeakRoute = () => {
       </div>
       <SpeakStatusRail phase={confidencePhase} translate={translate} />
     </div>
+    {INTERNAL_V5 && (automatic || recordingActive) && <TranscriptionChoice compact />}
     </>
   );
 };

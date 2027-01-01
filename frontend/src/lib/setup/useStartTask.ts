@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useBeginLocalTranscription } from "@/components/task/TranscriptionChoice";
 import { useNavigate } from "react-router-dom";
 import { createTranslator } from "@/lib/i18n";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
@@ -10,6 +11,7 @@ import { rememberPracticeLanguage } from "./practiceLanguagePreference";
 
 export function useStartTask() {
   const navigate = useNavigate();
+  const beginLocalTranscription = useBeginLocalTranscription();
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
   const recovery = useDraftRecovery();
   const applySetup = useAppStore(s => s.applySetup);
@@ -47,6 +49,7 @@ export function useStartTask() {
       if (!mounted.current) return;
       onSaved?.();
       applySetup(task);
+      beginLocalTranscription();
       rememberPracticeLanguage(task.learningLanguage);
       navigate("/speak", { state: { startTask: Date.now() } });
       leaving = true;

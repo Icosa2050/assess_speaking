@@ -14,6 +14,8 @@ export type ErrorCode =
   | "configuration_error"
   | "runtime_error"
   | "storage_error"
+  | "download_busy"
+  | "model_integrity"
   | "cancellation_error";
 
 export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -40,6 +42,7 @@ export type FrozenApiRoute =
   | `/v1/runtime/settings/connections/${string}/default`
   | `/v1/runtime/whisper-models/${string}`
   | `/v1/runtime/whisper-models/${string}/download`
+  | `/v1/runtime/whisper-models/${string}/cancel`
   | "/v1/runtime/ollama-model"
   | "/v1/runtime/ollama-model/pull"
   | "/v1/maintenance/storage"

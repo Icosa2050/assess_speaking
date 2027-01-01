@@ -5,6 +5,7 @@ import { readyReadiness } from "../readinessStub";
 
 test.use({ adultAgeGate: false, viewport: { width: 1100, height: 760 } });
 test.beforeEach(async ({ page }) => {
+  await page.route("**/v1/runtime/whisper-models/**", route => route.fulfill({ json: { cached: true } }));
   await injectDraftBridge(page);
   await page.route("**/v1/readiness*", route => route.fulfill({ json: readyReadiness }));
 });

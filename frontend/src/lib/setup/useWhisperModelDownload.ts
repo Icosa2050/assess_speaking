@@ -71,7 +71,7 @@ export const formatDownloadBytes = (bytes: number, locale?: string): string => {
 export const displayWhisperCachePath = (path: string): string =>
   path.replace(/^\/(?:Users|home)\/[^/]+(?=\/)/, "~");
 
-const whisperStatusQueryOptions = (modelSize: string, enabled = true) =>
+export const whisperStatusQueryOptions = (modelSize: string, enabled = true) =>
   queryOptions({
     queryKey: whisperModelQueryKey(modelSize),
     queryFn: ({ signal }) => apiClient.getWhisperModelStatus(modelSize, { signal }),

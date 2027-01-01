@@ -4,6 +4,7 @@ import { testWav } from "../testAudio";
 import { readyReadiness, stubReadyReadiness } from "../readinessStub";
 
 test.beforeEach(async ({ page }) => {
+  await page.route("**/v1/runtime/whisper-models/**", route => route.fulfill({ json: { cached: true } }));
   await injectDraftBridge(page, true);
   await stubReadyReadiness(page);
 });
@@ -122,6 +123,15 @@ for (const language of ["en", "it"]) {
       ui_locale: language, connections: [], active_connection_id: "", whisper_model: "large-v3-turbo",
       tutor_intent: "unset", tutor_revision: 0,
     } }));
+    const commands: string[] = [];
+    let status = "";
+    await page.route("**/v1/runtime/whisper-models/**", route => {
+      if (route.request().method() === "POST") {
+        commands.push(route.request().url().split("/").pop()!);
+        status = commands.length === 1 ? "running" : "cancelled";
+      }
+      return route.fulfill({ json: { cached: false, download: status && { status, stage: status, total_bytes: 1e9, downloaded_bytes: 35e7, progress: .35 } } });
+    });
     if (language === "it") await page.route("**/v1/readiness*", route => route.fulfill({ json: {
       ...readyReadiness, ready: false, checks: readyReadiness.checks.map(check => check.key === "speech_recognition"
         ? { ...check, state: "needs_setup", reason: "model_not_cached" } : check),
@@ -131,9 +141,12 @@ for (const language of ["en", "it"]) {
     await page.getByTestId("task." + language).click();
     const tracks = () => page.evaluate(() => (window as any).tracks.map((t: MediaStreamTrack) => t.readyState));
     const before = await page.evaluate(() => history.state.idx);
+    await expect(page.getByTestId("transcription")).toContainText(language === "it" ? "1,6 GB" : "1.6 GB");
+    expect(commands).toEqual([]);
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     await page.setViewportSize({ width: 375, height: 740 });
     await page.getByTestId("task.start").dblclick();
+    await expect(page.getByTestId("transcription")).toContainText("35%");
     await expect(page.getByTestId("mic.example")).toHaveAttribute("lang", language);
     await expect(page.getByTestId("mic.cancel")).toHaveText(language === "it" ? "Interrompi la prova" : "Stop test");
     await expect(page.getByRole("timer")).toBeVisible();
@@ -174,7 +187,7 @@ for (const language of ["en", "it"]) {
     await page.keyboard.press("Space");
     await expect(area).toBeFocused();
     await expect(page.getByTestId("record.question")).toHaveAttribute("lang", language);
-    await expect(page.getByRole("progressbar")).toHaveAttribute("max", "90");
+    await expect(area.getByRole("progressbar")).toHaveAttribute("max", "90");
     await expect(page.getByRole("timer")).toHaveText("0:00");
     expect(await tracks()).toEqual([...previous, "live"]);
     expect(await page.evaluate(() => localStorage.getItem("vostavo.microphone-check.v1"))).toBeNull();
@@ -191,6 +204,10 @@ for (const language of ["en", "it"]) {
     await checkWarning(page);
     await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
     await page.setViewportSize(originalSize);
+    await page.getByTestId("transcription.cancel").click();
+    await expect(page.getByTestId("transcription")).toContainText(language === "it" ? "annullato" : "cancelled");
+    expect(commands).toEqual(["download?cancellable=true", "cancel"]);
+    expect((await tracks()).at(-1)).toBe("live");
     const quit = page.locator("body");
     const prompt = language === "it" ? /andrà persa/ : /no local recovery copy/;
     await expect(quit).toHaveAttribute("data-quit-prompt", prompt);
@@ -212,6 +229,7 @@ for (const language of ["en", "it"]) {
     await page.getByTestId("task.start").click();
     await expect.poll(tracks).toEqual([...previous, "ended", "ended", "live"]);
     await expect(page.getByTestId("mic.example")).toBeVisible();
+    expect(commands).toHaveLength(2);
     await page.getByTestId("mic.cancel").click();
     await expect(page.getByTestId("task.start")).toBeVisible();
 
@@ -848,5 +866,89 @@ for (const language of ["en", "it"]) {
     await expect(entry).toContainText("2027-01-01 10:00");
     await expect(entry).toContainText(language === "it" ? "Ospite · Italiano · 1:30" : "Learner · English · 1:30");
     await expect(page.getByRole("link", { name: /Alex.*Napoli/ })).toContainText("11:00:00");
+  });
+}
+
+for (const language of ["en", "it"]) {
+  test(`local transcription choice, retries and online alternative (${language})`, async ({ page }) => {
+    const it = language === "it";
+    const panel = page.getByTestId("transcription");
+    const start = page.getByTestId("transcription.download");
+    const online = page.getByTestId("transcription.online");
+    const requests: string[] = [];
+    const wake = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    let groq = false, space = 1e9, cached = false, practice = false;
+    let download: Record<string, unknown> | null = null;
+    await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+      ui_locale: language, tutor_intent: practice ? "local" : "tutor", tutor_revision: 3, asr_provider: "groq",
+      connections: [{ connection_id: "speech", provider_key: "groq", has_api_key: true }],
+    } }));
+    await page.route("**/v1/runtime/sharing", r => r.fulfill({ json: {
+      available: groq, audio: { provider: "groq", connection_id: "speech" },
+    } }));
+    await page.route("**/v1/runtime/whisper-models/**", route => {
+      if (route.request().method() === "POST") {
+        requests.push(route.request().url().split("/").pop()!);
+        download = { status: "running", stage: "downloading", progress: null, total_bytes: 0 };
+      }
+      return route.fulfill({ json: { disk_required_bytes: 2.2e9, disk_available_bytes: space, cached, download } });
+    });
+    await page.goto("/");
+    await page.getByTestId("task." + language).click();
+    await expect(panel).toContainText(it ? "1,2 GB" : "1.2 GB");
+    await page.setViewportSize({ width: 375, height: 740 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+    await expect(page.getByTestId("task.start")).toBeEnabled();
+    await expect(online).toHaveCount(0);
+    space = 4e9;
+    await page.getByTestId("transcription.check").click();
+    await expect(start).toBeVisible();
+    expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+    expect(requests).toEqual([]);
+    await start.click();
+    await expect(panel.getByRole("progressbar")).toBeVisible();
+    await expect(panel.getByRole("progressbar")).not.toHaveAttribute("value");
+    expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+    await expect(panel).not.toContainText("%");
+    for (const [stage, en, italian] of [
+      ["retrying", "Connection interrupted", "Connessione interrotta"],
+      ["stalled", "No data", "Nessun dato"],
+      ["verifying", "Checking", "Verifica"],
+      ["stopping_slow", "longer", "più tempo"],
+    ]) {
+      download = { status: "running", stage, progress: .999, total_bytes: 1e9, downloaded_bytes: 999e6 };
+      if (stage !== "retrying") await wake(); // Also prove the first update arrives by polling alone.
+      await expect(panel).toContainText(it ? italian : en);
+      await expect(panel).not.toContainText("100%");
+    }
+    await expect(start).toHaveCount(0);
+    await expect(page.getByTestId("transcription.cancel")).toBeDisabled();
+    for (const [code, en, italian] of [
+      ["runtime_error", "connection", "connessione"], ["download_busy", "already", "già"],
+      ["model_integrity", "damaged", "danneggiato"], ["storage_error", "space", "spazio"],
+    ]) {
+      download = { status: "failed", error: { code } };
+      await wake();
+      await expect(panel).toContainText(it ? italian : en);
+      await start.click();
+      await expect(panel.getByRole("progressbar")).toBeVisible();
+    }
+    expect(requests).toEqual(Array(5).fill("download?cancellable=true"));
+    await page.evaluate(lang => localStorage.setItem("assess-speaking.session-setup.practice-language", lang), language);
+    cached = groq = true;
+    download = null;
+    await page.reload();
+    await expect(panel).toContainText(it ? "su questo Mac" : "on this Mac");
+    await online.click();
+    await page.reload();
+    await expect(panel).toContainText(/Groq/);
+    await page.getByTestId("transcription.local").click();
+    await expect(panel).not.toContainText(/Groq/);
+    practice = true;
+    await page.reload();
+    await expect(panel).toContainText(it ? "senza feedback" : "without feedback");
+    await expect(online).toHaveCount(0);
+    expect(requests).toHaveLength(5);
   });
 }

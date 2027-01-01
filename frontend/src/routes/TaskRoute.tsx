@@ -1,3 +1,4 @@
+import { TranscriptionChoice } from "@/components/task/TranscriptionChoice";
 import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -157,6 +158,7 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
       <strong>{t("task.target", { minimum: MIN_REVIEW_SECONDS, goal: task.durationSec })}</strong>
       {error && <p role="alert">{t(error)}</p>}
       {manage}
+      <TranscriptionChoice />
       <Button size="large" data-testid="task.start" variant="primary" disabled={editing || busy}
         onClick={() => start(task, () => {
           if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);

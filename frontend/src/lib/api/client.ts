@@ -65,6 +65,8 @@ const isErrorCode = (value: string): value is ErrorCode =>
     "configuration_error",
     "runtime_error",
     "storage_error",
+    "download_busy",
+    "model_integrity",
     "cancellation_error",
   ].includes(value);
 
@@ -317,6 +319,12 @@ export const createApiClient = (baseUrl?: string) => ({
       // Returns as soon as the backend has started (or joined) the background job;
       // progress is polled through getWhisperModelStatus.
       { ...options, baseUrl },
+    ),
+
+  controlWhisperDownload: (model: string, action: "download" | "cancel") =>
+    requestJson<WhisperModelStatusResponse>(
+      `/v1/runtime/whisper-models/${pathSegment(model)}/${action === "download" ? "download?cancellable=true" : "cancel"}`,
+      { method: "POST" }, { baseUrl },
     ),
 
   getOllamaModelPullStatus: (options?: ClientOptions) =>
