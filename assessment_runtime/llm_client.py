@@ -471,49 +471,52 @@ def _chat_completion(
         from app_core.openrouter_cloud import PRIVATE_PROVIDER_POLICY
         payload["provider"] = {**payload.get("provider", {}), **PRIVATE_PROVIDER_POLICY}
     paid_tutor = tutor_request and tutor_request_may_bill(normalized_provider, model, base_url)
-    try:
-        if normalized_provider == "openrouter" and tutor_request:
-            from assessment_runtime.total_deadline import with_total_deadline
-            result = with_total_deadline(lambda: _post_json(url, payload, headers, timeout_sec), timeout_sec)
-        else:
-            result = _post_json(url, payload, headers, timeout_sec)
-    except TimeoutError as exc:
-        # A total-deadline thread can still reach the POST after the caller
-        # times out, so its billing outcome must remain unknown.
-        from assessment_runtime.cloud_transport import mark_request_dispatched
-        mark_request_dispatched()
-        raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
-    except LLMClientError as exc:
-        if normalized_provider != "openrouter":
-            raise
-        rejected_before_generation = exc.not_sent or (exc.status is not None and 400 <= exc.status < 500 and exc.status != 408)
-        if payload.get("response_format", {}).get("type") == "json_schema":
-            # Generation must never silently downgrade endpoint/schema constraints.
-            if paid_tutor and exc.cost_usd is not None and exc.cost_usd > 0:
+    from assessment_runtime.cloud_transport import mark_request_dispatched, track_request_dispatched
+    with track_request_dispatched() as sent:
+        try:
+            if normalized_provider == "openrouter" and tutor_request:
+                from assessment_runtime.total_deadline import with_total_deadline
+                result = with_total_deadline(lambda: _post_json(url, payload, headers, timeout_sec), timeout_sec)
+            else:
+                result = _post_json(url, payload, headers, timeout_sec)
+        except TimeoutError as exc:
+            # A total-deadline thread can still reach the POST after the caller
+            # times out, so its billing outcome must remain unknown.
+            mark_request_dispatched()
+            if paid_tutor:
+                raise PaidTutorRequestError() from exc
+            raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
+        except LLMClientError as exc:
+            if normalized_provider != "openrouter":
+                raise
+            rejected_before_generation = exc.not_sent or (exc.status is not None and 400 <= exc.status < 500 and exc.status != 408)
+            unknown_paid_outcome = paid_tutor and (exc.cost_usd is not None and exc.cost_usd > 0 or
+                sent['dispatched'] and exc.cost_usd is None and not rejected_before_generation)
+            if payload.get("response_format", {}).get("type") == "json_schema":
+                # Generation must never silently downgrade endpoint/schema constraints.
+                if unknown_paid_outcome:
+                    raise PaidTutorRequestError(exc.cost_usd) from exc
+                raise
+            message = str(exc).lower()
+            if "truncated" in message:
+                raise
+            format_refusal = require_json_object and ("response_format" in message or "json_object" in message)
+            if paid_tutor and format_refusal and rejected_before_generation and not exc.cost_usd:
+                raise PaidTutorFormatError("This model cannot return the format Tutor feedback needs. Choose another model or connection.") from exc
+            if unknown_paid_outcome:
                 raise PaidTutorRequestError(exc.cost_usd) from exc
-            raise
-        message = str(exc).lower()
-        if "truncated" in message:
-            raise
-        format_refusal = require_json_object and ("response_format" in message or "json_object" in message)
-        if paid_tutor and format_refusal and rejected_before_generation and not exc.cost_usd:
-            raise PaidTutorFormatError("This model cannot return the format Tutor feedback needs. Choose another model or connection.") from exc
-        if paid_tutor and exc.cost_usd is not None and exc.cost_usd > 0:
-            raise PaidTutorRequestError(exc.cost_usd) from exc
-        if paid_tutor:
-            raise
-        if not format_refusal:
-            raise
-        fallback_payload = {
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.2,
-        }
-        if extra_payload:
-            fallback_payload.update(extra_payload)
-        if "provider" in payload:
-            fallback_payload["provider"] = payload["provider"]
-        result = _post_json(url, fallback_payload, headers, timeout_sec)
+            if paid_tutor or not format_refusal:
+                raise
+            fallback_payload = {
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.2,
+            }
+            if extra_payload:
+                fallback_payload.update(extra_payload)
+            if "provider" in payload:
+                fallback_payload["provider"] = payload["provider"]
+            result = _post_json(url, fallback_payload, headers, timeout_sec)
     if paid_tutor and reply_metadata is not None:
         from app_core.cloud_policy import CloudPolicyError, money
         usage = result.get("usage") if isinstance(result, dict) else None
@@ -777,54 +780,51 @@ def generate_tutor(
     native_context_size = _ollama_retry_context(provider, base_url, prompt, 6144, max_validation_retries)
     for attempt in range(max_validation_retries + 1):
         reply_metadata: dict[str, Any] = {}
-        from assessment_runtime.cloud_transport import request_dispatched
-        send_state = {'dispatched': False}
-        send_token = request_dispatched.set(lambda: send_state.__setitem__('dispatched', True))
-        try:
-            raw = _chat_completion(
-                provider, model, attempt_prompt, max(timeout_sec, 240) if paid_openrouter else timeout_sec, openrouter_api_key,
-                base_url=base_url, api_key=api_key,
-                openrouter_http_referer=openrouter_http_referer,
-                openrouter_app_title=openrouter_app_title,
-                require_json_object=True,
-                extra_payload={**(_generation_payload(provider, "tutor") or {}), "max_tokens": output_limit},
-                native_context_size=native_context_size,
-                tutor_request=True,
-                reply_metadata=reply_metadata,
-            )
-        except LLMClientError as exc:
-            if isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError,
-                                PaidTutorRequestError, PaidTutorFormatError)):
-                raise
-            route = _last_tutor_route()
-            active_billed = billed_tutor or (route is not None and
-                                             tutor_request_may_bill(str(route.get("provider") or ""),
-                                                                    str(route.get("model") or "")))
-            if active_billed and exc.cost_usd == 0:
-                raise
-            if active_billed and exc.cost_usd is None and (exc.not_sent or
-                    not send_state['dispatched'] or
-                    exc.status is not None and 400 <= exc.status < 500 and exc.status != 408):
-                raise
-            cost = route.get("cost_usd") if route else reply_metadata.get("cost_usd")
-            if active_billed and "returned no assistant text" in str(exc).lower():
-                if route is not None:
-                    route["failure"] = "paid_tutor_invalid_answer"
-                raise PaidTutorInvalidAnswerError(cost) from exc
-            if active_billed and "truncated" in str(exc).lower():
-                if route is not None:
-                    route["failure"] = "paid_tutor_output_limit"
-                raise PaidTutorOutputLimitError(cost) from exc
-            if active_billed:
-                if route is not None:
-                    route["failure"] = "llm_unavailable"
-                raise PaidTutorRequestError(cost) from exc
-            if attempt >= max_validation_retries or "truncated" not in str(exc).lower():
-                raise
-            last_error = exc
-            continue
-        finally:
-            request_dispatched.reset(send_token)
+        from assessment_runtime.cloud_transport import track_request_dispatched
+        with track_request_dispatched() as send_state:
+            try:
+                raw = _chat_completion(
+                    provider, model, attempt_prompt, max(timeout_sec, 240) if paid_openrouter else timeout_sec, openrouter_api_key,
+                    base_url=base_url, api_key=api_key,
+                    openrouter_http_referer=openrouter_http_referer,
+                    openrouter_app_title=openrouter_app_title,
+                    require_json_object=True,
+                    extra_payload={**(_generation_payload(provider, "tutor") or {}), "max_tokens": output_limit},
+                    native_context_size=native_context_size,
+                    tutor_request=True,
+                    reply_metadata=reply_metadata,
+                )
+            except LLMClientError as exc:
+                if isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError,
+                                    PaidTutorRequestError, PaidTutorFormatError)):
+                    raise
+                route = _last_tutor_route()
+                active_billed = billed_tutor or (route is not None and
+                                                 tutor_request_may_bill(str(route.get("provider") or ""),
+                                                                        str(route.get("model") or "")))
+                if active_billed and exc.cost_usd == 0:
+                    raise
+                if active_billed and exc.cost_usd is None and (exc.not_sent or
+                        not send_state['dispatched'] or
+                        exc.status is not None and 400 <= exc.status < 500 and exc.status != 408):
+                    raise
+                cost = route.get("cost_usd") if route else reply_metadata.get("cost_usd")
+                if active_billed and "returned no assistant text" in str(exc).lower():
+                    if route is not None:
+                        route["failure"] = "paid_tutor_invalid_answer"
+                    raise PaidTutorInvalidAnswerError(cost) from exc
+                if active_billed and "truncated" in str(exc).lower():
+                    if route is not None:
+                        route["failure"] = "paid_tutor_output_limit"
+                    raise PaidTutorOutputLimitError(cost) from exc
+                if active_billed:
+                    if route is not None:
+                        route["failure"] = "llm_unavailable"
+                    raise PaidTutorRequestError(cost) from exc
+                if attempt >= max_validation_retries or "truncated" not in str(exc).lower():
+                    raise
+                last_error = exc
+                continue
         if paid_openrouter and "cost_usd" in reply_metadata:
             from assessment_runtime.cloud_transport import provenance
             records = provenance.get()

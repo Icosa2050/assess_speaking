@@ -173,6 +173,7 @@ def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model=
     ('http_403', None, 'llm_unavailable', False),
     ('http_403', .014, 'llm_unavailable', True),
     ('http_429', None, 'llm_unavailable', False),
+    ('http_500', None, 'llm_unavailable', False),
     ('http_502', None, 'llm_unavailable', False),
 ])
 def test_paid_outcome_reaches_worker_once(tmp_path, monkeypatch, managed, outcome, cost, warning, charged):
@@ -185,7 +186,7 @@ def test_paid_outcome_reaches_worker_once(tmp_path, monkeypatch, managed, outcom
                      'paid_tutor_request_failed' if charged and outcome.startswith(('format_', 'http_')) else
                      'provider_rejected' if outcome.startswith('http_4') and not charged else
                      warning if warning.startswith('paid_tutor_') else
-                     'paid_tutor_request_failed' if outcome in {'refusal', 'missing', 'not_json', 'disconnect', 'http_502'} else None)
+                     'paid_tutor_request_failed' if outcome in {'refusal', 'missing', 'not_json', 'disconnect', 'http_500', 'http_502'} else None)
     assert reply.get('error_type') == expected_type
     if expected_type == 'provider_rejected':
         assert reply['status'] == int(outcome.removeprefix('http_'))
@@ -196,13 +197,13 @@ def test_paid_outcome_reaches_worker_once(tmp_path, monkeypatch, managed, outcom
             'provider': 'openrouter', 'model': 'vendor/paid', 'connection_id': 'paid',
             'cost_usd': 0, 'request_sent': True, 'failure': 'paid_tutor_format_unsupported'}
         charged_routes = []
-    if charged or (outcome in {'empty', 'cutoff', 'invalid', 'not_json', 'disconnect', 'http_502'}):
+    if charged or (outcome in {'empty', 'cutoff', 'invalid', 'not_json', 'disconnect', 'http_500', 'http_502'}):
         assert charged_routes[-1]['cost_usd'] == cost
     else:
         assert not charged_routes
     if managed:
         assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == (cost or 0)
-    if outcome in {'refusal', 'missing', 'not_json', 'disconnect', 'http_502'}:
+    if outcome in {'refusal', 'missing', 'not_json', 'disconnect', 'http_500', 'http_502'}:
         errors = ' '.join(report['errors'])
         assert ('reported a charge' in errors) is charged
         assert ('charge may be unknown' in errors) is not charged
@@ -230,6 +231,7 @@ def test_paid_outcome_reaches_worker_once(tmp_path, monkeypatch, managed, outcom
     ('http_403', None, 'LLMClientError'),
     ('http_403', .014, 'PaidTutorRequestError'),
     ('http_429', None, 'LLMClientError'),
+    ('http_500', None, 'PaidTutorRequestError'),
     ('http_502', None, 'PaidTutorRequestError'),
 ])
 def test_direct_manual_paid_outcome_uses_one_post(outcome, cost, error_type):
@@ -383,6 +385,23 @@ def test_broker_converts_only_post_dispatch_policy_failure_to_unknown_charge(tmp
     reply = broker_reply(tmp_path, monkeypatch, None, False)
     assert reply['error_type'] == 'paid_tutor_request_failed'
     assert reply['error'] == 'Paid Tutor request failed; its charge may be unknown.'
+
+
+@pytest.mark.parametrize('managed', [True, False], ids=['managed', 'manual-broker'])
+def test_broker_timeout_after_send_keeps_paid_failure_and_destination(tmp_path, monkeypatch, managed):
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    from assessment_runtime.total_deadline import TotalDeadlineExceeded
+    def timed_out(_call, _seconds):
+        mark_request_dispatched()
+        raise TotalDeadlineExceeded('provider deadline')
+    with provider_server('empty', None) as (base, posts), \
+         mock.patch('assessment_runtime.total_deadline.with_total_deadline', side_effect=timed_out):
+        reply = broker_reply(tmp_path, monkeypatch, base, managed)
+    assert not posts  # The mocked deadline represents the POST after dispatch.
+    assert reply['error_type'] == 'paid_tutor_request_failed'
+    assert reply['provider'] == 'openrouter'
+    assert reply['model'] == 'vendor/paid'
+    assert 'charge may be unknown' in reply['error']
 
 
 @pytest.mark.parametrize('error_kind', ['policy', 'account', 'client'])

@@ -15,6 +15,7 @@ from app_core.cloud_policy import CloudSettings
 from app_core.openrouter_cloud import OpenRouterError, complete
 from app_core.state import ProviderConnection
 from assessment_runtime.llm_client import LLMClientError, PaidTutorRequestError, _chat_completion
+from assessment_runtime.cloud_transport import track_request_dispatched
 
 
 @contextmanager
@@ -92,6 +93,34 @@ def test_manual_key_tutor_has_total_body_deadline(paid, error_type):
         with pytest.raises(error_type):
             _chat_completion('openrouter', model, 'Tutor', .06, None, api_key='fixture', base_url=base,
                              require_json_object=True, tutor_request=True)
+    assert len(sends) == 1
+
+
+def test_nested_send_markers_chain_and_presend_failure_marks_neither():
+    with track_request_dispatched() as outer:
+        with track_request_dispatched() as inner:
+            with pytest.raises(LLMClientError, match='OPENROUTER_API_KEY is not set'):
+                _chat_completion('openrouter', 'vendor/paid', 'Tutor', 1, None,
+                                 api_key='', tutor_request=True)
+            assert not inner['dispatched']
+        assert not outer['dispatched']
+        with track_request_dispatched() as inner:
+            with mock.patch('assessment_runtime.llm_client.request.urlopen',
+                            side_effect=HTTPError('https://fixture.invalid', 500, 'error', {}, BytesIO(b'{}'))):
+                with pytest.raises(PaidTutorRequestError):
+                    _chat_completion('openrouter', 'vendor/paid', 'Tutor', 1, None,
+                                     api_key='fixture', tutor_request=True)
+            assert inner['dispatched']
+        assert outer['dispatched']
+
+
+def test_total_deadline_thread_notifies_enclosing_send_marker():
+    with padding_server() as (base, sends):
+        with track_request_dispatched() as outer:
+            with pytest.raises(PaidTutorRequestError):
+                _chat_completion('openrouter', 'vendor/paid', 'Tutor', .06, None,
+                                 api_key='fixture', base_url=base, tutor_request=True)
+            assert outer['dispatched']
     assert len(sends) == 1
 
 

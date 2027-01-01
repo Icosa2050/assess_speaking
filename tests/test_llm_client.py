@@ -265,7 +265,8 @@ class LlmClientTests(unittest.TestCase):
             )
 
         self.assertIn("HTTP 401", str(ctx.exception))
-        self.assertIn("bad auth", str(ctx.exception))
+        self.assertIn("Check the account, model or connection", str(ctx.exception))
+        self.assertNotIn("bad auth", str(ctx.exception))
 
     @mock.patch("assessment_runtime.llm_client.request.urlopen")
     def test_paid_openrouter_404_explains_private_route_and_action(self, mock_urlopen):

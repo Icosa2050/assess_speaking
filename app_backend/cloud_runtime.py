@@ -105,14 +105,12 @@ class CloudRuntime:
             # OpenRouter Tutor and retained coaching use JSON mode regardless of
             # the source provider; Gemini does not accept their strict schemas.
             message = {**message, 'schema': None, 'json_object': True}
-        from assessment_runtime.cloud_transport import request_dispatched
-        sent = {'value': False}
-        token = request_dispatched.set(lambda: sent.__setitem__('value', True))
-        try:
-            return self._cached_complete_with_marker(connection, message)
-        finally:
-            self.last_completion_dispatched = sent['value']
-            request_dispatched.reset(token)
+        from assessment_runtime.cloud_transport import track_request_dispatched
+        with track_request_dispatched() as sent:
+            try:
+                return self._cached_complete_with_marker(connection, message)
+            finally:
+                self.last_completion_dispatched = sent['dispatched']
 
     def _cached_complete_with_marker(self, connection, message):
         if not self.cache_root or connection is None:
