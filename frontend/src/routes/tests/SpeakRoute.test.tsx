@@ -2076,11 +2076,20 @@ describe("Speak route", () => {
         : kind === "paid" ? dest("vendor/paid", "paid", "p") : dest("vendor/m:free", "free", "f"),
       fallback: kind === "free-to-paid" ? dest("vendor/paid", "paid", "p") : null };
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
-    vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-old", status: "failed", report_id: null });
-    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState, draftAdapter: draftAdapterFixture([saved]) });
+    let finishStartupLookup!: (value: Awaited<ReturnType<typeof apiClient.getAssessmentByRequest>>) => void;
+    vi.mocked(apiClient.getAssessmentByRequest)
+      .mockImplementationOnce(() => new Promise(resolve => { finishStartupLookup = resolve; }))
+      .mockResolvedValue({ assessment_id: "asmt-old", status: "failed", report_id: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState,
+      draftAdapter: draftAdapterFixture([saved]) });
+    await waitFor(() => expect(apiClient.getAssessmentByRequest).toHaveBeenCalledOnce());
+    await act(async () => finishStartupLookup({ assessment_id: "asmt-old", status: "failed", report_id: null }));
     for (const v of ["v2", "v3", "v4"]) window.localStorage.setItem(`vostavo.tutor.cloud-consent.${v}:${route.fingerprint}`, "yes");
     fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("draft.resume_action") }));
-    const go = await waitFor(() => { const b = screen.queryByTestId("speak.retry_assessment") ?? screen.getByTestId("speak.submit"); expect(b).toBeEnabled(); return b; });
+    // This row waits for startup recovery to finish: Retry is already visible.
+    // The deferred-lookup rows below exercise the opposite ordering.
+    const go = await screen.findByTestId("speak.retry_assessment");
+    await waitFor(() => expect(go).toBeEnabled());
     fireEvent.click(go); fireEvent.click(go);
     if (kind === "paid" || kind === "free-to-paid") {
       expect(await screen.findByTestId("speak-cloud-tutor-consent")).toBeVisible();
