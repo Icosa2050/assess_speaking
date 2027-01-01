@@ -18,7 +18,7 @@ import panelStyles from "./MicrophoneTestPanel.module.css";
 
 const AUDIO_GRAPH_CLOSE_TIMEOUT_MS = 8_000;
 
-export const useMicrophoneTest = () => {
+export const useMicrophoneTest = (inline = false) => {
   const status = useAppStore(state => state.microphoneStatus);
   const passed = useAppStore(state => state.microphoneSetupPassed);
   const deviceId = useAppStore(state => state.microphoneDeviceId);
@@ -105,8 +105,8 @@ export const useMicrophoneTest = () => {
     release(); clearPreview();
     setCaptureDiagnostic(null);
     setPhase("idle"); setLevel(0); setPeak(0);
-    setStatus("unknown"); setPassed(false);
-  }, [release, clearPreview, setStatus, setPassed]);
+    setStatus("unknown"); if (!inline) setPassed(false);
+  }, [inline, release, clearPreview, setStatus, setPassed]);
 
   useEffect(() => {
     mounted.current = true;
@@ -138,7 +138,7 @@ export const useMicrophoneTest = () => {
     const previousClosed = release(); clearPreview();
     const current = generation.current;
     setCaptureDiagnostic(null);
-    setLevel(0); setPeak(0); setRemaining(5); setPlaybackReady(false); setStatus("unknown"); setPassed(false);
+    setLevel(0); setPeak(0); setRemaining(5); setPlaybackReady(false); setStatus("unknown"); if (!inline) setPassed(false);
     const finish = (result: MicrophoneStatus, lastLevel = 0, lastPeak = 0) => {
       if (current !== generation.current) return;
       release(true); setPhase("idle"); setLevel(lastLevel); setPeak(lastPeak); setStatus(result);
@@ -322,7 +322,7 @@ export const useMicrophoneTest = () => {
       }
       finish(error instanceof Error && error.name === "TimeoutError" ? (INTERNAL_V5 ? "error" : "timeout") : microphoneErrorStatus(error));
     }
-  }, [release, clearPreview, setStatus, setPassed, deviceId, voiceProcessing, setDeviceId, refreshDevices]);
+  }, [inline, release, clearPreview, setStatus, setPassed, deviceId, voiceProcessing, setDeviceId, refreshDevices]);
   retryNoDataRef.current = () => { void start(true); };
 
   // The macOS level of the selected input. It is read here and written only by

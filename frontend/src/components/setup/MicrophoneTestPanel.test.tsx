@@ -481,6 +481,93 @@ const desktop = (bridge: Record<string, unknown>) => {
   (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__ = bridge;
 };
 
+const inlineKey = "vostavo.inline-microphone-check.v1";
+const inlinePass = () => ({ version: 1, deviceId: "tested-mic", groupId: "usb-group",
+  selectedId: "", voiceProcessing: true, passedAt: Date.now() });
+
+it.each(["fr", "es"])("uses a %s example and remembers only the automatic check", async language => {
+  build.v5 = true;
+  amplitude = 0.04;
+  const { store } = renderWithProviders(<TaskMicrophone initial="check" onReady={vi.fn()} onFile={vi.fn()} />,
+    { appState: { draft: { learningLanguage: language }, microphoneSetupPassed: true } });
+  const old = JSON.stringify({ version: 1, deviceId: "", voiceProcessing: true, passedAt: Date.now() });
+  localStorage.setItem("vostavo.microphone-check.v1", old);
+  const example = screen.getByTestId("mic.example");
+  expect(example).toHaveAttribute("lang", language);
+  expect(example).toHaveTextContent(language === "fr" ? "Dites une phrase" : "Di una frase");
+  await tick(0); await tick(7000);
+  expect(JSON.parse(localStorage.getItem(inlineKey)!)).toMatchObject({ deviceId: "tested-mic", selectedId: "", voiceProcessing: true });
+  expect(store.getState().microphoneSetupPassed).toBe(true);
+  expect(localStorage.getItem("vostavo.microphone-check.v1")).toBe(old);
+});
+
+it.each(["prompt", "unsupported", "missing", "denied", "expired", "future", "device", "processing", "recheck"])(
+  "uses a separate 30-day inline pass with %s", async condition => {
+    build.v5 = true;
+    const ready = vi.fn();
+    const permissions = condition === "unsupported" ? undefined : {
+      query: async () => Object.assign(new EventTarget(), { state: condition === "denied" ? "denied" : "prompt" }),
+    };
+    vi.stubGlobal("navigator", { permissions, mediaDevices: { getUserMedia, enumerateDevices: async () =>
+      [{ kind: "audioinput", deviceId: condition === "missing" ? "another" : "tested-mic" }] } });
+    renderWithProviders(<TaskMicrophone initial={condition === "recheck" ? "recheck" : "check"} onReady={ready} onFile={vi.fn()} />);
+    const saved = inlinePass();
+    if (condition === "expired") saved.passedAt -= 31 * 86400000;
+    if (condition === "future") saved.passedAt += 2 * 86400000;
+    if (condition === "device") saved.selectedId = "other";
+    if (condition === "processing") saved.voiceProcessing = false;
+    localStorage.setItem(inlineKey, JSON.stringify(saved));
+    await tick(10);
+    if (["prompt", "unsupported"].includes(condition)) {
+      expect(ready).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "tested-mic", groupId: "usb-group", remembered: true }));
+      expect(getUserMedia).not.toHaveBeenCalled();
+    } else {
+      expect(ready).not.toHaveBeenCalled();
+      expect(localStorage.getItem(inlineKey)).toBeNull();
+      if (condition === "denied") {
+        expect(screen.getByText(/Privacy & Security/)).toBeVisible();
+        expect(getUserMedia).not.toHaveBeenCalled();
+      } else expect(getUserMedia).toHaveBeenCalledOnce();
+    }
+  });
+
+it("accepts a good anonymous input for this exercise only", async () => {
+  build.v5 = true;
+  amplitude = 0.04;
+  vi.spyOn(track, "getSettings").mockReturnValue({ deviceId: "" });
+  const ready = vi.fn();
+  renderWithProviders(<TaskMicrophone initial="check" onReady={ready} onFile={vi.fn()} />);
+  await tick(0); await tick(7000);
+  expect(ready).toHaveBeenCalledOnce();
+  expect(localStorage.getItem(inlineKey)).toBeNull();
+});
+
+it("checks the default without an error when the saved selected microphone is missing", async () => {
+  build.v5 = true;
+  const { store } = renderWithProviders(<TaskMicrophone initial="check" onReady={vi.fn()} onFile={vi.fn()} />);
+  act(() => store.getState().setMicrophoneDeviceId("tested-mic"));
+  Object.assign(navigator.mediaDevices, { enumerateDevices: async () => [{ kind: "audioinput", deviceId: "another" }] });
+  localStorage.setItem(inlineKey, JSON.stringify({ ...inlinePass(), selectedId: "tested-mic" }));
+  await tick(1); await tick(1);
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  expect(getUserMedia.mock.calls[0][0].audio.deviceId).toBeUndefined();
+  expect(screen.getByTestId("mic.example")).toBeVisible();
+  expect(localStorage.getItem(inlineKey)).toBeNull();
+});
+
+it.each(["quiet", "clipping", "silent", "denied", "device", "processing"] as const)(
+  "invalidates an inline pass after %s", async reason => {
+    build.v5 = true;
+    const { store } = renderWithProviders(<Test />);
+    localStorage.setItem(inlineKey, JSON.stringify(inlinePass()));
+    act(() => {
+      if (reason === "device") store.getState().setMicrophoneDeviceId("another");
+      else if (reason === "processing") store.getState().setMicrophoneVoiceProcessing(false);
+      else store.getState().setMicrophoneStatus(reason);
+    });
+    expect(localStorage.getItem(inlineKey)).toBeNull();
+  });
+
 it.each(["hide", "sleep", "denied", "quiet"])("inline check stops safely and can restart after %s", async reason => {
   build.v5 = true;
   const open = vi.fn(), ready = vi.fn();
@@ -527,6 +614,20 @@ for (const language of ["en", "it"] as const) {
   const Panel = () => <MicrophoneTestPanel test={useMicrophoneTest()} translate={createTranslator(language)} />;
   const steps = language === "en" ? /Privacy & Security › Microphone/ : /Privacy e sicurezza › Microfono/;
   const label = language === "en" ? "Open System Settings" : "Apri Impostazioni di Sistema";
+  it("shows inline permission steps without repeating a denied request (" + language + ")", async () => {
+    build.v5 = true;
+    const permission = Object.assign(new EventTarget(), { state: "denied" });
+    vi.stubGlobal("navigator", { permissions: { query: async () => permission }, mediaDevices: { getUserMedia } });
+    desktop({ openMicrophonePrivacy: vi.fn() });
+    renderWithProviders(<TaskMicrophone initial="check" onReady={vi.fn()} onFile={vi.fn()} />, { locale: language });
+    localStorage.setItem(inlineKey, JSON.stringify(inlinePass()));
+    await tick(1);
+    expect(screen.getByText(steps)).toBeVisible();
+    expect(screen.getByRole("button", { name: label })).toBeVisible();
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(localStorage.getItem(inlineKey)).toBeNull();
+  });
+
   it.each(["absent", "fails", "opens"])("v5 denial keeps manual steps and retry when shortcut %s (" + language + ")", async mode => {
     build.v5 = true;
     const open = vi.fn(async () => { if (mode === "fails") throw Error("unavailable"); });

@@ -3,29 +3,31 @@ import { useNavigate } from "react-router-dom";
 import { MicrophonePrivacyButton, useMicrophoneTest } from "@/components/setup/MicrophoneTestPanel";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
-import { createTranslator } from "@/lib/i18n";
+import { createTranslator, resolveUiLocale } from "@/lib/i18n";
 import { useAppStore } from "@/lib/state/appStore";
-import { listAudioInputs, readMicrophoneCheck } from "@/lib/setup/microphoneCheck";
+import { forgetInlineCheck, listAudioInputs, readInlineCheck, readMicrophoneCheck, rememberedInputMissing, rememberInlineCheck } from "@/lib/setup/microphoneCheck";
 import { useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { watchStart } from "@/lib/setup/windowVisibility";
 
-export type CheckedInput = { deviceId: string; groupId?: string; at: number };
-export type MicStep = "check" | "interrupted" | "problem" | CheckedInput | null;
+export type CheckedInput = { deviceId: string; groupId?: string; at: number; remembered?: boolean };
+export type CheckStep = "check" | "recheck" | "interrupted" | "problem";
+export type MicStep = CheckStep | CheckedInput | null;
 
 export function TaskMicrophone({ initial, onReady, onFile }: {
-  initial: "check" | "interrupted" | "problem";
+  initial: CheckStep;
   onReady: (input: CheckedInput) => void;
   onFile: () => void;
 }) {
-  const test = useMicrophoneTest();
+  const test = useMicrophoneTest(true);
+  const setStatus = useAppStore(s => s.setMicrophoneStatus);
   const navigate = useNavigate();
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
-  const language = useAppStore(s => s.draft.learningLanguage) === "it" ? "it" : "en";
+  const language = resolveUiLocale(useAppStore(s => s.draft.learningLanguage));
   const [step, setStep] = useState(initial);
   const testing = useRef(false);
   const current = useRef(test);
   current.current = test;
-  const running = step === "check";
+  const running = step === "check" || step === "recheck";
   useTakeGuard(test.phase === "warming" || test.phase === "listening");
   const denied = test.status === "denied";
   const [levels, setLevels] = useState(Array<number>(50).fill(0));
@@ -49,27 +51,45 @@ export function TaskMicrophone({ initial, onReady, onFile }: {
     const cleanup = watchStart(interrupt);
     const start = window.setTimeout(async () => {
       const { deviceId, voiceProcessing, passed } = current.current;
-      const saved = passed && readMicrophoneCheck();
-      // A legacy "system default" pass does not identify the hardware after a restart.
-      if (saved && deviceId && deviceId !== "default" && saved.deviceId === deviceId && saved.voiceProcessing === voiceProcessing) {
+      const permission = await navigator.permissions?.query?.({ name: "microphone" as PermissionName }).catch(() => undefined);
+      if (!live) return;
+      if (permission?.state === "denied") {
+        forgetInlineCheck();
+        setStatus("denied");
+        setStep("problem");
+        return;
+      }
+      const saved = readInlineCheck(deviceId, voiceProcessing);
+      const confirmed = passed && deviceId && deviceId !== "default" && readMicrophoneCheck();
+      const prior = saved || (confirmed && confirmed.deviceId === deviceId && confirmed.voiceProcessing === voiceProcessing
+        ? { deviceId, groupId: "" } : undefined);
+      if (step === "check" && (prior || deviceId)) {
         const inputs = await listAudioInputs();
-        const permission = await navigator.permissions?.query({ name: "microphone" as PermissionName }).catch(() => undefined);
         if (!live) return;
-        if (permission?.state === "granted" && inputs?.some(d => d.deviceId === deviceId) && current.current.passed) {
-          onReady({ deviceId, at: Date.now() });
+        if (rememberedInputMissing(deviceId, inputs)) {
+          current.current.selectDevice("");
+          setStep("recheck");
+          return;
+        }
+        // A WebView can hide IDs. The actual track must still match before the cue.
+        if (prior && (!inputs?.some(d => d.deviceId) || inputs.some(d => d.deviceId === prior.deviceId))) {
+          onReady({ deviceId: prior.deviceId, groupId: prior.groupId, remembered: true, at: Date.now() });
           return;
         }
       }
+      forgetInlineCheck();
       if (live) { testing.current = true; current.current.start(); }
     }, 0);
     return () => { live = false; window.clearTimeout(start); cleanup(); };
-  }, [running, onReady]);
+  }, [running, step, onReady, setStatus]);
 
   useEffect(() => {
     if (!running || !testing.current || test.phase !== "idle") return;
     if (test.status === "needs_review" && test.preview) {
-      test.stop(); // Dispose of the sample before countdown. This never saves a listener-confirmed pass.
-      onReady({ deviceId: test.inUse?.deviceId || test.deviceId, groupId: test.inUse?.groupId, at: Date.now() });
+      const deviceId = test.inUse?.deviceId || "", groupId = test.inUse?.groupId || "";
+      test.stop();
+      rememberInlineCheck({ deviceId, groupId, selectedId: test.deviceId, voiceProcessing: test.voiceProcessing, passedAt: Date.now() });
+      onReady({ deviceId, groupId, at: Date.now() });
     } else setStep("problem");
   }, [test.phase, test.status, test.preview, running, onReady]);
 

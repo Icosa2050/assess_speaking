@@ -6,6 +6,11 @@ import { createTranslator } from "@/lib/i18n";
 import * as capture from "@/lib/setup/audioCapture";
 import { RecorderPanel } from "./RecorderPanel";
 
+const build = vi.hoisted(() => ({ v5: false }));
+vi.mock("@/lib/navigation", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/navigation")>(), get INTERNAL_V5() { return build.v5; },
+}));
+
 const props = { microphoneSetupPassed: true, microphoneVoiceProcessing: false, canRemove: false, inputMode: "record" as const, onInputModeChange: vi.fn(), onRemove: vi.fn(),
   previewUrl: "", showReadyCheckpoint: false, statusMessage: "ready", statusTone: "info" as const, translate: (key: string) => key };
 beforeEach(() => {
@@ -16,6 +21,7 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  build.v5 = false;
   delete (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__;
   vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks();
 });
@@ -161,13 +167,29 @@ async function advanceSafety(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
 
-it("requires a fresh check when the opened input differs from the checked microphone", async () => {
+it.each(["clear", "quiet", "clipped", "no speech", "public"])("a %s take only invalidates a bad v5 check", async condition => {
+  build.v5 = condition !== "public";
+  const key = "vostavo.inline-microphone-check.v1";
+  localStorage.setItem(key, "remembered");
+  safetyCapture(() => condition === "clipped" ? 1 : condition === "quiet" || !build.v5 ? 0.003 : 0.04);
+  const selected = vi.fn();
+  vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, duration) =>
+    ({ file, duration, hasSignal: true, hasSpeech: condition !== "no speech" }));
+  render(<RecorderPanel {...props} onFileSelected={selected} maxSeconds={5} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(7000);
+  expect(selected).toHaveBeenCalledTimes(condition === "no speech" ? 0 : 1);
+  expect(localStorage.getItem(key)).toBe(["clear", "public"].includes(condition) ? "remembered" : null);
+  localStorage.removeItem(key);
+});
+
+it.each([true, false])("rechecks a changed input only once (remembered %s)", async remembered => {
   const instances = safetyCapture(() => 0.02);
   const result = vi.fn();
-  render(<RecorderPanel {...props} automatic={{ deviceId: "unplugged", at: Date.now() }}
+  render(<RecorderPanel {...props} automatic={{ deviceId: "unplugged", remembered, at: Date.now() }}
     onAutomatic={result} onFileSelected={vi.fn()} />);
   await advanceSafety(2000);
-  expect(result).toHaveBeenCalledWith("problem");
+  expect(result).toHaveBeenCalledWith(remembered ? "recheck" : "problem");
   expect(instances).toHaveLength(0);
 });
 

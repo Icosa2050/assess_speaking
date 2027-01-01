@@ -642,6 +642,7 @@
     "microphone_pick_unavailable": "El micrófono elegido no está disponible. En uso en su lugar: {device}"
   },
   "task": {
+    "starting": "La grabación empieza en {count}…",
     "check": "Di unas palabras para probar el micrófono",
     "after_check": "La grabación empezará después de esta prueba.",
     "example": "Di una frase, por ejemplo «Hoy he dado un paseo por el parque».",

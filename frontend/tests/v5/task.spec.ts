@@ -27,7 +27,10 @@ for (const language of ["en", "it"]) {
       const tracks: MediaStreamTrack[] = [];
       navigator.mediaDevices.getUserMedia = async constraints => {
         const stream = await request(constraints);
-        tracks.push(...stream.getAudioTracks());
+        const [track] = stream.getAudioTracks();
+        const original = track.getSettings.bind(track);
+        track.getSettings = () => ({ ...original(), groupId: tracks.length >= 4 ? "moved" : "built-in" });
+        tracks.push(track);
         return stream;
       };
       Object.assign(window, { tracks });
@@ -40,11 +43,20 @@ for (const language of ["en", "it"]) {
     await expect(page.getByTestId("mic.countdown")).toContainText("3", { timeout: 20_000 });
     expect(await tracks()).toEqual(["ended", "live"]);
     expect((await saved(page)).take).toBeFalsy();
-    await expect(page.getByTestId("speak.record_start")).toHaveAttribute("aria-pressed", "true", { timeout: 10_000 });
-    expect(await tracks()).toEqual(["ended", "live"]);
-    expect(await page.evaluate(() => localStorage.getItem("vostavo.microphone-check.v1"))).toBeNull();
-    await page.getByTestId("speak.record_stop").click();
+    await page.getByTestId("mic.cancel").click();
     await expect.poll(tracks).toEqual(["ended", "ended"]);
+    await page.getByTestId("task.start").click();
+    await expect(page.getByTestId("mic.countdown")).toHaveText(language === "it"
+      ? "La registrazione inizia tra 3…" : "Recording starts in 3…", { timeout: 10_000 });
+    await expect(page.getByTestId("speak.record_start")).toHaveAttribute("aria-pressed", "true", { timeout: 10_000 });
+    expect(await tracks()).toEqual(["ended", "ended", "live"]);
+    expect(await page.evaluate(() => localStorage.getItem("vostavo.microphone-check.v1"))).toBeNull();
+    await page.goBack();
+    await expect.poll(tracks).toEqual(["ended", "ended", "ended"]);
+    await page.getByTestId("task.start").click();
+    await expect.poll(tracks).toEqual(["ended", "ended", "ended", "ended", "live"]);
+    await expect(page.getByTestId("mic.example")).toBeVisible();
+    await page.getByTestId("mic.cancel").click();
   });
 
   test(`microphone denial, device change and retest after reopening (${language})`, async ({ page }) => {

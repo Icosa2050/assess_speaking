@@ -1,6 +1,7 @@
 import { useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { forgetInlineCheck } from "@/lib/setup/microphoneCheck";
 import { INTERNAL_V5 } from "@/lib/navigation";
 import { TaskMicrophone, type MicStep } from "@/components/speak/TaskMicrophone";
 import { Link, Navigate, useLocation, useNavigationType, useNavigate } from "react-router-dom";
@@ -1284,7 +1285,7 @@ export const SpeakRoute = () => {
     <>
     {automatic && <section className="reading">
       <h2 role="status" aria-live="polite" aria-atomic="true" data-testid={count ? "mic.countdown" : "mic.preparing"}>
-        {count ? translate("task.countdown", { count }) : translate("speak.recording_warming")}
+        {count ? translate(automatic.remembered ? "task.starting" : "task.countdown", { count }) : translate("speak.recording_warming")}
       </h2>
       <p lang={draft.learningLanguage}>{draft.promptText}</p>
       <Button data-testid="mic.cancel" onClick={() => {
@@ -1415,6 +1416,7 @@ export const SpeakRoute = () => {
             takeChangesDisabled={handoffWaitingForPlayback}
             automatic={automatic} onCountdown={setCount}
             onAutomatic={result => {
+              if (result === "recheck" || result === "problem") forgetInlineCheck();
               if (result) { setRecordingActive(false); setCaptureFeedbackMode(null); }
               setCount(0); setMicStep(result);
             }}

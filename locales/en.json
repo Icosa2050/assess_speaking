@@ -642,6 +642,7 @@
     "microphone_pick_unavailable": "Your chosen microphone is not available. In use instead: {device}"
   },
   "task": {
+    "starting": "Recording starts in {count}…",
     "check": "Say a few words to check your microphone",
     "after_check": "Recording will start after this check.",
     "example": "Say a sentence, for example “Today I went for a walk in the park.”",

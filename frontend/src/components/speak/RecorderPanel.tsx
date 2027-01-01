@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
 import { preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
-import { SETTLE_MIN_MS } from "@/lib/setup/inputSettle";
+import { INTERNAL_V5 } from "@/lib/navigation";
+import { forgetInlineCheck } from "@/lib/setup/microphoneCheck";
+import { addSettledRead, emptyLevels, settledVerdict, SETTLE_MIN_MS } from "@/lib/setup/inputSettle";
 import { normalizeTakeMime } from "@/lib/state/draftStore";
 import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
 import type { CheckedInput } from "./TaskMicrophone";
@@ -169,7 +171,7 @@ export const RecorderPanel = ({
   takeChangesDisabled?: boolean;
   automatic?: CheckedInput;
   onCountdown?: (count: number) => void;
-  onAutomatic?: (result: "interrupted" | "problem" | null) => void;
+  onAutomatic?: (result: "interrupted" | "problem" | "recheck" | null) => void;
   onMicrophoneStatusChange?: (status: MicrophoneStatus) => void;
   microphoneSetupPassed?: boolean;
   microphoneDeviceId?: string;
@@ -208,6 +210,7 @@ export const RecorderPanel = ({
   const [levels, setLevels] = useState(idleLevels);
   const [signalWarning, setSignalWarning] = useState("");
   const [silenceWarning, setSilenceWarning] = useState(false);
+  const takeLevels = useRef(emptyLevels());
   const [nothingHeard, setNothingHeard] = useState(false);
   const [playbackReady, setPlaybackReady] = useState(true);
   const [windowCovered, setWindowCovered] = useState(false);
@@ -385,12 +388,14 @@ export const RecorderPanel = ({
         elapsedSecondsRef.current = takeSeconds ?? 0;
         setElapsedSeconds(takeSeconds ?? 0);
         if (autoStopReason === "empty" || autoStopReason === "limit" || autoStopReason === "part_limit") {
+          if (INTERNAL_V5) forgetInlineCheck();
           setNothingHeard(true);
           setRecorderPhase("error");
           setRecorderMessage(translate("speak.recording_nothing_heard"));
         }
         return;
       }
+      if (INTERNAL_V5 && signal.current && settledVerdict(takeLevels.current) !== "needs_review") forgetInlineCheck();
       elapsedSecondsRef.current = Math.floor(postCueSeconds);
       setElapsedSeconds(Math.floor(postCueSeconds));
 
@@ -408,6 +413,7 @@ export const RecorderPanel = ({
 
       if (allowedAnswerSeconds <= 0) {
         setRecorderPhase("error");
+        if (INTERNAL_V5) forgetInlineCheck();
         setNothingHeard(true);
         setRecorderMessage(translate("speak.recording_nothing_heard"));
         setElapsedSeconds(takeSeconds ?? 0);
@@ -443,6 +449,7 @@ export const RecorderPanel = ({
       if (!mountedRef.current || requestIdRef.current !== finalizationId) return;
       if (!trimmed.hasSpeech) {
         setRecorderPhase("error");
+        if (INTERNAL_V5) forgetInlineCheck();
         setNothingHeard(true);
         setRecorderMessage(translate("speak.recording_nothing_heard"));
         setElapsedSeconds(takeSeconds ?? 0);
@@ -707,6 +714,12 @@ export const RecorderPanel = ({
       if (!track || track.readyState === "ended") throw new DOMException("Microphone input ended", "NotFoundError");
       if (automatic && ((automatic.deviceId && track.getSettings?.().deviceId !== automatic.deviceId) ||
           (automatic.groupId && track.getSettings?.().groupId !== automatic.groupId))) {
+        // The default can move without the selected setting changing. Recheck once.
+        if (automatic.remembered) {
+          cleanupRecorder();
+          onAutomatic?.("recheck");
+          return;
+        }
         throw new DOMException("Microphone changed", "NotFoundError");
       }
       // WebKit's VPIO recorder can receive no bytes when it starts before the
@@ -827,6 +840,7 @@ export const RecorderPanel = ({
         } else beginTake();
       };
       const beginTake = () => {
+        takeLevels.current = emptyLevels();
         captureReadyRef.current = true;
         onRecordingStarted?.();
         if (signalTimer.current !== null) window.clearTimeout(signalTimer.current);
@@ -928,6 +942,7 @@ export const RecorderPanel = ({
         if (lastMeterReadAt === null || now - lastMeterReadAt >= METER_SAMPLE_STALE_MS) pauseSilenceWait();
         lastMeterReadAt = now;
         if (captureReadyRef.current) {
+          if (INTERNAL_V5) takeLevels.current = addSettledRead(takeLevels.current, rms, peak);
           if (rms >= 0.001) {
             if (!silenceRef.current.aboveSince) silenceRef.current.aboveSince = now;
             if (now - silenceRef.current.aboveSince >= 300) {

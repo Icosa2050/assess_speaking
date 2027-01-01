@@ -642,6 +642,7 @@
     "microphone_pick_unavailable": "Le micro choisi n’est pas disponible. Utilisé à la place : {device}"
   },
   "task": {
+    "starting": "L’enregistrement commence dans {count}…",
     "check": "Dis quelques mots pour tester le micro",
     "after_check": "L’enregistrement commencera après ce test.",
     "example": "Dis une phrase, par exemple « Aujourd’hui, je me suis promené dans le parc. »",
