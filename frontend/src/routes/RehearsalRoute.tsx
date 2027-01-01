@@ -196,7 +196,7 @@ export const RehearsalRoute = () => {
       if (part.reportId) continue;
       setStatus(t("analysing", { part: i + 1, total: current.parts.length }));
       if (!part.jobId) {
-        if (!route?.available) return;
+        if (!route?.available) throw new Error(translate("sharing.unavailable"));
         if (consentConfirmed && !consentChecked) {
           if (cloudConsentFingerprint.current !== route.fingerprint) throw new Error(translate("sharing.changed"));
           consentChecked = true;
@@ -436,7 +436,7 @@ export const RehearsalRoute = () => {
         {requiresFreshTutorConsent(sharingQuery.data) && session.parts.some(part => !part.reportId) &&
           <p>{t("feedback_parts_remaining", { done: session.parts.filter(part => part.reportId).length,
             total: session.parts.length })}</p>}
-        {session.parts.some(part => !part.reportId) && <button data-testid="rehearsal-analyse" disabled={busy || (!sharingQuery.data?.available && !session.parts.some(part => !part.reportId && !part.jobId && part.assessmentRequestId))} onClick={() => analyse()}>{t(practiceRoute ? "transcribe" : "analyse")}</button>}
+        {session.parts.some(part => !part.reportId) && <button data-testid="rehearsal-analyse" disabled={busy || (!sharingQuery.data?.available && !session.parts.some(part => !part.reportId && (part.jobId || part.assessmentRequestId)))} onClick={() => analyse()}>{t(practiceRoute ? "transcribe" : "analyse")}</button>}
         {cloudConsentPending && <section data-testid="rehearsal-cloud-tutor-consent" style={{ display: "grid", gap: "0.75rem" }}>
           <h3>{translate("tutor.consent_title")}</h3>
           {consentPartIndex >= 0 && <p>{t("part", { number: consentPartIndex + 1, total: session.parts.length })}</p>}

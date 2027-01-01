@@ -318,16 +318,16 @@ it.each(["en", "it"] as const)("requires another model before resuming an unsupp
   expect(await screen.findByTestId("rehearsal-resume-consent-0")).toBeVisible();
 });
 const openTwoPartFeedback = async (locale: "en" | "it", provider: string, host: string, model: string,
-  existingJob = false) => {
+  { existingJobs = 0, routeAvailable = true }: { existingJobs?: number; routeAvailable?: boolean } = {}) => {
   const session = createRehearsal("en", "B1", "Alex", {
     provider, model, baseUrl: "", whisper: "small", feedbackLanguage: locale,
   });
   session.phase = "review";
   session.parts = session.parts.slice(0, 2).map(part => ({ ...part, recorded: true, audioId: `audio-${part.id}` }));
-  if (existingJob) session.parts[0].jobId = "existing-job";
+  session.parts.slice(0, existingJobs).forEach((part, index) => { part.jobId = `existing-job-${index + 1}`; });
   vi.mocked(listRehearsals).mockResolvedValue([session]);
   vi.mocked(getRehearsal).mockResolvedValue(session);
-  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "m".repeat(64),
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: routeAvailable, fingerprint: "m".repeat(64),
     audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
     analysis: { provider, model, connection_id: "account", host, local: false, mode: "" }, fallback: null });
   vi.mocked(apiClient.createAssessment).mockImplementation(async () => ({ assessment_id: `job-${vi.mocked(apiClient.createAssessment).mock.calls.length}` } as Awaited<ReturnType<typeof apiClient.createAssessment>>));
@@ -521,11 +521,35 @@ it.each(["en", "it"] as const)("asks again with a new id if the old paid request
 });
 
 it.each(["en", "it"] as const)("only polls an accepted paid job after restart, then asks for the next part (%s)", async locale => {
-  const session = await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid", true);
+  const session = await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid", { existingJobs: 1 });
   fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
-  await waitFor(() => expect(apiClient.getAssessmentStatus).toHaveBeenCalledWith("existing-job", expect.anything()));
+  await waitFor(() => expect(apiClient.getAssessmentStatus).toHaveBeenCalledWith("existing-job-1", expect.anything()));
   expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
-  expect(session.parts[0].reportId).toBe("report-existing-job");
+  expect(session.parts[0].reportId).toBe("report-existing-job-1");
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
+});
+
+it.each(["en", "it"] as const)("polls every saved rehearsal job without a current route (%s)", async locale => {
+  await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid",
+    { existingJobs: 2, routeAvailable: false });
+  const analyse = await screen.findByTestId("rehearsal-analyse");
+  expect(analyse).toBeEnabled();
+  fireEvent.click(analyse);
+  await waitFor(() => expect(vi.mocked(saveRehearsal).mock.lastCall?.[0].parts.every(part => part.reportId)).toBe(true));
+  expect(apiClient.getAssessmentStatus).toHaveBeenCalledWith("existing-job-1", expect.anything());
+  expect(apiClient.getAssessmentStatus).toHaveBeenCalledWith("existing-job-2", expect.anything());
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
+});
+
+it.each(["en", "it"] as const)("shows the unavailable route after polling a saved rehearsal job (%s)", async locale => {
+  const session = await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid",
+    { existingJobs: 1, routeAvailable: false });
+  const analyse = await screen.findByTestId("rehearsal-analyse");
+  expect(analyse).toBeEnabled();
+  fireEvent.click(analyse);
+  await waitFor(() => expect(session.parts[0].reportId).toBe("report-existing-job-1"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(createTranslator(locale)("sharing.unavailable"));
+  expect(session.parts[1].reportId).toBeUndefined();
   expect(apiClient.createAssessment).not.toHaveBeenCalled();
 });
 
