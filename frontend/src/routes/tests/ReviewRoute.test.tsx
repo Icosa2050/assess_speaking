@@ -491,13 +491,23 @@ describe("Review route", () => {
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 
-  it.each((["en", "it"] as const).flatMap(locale => [false, true].map(fallback => ({ locale, fallback }))))(
-    "keeps old graded coaching out of paid Tutor recovery ($locale, fallback=$fallback)", async ({ locale, fallback }) => {
+  it.each((["en", "it"] as const).flatMap(locale => [
+    {provider:"openrouter", model:"vendor/paid", host:"openrouter.ai", local:false, fallback:false, blocked:true},
+    {provider:"groq", model:"model", host:"api.groq.com", local:false, fallback:false, blocked:true},
+    {provider:"xai", model:"model", host:"api.x.ai", local:false, fallback:false, blocked:true},
+    {provider:"openai_compatible", model:"model", host:"example.org", local:false, fallback:false, blocked:true},
+    {provider:"openrouter", model:"vendor/free:free", host:"openrouter.ai", local:false, fallback:true, blocked:true},
+    {provider:"openrouter", model:"vendor/free:free", host:"openrouter.ai", local:false, fallback:false, blocked:false},
+    {provider:"chatgpt", model:"model", host:"chatgpt.com", local:false, fallback:false, blocked:false},
+    {provider:"ollama", model:"model", host:"ollama.com", local:false, fallback:false, blocked:false},
+    {provider:"ollama", model:"model", host:"localhost", local:true, fallback:false, blocked:false},
+    {provider:"openai_compatible", model:"model", host:"localhost", local:true, fallback:false, blocked:false},
+  ].map(route => ({locale, ...route}))))(
+    "old graded coaching recovery $provider $model ($locale, fallback=$fallback)", async ({ locale, provider, model, host, local, fallback, blocked }) => {
     const paid = { version: 1 as const, available: true, fingerprint: "p".repeat(64),
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
-      analysis: { provider: "openrouter", model: fallback ? "vendor/free:free" : "vendor/paid",
-        connection_id: fallback ? "free" : "paid", host: "openrouter.ai", local: false,
-        mode: fallback ? "free" : "paid" },
+      analysis: { provider, model, connection_id: "source", host, local,
+        mode: model.endsWith(":free") ? "free" : "paid" },
       fallback: fallback ? { provider: "openrouter", model: "vendor/paid", connection_id: "paid",
         host: "openrouter.ai", local: false, mode: "paid" } : null };
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(paid);
@@ -506,10 +516,15 @@ describe("Review route", () => {
       review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
         band: "4", summary: "", payload: reviewPayload },
     } });
-    expect(await screen.findByTestId("review-older-paid-coaching")).toHaveTextContent(
-      createTranslator(locale)("review.older_paid_coaching"));
-    expect(screen.queryByRole("button", { name: /Resume unfinished analysis|Riprendi l’analisi incompleta/ })).not.toBeInTheDocument();
-    expect(screen.getByTestId("review-action-try-again")).toBeVisible();
+    if (blocked) {
+      expect(await screen.findByTestId("review-older-paid-coaching")).toHaveTextContent(
+        createTranslator(locale)("review.older_paid_coaching"));
+      expect(screen.queryByRole("button", { name: /Resume unfinished analysis|Riprendi l’analisi incompleta/ })).not.toBeInTheDocument();
+      expect(screen.getByTestId("review-action-try-again")).toBeVisible();
+    } else {
+      expect(await screen.findByRole("button", { name: /Resume unfinished analysis|Riprendi l’analisi incompleta/ })).toBeVisible();
+      expect(screen.queryByTestId("review-older-paid-coaching")).not.toBeInTheDocument();
+    }
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 

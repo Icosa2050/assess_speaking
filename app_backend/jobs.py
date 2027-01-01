@@ -799,6 +799,7 @@ class JobManager:
                         "coaching_unavailable" not in retained_report.get("warnings", []):
                     raise ValueError("This graded assessment has no resumable coaching; its estimate is preserved.")
                 from app_core.cloud_policy import usable_fallback_id
+                from app_core.tutor_billing import tutor_request_may_bill
                 destinations = [cloud_runtime.primary] if cloud_runtime is not None else []
                 if cloud_runtime is not None and cloud_runtime.primary is not None:
                     fallback_id = usable_fallback_id(cloud_runtime.settings, cloud_runtime.primary.connection_id)
@@ -807,10 +808,10 @@ class JobManager:
                 if any(item is not None and item.provider_kind == "openrouter" and not item.default_model
                        for item in destinations) or (request.provider == "openrouter" and not request.llm_model):
                     raise ValueError("Choose a Tutor model before resuming this saved result.")
-                paid_coaching = any(item is not None and item.provider_kind == "openrouter" and
-                                    not item.default_model.endswith(":free") for item in destinations)
-                if paid_coaching or (cloud_runtime is None and request.provider == "openrouter" and
-                                     not request.llm_model.endswith(":free")):
+                paid_coaching = any(item is not None and tutor_request_may_bill(
+                    item.provider_kind, item.default_model or "", item.base_url) for item in destinations)
+                if paid_coaching or (cloud_runtime is None and tutor_request_may_bill(
+                    request.provider, request.llm_model or "", request.llm_base_url)):
                     raise ValueError("This older result can't be completed with a paid Tutor. Record a new take to get full feedback.")
                 worker_request["coaching_resume_payload"] = retained
             retained_id = (retained.get("report") or {}).get("session_id")

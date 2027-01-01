@@ -185,8 +185,7 @@ export const ReviewRoute = () => {
   const resumeSessionId = String(retainedReport.session_id || review.reportId);
   const sharingQuery = useQuery({ queryKey: ["runtime", "resume-sharing", resumeSessionId], queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && resumeCandidate, retry: false });
   const formatRecoveryReady = !formatUnsupported || formatRecoveryAllowed(retainedReport, sharingQuery.data);
-  const olderPaidCoaching = canResumeGradedCoaching && [sharingQuery.data?.analysis, sharingQuery.data?.fallback]
-    .some(destination => destination?.provider === "openrouter" && !destination.model.endsWith(":free"));
+  const olderPaidCoaching = canResumeGradedCoaching && requiresFreshTutorConsent(sharingQuery.data);
   const unfinishedAnalysis = resumeCandidate && formatRecoveryReady && !olderPaidCoaching;
   const clearAttempt = useAppStore((state) => state.clearAttempt);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);

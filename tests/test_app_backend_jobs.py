@@ -57,9 +57,24 @@ class BackendJobsTests(unittest.TestCase):
         from app_backend.cloud_runtime import CloudRuntime
         from app_core.cloud_policy import CloudSettings
         from app_core.state import AppPreferences, ProviderConnection
-        for primary_model, fallback in (("vendor/paid", False), ("vendor/free:free", True),
-                                        ("vendor/free:free", False)):
-            with self.subTest(primary_model=primary_model, fallback=fallback), \
+        cases = (
+            ("openrouter", "vendor/paid", "", False, True, True),
+            ("groq", "model", "", False, True, True),
+            ("xai", "model", "", False, True, True),
+            ("openai_compatible", "model", "https://example.org/v1", False, True, True),
+            ("openrouter", "vendor/free:free", "", True, True, True),
+            ("openrouter", "vendor/free:free", "", False, True, False),
+            ("chatgpt", "model", "", False, True, False),
+            ("ollama", "model", "https://ollama.com/api", False, True, False),
+            ("ollama", "model", "http://127.0.0.1:11434", False, True, False),
+            ("openai_compatible", "model", "http://127.0.0.1:1234/v1", False, True, False),
+            ("groq", "model", "", False, False, True),
+            ("openai_compatible", "model", "https://example.org/v1", False, False, True),
+            ("ollama", "model", "http://127.0.0.1:11434", False, False, False),
+        )
+        for provider, primary_model, base_url, fallback, managed, blocked in cases:
+            with self.subTest(provider=provider, primary_model=primary_model, fallback=fallback,
+                              managed=managed), \
                     tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
                 config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
                 manager = JobManager(config)
@@ -71,8 +86,8 @@ class BackendJobsTests(unittest.TestCase):
                 retained = {"report": report, "metrics": report["metrics"], "transcript_full": "Saved transcript"}
                 _write_json(config.jobs_dir / "asmt_prior.json", {"status": "completed",
                     "request": {"audio_id": upload.audio_id}, "payload": retained})
-                primary = ProviderConnection(connection_id="source", provider_kind="openrouter",
-                    default_model=primary_model, secret_ref="fixture")
+                primary = ProviderConnection(connection_id="source", provider_kind=provider,
+                    default_model=primary_model, base_url=base_url, secret_ref="fixture")
                 connections = [primary]
                 if fallback:
                     connections.append(ProviderConnection(connection_id="paid", provider_kind="openrouter",
@@ -81,22 +96,25 @@ class BackendJobsTests(unittest.TestCase):
                     **({"paid": "paid"} if fallback else {})}, fallback_connection_id="paid" if fallback else "",
                     paid_fallback_enabled=fallback)
                 state = SimpleNamespace(prefs=AppPreferences(connections=connections, active_connection_id="source"))
-                runtime = CloudRuntime(app_dir, state, lambda _connection: "fixture", settings=settings)
-                request = AssessmentCreateRequest(audio_id=upload.audio_id, whisper="tiny", provider="openrouter",
+                runtime = CloudRuntime(app_dir, state, lambda _connection: "fixture", settings=settings) if managed else None
+                request = AssessmentCreateRequest(audio_id=upload.audio_id, whisper="tiny", provider=provider,
                     llm_model=primary_model, expected_language="en", feedback_language="en", speaker_id="test",
                     task_family="generic", theme="test", target_duration_sec=90, input_method="record",
-                    resume_assessment_id="asmt_prior")
+                    resume_assessment_id="asmt_prior", llm_base_url=base_url)
                 with mock.patch.object(manager._ctx, "Process") as process:
-                    if primary_model == "vendor/paid" or fallback:
+                    if blocked:
                         with self.assertRaisesRegex(ValueError, "older result can't be completed"):
                             manager.submit(request, cloud_runtime=runtime)
-                        if primary_model == "vendor/paid":
+                        if provider == "openrouter" and primary_model == "vendor/paid":
                             with self.assertRaisesRegex(ValueError, "Choose a Tutor model"):
                                 manager.submit(request.model_copy(update={"llm_model": None}), cloud_runtime=runtime)
-                            runtime.primary.default_model = None
-                            with self.assertRaisesRegex(ValueError, "Choose a Tutor model"):
-                                manager.submit(request, cloud_runtime=runtime)
+                            if runtime:
+                                runtime.primary.default_model = None
+                                with self.assertRaisesRegex(ValueError, "Choose a Tutor model"):
+                                    manager.submit(request, cloud_runtime=runtime)
                         process.assert_not_called()
+                        self.assertEqual(list(config.jobs_dir.glob("*.json")), [config.jobs_dir / "asmt_prior.json"])
+                        self.assertEqual(_read_json(config.jobs_dir / "asmt_prior.json")["payload"], retained)
                     else:
                         manager.submit(request, cloud_runtime=runtime)
                         process.assert_called_once()
@@ -313,7 +331,8 @@ class BackendJobsTests(unittest.TestCase):
                 manager._serve_cloud(process, channel, runtime, threading.Event())
             broker_reply = channel.send.call_args.args[0]
             self.assertEqual(broker_reply, {"error": OLLAMA_TOO_LONG_MESSAGE,
-                                            "error_type": "ollama_context_too_long", "rpc_id": "context"})
+                                            "error_type": "ollama_context_too_long", "rpc_id": "context",
+                                            "status": None, "cost_usd": None})
 
             # The worker must reconstruct the safe type; otherwise run_assessment
             # would see a generic LLMClientError and lose its warning code.
