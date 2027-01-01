@@ -7,6 +7,7 @@ import { createTranslator } from "@/lib/i18n";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentRequestLookupResponse, JobStatus } from "@/lib/api/types";
 import type { DraftSubmission, SavedDraft } from "@/lib/runtime/desktopBridge";
+import { tutorMayBillFromReceipt } from "@/lib/setup/sharing";
 import { useAppStore, useAppStoreApi } from "./appStore";
 import { createDraftStoreAdapter, draftStoreErrorKey, DraftStoreError, normalizedLearner, sameDraftAttempt, type DraftStoreAdapter } from "./draftStore";
 import { clearRetryDraft, readLegacyRetryBrief, readRetryDraft } from "./retryBriefStorage";
@@ -28,6 +29,18 @@ const withinBootDeadline = async <T,>(work: () => Promise<T>, deadline: number):
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Draft recovery timed out")), remaining); }),
     ]);
   } finally { if (timer) clearTimeout(timer); }
+};
+const cancelledLastPhase = async (assessmentId: string): Promise<string | undefined> => {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const status = await Promise.race([
+      apiClient.getAssessmentStatus(assessmentId, { signal: abort.signal }),
+      new Promise<null>(resolve => { timer = setTimeout(() => { abort.abort(); resolve(null); }, 1500); }),
+    ]);
+    return status?.status === "cancelled" && typeof status.last_phase === "string" ? status.last_phase : undefined;
+  } catch { return undefined; }
+  finally { if (timer) clearTimeout(timer); }
 };
 const verifyCompletedReport = async (entry: SavedDraft, found: AssessmentRequestLookupResponse, expectedReportId?: string): Promise<void> => {
   if (found.status !== "completed" || !found.report_id ||
@@ -497,8 +510,11 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
       applySetup(saved.setup);
       const status = receiptStatusesRef.current[saved.draftId];
       if (status && saved.submission?.assessmentId) {
+        const lastPhase = status === "cancelled" ? await cancelledLastPhase(saved.submission.assessmentId) : undefined;
         appStore.getState().setRecordingJob({ assessmentId: saved.submission.assessmentId, status,
-          phase: status, progress: ["completed", "failed", "cancelled"].includes(status) ? 1 : 0 });
+          phase: lastPhase || status, progress: ["completed", "failed", "cancelled"].includes(status) ? 1 : 0,
+          tutorMayBill: status === "cancelled" && !lastPhase ? undefined
+            : tutorMayBillFromReceipt(saved.submission.frozenRequestBody) });
       }
       setCurrent(saved);
       setRecoveredFile(file);

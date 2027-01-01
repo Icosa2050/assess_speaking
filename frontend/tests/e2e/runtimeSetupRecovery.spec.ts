@@ -101,7 +101,8 @@ test("LM Studio failure keeps the form editable and a corrected retry succeeds",
   await page.getByTestId("runtime_connection.base_url").fill("http://localhost:1234/v1");
   await page.getByTestId("runtime_connection.model").fill("missing-model");
   await page.getByTestId("runtime_connection.test_connection").click();
-  await expect(page.getByTestId("runtime_connection.form_status")).toContainText("missing-model is not loaded");
+  await expect(page.getByTestId("runtime_connection.form_status")).toContainText(
+    "LM Studio does not have the model missing-model. Load it in LM Studio, then try again.");
   await expect(page).toHaveURL(/\/runtime-setup$/);
   await expect(page.getByTestId("runtime_connection.model")).toHaveValue("missing-model");
   await page.getByTestId("runtime_connection.model").fill("loaded-model");

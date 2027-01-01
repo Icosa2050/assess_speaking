@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 
 import { createTranslator } from "@/lib/i18n";
 import { SUPPORTED_UI_LOCALES } from "@/lib/state/sessionDraft";
@@ -28,14 +29,23 @@ describe("localTutor", () => {
     ['HTTP 404: {"error":"model \'qwen3.5:4b\' not found"}', "model_missing"],
     ["HTTP 404: The model `gpt-x` does not exist or you do not have access to it.", "model_missing"],
     ['HTTP 404: {"error":{"code":"model_not_found"}}', "model_missing"],
+    ["Requested model missing-model is not loaded in LM Studio.", "model_missing"],
     ["HTTP 404: No endpoints match your zero-data-retention policy", "unknown"],
     ["HTTP 404", "unknown"],
     ["HTTP 404: The requested path does not exist", "unknown"],
     ["HTTP 401: Unauthorized", "unauthorized"],
     ["HTTP 403: Forbidden", "denied"],
+    ["HTTP 402: Payment required", "credit"],
+    ["HTTP 429: Too many requests", "busy"],
+    ["OpenRouter has reached its request limit. Try later or choose another connection.", "busy"],
+    ["This model cannot return the format Tutor feedback needs. Choose another model or connection.", "format_unsupported"],
+    ["HTTP 503: Service unavailable", "busy"],
+    ["Groq usage limit reached. Wait and retry.", "busy"],
+    ["HTTP 502: Request rejected for a policy reason", "unknown"],
     ["OpenRouter could not be reached. Check the connection and try again.", "not_running"],
     ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
     ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
+    ["No private (zero-retention) endpoint is available under the paid privacy policy for vendor/model. Choose another model in Vostavo, or check the OpenRouter guardrail: https://openrouter.ai/workspaces/default/guardrails", "private_route"],
     ["Enter a model name or use a provider that exposes models in the health check.", "unknown"],
   ])("classifies %s as %s", (detail, kind) => {
     expect(classifyConnectionError(detail)).toBe(kind);
@@ -61,10 +71,32 @@ describe("localTutor", () => {
       ["OpenRouter could not be reached. Check the connection and try again.", "remote_unreachable"],
       ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
       ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
+      ["HTTP 402: Payment required", "credit"],
+      ["HTTP 429: Too many requests", "busy"],
+      ["OpenRouter has reached its request limit. Try later or choose another connection.", "busy"],
     ] as const) {
       expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
         .toBe(t(`runtime_setup.connection_errors.${expected}`, { app: "OpenRouter" }));
     }
+  });
+
+  it.each(["en", "it"] as const)("explains an OpenRouter private-route refusal without showing its raw message (%s)", locale => {
+    const t = createTranslator(locale);
+    const detail = "The OpenRouter workspace guardrail blocks every endpoint for vendor/model. Choose another model in Vostavo, or check the OpenRouter guardrail: https://openrouter.ai/workspaces/default/guardrails";
+    expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
+      .toBe(t("runtime_setup.connection_errors.private_route"));
+    expect(classifyConnectionError("HTTP 404: No endpoints match some unrelated rule")).toBe("unknown");
+  });
+
+  it("keeps the format refusal aligned with the backend and translates it in every language", () => {
+    const detail = "This model cannot return the format Tutor feedback needs. Choose another model or connection.";
+    expect(readFileSync("../assessment_runtime/llm_client.py", "utf8")).toContain(detail);
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      const t = createTranslator(locale);
+      expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
+        .toBe(t("runtime_setup.connection_errors.format_unsupported"));
+    }
+    expect(classifyConnectionError(`${detail} Unexpected provider text`)).toBe("unknown");
   });
 
   it("points to the in-app download when Ollama lacks the model", () => {
@@ -74,6 +106,18 @@ describe("localTutor", () => {
       model: "llama3",
       translate,
     })).toBe("Ollama does not have llama3 yet. Download the recommended model here or choose a model already installed.");
+  });
+  it.each(["en", "it"] as const)("translates quota and unloaded-model guidance in %s", locale => {
+    const t = createTranslator(locale);
+    expect(describeConnectionError({
+      detail: "Groq usage limit reached. Wait and retry.", providerChoice: "groq", translate: t,
+    })).toBe(t("runtime_setup.connection_errors.busy", {
+      app: t("runtime_setup.provider_options.groq.label"),
+    }));
+    expect(describeConnectionError({
+      detail: "Requested model missing-model is not loaded in LM Studio.",
+      providerChoice: "lmstudio_local", model: "missing-model", translate: t,
+    })).toBe(t("runtime_setup.connection_errors.model_missing", { app: "LM Studio", model: "missing-model" }));
   });
   it.each(["en", "it"] as const)("shows model-download help for the sanitized Ollama 404 in %s", locale => {
     const t = createTranslator(locale);

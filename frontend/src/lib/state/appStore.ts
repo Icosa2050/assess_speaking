@@ -258,6 +258,7 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
           error: "",
           job: {
             ...state.recording.job,
+            ...(job.assessmentId && job.assessmentId !== state.recording.job.assessmentId ? { tutorMayBill: undefined } : {}),
             ...job,
           },
         }),
@@ -266,6 +267,7 @@ export const createAppStore = (seed: AppStoreSeed = {}): AppStoreApi => {
       set((state) => {
         const nextJob = {
           ...state.recording.job,
+          ...(job.assessmentId && job.assessmentId !== state.recording.job.assessmentId ? { tutorMayBill: undefined } : {}),
           ...job,
         };
 

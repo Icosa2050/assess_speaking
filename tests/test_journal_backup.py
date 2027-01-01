@@ -346,6 +346,46 @@ def test_purge_removes_all_report_copies_completed_jobs_and_owned_cache(tmp_path
     assert (j.config.app_data.uploads_dir / 'shared.wav').exists()
 
 
+def test_purge_removes_joined_resume_index_and_all_private_job_text(tmp_path):
+    from unittest import mock
+    from app_backend.config import build_backend_runtime_config
+    from app_backend.contracts import AssessmentCreateRequest
+    from app_backend.jobs import JobManager, _request_index_file, _write_json
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path / 'app', cache_dir=tmp_path / 'cache', port=8877)
+    j = Journal(config, SimpleNamespace(_processes={}))
+    seed(j)
+    manager = JobManager(config)
+    original = AssessmentCreateRequest(audio_id='aud_' + 'a' * 32, request_id='original-id',
+        resume_assessment_id='asmt_prior', sharing_fingerprint='a' * 64,
+        whisper='tiny', provider='openrouter', llm_model='vendor/paid',
+        expected_language='en', feedback_language='en', speaker_id='Private Learner Name',
+        task_family='free_monologue', theme='Private Topic', prompt_text='Private Question',
+        label='Private Label', notes='Private Notes', target_duration_sec=90,
+        cloud_feedback_consent=True)
+    joined = original.model_copy(update={'request_id': 'joined-id'})
+    job_id = 'asmt_' + 'b' * 32
+    job_file = config.jobs_dir / f'{job_id}.json'
+    _write_json(job_file, {'assessment_id': job_id, 'status': 'running', 'request': original.model_dump()})
+    process = mock.Mock()
+    process.is_alive.return_value = True
+    manager._processes[job_id] = process
+    assert manager.submit(joined).assessment_id == job_id
+    joined_index = _request_index_file(config.jobs_dir, joined.request_id)
+    assert joined_index.exists()
+    manager._processes.pop(job_id)
+    _write_json(job_file, {'assessment_id': job_id, 'status': 'completed', 'request': original.model_dump(),
+                           'payload': {'report': {'session_id': 'session0'}}})
+    j.archive_attempt('session0')
+    j.purge_attempt('session0')
+    assert not job_file.exists() and not joined_index.exists()
+    for path in config.jobs_dir.rglob('*'):
+        if path.is_file():
+            contents = path.read_text(encoding='utf-8')
+            assert not any(private in contents for private in (
+                'Private Learner Name', 'Private Topic', 'Private Question', 'Private Label', 'Private Notes'))
+
+
 def read_json_fixture(path):
     return json.loads(path.read_text())
 

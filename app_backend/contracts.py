@@ -16,6 +16,7 @@ class ErrorCode(str, Enum):
     MEDIA_DECODE_ERROR = "media_decode_error"
     RECORDING_TOO_SHORT = "recording_too_short"
     SHARING_CHANGED = "sharing_changed"
+    RESUME_RUNNING = "resume_running"
     REVIEW_LIMIT = "review_limit"
     MISSING_WHISPER_MODEL = "missing_whisper_model"
     VALIDATION = "validation_error"
@@ -69,6 +70,7 @@ CANONICAL_PRODUCT_API_ROUTES: tuple[str, ...] = (
     "/v1/history/{session_id}/audio",
     "/v1/history/{session_id}/resume",
     "/v1/history/{session_id}/resume-route",
+    "/v1/history/{session_id}/resume-request/{request_id}",
     "/v1/samples",
 )
 
@@ -263,6 +265,7 @@ class RuntimeConnectionTestResponse(BaseModel):
     discovered_models: list[str] = Field(default_factory=list)
     tested_at: str = ""
     content_preview: str = ""
+    output_cutoff: bool = False
 
 
 class WhisperModelDownloadState(BaseModel):
