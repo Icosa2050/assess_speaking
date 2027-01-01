@@ -1,0 +1,246 @@
+"""Paid Tutor outcomes through real HTTP parsing, the broker and its worker."""
+
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+from threading import Event, Thread
+from types import SimpleNamespace
+from unittest import mock
+from urllib import request as urllib_request
+
+import pytest
+
+from app_backend.cloud_runtime import CloudRuntime
+from app_backend.config import build_backend_runtime_config
+from app_backend.jobs import JobManager, _job_worker, _read_json, _write_json
+from app_core.cloud_policy import CloudSettings, SpendingLedger
+from app_core.state import AppPreferences, ProviderConnection
+from assessment_runtime.runner import AssessmentRunResult
+
+
+@contextmanager
+def provider_server(outcome, cost):
+    posts = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def answer(self, status, body):
+            encoded = json.dumps(body).encode() if not isinstance(body, bytes) else body
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def do_GET(self):
+            if self.path.endswith('/models'):
+                self.answer(200, {'data': [{'id': 'vendor/paid',
+                    'pricing': {'prompt': '.000001', 'completion': '.000002', 'request': '0'},
+                    'supported_parameters': ['response_format']}]})
+            else:
+                self.answer(200, {'data': {'limit': 5, 'limit_remaining': 5}})
+
+        def do_POST(self):
+            posts.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+            if outcome == 'disconnect':
+                self.close_connection = True
+                return
+            usage = {'usage': {'cost': cost}} if cost is not None else {}
+            if outcome.startswith('format_'):
+                self.answer(int(outcome.split('_')[1]), {'error': 'response_format json_object is unsupported', **usage})
+            elif outcome.startswith('http_'):
+                self.answer(int(outcome.split('_')[1]), {'error': 'fixture rejection', **usage})
+            elif outcome == 'not_json':
+                self.answer(200, b'<broken provider response>')
+            elif outcome == 'empty':
+                self.answer(200, {'choices': [{'message': {'content': None}, 'finish_reason': 'stop'}], **usage})
+            elif outcome == 'cutoff':
+                self.answer(200, {'choices': [{'message': {'content': None}, 'finish_reason': 'length'}], **usage})
+            elif outcome == 'refusal':
+                self.answer(200, {'choices': [{'message': {'refusal': 'cannot answer', 'content': None}}], **usage})
+            elif outcome == 'missing':
+                self.answer(200, {**usage})
+            elif outcome == 'invalid':
+                self.answer(200, {'choices': [{'message': {'content': '{}'}}], **usage})
+            else:
+                raise AssertionError(outcome)
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server.daemon_threads = True
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f'http://127.0.0.1:{server.server_port}', posts
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=1)
+
+
+def broker_reply(tmp_path, monkeypatch, base, managed):
+    import app_core.openrouter_cloud as openrouter
+    from assessment_runtime import llm_client
+    if managed:
+        monkeypatch.setattr(openrouter, 'BASE', base)
+    else:
+        real_urlopen = urllib_request.urlopen
+        def local_urlopen(req, timeout):
+            local = urllib_request.Request(base + '/chat/completions', data=req.data,
+                                           headers=dict(req.header_items()), method='POST')
+            return real_urlopen(local, timeout=timeout)
+        monkeypatch.setattr(llm_client.request, 'urlopen', local_urlopen)
+    connection = ProviderConnection(connection_id='paid', provider_kind='openrouter',
+                                    default_model='vendor/paid', secret_ref='fixture')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[connection], active_connection_id='paid'))
+    runtime = CloudRuntime(tmp_path / 'app', state, lambda _connection: 'fixture-key',
+                           settings=CloudSettings(openrouter_modes={'paid': 'paid'} if managed else {}))
+    manager = JobManager(build_backend_runtime_config(app_data_dir=tmp_path / 'app',
+                                                      cache_dir=tmp_path / 'cache', port=8767))
+    message = {'rpc_id': 'paid-case', 'operation': 'completion', 'provider': 'openrouter',
+               'model': 'vendor/paid', 'prompt': 'fixture Tutor prompt', 'timeout': 240,
+               'json_object': True, 'tutor_request': True, 'max_output_tokens': 16384}
+    alive = {'value': True}
+    process = mock.Mock()
+    process.is_alive.side_effect = lambda: alive['value']
+    channel = mock.Mock()
+    channel.poll.return_value = True
+    channel.recv.return_value = message
+    channel.send.side_effect = lambda _reply: alive.update(value=False)
+    manager._serve_cloud(process, channel, runtime, Event())
+    return channel.send.call_args.args[0]
+
+
+def worker_report(tmp_path, monkeypatch, reply):
+    import assess_speaking
+    from tests.test_tutor import TRANSCRIPT
+    asr = {'text': TRANSCRIPT, 'detected_language': 'en', 'language_probability': .99,
+           'compute_type_used': 'fixture', 'compute_fallback_used': False,
+           'words': [{'text': word, 't0': i, 't1': i + 1} for i, word in enumerate(TRANSCRIPT.split())]}
+    job = tmp_path / 'job.json'
+    _write_json(job, {'assessment_id': 'paid-case', 'status': 'queued'})
+    credentials = mock.Mock()
+    credentials.poll.return_value = True
+    credentials.recv.side_effect = lambda: {**reply, 'rpc_id': credentials.send.call_args.args[0]['rpc_id']}
+    def execute(_request, **_kwargs):
+        with mock.patch.object(assess_speaking, 'load_audio_features',
+                               return_value={'duration_sec': 90.0, 'pauses': []}):
+            output = assess_speaking.run_assessment(Path('synthetic.wav'), provider='openrouter',
+                llm_model='vendor/paid', asr_provider='groq', cloud_asr=lambda: asr,
+                cloud_broker=True, expected_language='en', feedback_language='en', min_word_count=1)
+        return AssessmentRunResult(meta={}, output=output, stdout_json='{}', report=output['report'],
+                                   report_path=None, saved_payload=output)
+    monkeypatch.setattr('app_backend.jobs.validate_audio_duration', lambda _, *, input_method: None)
+    monkeypatch.setattr('app_backend.jobs.execute_assessment_run', execute)
+    _job_worker(str(job), {'cloud_broker': True, 'asr_provider': 'groq', 'whisper': 'tiny',
+        'provider': 'openrouter', 'llm_model': 'vendor/paid', 'theme': 'travel', 'task_family': 'generic',
+        'speaker_id': 'test', 'target_duration_sec': 90, 'log_dir': str(tmp_path),
+        'input_method': 'record'}, str(tmp_path / 'take.wav'), credentials)
+    saved = _read_json(job)
+    assert saved['status'] == 'completed', saved.get('error')
+    return saved['payload']['report']
+
+
+@pytest.mark.parametrize('managed', [True, False], ids=['managed', 'manual-broker'])
+@pytest.mark.parametrize(('outcome', 'cost', 'warning', 'charged'), [
+    ('empty', .014, 'paid_tutor_invalid_answer', True),
+    ('empty', None, 'paid_tutor_invalid_answer', False),
+    ('cutoff', .014, 'paid_tutor_output_limit', True),
+    ('cutoff', None, 'paid_tutor_output_limit', False),
+    ('refusal', .014, 'llm_unavailable', True),
+    ('missing', .014, 'llm_unavailable', True),
+    ('invalid', .014, 'paid_tutor_invalid_answer', True),
+    ('invalid', None, 'paid_tutor_invalid_answer', False),
+    ('not_json', None, 'llm_unavailable', False),
+    ('disconnect', None, 'llm_unavailable', False),
+    ('format_400', None, 'paid_tutor_format_unsupported', False),
+    ('format_404', None, 'paid_tutor_format_unsupported', False),
+    ('format_400', .014, 'llm_unavailable', True),
+    ('format_404', .014, 'llm_unavailable', True),
+    ('http_401', None, 'llm_unavailable', False),
+    ('http_401', .014, 'llm_unavailable', True),
+    ('http_402', None, 'llm_unavailable', False),
+    ('http_403', None, 'llm_unavailable', False),
+    ('http_403', .014, 'llm_unavailable', True),
+    ('http_429', None, 'llm_unavailable', False),
+    ('http_502', None, 'llm_unavailable', False),
+])
+def test_paid_outcome_reaches_worker_once(tmp_path, monkeypatch, managed, outcome, cost, warning, charged):
+    with provider_server(outcome, cost) as (base, posts):
+        reply = broker_reply(tmp_path, monkeypatch, base, managed)
+        report = worker_report(tmp_path, monkeypatch, reply)
+    assert len(posts) == 1
+    assert warning in report['warnings']
+    expected_type = (None if outcome == 'invalid' else
+                     'paid_tutor_request_failed' if charged and outcome.startswith(('format_', 'http_')) else
+                     warning if warning.startswith('paid_tutor_') else
+                     'paid_tutor_request_failed' if outcome in {'refusal', 'missing', 'not_json', 'disconnect', 'http_502'} else None)
+    assert reply.get('error_type') == expected_type
+    routes = report['input']['cloud_routes']
+    charged_routes = [route for route in routes if route.get('failure')]
+    if charged or (outcome in {'empty', 'cutoff', 'invalid', 'not_json', 'disconnect', 'http_502'}):
+        assert charged_routes[-1]['cost_usd'] == cost
+    else:
+        assert not charged_routes
+    if managed:
+        assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == (cost or 0)
+    if outcome in {'refusal', 'missing', 'not_json', 'disconnect', 'http_502'}:
+        errors = ' '.join(report['errors'])
+        assert ('reported a charge' in errors) is charged
+        assert ('charge may be unknown' in errors) is not charged
+
+
+@pytest.mark.parametrize(('outcome', 'cost', 'error_type'), [
+    ('empty', .014, 'PaidTutorInvalidAnswerError'),
+    ('empty', None, 'PaidTutorInvalidAnswerError'),
+    ('cutoff', .014, 'PaidTutorOutputLimitError'),
+    ('cutoff', None, 'PaidTutorOutputLimitError'),
+    ('refusal', .014, 'PaidTutorRequestError'),
+    ('missing', .014, 'PaidTutorRequestError'),
+    ('invalid', .014, 'PaidTutorInvalidAnswerError'),
+    ('invalid', None, 'PaidTutorInvalidAnswerError'),
+    ('not_json', None, 'PaidTutorRequestError'),
+    ('disconnect', None, 'PaidTutorRequestError'),
+    ('format_400', None, 'PaidTutorFormatError'),
+    ('format_404', None, 'PaidTutorFormatError'),
+    ('format_400', .014, 'PaidTutorRequestError'),
+    ('format_404', .014, 'PaidTutorRequestError'),
+    ('http_401', None, 'LLMClientError'),
+    ('http_401', .014, 'PaidTutorRequestError'),
+    ('http_402', None, 'LLMClientError'),
+    ('http_403', None, 'LLMClientError'),
+    ('http_403', .014, 'PaidTutorRequestError'),
+    ('http_429', None, 'LLMClientError'),
+    ('http_502', None, 'PaidTutorRequestError'),
+])
+def test_direct_manual_paid_outcome_uses_one_post(outcome, cost, error_type):
+    from assessment_runtime.llm_client import generate_tutor
+    from assessment_runtime.cloud_transport import provenance
+    token = provenance.set([])
+    try:
+        with provider_server(outcome, cost) as (base, posts):
+            with pytest.raises(Exception) as failure:
+                generate_tutor('openrouter', 'vendor/paid', 'Tutor', transcript='A short answer.',
+                               base_url=base, api_key='fixture-key', max_validation_retries=1)
+    finally:
+        provenance.reset(token)
+    assert type(failure.value).__name__ == error_type
+    if error_type.startswith('PaidTutor'):
+        assert getattr(failure.value, 'cost_usd', None) == cost
+    assert len(posts) == 1
+
+
+@pytest.mark.parametrize(('outcome', 'error_text'), [
+    ('http_401', 'HTTP 401'), ('http_403', 'HTTP 403'),
+    ('http_502', 'HTTP 502'),
+])
+def test_connection_probe_uses_one_post_and_no_assessment_charge_message(outcome, error_text):
+    from assessment_runtime.llm_client import LLMClientError, test_connection
+    with provider_server(outcome, None) as (base, posts):
+        with pytest.raises(LLMClientError, match=error_text) as failure:
+            test_connection(provider='openrouter', model='vendor/paid', base_url=base,
+                            api_key='fixture-key')
+    assert 'Tutor request failed' not in str(failure.value)
+    assert len(posts) == 1

@@ -986,6 +986,9 @@ def run_assessment(
         tmp_wav = _convert_to_wav(audio)
         created_tmp = True
 
+    # Broker workers own their provenance list. Direct calls need one scoped
+    # list per assessment so a later take cannot inherit an earlier charge.
+    provenance_token = provenance.set([]) if provenance.get() is None else None
     try:
         timings_ms: dict[str, float] = {}
         warnings: list[str] = []
@@ -1101,10 +1104,20 @@ def run_assessment(
                 except PaidTutorInvalidAnswerError as exc:
                     warnings.append("paid_tutor_invalid_answer")
                     errors.append(str(exc))
+                    routes = provenance.get()
+                    if isinstance(routes, list) and not any(isinstance(route, dict) and
+                            route.get("failure") == "paid_tutor_invalid_answer" for route in routes):
+                        routes.append({"provider": "openrouter", "model": chosen_model,
+                                       "cost_usd": exc.cost_usd, "failure": "paid_tutor_invalid_answer"})
                     llm_raw = json.dumps({"error": "paid_tutor_invalid_answer", "detail": str(exc)})
                 except PaidTutorOutputLimitError as exc:
                     warnings.append("paid_tutor_output_limit")
                     errors.append(str(exc))
+                    routes = provenance.get()
+                    if isinstance(routes, list) and not any(isinstance(route, dict) and
+                            route.get("failure") == "paid_tutor_output_limit" for route in routes):
+                        routes.append({"provider": "openrouter", "model": chosen_model,
+                                       "cost_usd": exc.cost_usd, "failure": "paid_tutor_output_limit"})
                     llm_raw = json.dumps({"error": "paid_tutor_output_limit", "detail": str(exc)})
                 except PaidTutorRequestError as exc:
                     warnings.append("llm_unavailable")
@@ -1281,6 +1294,8 @@ def run_assessment(
             out["suggested_training"] = suggestions
         return out
     finally:
+        if provenance_token is not None:
+            provenance.reset(provenance_token)
         if created_tmp:
             try:
                 tmp_wav.unlink()

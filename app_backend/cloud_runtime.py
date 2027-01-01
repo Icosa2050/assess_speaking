@@ -157,25 +157,23 @@ class CloudRuntime:
                     raise CloudPolicyError('Finish configuring OpenRouter access before assessment.')
                 # Existing manual connections retain their explicit selected route. They never enable managed fallback.
                 from assessment_runtime.cloud_transport import before_send
-                from assessment_runtime.llm_client import LLMClientError, PaidTutorOutputLimitError, _chat_completion
+                from assessment_runtime.llm_client import _chat_completion
                 extra = {'response_format': {'type': 'json_schema', 'json_schema': message['schema']}} if message.get('schema') else {}
                 if message.get('max_output_tokens'):
                     extra['max_tokens'] = message['max_output_tokens']
                 # The JSON compatibility retry is a separate POST.
                 token = before_send.set(lambda: self._key(connection))
                 try:
-                    try:
-                        text = _chat_completion('openrouter', connection.default_model, message['prompt'], message['timeout'], key,
-                                                api_key=key, base_url='https://openrouter.ai/api/v1', extra_payload=extra,
-                                                require_json_object=bool(message.get('json_object')),
-                                                tutor_request=bool(message.get('tutor_request')))
-                    except LLMClientError as exc:
-                        if message.get('tutor_request') and not connection.default_model.endswith(':free') and 'truncated' in str(exc).lower():
-                            raise PaidTutorOutputLimitError() from exc
-                        raise
+                    reply_metadata = {}
+                    text = _chat_completion('openrouter', connection.default_model, message['prompt'], message['timeout'], key,
+                                            api_key=key, base_url='https://openrouter.ai/api/v1', extra_payload=extra,
+                                            require_json_object=bool(message.get('json_object')),
+                                            tutor_request=bool(message.get('tutor_request')),
+                                            reply_metadata=reply_metadata)
                 finally:
                     before_send.reset(token)
-                return {'text': text, 'provider': 'openrouter', 'model': connection.default_model, 'cost_usd': None}
+                return {'text': text, 'provider': 'openrouter', 'model': connection.default_model,
+                        'cost_usd': reply_metadata.get('cost_usd')}
             from app_core.openrouter_cloud import complete
             effective_settings = self.settings.model_copy(update={
                 'max_output_tokens': max(self.settings.max_output_tokens, int(message.get('max_output_tokens') or 0))

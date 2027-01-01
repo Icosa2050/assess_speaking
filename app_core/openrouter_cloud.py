@@ -24,12 +24,14 @@ OPENROUTER_PREFLIGHT_TIMEOUT_SEC = 20
 
 
 class OpenRouterError(CloudPolicyError):
-    def __init__(self, detail, status=None, retry_after=None, cost_usd=None, not_sent=False):
+    def __init__(self, detail, status=None, retry_after=None, cost_usd=None, not_sent=False,
+                 format_unsupported=False):
         super().__init__(detail)
         self.status = status
         self.retry_after = retry_after
         self.cost_usd = cost_usd
         self.not_sent = not_sent
+        self.format_unsupported = format_unsupported
 
 
 class OpenRouterLimitError(OpenRouterError):
@@ -209,6 +211,11 @@ def request_json(client, method, url, *, private_model=None, free_model=False, *
             if free_model and response.status_code in {404, 503}:
                 raise OpenRouterError('No free feedback endpoint is available. Try again later or choose Other ways.',
                                       response.status_code, response.headers.get('retry-after'))
+            format_refusal = (response.status_code in {400, 404} and
+                              ('response_format' in response.text.lower() or 'json_object' in response.text.lower()))
+            if format_refusal:
+                raise OpenRouterError('This model cannot return the format Tutor feedback needs. Choose another model or connection.',
+                                      response.status_code, cost_usd=reported_cost, format_unsupported=True)
             if response.status_code == 404 and private_model:
                 try:
                     detail = private_route_error(private_model, response.json())
@@ -361,6 +368,9 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             elif reservation:
                 # A restart during the request may have removed this pending charge.
                 ledger.record_reply(reservation, original, None)
+            if paid_tutor and getattr(exc, 'format_unsupported', False) and not reported_cost:
+                from assessment_runtime.llm_client import PaidTutorFormatError
+                raise PaidTutorFormatError(str(exc)) from exc
             if paid_tutor and ((reported_cost is not None and reported_cost > 0) or
                                (reported_cost is None and not rejected_before_generation)):
                 from assessment_runtime.llm_client import PaidTutorRequestError

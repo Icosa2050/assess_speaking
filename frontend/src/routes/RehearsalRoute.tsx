@@ -325,11 +325,8 @@ export const RehearsalRoute = () => {
           const restriction = assessmentFeedbackRestriction(readAgeBand(), route, getFeedbackMode());
           if (restriction) throw new AssessmentAgeError(restriction);
           const cloudFeedback = requiresCloudConsent(route);
-          const paidTutor = [route.analysis, route.fallback].some(destination => destination?.provider === "openrouter" &&
-            !destination.model.endsWith(":free") && destination.mode !== "free");
-          let rememberedConsent = false;
-          try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
-          if (cloudFeedback && !consentConfirmed && (paidTutor || !rememberedConsent)) {
+          const rememberedConsent = rememberedCloudConsent(route);
+          if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
             setResumeConsent({ index, reportId: oldReportId, route });
             return;
           }
@@ -502,12 +499,12 @@ export const RehearsalRoute = () => {
               report={report} requiresHumanReview={false} locale={locale} translate={translate} />}
             {!practiceResults && assessable && hasVisibleCoaching && hasModelGeneratedFeedback(report, "coaching") &&
               <p style={{ fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
-            {!practiceResults && assessable && (coachingSummary || showMissingSummary) &&
+            {!practiceResults && (assessable || paidFailure) && (coachingSummary || showMissingSummary) &&
               <p lang={compact?.summary ? feedbackLanguage : undefined} data-testid={`rehearsal-coaching-summary-${i}`}>{coachingSummary || t("report_missing")}</p>}
             {!practiceResults && compact && <CompactFixList fixes={compactFixes} practiceLanguage={practiceLanguage}
               feedbackLanguage={feedbackLanguage} translate={translate} testId={`rehearsal-compact-fixes-${i}`} headingLevel={4} />}
-            {!practiceResults && assessable && nextStep && <strong lang={compact?.nextStep ? feedbackLanguage : undefined} data-testid={`rehearsal-next-step-${i}`}>{nextStep}</strong>}
-            {!practiceResults && assessable && (Array.from(fullSummary).length > 160 || Array.from(fullNextStep).length > 160) &&
+            {!practiceResults && (assessable || paidFailure) && nextStep && <strong lang={compact?.nextStep ? feedbackLanguage : undefined} data-testid={`rehearsal-next-step-${i}`}>{nextStep}</strong>}
+            {!practiceResults && (assessable || paidFailure) && (Array.from(fullSummary).length > 160 || Array.from(fullNextStep).length > 160) &&
               <details className={styles.fullFeedback} data-testid={`rehearsal-full-feedback-${i}`}>
               <summary>{translate("review.legacy_full_text")}</summary>
               {Array.from(fullSummary).length > 160 && <p><strong>{translate("review.legacy_full_summary")}</strong> {fullSummary}</p>}

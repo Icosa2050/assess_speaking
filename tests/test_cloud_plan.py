@@ -1111,7 +1111,7 @@ def test_manual_paid_tutor_cutoff_uses_typed_failure_without_automatic_resend(tm
     primary = connection('google/gemini-4-hydrogen')
     state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id=primary.connection_id))
     runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', settings=CloudSettings())
-    sent = Mock(side_effect=LLMClientError('Chat completion was truncated before a final answer'))
+    sent = Mock(side_effect=PaidTutorOutputLimitError(.014))
     monkeypatch.setattr('assessment_runtime.llm_client._chat_completion', sent)
     with pytest.raises(PaidTutorOutputLimitError):
         runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
@@ -1218,6 +1218,29 @@ def test_malformed_paid_tutor_choices_keep_reported_charge(tmp_path, monkeypatch
                  settings=CloudSettings(max_output_tokens=8192), prompt='Tutor response', schema=None,
                  timeout=240, json_object=True, tutor_request=True)
     assert failure.value.cost_usd == .001
+
+
+@pytest.mark.parametrize(('status', 'cost'), [(400, None), (404, None), (400, .003), (404, .003)])
+def test_managed_paid_format_refusal_keeps_type_and_reported_charge(tmp_path, monkeypatch, status, cost):
+    from assessment_runtime.llm_client import PaidTutorFormatError, PaidTutorRequestError
+    primary = connection('vendor/paid')
+    posts = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(primary.default_model, '.000001', '.000002'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        posts.append(json.loads(request.content))
+        return httpx.Response(status, json={'error': 'response_format json_object is unsupported',
+                                            **({'usage': {'cost': cost}} if cost is not None else {})})
+    transport(monkeypatch, handler)
+    with pytest.raises(PaidTutorRequestError if cost else PaidTutorFormatError) as failure:
+        complete(root=tmp_path, connection=primary, api_key='fixture-key', mode='paid',
+                 settings=CloudSettings().model_copy(update={'max_output_tokens': 16384}), prompt='Tutor', schema=None,
+                 timeout=240, json_object=True, tutor_request=True)
+    assert len(posts) == 1
+    assert getattr(failure.value, 'cost_usd', None) == cost
+    assert SpendingLedger(tmp_path).summary()['spent_usd'] == (cost or 0)
 
 
 @pytest.mark.parametrize(('model', 'tutor_request', 'supports_temperature', 'expected'), [

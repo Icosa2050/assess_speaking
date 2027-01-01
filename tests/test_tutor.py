@@ -445,7 +445,7 @@ def test_invalid_free_tutor_answer_still_repairs():
 @pytest.mark.parametrize(("status", "expected_error"), [
     (400, llm_client.PaidTutorFormatError),
     (404, llm_client.PaidTutorFormatError),
-    (502, llm_client.PaidTutorRequestError),
+    (502, llm_client.LLMClientError),
 ])
 def test_paid_json_format_refusal_never_sends_compatibility_request_even_in_connection_probe(status, expected_error):
     with mock.patch.object(llm_client, "_post_json", side_effect=llm_client.LLMClientError(
@@ -536,6 +536,23 @@ def test_runtime_sends_level_and_topic_and_makes_one_tutor_call(word_probability
         assert all(item["certainty"] == "possible_asr_artifact" and item["listen_to_check"]
                    for item in report["tutor"]["errors"])
         assert assess_speaking._report_grammar_categories(report) == ""
+
+
+def test_direct_paid_failures_do_not_inherit_prior_assessment_provenance():
+    asr = {"text": TRANSCRIPT, "words": [{"text": word, "t0": i, "t1": i + 1}
+            for i, word in enumerate(TRANSCRIPT.split())], "detected_language": "en",
+           "language_probability": .99, "compute_type_used": "default", "compute_fallback_used": False}
+    with mock.patch.object(assess_speaking, "transcribe", return_value=asr), \
+         mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 90.0, "pauses": []}), \
+         mock.patch.object(assess_speaking, "generate_tutor", side_effect=[
+             llm_client.PaidTutorRequestError(.014), llm_client.PaidTutorRequestError(.025)]):
+        reports = [assess_speaking.run_assessment(Path("synthetic.wav"), provider="openrouter",
+            llm_model=model, asr_provider="local", expected_language="en", feedback_language="en",
+            min_word_count=1)["report"] for model in ("vendor/first", "vendor/second")]
+    assert reports[0]["input"]["cloud_routes"][-1]["model"] == "vendor/first"
+    assert reports[0]["input"]["cloud_routes"][-1]["cost_usd"] == .014
+    assert reports[1]["input"]["cloud_routes"] == [{"provider": "openrouter", "model": "vendor/second",
+                                                      "cost_usd": .025, "failure": "llm_unavailable"}]
 
 
 def test_paid_cutoff_keeps_transcript_and_marks_saved_report(tmp_path):

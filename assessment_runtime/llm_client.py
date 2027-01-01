@@ -128,7 +128,9 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
                              usage.get('cost') is not None else None)
         except (ValueError, TypeError, KeyError, CloudPolicyError):
             reported_cost = None
-        if private_openrouter and exc.code == 404:
+        format_refusal = (exc.code in {400, 404} and
+                          ('response_format' in detail.lower() or 'json_object' in detail.lower()))
+        if private_openrouter and exc.code == 404 and not format_refusal:
             from app_core.openrouter_cloud import private_route_error
             try:
                 mapped = private_route_error(str(payload.get('model') or ''), json.loads(detail))
@@ -137,7 +139,7 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
             if mapped:
                 raise LLMClientError(mapped, status=exc.code, cost_usd=reported_cost) from exc
         if url.startswith('https://openrouter.ai/api/v1/') and 400 <= exc.code < 500 and exc.code != 408:
-            if exc.code == 400 and ('response_format' in detail.lower() or 'json_object' in detail.lower()):
+            if format_refusal:
                 safe = 'This model does not support response_format json_object. Choose another model or connection.'
             else:
                 safe = {
@@ -372,6 +374,7 @@ def _chat_completion(
     require_json_object: bool = False,
     native_context_size: int | None = None,
     tutor_request: bool = False,
+    reply_metadata: dict[str, Any] | None = None,
 ) -> str:
     normalized_provider = normalize_provider(provider)
     from assessment_runtime.cloud_transport import completion
@@ -500,11 +503,18 @@ def _chat_completion(
         if "provider" in payload:
             fallback_payload["provider"] = payload["provider"]
         result = _post_json(url, fallback_payload, headers, timeout_sec)
+    if paid_tutor and reply_metadata is not None:
+        from app_core.cloud_policy import CloudPolicyError, money
+        usage = result.get("usage") if isinstance(result, dict) else None
+        try:
+            reply_metadata["cost_usd"] = (float(money(usage["cost"])) if isinstance(usage, dict) and
+                                          usage.get("cost") is not None else None)
+        except CloudPolicyError:
+            reply_metadata["cost_usd"] = None
     try:
         return _extract_assistant_message_text(result)
     except LLMClientError as exc:
-        if paid_tutor and ("unexpected chat completion payload" in str(exc).lower() or
-                           "refused the request" in str(exc).lower()):
+        if paid_tutor:
             from app_core.cloud_policy import CloudPolicyError, money
             usage = result.get("usage") if isinstance(result, dict) else None
             try:
@@ -514,6 +524,10 @@ def _chat_completion(
                 reported_cost = None
             if reported_cost == 0:
                 raise LLMClientError('OpenRouter returned no usable Tutor answer and reported no charge.') from exc
+            if 'returned no assistant text' in str(exc).lower():
+                raise PaidTutorInvalidAnswerError(reported_cost) from exc
+            if 'truncated' in str(exc).lower():
+                raise PaidTutorOutputLimitError(reported_cost) from exc
             raise PaidTutorRequestError(reported_cost) from exc
         raise
 
@@ -744,6 +758,7 @@ def generate_tutor(
     output_limit = 16384 if paid_openrouter else 8192
     native_context_size = _ollama_retry_context(provider, base_url, prompt, 6144, max_validation_retries)
     for attempt in range(max_validation_retries + 1):
+        reply_metadata: dict[str, Any] = {}
         try:
             raw = _chat_completion(
                 provider, model, attempt_prompt, max(timeout_sec, 240) if paid_openrouter else timeout_sec, openrouter_api_key,
@@ -754,6 +769,7 @@ def generate_tutor(
                 extra_payload={**(_generation_payload(provider, "tutor") or {}), "max_tokens": output_limit},
                 native_context_size=native_context_size,
                 tutor_request=True,
+                reply_metadata=reply_metadata,
             )
         except LLMClientError as exc:
             if isinstance(exc, PaidTutorOutputLimitError):
@@ -766,6 +782,12 @@ def generate_tutor(
                 raise
             last_error = exc
             continue
+        if paid_openrouter and "cost_usd" in reply_metadata:
+            from assessment_runtime.cloud_transport import provenance
+            records = provenance.get()
+            if isinstance(records, list):
+                records.append({"provider": "openrouter", "model": model,
+                                "cost_usd": reply_metadata["cost_usd"]})
         try:
             return TutorFeedback.from_dict(extract_json_object(raw), transcript, asr_words), raw
         except SchemaValidationError as exc:
@@ -780,7 +802,7 @@ def generate_tutor(
             if paid_reply:
                 if isinstance(last_record, dict):
                     last_record["failure"] = "paid_tutor_invalid_answer"
-                raise PaidTutorInvalidAnswerError() from exc
+                raise PaidTutorInvalidAnswerError(last_record.get("cost_usd") if isinstance(last_record, dict) else None) from exc
             if attempt < max_validation_retries:
                 attempt_prompt = prompt + f"\nYour previous JSON failed structural validation: {_bounded_validation_error(exc)}. Return the complete Tutor JSON; copy quotes exactly from the transcript."
     raise LLMSchemaError(f"Failed to produce valid Tutor output: {last_error}")
@@ -971,20 +993,28 @@ def test_connection(
         probe_prompt = "Connection capability probe, not a learner assessment. Return this JSON object exactly: " + json.dumps(probe_tutor)
         probe_payload.update(_generation_payload(normalized_provider, "tutor") or {})
         probe_payload["max_tokens"] = 1024
-    content = _chat_completion(
-        normalized_provider,
-        model,
-        probe_prompt,
-        timeout_sec,
-        api_key if normalized_provider == "openrouter" else None,
-        base_url=base_url,
-        api_key=api_key,
-        openrouter_http_referer=openrouter_http_referer,
-        openrouter_app_title=openrouter_app_title,
-        require_json_object=normalized_provider in {"openrouter", "chatgpt", "xai", "groq"},
-        extra_payload=probe_payload,
-        tutor_request=normalized_provider == "openrouter" and not model.endswith(":free"),
-    )
+    try:
+        content = _chat_completion(
+            normalized_provider,
+            model,
+            probe_prompt,
+            timeout_sec,
+            api_key if normalized_provider == "openrouter" else None,
+            base_url=base_url,
+            api_key=api_key,
+            openrouter_http_referer=openrouter_http_referer,
+            openrouter_app_title=openrouter_app_title,
+            require_json_object=normalized_provider in {"openrouter", "chatgpt", "xai", "groq"},
+            extra_payload=probe_payload,
+            tutor_request=normalized_provider == "openrouter" and not model.endswith(":free"),
+        )
+    except PaidTutorRequestError as exc:
+        # A connection probe has no retained learner take; show its actionable
+        # transport failure, not the failed-assessment charge warning.
+        cause = exc.__cause__
+        if isinstance(cause, LLMClientError):
+            raise LLMClientError(str(cause), status=cause.status, not_sent=cause.not_sent) from exc
+        raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
     if not isinstance(content, str):
         typename = type(content).__name__
         raise LLMClientError(f"Unexpected chat completion content type: expected text, got {typename}")

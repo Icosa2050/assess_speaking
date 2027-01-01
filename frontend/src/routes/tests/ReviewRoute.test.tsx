@@ -109,6 +109,9 @@ const reviewPayload = {
   },
 };
 
+const resumableReviewPayload = { ...reviewPayload, report: { ...reviewPayload.report,
+  rubric: null, scores: { ...reviewPayload.report.scores, final: null }, warnings: ["llm_unavailable"] } };
+
 const validDraftState = {
   draft: {
     speakerId: "bern",
@@ -549,7 +552,7 @@ describe("Review route", () => {
     mockedResumeHistory.mockResolvedValue({ assessment_id: "asmt-resumed", status: "queued" });
     renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
       ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
-        band: "4", summary: "", payload: reviewPayload },
+        band: "4", summary: "", payload: resumableReviewPayload },
     } });
     window.localStorage.setItem(`vostavo.tutor.cloud-consent.${provider === "openrouter" ? "v4" : "v2"}:${route.fingerprint}`, "yes");
     const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
@@ -571,8 +574,9 @@ describe("Review route", () => {
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
     const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
       ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
-        band: "4", summary: "", payload: reviewPayload },
+        band: "4", summary: "", payload: resumableReviewPayload },
     } });
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v4:${route.fingerprint}`, "yes");
     const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
     await waitFor(() => expect(resume).toBeEnabled());
     fireEvent.click(resume);
@@ -594,7 +598,7 @@ describe("Review route", () => {
     mockedResumeHistory.mockReturnValue(new Promise(resolve => { finish = resolve; }));
     renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
       ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
-        band: "4", summary: "", payload: reviewPayload },
+        band: "4", summary: "", payload: resumableReviewPayload },
     } });
     const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
     await waitFor(() => expect(resume).toBeEnabled());
@@ -615,8 +619,9 @@ describe("Review route", () => {
     mockedResumeHistory.mockRejectedValueOnce(new TypeError("Connection lost"));
     renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
       ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
-        band: "4", summary: "", payload: reviewPayload },
+        band: "4", summary: "", payload: resumableReviewPayload },
     } });
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v4:${route.fingerprint}`, "yes");
     const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
     await waitFor(() => expect(resume).toBeEnabled());
     fireEvent.click(resume);
@@ -739,6 +744,8 @@ describe("Review route", () => {
   it.each([
     ["en", "vendor/paid", "vendor/paid", false, "llm_unavailable", true],
     ["it", "vendor/paid", "vendor/paid", false, "llm_unavailable", true],
+    ["en", "vendor/paid", "vendor/paid", false, "", true],
+    ["it", "vendor/paid", "vendor/paid", false, "", true],
     ["en", "vendor/model:free", "vendor/model:free", true, "llm_unavailable", true],
     ["it", "vendor/model:free", "vendor/model:free", true, "llm_unavailable", true],
     ["en", "vendor/model:free", "vendor/paid", false, "llm_unavailable", true],
@@ -763,7 +770,7 @@ describe("Review route", () => {
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,
       input: { ...reviewPayload.report.input, provider: "openrouter", llm_model: priorModel,
         llm_connection_id: priorModel === currentModel ? "current" : "prior" }, rubric: null,
-      scores: { ...reviewPayload.report.scores, final: null }, warnings: [warning] } };
+      scores: { ...reviewPayload.report.scores, final: null }, warnings: warning ? [warning] : [] } };
     renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
       ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 0,
         band: "", summary: "", payload },

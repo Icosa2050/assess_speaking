@@ -32,6 +32,9 @@ describe("localTutor", () => {
     ["HTTP 404", "unknown"],
     ["HTTP 404: The requested path does not exist", "unknown"],
     ["HTTP 401: Unauthorized", "unauthorized"],
+    ["OpenRouter could not be reached. Check the connection and try again.", "not_running"],
+    ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
+    ["OpenRouter denied the request. Check the account or choose another connection.", "unauthorized"],
     ["Enter a model name or use a provider that exposes models in the health check.", "unknown"],
   ])("classifies %s as %s", (detail, kind) => {
     expect(classifyConnectionError(detail)).toBe(kind);
@@ -48,6 +51,19 @@ describe("localTutor", () => {
       providerChoice: "lmstudio_local",
       translate,
     })).toMatch(/^The LM Studio server is not running/);
+  });
+
+  it.each(["en", "it"] as const)("translates paid connection failures instead of showing backend English (%s)", locale => {
+    const t = createTranslator(locale);
+    for (const [detail, expected] of [
+      ["Request timed out after 10.0s", "timeout"],
+      ["OpenRouter could not be reached. Check the connection and try again.", "remote_unreachable"],
+      ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
+      ["OpenRouter denied the request. Check the account or choose another connection.", "unauthorized"],
+    ] as const) {
+      expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
+        .toBe(t(`runtime_setup.connection_errors.${expected}`, { app: "OpenRouter" }));
+    }
   });
 
   it("points to the in-app download when Ollama lacks the model", () => {
