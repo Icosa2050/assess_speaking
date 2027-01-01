@@ -441,6 +441,16 @@
       "v5/task.spec.ts",
       "v5",
       "microphone denial, device change and retest after reopening (it)"
+    ],
+    [
+      "v5/tutor.spec.ts",
+      "public",
+      "Tutor switch keeps the account and opens its limit (en)"
+    ],
+    [
+      "v5/tutor.spec.ts",
+      "public",
+      "Tutor switch keeps the account and opens its limit (it)"
     ]
   ],
   "v5-task": [
@@ -518,16 +528,6 @@
       "v5/task.spec.ts",
       "v5",
       "unsaved recording stays through retry, reload and confirmed deletion (it)"
-    ],
-    [
-      "v5/tutor.spec.ts",
-      "public",
-      "Tutor switch keeps the account and opens its limit (en)"
-    ],
-    [
-      "v5/tutor.spec.ts",
-      "public",
-      "Tutor switch keeps the account and opens its limit (it)"
     ],
     [
       "v5/tutor.spec.ts",
