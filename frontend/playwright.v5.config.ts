@@ -17,7 +17,9 @@ const builds = ["public", "v5"].map((name, index) => {
 });
 
 export default defineConfig({
-  ...fixture, testDir: "./tests/v5", globalTimeout: 180_000,
+  ...fixture, testDir: "./tests/v5",
+  // The 23 Chromium tests took 141 seconds in CI.
+  globalTimeout: 280_000,
   projects: builds.map(build => build.project),
   webServer: [backend, ...builds.map(build => build.server)],
 });
