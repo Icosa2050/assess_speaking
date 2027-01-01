@@ -159,11 +159,13 @@ class WhisperTransfer:
                 if directory.resolve() != directory:
                     raise ValueError("Invalid model location")
                 directory.mkdir(parents=True, exist_ok=True)
+            invalid = snapshot / ".vostavo-unusable"
+            repair = invalid.exists()
             for sibling in info.siblings:
                 if sibling.rfilename in _SMALL:
                     progress_callback({"stage": "starting_download"})
                     hf_hub_download(repo, sibling.rfilename, revision=info.sha, token=False,
-                                    endpoint=self.api.endpoint, cache_dir=self.cache, etag_timeout=10)
+                                    endpoint=self.api.endpoint, cache_dir=self.cache, etag_timeout=10, force_download=repair)
 
             def report(stage, count):
                 progress_callback(dict(stage=stage, downloaded_bytes=count, total_bytes=item.size))
@@ -171,7 +173,7 @@ class WhisperTransfer:
             blob = folder / "blobs" / digest
             link = snapshot / "model.bin"
             with WeakFileLock(lock, timeout=5):
-                if (blob.is_symlink() or not blob.is_file() or blob.stat().st_size != item.size
+                if (repair or blob.is_symlink() or not blob.is_file() or blob.stat().st_size != item.size
                         or _sha256(blob, report, downloaded=0) != digest):
                     url = hf_hub_url(repo, "model.bin", revision=info.sha, endpoint=self.api.endpoint)
                     self._fetch(url, blob, item.size, report)
@@ -184,6 +186,8 @@ class WhisperTransfer:
                     temporary.replace(link)
                 finally:
                     temporary.unlink(missing_ok=True)
+                if repair:
+                    invalid.unlink(missing_ok=True)
                 if link.resolve() != blob or not _snapshot_ready(snapshot):
                     raise ModelIntegrityError("Incomplete transcription model")
                 ref = folder / "refs" / "main"

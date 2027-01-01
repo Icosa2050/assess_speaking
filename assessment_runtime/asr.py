@@ -449,7 +449,25 @@ def _resolve_cached_model_path(model_size: str) -> str | None:
     return None
 
 
+def mark_unusable_snapshot(model_size: str) -> None:
+    """Let an explicit Download repair a cache that passed the shallow file checks."""
+    cached = _resolve_cached_model_path(model_size)
+    if not cached:
+        return
+    path = Path(cached)
+    for root in _default_hf_cache_roots():
+        folder = root / ("models--" + _model_repo_id(model_size).replace("/", "--")) / "snapshots"
+        if path.parent == folder and path.resolve() == root.resolve() / path.relative_to(root):
+            try:
+                (path / ".vostavo-unusable").touch(exist_ok=False)
+            except OSError:
+                pass
+            return
+
+
 def _snapshot_ready(path: Path) -> bool:
+    if (path / ".vostavo-unusable").exists():
+        return False
     # Newly verified snapshots can detect truncation or a redirected link
     # offline. Existing Hub snapshots have no Vostavo metadata.
     marker = path / ".vostavo-weights.json"

@@ -20,7 +20,7 @@ from app_core.journal_lock import JournalMaintenanceError, journal_guard
 
 ID = re.compile('[a-f0-9]{32}')
 FORMATS = {'wav', 'flac', 'mp3', 'mp4', 'm4a', 'aac', 'aiff', 'aif', 'webm', 'ogg', 'opus'}
-FILES = {'audio.' + ext for ext in FORMATS} | {'take.json', '.maintenance.lock', '.DS_Store'}
+FILES = {'audio.' + ext for ext in FORMATS} | {'take.json', 'transcript.json', '.maintenance.lock', '.DS_Store'}
 
 
 def sync(directory):
@@ -34,7 +34,7 @@ def sync(directory):
 
 def managed(directory):
     return not directory.is_symlink() and directory.is_dir() and all(
-        not p.is_symlink() and p.is_file() and (p.name in FILES or re.fullmatch(r'\.take\.json[a-z0-9_]{8}', p.name))
+        not p.is_symlink() and p.is_file() and (p.name in FILES or re.fullmatch(r'\.(take|transcript)\.json[a-z0-9_]{8}', p.name))
         for p in directory.iterdir())
 
 
@@ -210,4 +210,9 @@ def install_takes(app, config):
     router.add_api_route('', store.listing, methods=['GET'])
     router.add_api_route('/{key}', store.verified, methods=['GET'])
     router.add_api_route('/{key}', store.delete, methods=['DELETE'])
+    from app_backend.take_transcription import Transcriptions
+    jobs = app.state.transcriptions = Transcriptions(store)
+    router.add_api_route('/{key}/transcript', jobs.status, methods=['GET'])
+    router.add_api_route('/{key}/transcript', jobs.start, methods=['POST'])
+    router.add_api_route('/{key}/transcript/cancel', jobs.cancel, methods=['POST'])
     app.include_router(router)

@@ -415,3 +415,17 @@ def test_cancel_during_longest_retry(monkeypatch):
     with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(503))) as client:
         with pytest.raises(InterruptedError):
             _stream(client, "https://example.org/model", BytesIO(), 10, cancel)
+
+
+def test_unloadable_snapshot_even_with_right_size_is_repaired_on_request(tmp_path, hub, monkeypatch):
+    from assessment_runtime import asr
+    task = transfer(tmp_path, hub.url)
+    monkeypatch.setattr(asr, '_default_hf_cache_roots', lambda: [task.cache])
+    task.download(MODEL, progress_callback=lambda _: None)
+    snapshot = Path(asr._resolve_cached_model_path(MODEL))
+    weights = snapshot / 'model.bin'
+    weights.write_bytes(bytes(len(WEIGHTS)))
+    asr.mark_unusable_snapshot(MODEL)
+    assert not _snapshot_ready(snapshot)
+    task.download(MODEL, progress_callback=lambda _: None)
+    assert _snapshot_ready(snapshot) and weights.read_bytes() == WEIGHTS

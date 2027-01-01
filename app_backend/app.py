@@ -479,6 +479,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         finally:
             app.state.chatgpt_auth.close()
             app.state.openrouter_auth.close()
+            app.state.transcriptions.shutdown()
             app.state.job_manager.shutdown()
             clear_backend_state(
                 runtime_config.app_data.reports_dir,
