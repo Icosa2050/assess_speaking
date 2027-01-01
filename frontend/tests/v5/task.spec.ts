@@ -53,9 +53,18 @@ test("topics, learner, cancel, custom question and repeat", async ({ page }) => 
   await page.evaluate(() => {
     const store = (window as any).__VOSTAVO_DESKTOP__.draftStore;
     const save = store.saveSetup;
-    store.saveSetup = async () => { store.saveSetup = save; throw Error("Storage unavailable"); };
+    store.saveSetup = async () => {
+      store.saveSetup = save;
+      await new Promise(resolve => { store.releaseSave = resolve; });
+      throw Error("Storage unavailable");
+    };
   });
   await page.getByTestId("task.start").click();
+  await expect(page.getByTestId("task.start")).toBeDisabled();
+  // Try the same pointer action even while the form is inert.
+  await page.getByTestId("task.options").click({ force: true });
+  await expect(page.locator("details").filter({ has: page.getByTestId("task.options") })).toHaveJSProperty("open", false);
+  await page.evaluate(() => (window as any).__VOSTAVO_DESKTOP__.draftStore.releaseSave());
   await expect(page.getByText(/Could not use local draft storage/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Manage saved drafts" })).toBeVisible();
   await expect(page.getByTestId("task.prompt")).toHaveText("Why learn a language?");
@@ -100,6 +109,7 @@ test("older custom draft keeps its exact duration and replacement needs confirma
   await page.evaluate(() => (window as any).__VOSTAVO_DESKTOP__.draftStore.saveSetup({
     sessionId: "old", speakerId: "Alex", learningLanguage: "it", learningLanguageLabel: "Italiano",
     cefrLevel: "B2", durationSec: 75, themeId: "old", themeLabel: "Roma", promptText: "Parla di Roma.",
+    taskFamily: "free_monologue", promptId: "old-b2", retryOfSessionId: "",
   }));
   await page.reload();
   await page.getByRole("button", { name: "Resume", exact: true }).click();
@@ -112,6 +122,61 @@ test("older custom draft keeps its exact duration and replacement needs confirma
   await page.getByTestId("task.start").click();
   await page.getByTestId("local-confirm-cancel").click();
   expect((await saved(page)).setup).toMatchObject({ durationSec: 75, promptText: "Parla di Roma." });
+});
+
+test("resume another learner in both languages over open options", async ({ page }) => {
+  await page.goto("/session-setup");
+  const tasks = [
+    { speakerId: "Alex", learningLanguage: "en", promptText: "Tell me about London." },
+    { speakerId: "Bea", learningLanguage: "it", promptText: "Parla di Roma." },
+  ];
+  await page.evaluate(async rows => {
+    for (const row of rows) await (window as any).__VOSTAVO_DESKTOP__.draftStore.saveSetup({
+      ...row, sessionId: row.speakerId, learningLanguageLabel: row.learningLanguage === "it" ? "Italiano" : "English",
+      cefrLevel: "B2", durationSec: 75, themeId: "old", themeLabel: "Travel",
+      taskFamily: "free_monologue", promptId: "old-b2", retryOfSessionId: "",
+    });
+  }, tasks);
+  await page.reload();
+  const resume = (name: string) => page.getByTestId("draft.entry").filter({ hasText: name })
+    .getByRole("button", { name: "Resume", exact: true }).click();
+  await resume("Alex");
+  for (const next of [tasks[1], tasks[0]]) {
+    await expect(page).toHaveURL(/\/session-setup$/);
+    await page.getByTestId("task.options").click();
+    await page.getByTestId("setup.speaker_id").fill("Unsaved name");
+    await page.getByRole("button", { name: "Manage saved drafts" }).click();
+    await resume(next.speakerId);
+    await expect(page.getByTestId("task.prompt")).toHaveText(next.promptText);
+    await expect(page.getByTestId("task.prompt")).toHaveAttribute("lang", next.learningLanguage);
+    await expect(page.getByTestId("setup.speaker_id")).toHaveCount(0);
+    await page.getByTestId("task.start").click();
+    await expect(page).toHaveURL(/\/speak$/);
+    await expect(page.getByTestId("speak.session_summary")).toContainText(next.speakerId);
+    await page.goBack();
+  }
+});
+
+test("browser retry still needs confirmation after Resume from Practice", async ({ context }) => {
+  // A second page has no page-local desktop bridge.
+  const page = await context.newPage();
+  await stubReadyReadiness(page);
+  await page.goto("/session-setup");
+  await page.evaluate(() => {
+    const draft = { sessionId: "B", speakerId: "Alex", learningLanguage: "it", learningLanguageLabel: "Italiano",
+      themeId: "trip", themeLabel: "Roma", promptId: "trip-b1", taskFamily: "free_monologue", cefrLevel: "B1",
+      durationSec: 90, promptText: "Parla di Roma.", retryOfSessionId: "A", retryGoalEligible: true,
+      coachingGoal: "Finish clearly", labelInput: "" };
+    const context = JSON.stringify([draft.speakerId, draft.learningLanguage, draft.themeId, draft.promptId,
+      draft.taskFamily, draft.cefrLevel, draft.durationSec, draft.promptText, draft.retryOfSessionId]);
+    localStorage.setItem("vostavo.retry-draft.v2", JSON.stringify({ version: 2, createdAt: Date.now(), context, draft }));
+  });
+  await page.reload();
+  await page.getByTestId("task.resume").click();
+  await expect(page.getByTestId("speak-retry-resume")).toContainText("Alex");
+  await expect(page.getByTestId("speak-retry-brief")).toHaveCount(0);
+  await page.getByRole("button", { name: "Resume this retry" }).click();
+  await expect(page.getByTestId("speak-retry-goal-text")).toContainText("Finish clearly");
 });
 
 test("a held take keeps its language when browsing Topics", async ({ page }, info) => {

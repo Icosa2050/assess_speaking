@@ -12,7 +12,7 @@ import { initialPracticeLanguage, rememberPracticeLanguage } from "@/lib/setup/p
 import { useAppStore } from "@/lib/state/appStore";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { DraftStoreError, draftStoreErrorKey, normalizedLearner, sameDraftAttempt } from "@/lib/state/draftStore";
-import { buildSessionDraft, createDraftSessionId, CEFR_LEVELS, DURATION_OPTIONS, hasSetupDraft, type SessionDraft } from "@/lib/state/sessionDraft";
+import { buildSessionDraft, createDraftSessionId, freshAttempt, CEFR_LEVELS, DURATION_OPTIONS, hasSetupDraft, type SessionDraft } from "@/lib/state/sessionDraft";
 import styles from "./TaskRoute.module.css";
 
 const languages = ["en", "it"] as const;
@@ -31,7 +31,16 @@ function defaultName(fallback: string, remember = false) {
 }
 
 export default function TaskRoute() {
-  const { pathname } = useLocation();
+  const { key, pathname } = useLocation();
+  const pending = useAppStore(s => s.retryRestorePending);
+  const completed = useAppStore(s => s.recording.assessmentState === "completed");
+  const held = useDraftRecovery().hasUnsentTake || pending;
+  const mode = held ? "resume" : completed ? "fresh" : "continue";
+  // Recovery may navigate to the same URL. Reset the whole form, including open options.
+  return <TaskContent key={key} pathname={pathname} mode={mode} />;
+}
+
+function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "fresh" | "continue" }) {
   const library = pathname === "/library";
   const navigate = useNavigate();
   const locale = useAppStore(s => s.preferences.uiLocale);
@@ -55,7 +64,7 @@ export default function TaskRoute() {
   const [busy, setBusy] = useState(false);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const held = recovery.hasUnsentTake;
+  const held = mode === "resume";
   const code = language === "it" ? "it" : "en";
   const practice = createTranslator(code);
   useEffect(() => setPage(library ? "library" : pathname === "/" ? "home" : "setup"), [library, pathname, setPage]);
@@ -82,18 +91,20 @@ export default function TaskRoute() {
   }
 
   async function start() {
+    const next = mode === "fresh" ? freshAttempt(task) : task;
     const previous = recovery.findLearner(task.speakerId);
     if (previous?.take) return recovery.manageDrafts();
     setBusy(true);
     setError("");
     try {
+      // Compare the exercise before assigning a new attempt identity.
       if (previous && !sameDraftAttempt(previous, task)) {
         if (!await confirmLocalDraft(t("draft.replace_setup_confirm", { learner: task.speakerId }))) return;
-        await recovery.replaceSetup(task, previous);
-      } else await recovery.saveSetup(task);
+        await recovery.replaceSetup(next, previous);
+      } else await recovery.saveSetup(next);
       if (!mounted.current) return;
       if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);
-      applySetup(task);
+      applySetup(next);
       rememberPracticeLanguage(code);
       navigate("/speak");
     } catch (reason) {
@@ -103,10 +114,11 @@ export default function TaskRoute() {
 
   const resume = <Button data-testid="task.resume" variant="primary" onClick={() => navigate("/speak")}>{t("home.resume")}</Button>;
   const picker = <div className={styles.row} data-testid="task.language">{languages.map(lang =>
-    <Button size="large" key={lang} data-testid={`task.${lang}`} lang={lang} aria-pressed={library ? code === lang : undefined}
+    <Button size="large" key={lang} disabled={busy} data-testid={`task.${lang}`} lang={lang} aria-pressed={library ? code === lang : undefined}
       variant={library && code === lang ? "primary" : "secondary"}
       onClick={() => library ? setLanguage(lang) : choose(exercise(lang, "trip"))}>{uiLocaleNativeName(lang)}</Button>)}</div>;
 
+  if (held && !library) return <section className={styles.page}>{resume}</section>;
   if (!draft.speakerId && history.isPending) return <p role="status">{t("shell.loading")}</p>;
   if (!draft.speakerId && !history.data) return <section className={styles.page}>
     <p role="alert">{t("task.history_error")}</p>
@@ -151,17 +163,17 @@ export default function TaskRoute() {
       <strong>{t("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: task.durationSec })}</strong>
       {error && <p role="alert">{t(error)}</p>}
       {recovery.supported && (recovery.hasStoredEntries || recovery.error) &&
-        <Button variant="quiet" onClick={recovery.manageDrafts}>{t("draft.manage_saved")}</Button>}
-      {held ? resume : <Button size="large" data-testid="task.start" variant="primary" disabled={editing || busy}
-        onClick={start}>{t("task.start")}</Button>}
+        <Button variant="quiet" disabled={busy} onClick={recovery.manageDrafts}>{t("draft.manage_saved")}</Button>}
+      <Button size="large" data-testid="task.start" variant="primary" disabled={editing || busy}
+        onClick={start}>{t("task.start")}</Button>
     </div>
-    {!held && <details open={editing} onToggle={event => setEditing(event.currentTarget.open)}>
+    <details inert={busy} open={editing} onToggle={event => setEditing(event.currentTarget.open)}>
       <summary data-testid="task.options">{t("task.options")}</summary>
       {editing && <Options task={task} onClose={changes => {
         if (changes) choose({ ...task, ...changes });
         setEditing(false);
       }} />}
-    </details>}
+    </details>
   </section>;
 }
 

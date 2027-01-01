@@ -227,7 +227,7 @@ export const draftThemeLabel = (title: string) => utf8.encode(title).length <= 1
 export const draftThemeTitle = (draft: SessionDraft) => {
   const { themeLabel, promptText } = draft;
   if (!themeLabel.endsWith("…")) return themeLabel;
-  if (draftThemeLabel(promptText) === themeLabel) return promptText;
+  if (draft.promptId.startsWith("task-")) return promptText;
   const templates = content.practice_brief_templates[draft.learningLanguage] ?? content.practice_brief_templates.en;
   const [before, after = ""] = (templates[draft.taskFamily] ?? templates.free_monologue).split("{theme}");
   if (!promptText.startsWith(before) || !promptText.endsWith(after)) return themeLabel;

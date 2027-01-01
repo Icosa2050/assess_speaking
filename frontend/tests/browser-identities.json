@@ -445,6 +445,16 @@
     [
       "v5/task.spec.ts",
       "v5",
+      "resume another learner in both languages over open options"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "browser retry still needs confirmation after Resume from Practice"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
       "a held take keeps its language when browsing Topics"
     ],
     [
