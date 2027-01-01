@@ -48,6 +48,7 @@ class AssessmentRunRequest:
     coaching_resume_payload: dict[str, Any] | None = None
     on_local_asr_ready: Callable[[], None] | None = None
     on_local_asr_complete: Callable[[], None] | None = None
+    cached_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,6 +225,7 @@ def _execute_assessment_run(
         request.llm_model,
         provider=request.provider,
         asr_provider=request.asr_provider,
+        **({"cached_only": True} if request.cached_only else {}),
         feedback_enabled=request.feedback_enabled,
         train_dir=request.train_dir,
         target_cefr=request.target_cefr,
