@@ -11,6 +11,8 @@ from app_backend.journal import Journal, JournalError, LIMIT, read_json
 def install_journal_routes(app, config):
     journal = Journal(config, app.state.job_manager)
     app.state.journal = journal
+    from app_backend.takes import install_takes
+    install_takes(app, config)
 
     @app.exception_handler(JournalError)
     async def journal_error(request, exc):
@@ -20,6 +22,8 @@ def install_journal_routes(app, config):
 
     @app.exception_handler(OSError)
     async def journal_disk_error(request, exc):
+        if request.url.path.startswith('/v1/takes'):
+            return JSONResponse(status_code=507, content={'detail': 'Check free space and permissions, then try again.'})
         if not request.url.path.startswith('/v1/journal/'):
             if previous_disk_handler is not None:
                 return await previous_disk_handler(request, exc)

@@ -82,6 +82,7 @@ export interface DesktopRuntimeBridge {
   openChatgpt?: () => Promise<void>;
   saveLearnerBackup?: (backupId: string) => Promise<{ status: "saved" | "cancelled" }>;
   draftSupportEmail?: (bundleId: string, recipient: string) => Promise<{ status: "drafted" }>;
+  saveTakeCopy?: (bytes: ArrayBuffer, extension: string) => Promise<"saved" | "cancelled">;
   saveSupportBundle?: (bundleId: string) => Promise<{ status: "saved" | "cancelled" }>;
   /** macOS input volume of the named input (null: system default); null when it has no settable level. */
   microphoneInputVolume?: (deviceLabel: string | null) => Promise<MicrophoneInputVolume | null>;
@@ -154,6 +155,7 @@ export const readDesktopRuntimeBridge = (): DesktopRuntimeBridge => {
     openChatgpt: typeof candidate?.openChatgpt === "function" ? candidate.openChatgpt : undefined,
     saveLearnerBackup: typeof candidate?.saveLearnerBackup === "function" ? candidate.saveLearnerBackup : undefined,
     draftSupportEmail: typeof candidate?.draftSupportEmail === "function" ? candidate.draftSupportEmail : undefined,
+    saveTakeCopy: typeof candidate?.saveTakeCopy === "function" ? candidate.saveTakeCopy : undefined,
     saveSupportBundle: typeof candidate?.saveSupportBundle === "function" ? candidate.saveSupportBundle : undefined,
     microphoneInputVolume: typeof candidate?.microphoneInputVolume === "function" ? candidate.microphoneInputVolume : undefined,
     setMicrophoneInputVolume: typeof candidate?.setMicrophoneInputVolume === "function" ? candidate.setMicrophoneInputVolume : undefined,

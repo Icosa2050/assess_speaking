@@ -770,7 +770,10 @@ class Journal:
         roots = (self.config.app_data.reports_dir.resolve(), self.config.jobs_dir.resolve())
         candidates, references, completed_jobs, caches = set(), set(), [], set()
         jobs = list(self.config.jobs_dir.glob('*.json'))
-        reports = list(self.config.app_data.reports_dir.rglob('*.json'))
+        # Standalone take manifests aren't reports. Learner backup exports
+        # report-linked media only until standalone take restore is supported.
+        takes = self.config.app_data.recordings_dir / 'vostavo-takes-v1'
+        reports = [p for p in self.config.app_data.reports_dir.rglob('*.json') if not p.is_relative_to(takes)]
         if len(reports) + len(jobs) > 20000:
             raise JournalError('Too many retained files to prove a safe purge. Keep this attempt archived.')
         for job in jobs:

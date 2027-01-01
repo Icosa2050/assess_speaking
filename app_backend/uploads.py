@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+import threading
 import subprocess
 import signal
 import sys
@@ -27,7 +28,7 @@ def ensure_copy_space(destination: Path, size: int) -> None:
         raise UploadRejected("Disk space ran low. Free some space and retry.", 507, "storage_error")
 
 
-def validate_audio_duration(path: Path, *, input_method: Literal["record", "upload"] = "upload") -> float:
+def validate_audio_duration(path: Path, *, input_method: Literal["record", "upload"] = "upload", storage_only: bool = False) -> float:
     """Bound decoding even for compressed files with absent/untrusted duration."""
     if input_method not in {"record", "upload"}:
         raise ValueError("Choose Record or Upload and retry.")
@@ -40,12 +41,13 @@ def validate_audio_duration(path: Path, *, input_method: Literal["record", "uplo
             raise SystemExit(128 + signum)
         decoder = None
         try:
-            signal.signal(signal.SIGTERM, cancel_validation)
+            if threading.current_thread() is threading.main_thread():
+                signal.signal(signal.SIGTERM, cancel_validation)
             command = [sys.executable]
             if not getattr(sys, "frozen", False):
                 command.append(str(Path(__file__).resolve().parents[1] / "scripts/run_backend.py"))
             command.extend(["--validate-audio", str(path), "--max-seconds", str(max_seconds), "--validation-result", result_file.name])
-            if input_method == "record":
+            if input_method == "record" and not storage_only:
                 command.append("--require-speech")
             decoder = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             decoder.wait(timeout=90)
@@ -70,7 +72,8 @@ def validate_audio_duration(path: Path, *, input_method: Literal["record", "uplo
                         decoder.kill()
                     decoder.wait()
             finally:
-                signal.signal(signal.SIGTERM, previous_handler)
+                if threading.current_thread() is threading.main_thread():
+                    signal.signal(signal.SIGTERM, previous_handler)
 
 
 class UploadRejected(MultiPartException):
@@ -101,7 +104,7 @@ class BoundedMultipartParser(MultiPartParser):
             raise
 
 
-async def parse_upload(request: Request, destination: Path, *, replay: bool = False):
+async def parse_upload(request: Request, destination: Path, *, replay: bool = False, context: bool = False):
     limits = upload_limits(destination)
     available = limits["available_bytes"]
     if replay:
@@ -134,10 +137,10 @@ async def parse_upload(request: Request, destination: Path, *, replay: bool = Fa
                 raise UploadRejected("Disk space ran low. Free some space and retry.", 507, "storage_error")
             yield chunk
 
-    parser = BoundedMultipartParser(request.headers, bounded_stream(), max_files=1, max_fields=0)
+    parser = BoundedMultipartParser(request.headers, bounded_stream(), max_files=1, max_fields=int(context), max_part_size=MULTIPART_OVERHEAD_BYTES)
     form = await parser.parse()
     file = form.get("file")
-    if file is None or not hasattr(file, "file") or len(form.multi_items()) != 1:
+    if file is None or not hasattr(file, "file") or len(form.multi_items()) != 1 + int(context) or (context and not isinstance(form.get("context"), str)):
         await form.close()
         raise UploadRejected("Choose one audio file.", 400)
     if not file.size or file.size > available:

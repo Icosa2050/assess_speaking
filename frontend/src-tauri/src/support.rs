@@ -28,20 +28,23 @@ pub fn bundle_source(root: &Path, id: &str) -> Result<PathBuf, String> {
 
 pub fn atomic_save(source: &Path, destination: &Path) -> io::Result<()> {
     if destination.exists() && source.canonicalize()? == destination.canonicalize()? { return Ok(()); }
+    atomic_copy(fs::File::open(source)?, destination)
+}
+
+fn atomic_copy(mut input: impl io::Read, destination: &Path) -> io::Result<()> {
     let parent = destination.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing destination directory"))?;
     // A same-directory temporary file ensures an interrupted copy never damages
     // an existing destination. create_new also refuses collisions and symlinks.
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(io::Error::other)?.as_nanos();
     let temporary = parent.join(format!(".vostavo-support-{}-{nonce}.tmp", std::process::id()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)] {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut output = options.open(&temporary)?;
     let result = (|| {
-        let mut input = fs::File::open(source)?;
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)] {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut output = options.open(&temporary)?;
         io::copy(&mut input, &mut output)?;
         output.sync_all()?;
         drop(output);
@@ -49,6 +52,57 @@ pub fn atomic_save(source: &Path, destination: &Path) -> io::Result<()> {
     })();
     if result.is_err() { let _ = fs::remove_file(&temporary); }
     result
+}
+
+fn valid_audio_copy(extension: &str, size: usize) -> bool {
+    (1..=100 * 1024 * 1024).contains(&size)
+        && matches!(extension, "wav" | "flac" | "mp3" | "mp4" | "m4a" | "aac" | "aiff" | "aif" | "webm" | "ogg" | "opus")
+}
+
+fn take_copy_name(extension: &str, timestamp: libc::time_t) -> Result<String, String> {
+    let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: localtime_r writes into our own buffer and returns null on failure.
+    if unsafe { libc::localtime_r(&timestamp, local.as_mut_ptr()) }.is_null() {
+        return Err("Could not read the local time".into());
+    }
+    let local = unsafe { local.assume_init() };
+    Ok(format!("Vostavo {:04}-{:02}-{:02} {:02}.{:02}.{:02}.{extension}",
+        local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec))
+}
+
+fn finish_take_copy(destination: Option<&Path>, audio: &[u8]) -> Result<&'static str, String> {
+    let Some(destination) = destination else { return Ok("cancelled"); };
+    atomic_copy(audio, destination).map_err(|_| "Could not save the recording copy".to_string())?;
+    Ok("saved")
+}
+
+// The renderer never supplies or receives a path. Only the system save panel
+// selects a destination and confirms replacement of an existing file.
+#[tauri::command]
+pub async fn save_take_copy(window: tauri::WebviewWindow, request: tauri::ipc::Request<'_>) -> Result<&'static str, String> {
+    if window.label() != "main" { return Err("Use the main window".into()); }
+    let extension = request.headers().get("x-audio-format").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let tauri::ipc::InvokeBody::Raw(audio) = request.body() else { return Err("Missing audio".into()); };
+    let length = request.headers().get("x-audio-size").and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
+    if !valid_audio_copy(extension, audio.len()) || length != Some(audio.len()) {
+        return Err("Invalid recording".into());
+    }
+    let timestamp = std::time::UNIX_EPOCH.elapsed().map_err(|_| "Could not read the clock")?;
+    let name = take_copy_name(extension, timestamp.as_secs() as libc::time_t)?;
+    let extension = extension.to_owned();
+    let audio = audio.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    window.run_on_main_thread(move || {
+        let selected = rfd::FileDialog::new()
+            .set_file_name(name)
+            .add_filter("Audio", &[extension.as_str()])
+            .save_file();
+        let _ = sender.send(selected);
+    }).map_err(|_| "Could not open the save dialog".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let selected = receiver.recv().map_err(|_| "Save dialog closed unexpectedly".to_string())?;
+        finish_take_copy(selected.as_deref(), &audio)
+    }).await.map_err(|_| "Could not save the copy".to_string())?
 }
 
 #[tauri::command]
@@ -75,6 +129,21 @@ pub async fn save_support_bundle(window: tauri::WebviewWindow, bundle_id: String
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copy_names_use_local_calendar_time_and_distinguish_same_minute_copies() {
+        // Construct a local wall time independently of the test machine's time zone.
+        let mut local: libc::tm = unsafe { std::mem::zeroed() };
+        local.tm_year = 127;
+        local.tm_mon = 0;
+        local.tm_mday = 1;
+        local.tm_hour = 15;
+        local.tm_min = 48;
+        local.tm_isdst = -1;
+        let timestamp = unsafe { libc::mktime(&mut local) };
+        assert_eq!(take_copy_name("wav", timestamp).unwrap(), "Vostavo 2027-01-01 15.48.00.wav");
+        assert_eq!(take_copy_name("wav", timestamp + 1).unwrap(), "Vostavo 2027-01-01 15.48.01.wav");
+    }
+
     fn directory() -> PathBuf {
         let path = std::env::temp_dir().join(format!("vostavo-support-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         fs::create_dir_all(path.join("tmp/support-bundles")).unwrap(); path
@@ -102,6 +171,50 @@ mod tests {
         for recipient in ["", "a@", "a@@example.com", "a@example.com\nrun", "a@example.com;", "\"a\"@example.com"] { assert!(!valid_recipient(recipient)); }
         fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn take_copy_only_reports_a_complete_write_to_the_chosen_file() {
+        let root = directory();
+        let file = root.join("copy.wav");
+        fs::write(&file, b"prior").unwrap();
+        assert_eq!(finish_take_copy(None, b"test").unwrap(), "cancelled");
+        assert_eq!(fs::read(&file).unwrap(), b"prior");
+        assert!(finish_take_copy(Some(&root), b"test").is_err());
+        assert!(!fs::read_dir(&root).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+        assert_eq!(finish_take_copy(Some(&file), b"test").unwrap(), "saved");
+        assert_eq!(fs::read(&file).unwrap(), b"test");
+        #[cfg(unix)] {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn incomplete_take_copy_keeps_the_existing_destination() {
+        use std::io::Read;
+        struct Interrupted;
+        impl Read for Interrupted {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("interrupted copy"))
+            }
+        }
+        let root = directory();
+        let file = root.join("copy.wav");
+        fs::write(&file, b"prior").unwrap();
+        assert!(atomic_copy(b"partial".as_slice().chain(Interrupted), &file).is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"prior");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2); // original plus fixture directory
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn take_copy_rejects_paths_and_invalid_sizes() {
+        assert!(valid_audio_copy("m4a", 16));
+        for (ext, size) in [("../file.wav", 16), ("app", 16), ("wav", 0), ("webm", 100 * 1024 * 1024 + 1)] {
+            assert!(!valid_audio_copy(ext, size));
+        }
+    }
+
     #[test]
     fn replaces_only_after_complete_copy_and_preserves_existing_file_on_failure() {
         let root=directory();let source=root.join("source.zip");let destination=root.join("saved.zip");

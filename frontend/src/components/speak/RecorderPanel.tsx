@@ -464,7 +464,8 @@ export const RecorderPanel = ({
         return;
       }
       if (!mountedRef.current || requestIdRef.current !== finalizationId) return;
-      if (!trimmed.hasSpeech) {
+      // An audible fragment can be shorter than the speech check used for analysis.
+      if (!trimmed.hasSpeech && !(task && trimmed.hasSignal && trimmed.duration < 1)) {
         setRecorderPhase("error");
         if (INTERNAL_V5) forgetInlineCheck();
         setNothingHeard(true);
