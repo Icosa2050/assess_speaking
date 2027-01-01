@@ -353,7 +353,9 @@ export const ReviewRoute = () => {
     };
     void submit().then(created => {
       resumeSubmission.current = null;
-      setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
+      // The accepted receipt may already be terminal. Poll once to load its
+      // report or failure instead of leaving the retained review on screen.
+      setRecordingAssessing({assessmentId: created.assessment_id, status: "running", phase: "running", progress: 0, error: "", reportPath: ""});
     }).catch(error => {
       const running = runningResumeJob(error);
       if (running) {

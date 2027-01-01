@@ -663,6 +663,35 @@ describe("Review route", () => {
     expect(mockedResumeHistory.mock.calls[1][1]).not.toBe(firstId);
   });
 
+  it.each((["en", "it"] as const).flatMap(locale => (["completed", "failed", "cancelled"] as const)
+    .map(status => ({ locale, status }))))("fetches a terminal result when a lost paid resume reply is replayed ($locale, $status)", async ({ locale, status }) => {
+    const route = { version: 1 as const, available: true, fingerprint: "s".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
+    mockedResumeHistory.mockRejectedValueOnce(new TypeError("Reply lost"))
+      .mockResolvedValueOnce({ assessment_id: "asmt_accepted", status });
+    mockedGetAssessmentStatus.mockResolvedValue({ assessment_id: "asmt_accepted", status, phase: status, progress: 1,
+      error: status === "failed" ? { code: "runtime_error", detail: "Feedback failed" } : null,
+      payload: status === "completed" ? { ...reviewPayload, report: { ...reviewPayload.report, session_id: "report-new" } } : null,
+      report_path: status === "completed" ? "report-new" : null, summary: null });
+    const { store } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: null,
+        band: "", summary: "", payload: resumablePaidPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+    fireEvent.click(resume);
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockedGetAssessmentStatus).toHaveBeenCalledWith("asmt_accepted"));
+    if (status === "completed") await waitFor(() => expect(store.getState().review.reportId).toBe("report-new"));
+    else await waitFor(() => expect(resume).toBeEnabled());
+  });
+
   it.each((["en", "it"] as const).flatMap(locale => ["network", "timeout", "server"].map(failure => ({ locale, failure }))))(
     "replays an uncertain paid resume receipt without a new approval ($locale, $failure)", async ({ locale, failure }) => {
     mockedResumeHistory.mockReset();
