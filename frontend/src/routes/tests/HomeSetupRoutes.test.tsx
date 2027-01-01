@@ -2300,6 +2300,7 @@ describe("Home and Runtime Setup routes", () => {
   });
 
   it("does not reuse a saved-key test after replacing that key and saving again", async () => {
+    stubLocalCloudSettings();
     let connection = {
       connection_id: "cloud-1", provider_key: "openrouter", provider_choice: "openrouter",
       provider_label: "OpenRouter", label: "Cloud", model: "vendor/model:free",
