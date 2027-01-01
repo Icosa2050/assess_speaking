@@ -33,8 +33,10 @@ for (const language of ["en", "it"]) {
       Object.assign(window, { tracks });
     });
     const tracks = () => page.evaluate(() => (window as any).tracks.map((t: MediaStreamTrack) => t.readyState));
+    const before = await page.evaluate(() => history.state.idx);
     await page.getByTestId("task.start").dblclick();
     await expect(page.getByTestId("mic.example")).toHaveAttribute("lang", language);
+    expect(await page.evaluate(() => history.state.idx)).toBe(before + 1);
     await expect(page.getByTestId("mic.countdown")).toContainText("3", { timeout: 20_000 });
     expect(await tracks()).toEqual(["ended", "live"]);
     expect((await saved(page)).take).toBeFalsy();

@@ -1287,7 +1287,12 @@ export const SpeakRoute = () => {
         {count ? translate("task.countdown", { count }) : translate("speak.recording_warming")}
       </h2>
       <p lang={draft.learningLanguage}>{draft.promptText}</p>
-      <Button data-testid="mic.cancel" onClick={() => navigate(-1)}>{translate("common.cancel")}</Button>
+      <Button data-testid="mic.cancel" onClick={() => {
+        setMicStep("interrupted");
+        setRecordingActive(false);
+        setCaptureFeedbackMode(null);
+        navigate(-1);
+      }}>{translate("common.cancel")}</Button>
     </section>}
     <div style={{ display: automatic ? "none" : "grid", gap: "1rem", paddingBottom: "5rem" }}>
       {receiptSaveFailed && attachedFile && localSaveState === "saved" ? (

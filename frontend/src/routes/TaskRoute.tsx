@@ -101,6 +101,7 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     const next = mode === "fresh" ? freshAttempt(task) : task;
     const previous = recovery.findLearner(task.speakerId);
     if (previous?.take) return recovery.manageDrafts();
+    let leaving = false;
     setBusy(true);
     setError("");
     try {
@@ -114,9 +115,13 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
       applySetup(next);
       rememberPracticeLanguage(code);
       navigate("/speak", { state: { startTask: Date.now() } });
+      leaving = true;
     } catch (reason) {
       setError(reason instanceof DraftStoreError ? draftStoreErrorKey(reason.kind) : "draft.storage_error");
-    } finally { setBusy(false); }
+    } finally {
+      // A second click before Speak mounts would push the same route twice.
+      if (!leaving) setBusy(false);
+    }
   }
 
   const manage = recovery.supported && (recovery.hasStoredEntries || recovery.error) &&
