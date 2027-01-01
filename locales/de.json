@@ -639,6 +639,7 @@
     "microphone_pick_unavailable": "Das gewählte Mikrofon ist nicht verfügbar. Stattdessen verwendet: {device}"
   },
   "task": {
+    "question_too_long": "Diese Frage ist zu lang. Kürze sie und versuche es erneut.",
     "language": "Welche Sprache möchtest du üben?",
     "change_language": "Unter „Themen“ kannst du die Übungssprache ändern.",
     "learner": "Gast",

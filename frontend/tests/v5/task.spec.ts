@@ -66,6 +66,32 @@ test("topics, learner, cancel, custom question and repeat", async ({ page }) => 
   await expect(page.getByTestId("task.prompt")).toHaveText("Why learn a language?");
   await page.getByTestId("task.start").click();
   await expect(page).toHaveURL(/\/speak$/);
+
+  // The desktop draft store limits UTF-8 bytes, unlike the browser fixture.
+  await page.goBack();
+  await page.locator('nav a[href="/library"]').click();
+  await page.getByText("Write a prompt").click();
+  const question = "Discuss a trip. ".repeat(20) + "🌍".repeat(2920);
+  expect(Buffer.byteLength(question)).toBe(12000);
+  await page.getByRole("textbox").fill(question);
+  await page.getByText("Use this prompt").click();
+  await page.getByTestId("task.start").click();
+  await page.getByTestId("local-confirm-accept").click();
+  await expect(page).toHaveURL(/\/speak$/);
+  const setup = (await saved(page)).setup;
+  expect(Buffer.byteLength(setup.themeId)).toBeLessThanOrEqual(256);
+  expect(Buffer.byteLength(setup.promptId)).toBeLessThanOrEqual(256);
+  expect(Buffer.byteLength(setup.themeLabel)).toBeLessThanOrEqual(1000);
+  expect(setup.themeLabel).toBe("Discuss a trip. ".repeat(20) + "🌍".repeat(169) + "…");
+  expect(setup.promptText).toBe(question);
+  await page.goBack();
+  await page.locator('nav a[href="/library"]').click();
+  await page.getByText("Write a prompt").click();
+  await page.getByRole("textbox").fill(question + "?");
+  await page.getByText("Use this prompt").click();
+  await expect(page.getByRole("alert")).toContainText("Shorten");
+  await expect(page.getByRole("textbox")).toHaveValue(question + "?");
+  expect((await saved(page)).setup.promptText).toBe(question);
 });
 
 test("older custom draft keeps its exact duration and replacement needs confirmation", async ({ page }) => {

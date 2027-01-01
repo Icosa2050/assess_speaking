@@ -17,6 +17,7 @@ import styles from "./TaskRoute.module.css";
 
 const languages = ["en", "it"] as const;
 const topics = ["trip", "meal", "choice"];
+const utf8 = new TextEncoder();
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const defaultNameKey = "vostavo.default-learner.v1";
 
@@ -62,11 +63,15 @@ export default function TaskRoute() {
 
   function exercise(lang: typeof code, topic: string, question?: string) {
     const text = createTranslator(lang);
-    const id = question ? themeEntryId({ title: question, level: draft.cefrLevel }) : topic;
+    // Native drafts allow 256 bytes per ID. The slug is ASCII and task-…-xx adds eight.
+    const id = question ? themeEntryId({ title: question, level: draft.cefrLevel }).slice(0, 248) : topic;
+    // Keep the full prompt. Only shorten the label, leaving three UTF-8 bytes for the ellipsis.
+    const label = question && utf8.encode(question).length > 1000
+      ? question.slice(0, utf8.encodeInto(question, new Uint8Array(997)).read) + "…" : question;
     return buildSessionDraft({
       speakerId: learner, cefrLevel: draft.cefrLevel, durationSec: draft.durationSec,
       learningLanguage: lang, learningLanguageLabel: uiLocaleNativeName(lang),
-      themeId: id, themeLabel: question || text(`task.${topic}`), promptId: `task-${id}-${lang}`,
+      themeId: id, themeLabel: label || text(`task.${topic}`), promptId: `task-${id}-${lang}`,
       promptText: question || text(`task.${topic}_question`),
       taskFamily: topic === "trip" ? "travel_narrative" : question ? "free_monologue" : "personal_experience",
     });
@@ -119,6 +124,7 @@ export default function TaskRoute() {
     event.preventDefault();
     const question = String(new FormData(event.currentTarget).get("question")).trim();
     if (!question) return setError("setup.error_theme");
+    if (utf8.encode(question).length > 12_000) return setError("task.question_too_long");
     choose(exercise(code, "custom", question));
   }}>
     <h2>{t("setup.custom_theme")}</h2>
