@@ -233,7 +233,7 @@ export const ReviewRoute = () => {
     const response = assessmentQuery.data;
     setRecordingJob({
       assessmentId: response.assessment_id,
-      error: assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis.provider),
+      error: assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis?.provider),
       phase: response.phase,
       progress: response.progress,
       reportPath: response.report_path ?? "",
@@ -247,20 +247,20 @@ export const ReviewRoute = () => {
       }
     }
     if (response.status === "failed" && response.error) {
-      setResumeError(assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis.provider));
+      setResumeError(assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis?.provider));
     }
-  }, [assessmentQuery.data, locale, queryClient, setRecordingJob, sharingQuery.data?.analysis.provider, updateReview]);
+  }, [assessmentQuery.data, locale, queryClient, setRecordingJob, sharingQuery.data?.analysis?.provider, updateReview]);
 
   useEffect(() => {
     const error = assessmentQuery.error;
     if (!shouldPoll || !(error instanceof ApiClientError) || temporaryStatusError(error)) return;
     const missing = error.responseStatus === 404;
     const message = missing ? createTranslator(locale)("review.assessment_missing")
-      : assessmentRequestError(error, createTranslator(locale), sharingQuery.data?.analysis.provider);
+      : assessmentRequestError(error, createTranslator(locale), sharingQuery.data?.analysis?.provider);
     setMissingAssessment(missing);
     if (hasReview) setResumeError(message);
     setRecordingError(message);
-  }, [assessmentQuery.error, hasReview, shouldPoll, locale, setRecordingError, sharingQuery.data?.analysis.provider]);
+  }, [assessmentQuery.error, hasReview, shouldPoll, locale, setRecordingError, sharingQuery.data?.analysis?.provider]);
 
   const summary = useMemo(() => selectReviewSummary(review), [review]);
   const missingTutorFeedback = handoffReport || (interruptedAnalysis && !summary.hasAiCoaching && !intentionallySkipped);

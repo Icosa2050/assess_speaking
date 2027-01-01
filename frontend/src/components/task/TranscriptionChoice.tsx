@@ -99,7 +99,8 @@ export function TranscriptionChoice({ compact, saved }: { compact?: boolean; sav
     if (missing) return "missing_space";
     if (failed) {
       if (code === "download_busy" || code === "model_integrity") return code;
-      return code === "storage_error" ? "disk" : "offline";
+      if (code === "storage_error") return data?.disk_available_bytes != null && data.disk_required_bytes ? null : "disk";
+      return "offline";
     }
     if (deferred) return "cancelled";
     return saved ? null : "parallel";

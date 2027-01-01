@@ -915,6 +915,7 @@ for (const language of ["en", "it"]) {
       ["retrying", "Connection interrupted", "Connessione interrotta"],
       ["stalled", "No data", "Nessun dato"],
       ["verifying", "Checking", "Verifica"],
+      ["stopping", "Stopping the download", "Interruzione del download"],
       ["stopping_slow", "longer", "più tempo"],
     ]) {
       download = { status: "running", stage, progress: .999, total_bytes: 1e9, downloaded_bytes: 999e6 };
@@ -924,22 +925,38 @@ for (const language of ["en", "it"]) {
     }
     await expect(start).toHaveCount(0);
     await expect(page.getByTestId("transcription.cancel")).toBeDisabled();
+    await expect(page.getByTestId("task.start")).toBeEnabled();
+    expect(requests).toHaveLength(1);
+    download = { status: "cancelled" };
+    await wake();
+    await expect(start).toHaveText(it ? "Scarica di nuovo (1,6 GB)" : "Download again (1.6 GB)");
+    await start.click();
+    await expect(panel.getByRole("progressbar")).toBeVisible();
     for (const [code, en, italian] of [
       ["runtime_error", "connection", "connessione"], ["download_busy", "already", "già"],
-      ["model_integrity", "damaged", "danneggiato"], ["storage_error", "space", "spazio"],
+      ["model_integrity", "damaged", "danneggiato"], ["storage_error", "1.2 GB", "1,2 GB"],
     ]) {
+      if (code === "storage_error") space = 1e9;
       download = { status: "failed", error: { code } };
       await wake();
       await expect(panel).toContainText(it ? italian : en);
+      if (code === "storage_error") {
+        space = 4e9;
+        await page.getByTestId("transcription.check").click();
+        await expect(start).toHaveText(it ? "Riprova il download" : "Retry download");
+        await expect(panel).not.toContainText(it ? "Libera" : "Free up");
+        expect(requests).toHaveLength(5);
+      }
       await start.click();
       await expect(panel.getByRole("progressbar")).toBeVisible();
     }
-    expect(requests).toEqual(Array(5).fill("download?cancellable=true"));
+    expect(requests).toEqual(Array(6).fill("download?cancellable=true"));
     await page.evaluate(lang => localStorage.setItem("assess-speaking.session-setup.practice-language", lang), language);
     cached = groq = true;
-    download = null;
+    download = { status: "cancelled" }; // The completed model wins over a late cancellation.
     await page.reload();
     await expect(panel).toContainText(it ? "su questo Mac" : "on this Mac");
+    await expect(start).toHaveCount(0);
     await online.click();
     await page.reload();
     await expect(panel).toContainText(/Groq/);
@@ -949,6 +966,6 @@ for (const language of ["en", "it"]) {
     await page.reload();
     await expect(panel).toContainText(it ? "senza feedback" : "without feedback");
     await expect(online).toHaveCount(0);
-    expect(requests).toHaveLength(5);
+    expect(requests).toHaveLength(6);
   });
 }
