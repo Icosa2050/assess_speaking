@@ -18,6 +18,7 @@ import { mayUseAccountRoutes, readAgeBand } from "@/lib/setup/ageGate";
 import { displayWhisperCachePath, LOCAL_WHISPER_MODEL, useWhisperModelDownload } from "@/lib/setup/useWhisperModelDownload";
 import { DEFAULT_PALETTE, PALETTES } from "@/lib/state/appearance";
 import { useAppStore } from "@/lib/state/appStore";
+import { INTERNAL_V5 } from "@/lib/navigation";
 import { SUPPORTED_UI_LOCALES, type UiLocale } from "@/lib/state/sessionDraft";
 import tauriConfig from "../../src-tauri/tauri.conf.json";
 import styles from "./SettingsRoute.module.css";
@@ -108,12 +109,14 @@ export const SettingsRoute = () => {
 
   useEffect(() => { setCurrentPage("settings"); }, [setCurrentPage]);
   useEffect(() => {
-    if (!runtimeSettingsQuery.data || !(location.state as SettingsLocationState | null)?.fromSetup || focusedNavigationKey.current === location.key) return;
+    const language = INTERNAL_V5 && location.hash === "#interface-language";
+    if (!runtimeSettingsQuery.data || focusedNavigationKey.current === location.key) return;
+    if (!language && !(location.state as SettingsLocationState | null)?.fromSetup) return;
     focusedNavigationKey.current = location.key;
-    const heading = document.getElementById("settings-connections-heading");
-    heading?.focus();
-    heading?.scrollIntoView?.({ block: "start" });
-  }, [runtimeSettingsQuery.data, location.key, location.state]);
+    const target = document.getElementById(language ? "interface-language" : "settings-connections-heading");
+    target?.focus();
+    target?.scrollIntoView?.({ block: language ? "center" : "start" });
+  }, [runtimeSettingsQuery.data, location.hash, location.key, location.state]);
   useEffect(() => {
     const data = runtimeSettingsQuery.data;
     if (!data) return;
@@ -352,6 +355,7 @@ export const SettingsRoute = () => {
             {translate("settings.ui_locale")}
           </span>
           <select
+            id={INTERNAL_V5 ? "interface-language" : undefined}
             value={selectedUiLocale}
             onChange={(event) => setSelectedUiLocale(event.target.value as UiLocale)}
             style={inputStyle}

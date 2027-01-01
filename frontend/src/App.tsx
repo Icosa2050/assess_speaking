@@ -225,6 +225,7 @@ export const AppFrame = () => {
       <Route
         element={
           <AppShell locale={locale}
+            busy={phase === "busy"}
             reloadLabel={translate("nav.reload_page")}
             appName={translate("home.title")}
             navAriaLabel={translate("nav.main_navigation")}

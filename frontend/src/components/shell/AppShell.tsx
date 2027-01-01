@@ -2,7 +2,7 @@ import { Component, Suspense, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { createTranslator, SEMANTIC_IDS, semanticAttributes } from "@/lib/i18n";
-import { isPracticePath } from "@/lib/navigation";
+import { INTERNAL_V5, isPracticePath } from "@/lib/navigation";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -25,6 +25,7 @@ type NavGroup = {
 };
 
 type AppShellProps = {
+  busy?: boolean;
   locale?: import("@/lib/state/sessionDraft").UiLocale;
   homeLabel?: string;
   reloadLabel?: string;
@@ -77,7 +78,7 @@ const routeSemanticAttributes = (href: string): Record<string, string> => {
 };
 
 const routeIcons: Record<string, IconName> = {
-  "/": "target",
+  "/": INTERNAL_V5 ? "microphone" : "target",
   "/history": "history",
   "/library": "guide",
   "/guide": "guide",
@@ -86,6 +87,7 @@ const routeIcons: Record<string, IconName> = {
 };
 
 export const AppShell = ({
+  busy,
   locale = "en",
   homeLabel,
   reloadLabel,
@@ -97,7 +99,7 @@ export const AppShell = ({
 }: AppShellProps) => {
   const location = useLocation();
   const translate = createTranslator(locale);
-  const dataHash = ["#your-data", "#journal-diagnostics", "#journal-restore", "#journal-fresh"].includes(location.hash);
+  const dataHash = !INTERNAL_V5 && ["#your-data", "#journal-diagnostics", "#journal-restore", "#journal-fresh"].includes(location.hash);
   const primaryGroups = navGroups.filter((group) => group.id !== "preferences" && group.id !== "context");
   const contextGroups = navGroups.filter((group) => group.id === "context");
   const footerGroups = navGroups.filter((group) => group.id === "preferences");
@@ -157,18 +159,35 @@ export const AppShell = ({
       >
         {skipLabel}
       </a>
+      {INTERNAL_V5 && <header className={styles.top}>
+        <h1><span><Icon name="microphone" size={21} /></span>{appName}</h1>
+        {!busy && <>
+          <nav aria-label={navAriaLabel}>
+            {renderRouteLink({ href: "/", label: translate("nav.practice") })}
+            {renderRouteLink({ href: "/library", label: translate("nav.topics") })}
+            {renderRouteLink({ href: "/history", label: translate("nav.recordings") })}
+          </nav>
+          <div>
+            <Link to="/settings#interface-language" state={navigationState("/settings")}
+              className={styles.navLink} aria-label={translate("settings.ui_locale")}>
+              <Icon name="language" size={20} />{locale.toUpperCase()}
+            </Link>
+            {renderRouteLink({ href: "/settings", label: translate("nav.settings") })}
+          </div>
+        </>}
+      </header>}
       <div className={styles.container}>
-        <header className={styles.header}>
+        {!INTERNAL_V5 && <header className={styles.header}>
           <div className={styles.brandBlock}>
             <h1 className={styles.title}>{appName}</h1>
             <p className={styles.body}>{shellBody}</p>
           </div>
-        </header>
+        </header>}
 
         <BackendUnreachableBanner locale={locale} />
         <JournalRecoveryNotice locale={locale} />
-        <div className={styles.layout}>
-          <Card as="div" className={styles.sidebar}>
+        <div className={INTERNAL_V5 ? undefined : styles.layout}>
+          {!INTERNAL_V5 && <Card as="div" className={styles.sidebar}>
             <nav
               aria-label={navAriaLabel}
               className={styles.nav}
@@ -206,7 +225,7 @@ export const AppShell = ({
                 </div>
               ) : null}
             </nav>
-          </Card>
+          </Card>}
 
           <main className={styles.main} id="main-content" tabIndex={-1}>
             <RouteRecovery

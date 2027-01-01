@@ -4,6 +4,56 @@
   color: var(--color-ink);
 }
 
+.top, .top h1, .top nav, .top > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.top {
+  justify-content: space-between;
+  padding: 10px clamp(14px, 3vw, 34px);
+  border-bottom: 1px solid var(--color-border-decorative);
+  background: var(--color-surface);
+}
+
+.top h1 {
+  margin: 0;
+  font-size: 1.3125rem;
+  letter-spacing: -.04em;
+}
+
+.top h1 span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 12px;
+  background: var(--color-brand);
+  color: var(--color-surface);
+}
+
+.top .navLink {
+  justify-content: center;
+  min-height: 44px;
+  font-size: .875rem;
+  box-shadow: none;
+  border-color: transparent;
+}
+
+.top .navLinkActive, .top .navLinkSectionActive {
+  color: var(--color-brand);
+  background: var(--color-brand-tint);
+}
+
+@media (max-width: 860px) {
+  .top, .top nav, .top > div { gap: 4px; justify-content: center; }
+  .top { padding: 6px 12px; }
+  .top nav a { flex: 1 0 auto; }
+  .top .navLink { gap: 4px; padding: 8px; font-size: .8125rem; }
+}
+
 .skipLink {
   position: absolute;
   z-index: 10;
