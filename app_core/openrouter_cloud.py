@@ -18,13 +18,18 @@ FREE_TUTOR_MODELS_PATH = Path(__file__).with_name('free_tutor_models.json')
 PRIVATE_PROVIDER_POLICY = {'zdr': True, 'data_collection': 'deny'}
 GUARDRAIL_URL = 'https://openrouter.ai/workspaces/default/guardrails'
 HYDROGEN_TUTOR_TEMPERATURE = 0.2
+FREE_TUTOR_TOTAL_DEADLINE_SEC = 120
+PAID_TUTOR_TOTAL_DEADLINE_SEC = 240
+OPENROUTER_PREFLIGHT_TIMEOUT_SEC = 20
 
 
 class OpenRouterError(CloudPolicyError):
-    def __init__(self, detail, status=None, retry_after=None):
+    def __init__(self, detail, status=None, retry_after=None, cost_usd=None, not_sent=False):
         super().__init__(detail)
         self.status = status
         self.retry_after = retry_after
+        self.cost_usd = cost_usd
+        self.not_sent = not_sent
 
 
 class OpenRouterLimitError(OpenRouterError):
@@ -188,6 +193,13 @@ def request_json(client, method, url, *, private_model=None, free_model=False, *
     try:
         response = client.request(method, url, **kwargs)
         if response.status_code >= 400:
+            try:
+                error_body = response.json()
+                usage = error_body.get('usage') if isinstance(error_body, dict) else None
+                reported_cost = (float(money(usage['cost'])) if isinstance(usage, dict) and
+                                 usage.get('cost') is not None else None)
+            except (ValueError, TypeError, KeyError, CloudPolicyError):
+                reported_cost = None
             if free_model and response.status_code == 429:
                 retry_after = response.headers.get('retry-after')
                 detail = (f'Free feedback is busy. Try again in {retry_after} seconds or choose Other ways.'
@@ -203,12 +215,21 @@ def request_json(client, method, url, *, private_model=None, free_model=False, *
                 except ValueError:
                     detail = None
                 if detail:
-                    raise OpenRouterError(detail, response.status_code, response.headers.get('retry-after'))
-            raise OpenRouterError('OpenRouter authentication, quota or service request failed.', response.status_code, response.headers.get('retry-after'))
+                    raise OpenRouterError(detail, response.status_code, response.headers.get('retry-after'), reported_cost)
+            detail = {
+                401: 'OpenRouter rejected the saved key. Reconnect the account.',
+                402: 'OpenRouter reported insufficient credits. Check the account balance or choose another connection.',
+                403: 'OpenRouter denied the request. Check the account or choose another connection.',
+                429: 'OpenRouter has reached its request limit. Try later or choose another connection.',
+            }.get(response.status_code, 'OpenRouter authentication, quota or service request failed.')
+            raise OpenRouterError(detail, response.status_code,
+                                  response.headers.get('retry-after'), reported_cost)
         data = response.json()
         if not isinstance(data, dict):
             raise ValueError('Unexpected response')
         return data
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        raise OpenRouterError('OpenRouter could not be reached. Check the connection and try again.', not_sent=True) from None
     except (httpx.HTTPError, ValueError):
         raise OpenRouterError('OpenRouter request failed; its remote outcome may be unknown.') from None
 
@@ -250,8 +271,10 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
         raise OpenRouterError('Select an explicit OpenRouter access mode, model and saved key.')
     if mode == 'free' and (not free_model or model.startswith('openrouter/')):
         raise OpenRouterError('Free-only access requires a pinned :free model; paid models and automatic routers are disabled.')
-    with httpx.Client(timeout=min(timeout, 240 if tutor_request and mode == 'paid' else 120), follow_redirects=False) as client:
-        catalog = request_json(client, 'GET', BASE + '/models', free_model=mode == 'free', timeout=min(timeout, 20))
+    paid_tutor = tutor_request and mode == 'paid' and not free_model
+    tutor_deadline = PAID_TUTOR_TOTAL_DEADLINE_SEC if paid_tutor else FREE_TUTOR_TOTAL_DEADLINE_SEC
+    with httpx.Client(timeout=min(timeout, tutor_deadline), follow_redirects=False) as client:
+        catalog = request_json(client, 'GET', BASE + '/models', free_model=mode == 'free', timeout=min(timeout, OPENROUTER_PREFLIGHT_TIMEOUT_SEC))
         entries = catalog.get('data')
         if not isinstance(entries, list) or not all(isinstance(row, dict) for row in entries):
             raise OpenRouterError('The model catalog could not be verified.')
@@ -287,7 +310,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             api_key = read_key()
         if mode == 'paid':
             for _ in range(2):
-                limit = request_json(client, 'GET', BASE + '/key', headers={'Authorization': 'Bearer ' + api_key}, timeout=min(timeout, 20)).get('data')
+                limit = request_json(client, 'GET', BASE + '/key', headers={'Authorization': 'Bearer ' + api_key}, timeout=min(timeout, OPENROUTER_PREFLIGHT_TIMEOUT_SEC)).get('data')
                 current = read_key() if read_key else api_key
                 if current == api_key:
                     break
@@ -314,17 +337,36 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                     raise OpenRouterError(str(exc)) from None
                 raise
         try:
-            result = request_json(client, 'POST', BASE + '/chat/completions', private_model=model if mode == 'paid' and not free_model else None,
-                                  free_model=mode == 'free',
-                                  json=payload, headers={'Authorization': 'Bearer ' + api_key})
-        except OpenRouterError as exc:
-            if reservation and exc.status and 400 <= exc.status < 500 and exc.status != 408:
+            def send():
+                return request_json(client, 'POST', BASE + '/chat/completions',
+                                    private_model=model if mode == 'paid' and not free_model else None,
+                                    free_model=mode == 'free', json=payload,
+                                    headers={'Authorization': 'Bearer ' + api_key})
+            if tutor_request:
+                from assessment_runtime.total_deadline import with_total_deadline
+                result = with_total_deadline(send, min(timeout, tutor_deadline))
+            else:
+                result = send()
+        except (OpenRouterError, TimeoutError) as exc:
+            status = getattr(exc, 'status', None)
+            reported_cost = getattr(exc, 'cost_usd', None)
+            rejected_before_generation = bool(getattr(exc, 'not_sent', False) or
+                                              (status and 400 <= status < 500 and status != 408))
+            if reservation and reported_cost is not None:
+                ledger.record_reply(reservation, original, reported_cost)
+            elif reservation and rejected_before_generation:
                 # These are explicit pre-generation rejections. HTTP 200 errors,
                 # timeouts and server failures still have an unknown billing outcome.
-                ledger.record_reply(reservation, original, 0, source=f'provider_rejected_http_{exc.status}')
+                ledger.record_reply(reservation, original, 0, source=f'provider_rejected_http_{status or "not_sent"}')
             elif reservation:
                 # A restart during the request may have removed this pending charge.
                 ledger.record_reply(reservation, original, None)
+            if paid_tutor and ((reported_cost is not None and reported_cost > 0) or
+                               (reported_cost is None and not rejected_before_generation)):
+                from assessment_runtime.llm_client import PaidTutorRequestError
+                raise PaidTutorRequestError(reported_cost) from exc
+            if isinstance(exc, TimeoutError):
+                raise OpenRouterError('OpenRouter Tutor response timed out; its remote outcome may be unknown.') from exc
             raise
         if reservation:
             ledger.record_reply(reservation, original, (result.get('usage') or {}).get('cost'))
@@ -342,15 +384,19 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
         try:
             text = _extract_assistant_message_text(result)
         except LLMClientError as exc:
-            if not (tutor_request and mode == 'paid' and not free_model
-                    and 'returned no assistant text' in str(exc).lower()):
+            if not paid_tutor:
                 raise
             try:
                 reported_cost = (result.get('usage') or {}).get('cost')
                 known_cost = float(money(reported_cost)) if reported_cost is not None else None
             except CloudPolicyError:
                 known_cost = None
-            raise PaidTutorInvalidAnswerError(known_cost) from exc
+            if known_cost == 0:
+                raise OpenRouterError('OpenRouter returned no usable Tutor answer and reported no charge.') from exc
+            if 'returned no assistant text' in str(exc).lower():
+                raise PaidTutorInvalidAnswerError(known_cost) from exc
+            from assessment_runtime.llm_client import PaidTutorRequestError
+            raise PaidTutorRequestError(known_cost) from exc
         return {'text': text, 'provider': 'openrouter', 'model': model,
                 'route': result.get('provider'), 'cost_usd': (result.get('usage') or {}).get('cost'), 'reservation_id': reservation}
 

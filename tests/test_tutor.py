@@ -442,11 +442,15 @@ def test_invalid_free_tutor_answer_still_repairs():
     assert complete.call_count == 2
 
 
-@pytest.mark.parametrize("status", [400, 404, 502])
-def test_paid_json_format_refusal_never_sends_compatibility_request_even_in_connection_probe(status):
+@pytest.mark.parametrize(("status", "expected_error"), [
+    (400, llm_client.PaidTutorFormatError),
+    (404, llm_client.PaidTutorFormatError),
+    (502, llm_client.PaidTutorRequestError),
+])
+def test_paid_json_format_refusal_never_sends_compatibility_request_even_in_connection_probe(status, expected_error):
     with mock.patch.object(llm_client, "_post_json", side_effect=llm_client.LLMClientError(
-        f"HTTP {status}: response_format json_object is unsupported")) as send:
-        with pytest.raises(llm_client.PaidTutorFormatError):
+        f"HTTP {status}: response_format json_object is unsupported", status=status)) as send:
+        with pytest.raises(expected_error):
             llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key")
     send.assert_called_once()
 

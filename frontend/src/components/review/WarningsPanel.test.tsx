@@ -6,6 +6,25 @@ import { MemoryRouter } from "react-router-dom";
 import { WarningsPanel } from "./WarningsPanel";
 
 describe("transcript uncertainty warnings", () => {
+  it.each(["en", "it"] as const)("shows possible or exact charge only after a paid Tutor send in %s", locale => {
+    const translate = createTranslator(locale);
+    const report = (cost_usd: number | null, model = "vendor/paid") => ({ input: { cloud_routes: [{
+      provider: "openrouter", model, failure: "llm_unavailable", cost_usd,
+    }] } });
+    const { rerender } = render(<WarningsPanel warnings={["llm_unavailable"]} report={report(null)}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable_paid"));
+    rerender(<WarningsPanel warnings={["llm_unavailable"]} report={report(.063)}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable_paid_charged", {
+      amount: new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2,
+        maximumFractionDigits: 4 }).format(.063).replaceAll("\u00a0", " "),
+    }));
+    rerender(<WarningsPanel warnings={["llm_unavailable"]} report={report(null, "vendor/free:free")}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable"));
+    expect(screen.getByTestId("review-warnings")).not.toHaveTextContent(translate("review.warning_codes.llm_unavailable_paid"));
+  });
   it.each(["en", "it"] as const)("shows an exact paid cutoff charge only when reported in %s", locale => {
     const translate = createTranslator(locale);
     const { rerender } = render(<WarningsPanel warnings={["paid_tutor_output_limit"]}

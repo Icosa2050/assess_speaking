@@ -33,6 +33,8 @@ from assessment_runtime.runner import AssessmentRunRequest, execute_assessment_r
 from assessment_runtime.recording_policy import RecordingTooShortError
 from app_backend.uploads import COPY_CHUNK_BYTES, MAX_UPLOAD_BYTES, UploadRejected, ensure_copy_space, upload_limits, validate_audio_duration
 from app_core.cloud_policy import locked_file
+from app_core.openrouter_cloud import (FREE_TUTOR_TOTAL_DEADLINE_SEC, PAID_TUTOR_TOTAL_DEADLINE_SEC,
+                                       OPENROUTER_PREFLIGHT_TIMEOUT_SEC)
 from assess_core.settings import practice_llm_timeout_sec
 
 INCOMPLETE_JOB_STATUSES = {JobStatus.QUEUED.value, JobStatus.RUNNING.value}
@@ -40,7 +42,8 @@ TERMINAL_JOB_STATUSES = {JobStatus.COMPLETED.value, JobStatus.FAILED.value, JobS
 TERMINAL_JOB_STATUSES_NORMALIZED = {status.lower() for status in TERMINAL_JOB_STATUSES}
 QUIET_WARNING_MARGIN_SEC = 30
 CLOUD_ASR_RESPONSE_TIMEOUT_SEC = 660
-CLOUD_LLM_RESPONSE_TIMEOUT_SEC = 360
+CLOUD_LLM_RESPONSE_TIMEOUT_SEC = (FREE_TUTOR_TOTAL_DEADLINE_SEC + PAID_TUTOR_TOTAL_DEADLINE_SEC
+                                  + 4 * OPENROUTER_PREFLIGHT_TIMEOUT_SEC + QUIET_WARNING_MARGIN_SEC)
 LOCAL_ASR_TIMEOUT_SEC = 15 * 60
 LOCAL_ASR_MAX_TIMEOUT_SEC = 60 * 60
 
@@ -356,6 +359,11 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 cloud_records.append({key: result.get(key) for key in ("provider", "model", "cost_usd")}
                                      | {"failure": "paid_tutor_invalid_answer"})
                 raise PaidTutorInvalidAnswerError(result.get("cost_usd"))
+            if result.get("error_type") == "paid_tutor_request_failed":
+                from assessment_runtime.llm_client import PaidTutorRequestError
+                cloud_records.append({key: result.get(key) for key in ("provider", "model", "cost_usd")}
+                                     | {"failure": "llm_unavailable"})
+                raise PaidTutorRequestError(result.get("cost_usd"))
             if result.get("error_type") == "paid_tutor_format_unsupported":
                 from assessment_runtime.llm_client import PaidTutorFormatError
                 raise PaidTutorFormatError(result["error"])
@@ -747,6 +755,20 @@ class JobManager:
                 if not isinstance(retained_report.get("rubric"), dict) or \
                         "coaching_unavailable" not in retained_report.get("warnings", []):
                     raise ValueError("This graded assessment has no resumable coaching; its estimate is preserved.")
+                from app_core.cloud_policy import usable_fallback_id
+                destinations = [cloud_runtime.primary] if cloud_runtime is not None else []
+                if cloud_runtime is not None and cloud_runtime.primary is not None:
+                    fallback_id = usable_fallback_id(cloud_runtime.settings, cloud_runtime.primary.connection_id)
+                    if fallback_id:
+                        destinations.append(cloud_runtime.connections.get(fallback_id))
+                if any(item is not None and item.provider_kind == "openrouter" and not item.default_model
+                       for item in destinations) or (request.provider == "openrouter" and not request.llm_model):
+                    raise ValueError("Choose a Tutor model before resuming this saved result.")
+                paid_coaching = any(item is not None and item.provider_kind == "openrouter" and
+                                    not item.default_model.endswith(":free") for item in destinations)
+                if paid_coaching or (cloud_runtime is None and request.provider == "openrouter" and
+                                     not request.llm_model.endswith(":free")):
+                    raise ValueError("This older result can't be completed with a paid Tutor. Record a new take to get full feedback.")
                 worker_request["coaching_resume_payload"] = retained
             retained_id = (retained.get("report") or {}).get("session_id")
             if retained_id:
@@ -832,11 +854,19 @@ class JobManager:
                     from app_core.chatgpt_auth import ChatGPTAuthError
                     from assessment_runtime.responses_client import ResponsesError
                     from assessment_runtime.groq_asr import GroqASRError
-                    from assessment_runtime.llm_client import (OllamaContextTooLongError, PaidTutorOutputLimitError,
-                                                               PaidTutorFormatError, PaidTutorInvalidAnswerError)
+                    from assessment_runtime.llm_client import (LLMClientError, OllamaContextTooLongError, PaidTutorOutputLimitError,
+                                                               PaidTutorFormatError, PaidTutorInvalidAnswerError,
+                                                               PaidTutorRequestError)
                     safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
                                             OllamaContextTooLongError, PaidTutorOutputLimitError,
-                                            PaidTutorFormatError, PaidTutorInvalidAnswerError))
+                                            PaidTutorFormatError, PaidTutorInvalidAnswerError,
+                                            PaidTutorRequestError)) or (isinstance(exc, LLMClientError) and
+                                            runtime.last_completion_connection is not None and
+                                            runtime.last_completion_connection.provider_kind == 'openrouter' and
+                                            (getattr(exc, 'not_sent', False) or
+                                             (getattr(exc, 'status', None) is not None and
+                                              400 <= exc.status < 500 and exc.status != 408)) and
+                                            getattr(exc, 'cost_usd', None) is None)
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
                     if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
                         result["error"] = ErrorCode.REVIEW_LIMIT.value
@@ -848,7 +878,10 @@ class JobManager:
                     if isinstance(exc, PaidTutorInvalidAnswerError):
                         result["error_type"] = "paid_tutor_invalid_answer"
                         result["cost_usd"] = exc.cost_usd
-                    if isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError)):
+                    if isinstance(exc, PaidTutorRequestError):
+                        result["error_type"] = "paid_tutor_request_failed"
+                        result["cost_usd"] = exc.cost_usd
+                    if isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError, PaidTutorRequestError)):
                         connection = runtime.last_completion_connection
                         if connection is not None:
                             result["provider"] = connection.provider_kind
@@ -963,6 +996,8 @@ class JobManager:
             phase_timeout = practice_llm_timeout_sec()
             if request.get("cloud_broker"):
                 phase_timeout = max(phase_timeout, CLOUD_LLM_RESPONSE_TIMEOUT_SEC)
+            elif request.get("provider") == "openrouter" and not str(request.get("llm_model") or "").endswith(":free"):
+                phase_timeout = max(phase_timeout, PAID_TUTOR_TOTAL_DEADLINE_SEC)
         from assessment_runtime.eligibility import annotate_payload
         return AssessmentStatusResponse(
             assessment_id=assessment_id,

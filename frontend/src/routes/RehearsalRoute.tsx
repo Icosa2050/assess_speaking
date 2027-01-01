@@ -7,9 +7,10 @@ import { useQuery } from "@tanstack/react-query";
 import { RecorderPanel } from "@/components/speak/RecorderPanel";
 import { RehearsalAudio } from "@/components/speak/RehearsalAudio";
 import { CompactFixList } from "@/components/review/CompactFixList";
+import { WarningsPanel, failedPaidTutorRequest } from "@/components/review/WarningsPanel";
 import { reviewEligibilityState, selectReviewSummary, visibleCoachingText } from "@/components/review/ReviewSummary";
 import { apiClient, ApiClientError } from "@/lib/api/client";
-import type { AssessmentStatusResponse, JsonRecord } from "@/lib/api/types";
+import type { AssessmentStatusResponse, JsonRecord, SharingRoute } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
 import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
@@ -59,6 +60,8 @@ export const RehearsalRoute = () => {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [cloudConsentPending, setCloudConsentPending] = useState(false);
+  const [resumeConsent, setResumeConsent] = useState<{ index: number; reportId: string; route: SharingRoute } | null>(null);
+  const resumeInFlight = useRef(false);
   const [reports, setReports] = useState<Record<string, JsonRecord>>({});
   const [reportLoadStates, setReportLoadStates] = useState<Record<string, "loading" | "failed">>({});
   const [deleteId, setDeleteId] = useState("");
@@ -262,6 +265,84 @@ export const RehearsalRoute = () => {
     });
   };
 
+  const resumeSavedPart = (index: number, consentConfirmed = false) => {
+    if (!session || resumeInFlight.current) return;
+    resumeInFlight.current = true;
+    void operate(async () => {
+      const abort = new AbortController(); controller.current = abort;
+      if (!navigator.locks) throw new Error(t("locking_unavailable"));
+      await withJournalLock(access => navigator.locks.request(`rehearsal:${session.id}`, { ifAvailable: true }, async lock => {
+        if (!lock) throw new Error(t("locked"));
+        const current = await getRehearsal(session.id);
+        const part = current?.parts[index];
+        if (!current || !part?.reportId) throw new Error(t("recording_missing"));
+        const oldReportId = part.reportId;
+        if (!part.resumeJobId) {
+          const route = await apiClient.getResumeSharingRoute(oldReportId);
+          if (!route.available) throw new Error(translate("sharing.unavailable"));
+          const savedReport = record(record(reports[oldReportId]).report);
+          const savedInput = record(savedReport.input);
+          const warnings = Array.isArray(savedReport.warnings) ? savedReport.warnings : [];
+          if (warnings.includes("paid_tutor_format_unsupported") &&
+              route.analysis.provider === savedInput.provider &&
+              route.analysis.model === savedInput.llm_model &&
+              (!savedInput.llm_connection_id || route.analysis.connection_id === savedInput.llm_connection_id)) {
+            throw new Error(translate("review.warning_codes.paid_tutor_format_unsupported"));
+          }
+          const restriction = assessmentFeedbackRestriction(readAgeBand(), route, getFeedbackMode());
+          if (restriction) throw new AssessmentAgeError(restriction);
+          const cloudFeedback = requiresCloudConsent(route);
+          const paidTutor = [route.analysis, route.fallback].some(destination => destination?.provider === "openrouter" &&
+            !destination.model.endsWith(":free") && destination.mode !== "free");
+          let rememberedConsent = false;
+          try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
+          if (cloudFeedback && !consentConfirmed && (paidTutor || !rememberedConsent)) {
+            setResumeConsent({ index, reportId: oldReportId, route });
+            return;
+          }
+          if (consentConfirmed && (resumeConsent?.reportId !== oldReportId || resumeConsent.route.fingerprint !== route.fingerprint)) {
+            throw new Error(translate("sharing.changed"));
+          }
+          setResumeConsent(null);
+          const job = await apiClient.resumeHistory(oldReportId, crypto.randomUUID(), route.fingerprint,
+            cloudFeedback && (consentConfirmed || rememberedConsent), getFeedbackMode);
+          part.resumeJobId = job.assessment_id;
+          await persist(current, access);
+        }
+        setStatus(t("analysing", { part: index + 1, total: current.parts.length }));
+        let result: AssessmentStatusResponse;
+        try {
+          do {
+            abort.signal.throwIfAborted();
+            result = await apiClient.getAssessmentStatus(part.resumeJobId!, { signal: abort.signal });
+            if (result.status === "queued" || result.status === "running") await waitForPoll(abort.signal);
+          } while (result.status === "queued" || result.status === "running");
+        } catch (cause) {
+          if (cause instanceof ApiClientError && cause.responseStatus === 404) {
+            part.resumeJobId = undefined;
+            await persist(current, access);
+          }
+          throw cause;
+        }
+        if (result.status !== "completed" || !result.payload) {
+          part.resumeJobId = undefined;
+          await persist(current, access);
+          throw new Error(result.error?.detail || t("analysis_failed"));
+        }
+        const report = record(result.payload.report);
+        if (typeof report.session_id !== "string" || !report.session_id) {
+          part.resumeJobId = undefined;
+          await persist(current, access);
+          throw new Error(t("analysis_failed"));
+        }
+        part.reportId = report.session_id;
+        part.resumeJobId = undefined;
+        await persist(current, access);
+        if (mounted.current) setReports(items => ({ ...items, [part.reportId!]: result.payload! }));
+      }));
+    }).finally(() => { resumeInFlight.current = false; });
+  };
+
   if (!session) return <section className={styles.page} data-testid="rehearsal-screen">
     <header><p className={styles.eyebrow}>{t("eyebrow")}</p><h1>{t("title")}</h1><p>{t("body")}</p></header>
     {error && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
@@ -343,6 +424,9 @@ export const RehearsalRoute = () => {
           .find((value): value is string => typeof value === "string" && Boolean(value.trim()))?.trim() ?? "";
         const metrics = record(report.metrics); const coaching = record(report.coaching);
         const scores = record(report.scores); const warnings = Array.isArray(report.warnings) ? report.warnings : [];
+        const paidFailure = warnings.some(warning => ["paid_tutor_output_limit", "paid_tutor_invalid_answer",
+          "paid_tutor_format_unsupported"].includes(String(warning))) ||
+          (warnings.includes("llm_unavailable") && failedPaidTutorRequest(report));
         const eligibility = reviewEligibilityState({ report });
         const assessable = eligibility === "assessable";
         const eligibilityMessage = eligibility === "insufficient_speech" ? "review.insufficient_speech"
@@ -376,6 +460,8 @@ export const RehearsalRoute = () => {
             {!practiceResults && assessable && (!report.rubric || warnings.includes("coaching_unavailable")) && <p>{translate("review.general_practice_tips")}</p>}
             {warnings.includes("transcript_uncertain") && <p>{translate("review.transcript_uncertain")}</p>}
             {warnings.includes("llm_context_too_long") && <p role="status" data-testid={`rehearsal-context-too-long-${i}`}>{translate("review.warning_codes.llm_context_too_long")}</p>}
+            {loadedReport && paidFailure && <WarningsPanel warnings={warnings.filter((warning): warning is string => typeof warning === "string")}
+              report={report} requiresHumanReview={false} locale={locale} translate={translate} />}
             {!practiceResults && assessable && hasVisibleCoaching && hasModelGeneratedFeedback(report, "coaching") &&
               <p style={{ fontWeight: 600 }}>{translate("age_gate.ai_label")}</p>}
             {!practiceResults && assessable && (coachingSummary || showMissingSummary) &&
@@ -389,6 +475,15 @@ export const RehearsalRoute = () => {
               {Array.from(fullSummary).length > 160 && <p><strong>{translate("review.legacy_full_summary")}</strong> {fullSummary}</p>}
               {Array.from(fullNextStep).length > 160 && <p><strong>{translate("review.legacy_full_focus")}</strong> {fullNextStep}</p>}
             </details>}
+            {loadedReport && paidFailure && <button data-testid={`rehearsal-resume-${i}`} disabled={busy}
+              onClick={() => resumeSavedPart(i)}>{t("resume_saved_part")}</button>}
+            {resumeConsent?.index === i && <section data-testid={`rehearsal-resume-consent-${i}`}>
+              <h4>{translate("tutor.consent_title")}</h4>
+              <p>{t("part", { number: i + 1, total: session.parts.length })}</p>
+              <CloudConsentDetails route={resumeConsent.route} locale={locale} />
+              <button onClick={() => resumeSavedPart(i, true)}>{translate("tutor.consent_confirm")}</button>
+              <button onClick={() => setResumeConsent(null)}>{translate("tutor.consent_cancel")}</button>
+            </section>}
             <button data-testid={`rehearsal-retry-${i}`} disabled={busy} onClick={() => operate(async () => { const next = retryPart(session, i); await persist(next); setReports({}); setReportLoadStates({}); setFile(null); })}>{warnings.includes("llm_context_too_long") ? translate("review.record_again") : t("retry")}</button>
           </> : <p>{part.jobId ? t(practiceResults ? "practice_in_progress" : "in_progress") : t(practiceResults ? "practice_awaiting_transcript" : "awaiting_analysis")}</p>}
         </article>;

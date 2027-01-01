@@ -187,7 +187,9 @@ export const ReviewRoute = () => {
     (Boolean(retainedInput.llm_model) && currentAnalysis.model !== retainedInput.llm_model) ||
     (Boolean(retainedInput.llm_connection_id) && currentAnalysis.connection_id !== retainedInput.llm_connection_id)
   ));
-  const unfinishedAnalysis = resumeCandidate && formatRecoveryReady;
+  const olderPaidCoaching = canResumeGradedCoaching && [sharingQuery.data?.analysis, sharingQuery.data?.fallback]
+    .some(destination => destination?.provider === "openrouter" && !destination.model.endsWith(":free"));
+  const unfinishedAnalysis = resumeCandidate && formatRecoveryReady && !olderPaidCoaching;
   const clearAttempt = useAppStore((state) => state.clearAttempt);
   const setCurrentPage = useAppStore((state) => state.setCurrentPage);
   const setRecordingError = useAppStore((state) => state.setRecordingError);
@@ -400,6 +402,7 @@ export const ReviewRoute = () => {
       data-semantic-id="review-route"
     >
       {retryingPoll && <p role="status">{translate("review.poll_retry")}</p>}
+      {olderPaidCoaching && <p role="status" data-testid="review-older-paid-coaching">{translate("review.older_paid_coaching")}</p>}
       {unfinishedAnalysis && <section style={cardStyle}>
         <SharingSummary route={sharingQuery.data} locale={locale}
           jobError={assessmentQuery.data?.error?.code} reports={[retainedReport]} />

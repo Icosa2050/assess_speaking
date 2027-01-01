@@ -9,6 +9,51 @@ import pytest
 from tests.helpers.cloud_harness import backend
 
 
+@pytest.mark.parametrize('mode', ['timeout-paid', 'server-paid', 'refusal-content-paid',
+                                  'credits-charged-paid', 'no-choices-paid'])
+@pytest.mark.parametrize('language', ['en', 'it'])
+def test_failed_paid_tutor_request_retains_take_and_charge_context(tmp_path, mode, language):
+    from app_core.cloud_policy import SpendingLedger
+    with backend(tmp_path, mode, language) as app:
+        _, paid = app.configure()
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        status = app.wait(app.submit(language=language, paid=True))
+        assert status['status'] == 'completed'
+        assert status['payload']['transcript_full']
+        report = status['payload']['report']
+        assert 'llm_unavailable' in report['warnings'] and report['tutor'] is None
+        failure = report['input']['cloud_routes'][-1]
+        assert {key: failure[key] for key in ('provider', 'model', 'failure')} == {
+            'provider': 'openrouter', 'model': 'vendor/paid', 'failure': 'llm_unavailable'}
+        expected_cost = {'no-choices-paid': .01, 'server-paid': .021,
+                         'refusal-content-paid': .014, 'credits-charged-paid': .005}.get(mode)
+        assert failure['cost_usd'] == expected_cost
+        if failure['cost_usd'] is not None:
+            assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == failure['cost_usd']
+        assert len([item for item in app.dispatches() if item['phase'] == 'tutor']) == 1
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+
+
+@pytest.mark.parametrize('mode', ['refusal-paid', 'credits-paid', 'guardrail-paid', 'connect-paid'])
+@pytest.mark.parametrize('language', ['en', 'it'])
+def test_rejected_paid_tutor_request_shows_no_charge_claim(tmp_path, mode, language):
+    from app_core.cloud_policy import SpendingLedger
+    with backend(tmp_path, mode, language) as app:
+        _, paid = app.configure()
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        status = app.wait(app.submit(language=language, paid=True))
+        assert status['status'] == 'completed'
+        report = status['payload']['report']
+        assert 'llm_unavailable' in report['warnings'] and report['tutor'] is None
+        assert not any(route.get('failure') == 'llm_unavailable' for route in report['input']['cloud_routes'])
+        assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == 0
+        assert len([item for item in app.dispatches() if item['phase'] == 'tutor']) == 1
+        if mode == 'guardrail-paid':
+            assert 'guardrail' in ' '.join(report['errors']).lower()
+        if mode == 'credits-paid':
+            assert 'insufficient credits' in ' '.join(report['errors']).lower()
+
+
 @pytest.mark.parametrize('mode', ['free', 'paid-fallback', 'disabled', 'auth', 'schema', 'unknown', 'resume', 'chatgpt'])
 def test_real_cloud_pipeline(tmp_path, mode):
     with backend(tmp_path, mode) as app:
@@ -272,6 +317,7 @@ def test_lookup_outage_keeps_assessment_without_limit_action(tmp_path, language,
         assert status['status'] == 'completed' and status['payload']['transcript_full']
         report = status['payload']['report']
         assert not report.get('tutor') and 'llm_unavailable' in report['warnings']
+        assert not any(route.get('failure') == 'llm_unavailable' for route in report['input']['cloud_routes'])
         assert 'review_limit' not in report.get('errors', [])
         assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
         assert any(c.get('path', '').endswith('/key' if paid else '/models') for c in app.dispatches())

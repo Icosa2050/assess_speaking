@@ -41,7 +41,12 @@ OLLAMA_TOO_LONG_MESSAGE = (
 
 
 class LLMClientError(RuntimeError):
-    pass
+    def __init__(self, detail: str, *, status: int | None = None, not_sent: bool = False,
+                 cost_usd: float | None = None) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.not_sent = not_sent
+        self.cost_usd = cost_usd
 
 
 class PaidTutorOutputLimitError(LLMClientError):
@@ -71,6 +76,16 @@ class PaidTutorInvalidAnswerError(LLMSchemaError):
 
 class PaidTutorFormatError(LLMClientError):
     """A paid Tutor model refused the JSON format required for feedback."""
+
+
+class PaidTutorRequestError(LLMClientError):
+    """A paid Tutor request ended without a usable reply; charge may be known."""
+
+    def __init__(self, cost_usd: float | None = None) -> None:
+        detail = ("Paid Tutor request failed; its charge may be unknown." if cost_usd is None else
+                  f"Paid Tutor request failed; OpenRouter reported a charge of ${cost_usd:g}.")
+        super().__init__(detail)
+        self.cost_usd = cost_usd
 
 
 class LLMTranscriptUncertaintyError(LLMSchemaError):
@@ -104,7 +119,15 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
         provider_policy = payload.get('provider')
         private_openrouter = (url.startswith('https://openrouter.ai/api/v1/')
                               and isinstance(provider_policy, dict) and provider_policy.get('zdr') is True)
-        detail = _http_error_detail(exc, 4096 if private_openrouter and exc.code == 404 else 600)
+        detail = _http_error_detail(exc, 4096)
+        try:
+            from app_core.cloud_policy import CloudPolicyError, money
+            body = json.loads(detail)
+            usage = body.get('usage') if isinstance(body, dict) else None
+            reported_cost = (float(money(usage['cost'])) if isinstance(usage, dict) and
+                             usage.get('cost') is not None else None)
+        except (ValueError, TypeError, KeyError, CloudPolicyError):
+            reported_cost = None
         if private_openrouter and exc.code == 404:
             from app_core.openrouter_cloud import private_route_error
             try:
@@ -112,12 +135,26 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
             except json.JSONDecodeError:
                 mapped = None
             if mapped:
-                raise LLMClientError(mapped) from exc
-        raise LLMClientError(f"HTTP {exc.code}: {detail[:600]}") from exc
+                raise LLMClientError(mapped, status=exc.code, cost_usd=reported_cost) from exc
+        if url.startswith('https://openrouter.ai/api/v1/') and 400 <= exc.code < 500 and exc.code != 408:
+            if exc.code == 400 and ('response_format' in detail.lower() or 'json_object' in detail.lower()):
+                safe = 'This model does not support response_format json_object. Choose another model or connection.'
+            else:
+                safe = {
+                    401: 'OpenRouter rejected the saved key. Reconnect the account.',
+                    402: 'OpenRouter reported insufficient credits. Check the account balance or choose another connection.',
+                    403: 'OpenRouter denied the request. Check the account or choose another connection.',
+                    429: 'OpenRouter has reached its request limit. Try later or choose another connection.',
+                }.get(exc.code, f'OpenRouter rejected the request (HTTP {exc.code}). Choose another model or connection.')
+            raise LLMClientError(safe, status=exc.code, cost_usd=reported_cost) from exc
+        raise LLMClientError(f"HTTP {exc.code}: {detail[:600]}", status=exc.code, cost_usd=reported_cost) from exc
     except (TimeoutError, socket.timeout) as exc:
         raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
     except error.URLError as exc:
-        raise LLMClientError(f"Network error: {exc.reason}") from exc
+        not_sent = isinstance(exc.reason, (ConnectionRefusedError, socket.gaierror))
+        detail = ('OpenRouter could not be reached. Check the connection and try again.' if not_sent and
+                  url.startswith('https://openrouter.ai/api/v1/') else f"Network error: {exc.reason}")
+        raise LLMClientError(detail, not_sent=not_sent) from exc
     except (OSError, http.client.HTTPException, UnicodeError) as exc:
         raise LLMClientError(f"Provider response could not be read: {type(exc).__name__}") from exc
     try:
@@ -419,19 +456,40 @@ def _chat_completion(
         # a pinned :free model remains a free route without private routing.
         from app_core.openrouter_cloud import PRIVATE_PROVIDER_POLICY
         payload["provider"] = {**payload.get("provider", {}), **PRIVATE_PROVIDER_POLICY}
+    paid_tutor = normalized_provider == "openrouter" and tutor_request and not model.endswith(":free")
     try:
-        result = _post_json(url, payload, headers, timeout_sec)
+        if normalized_provider == "openrouter" and tutor_request:
+            from assessment_runtime.total_deadline import with_total_deadline
+            result = with_total_deadline(lambda: _post_json(url, payload, headers, timeout_sec), timeout_sec)
+        else:
+            result = _post_json(url, payload, headers, timeout_sec)
+    except TimeoutError as exc:
+        if paid_tutor:
+            raise PaidTutorRequestError() from exc
+        raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
     except LLMClientError as exc:
         if normalized_provider != "openrouter":
             raise
+        rejected_before_generation = exc.not_sent or (exc.status is not None and 400 <= exc.status < 500 and exc.status != 408)
         if payload.get("response_format", {}).get("type") == "json_schema":
             # Generation must never silently downgrade endpoint/schema constraints.
+            if paid_tutor and ((exc.cost_usd is not None and exc.cost_usd > 0) or
+                               (exc.cost_usd is None and not rejected_before_generation)):
+                raise PaidTutorRequestError(exc.cost_usd) from exc
             raise
         message = str(exc).lower()
-        if (not require_json_object) or ("response_format" not in message and "json_object" not in message):
+        if "truncated" in message:
             raise
-        if tutor_request and not model.endswith(":free"):
+        format_refusal = require_json_object and ("response_format" in message or "json_object" in message)
+        if paid_tutor and format_refusal and rejected_before_generation and not exc.cost_usd:
             raise PaidTutorFormatError("This model cannot return the format Tutor feedback needs. Choose another model or connection.") from exc
+        if paid_tutor and ((exc.cost_usd is not None and exc.cost_usd > 0) or
+                           (exc.cost_usd is None and not rejected_before_generation)):
+            raise PaidTutorRequestError(exc.cost_usd) from exc
+        if paid_tutor:
+            raise
+        if not format_refusal:
+            raise
         fallback_payload = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
@@ -442,7 +500,22 @@ def _chat_completion(
         if "provider" in payload:
             fallback_payload["provider"] = payload["provider"]
         result = _post_json(url, fallback_payload, headers, timeout_sec)
-    return _extract_assistant_message_text(result)
+    try:
+        return _extract_assistant_message_text(result)
+    except LLMClientError as exc:
+        if paid_tutor and ("unexpected chat completion payload" in str(exc).lower() or
+                           "refused the request" in str(exc).lower()):
+            from app_core.cloud_policy import CloudPolicyError, money
+            usage = result.get("usage") if isinstance(result, dict) else None
+            try:
+                reported_cost = (float(money(usage["cost"])) if isinstance(usage, dict) and
+                                 usage.get("cost") is not None else None)
+            except CloudPolicyError:
+                reported_cost = None
+            if reported_cost == 0:
+                raise LLMClientError('OpenRouter returned no usable Tutor answer and reported no charge.') from exc
+            raise PaidTutorRequestError(reported_cost) from exc
+        raise
 
 
 def _generation_payload(provider: str, kind: str, *, target_duration_sec: float | None = None,

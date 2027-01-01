@@ -102,6 +102,28 @@ def install_transport(root):
                 raise httpx.ReadTimeout('Fixture ambiguous paid outcome')
             if mode == 'unknown':
                 raise httpx.ReadTimeout('Fixture ambiguous outcome')
+            if route == 'paid' and phase == 'tutor':
+                if mode == 'timeout-paid':
+                    raise httpx.ReadTimeout('Fixture paid timeout')
+                if mode == 'server-paid':
+                    return httpx.Response(502, json={'error': 'fixture service failure', 'usage': {'cost': .021}})
+                if mode == 'refusal-paid':
+                    return httpx.Response(403, json={'error': 'fixture refusal'})
+                if mode == 'credits-paid':
+                    return httpx.Response(402, json={'error': 'insufficient credits'})
+                if mode == 'guardrail-paid':
+                    return httpx.Response(404, json={'error': {'message':
+                        'No endpoints matching your guardrail restrictions and data policy',
+                        'metadata': {'ineligibility_reasons': [{'reason': 'guardrail_blocked'}]}}})
+                if mode == 'connect-paid':
+                    raise httpx.ConnectError('Fixture connection refused')
+                if mode == 'refusal-content-paid':
+                    return httpx.Response(200, json={'usage': {'cost': .014}, 'choices': [
+                        {'message': {'refusal': 'I cannot answer this request', 'content': None}}]})
+                if mode == 'credits-charged-paid':
+                    return httpx.Response(402, json={'error': 'insufficient credits', 'usage': {'cost': .005}})
+                if mode == 'no-choices-paid':
+                    return httpx.Response(200, json={'usage': {'cost': .01}})
             if mode == 'resume' and phase == 'tutor':
                 return httpx.Response(503, json={'error': 'fixture interruption'})
             if mode in ('cutoff-paid', 'cutoff-paid-fallback') and phase == 'tutor':
@@ -165,7 +187,7 @@ def install_transport(root):
             assert url.endswith('/chat/completions') and payload['response_format'] == {'type': 'json_object'}
             with (root / 'dispatch.jsonl').open('a') as log:
                 log.write(json.dumps({'phase': 'tutor', 'route': 'paid', 'path': '/chat/completions', 'pid': os.getpid()}) + '\n')
-            raise llm_client.LLMClientError('HTTP 400: response_format json_object is unsupported')
+            raise llm_client.LLMClientError('HTTP 400: response_format json_object is unsupported', status=400)
         return original_post_json(url, payload, headers, timeout_sec)
     llm_client._post_json = fixture_post_json
     def handler2(request):

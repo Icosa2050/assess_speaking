@@ -488,6 +488,28 @@ describe("Review route", () => {
     expect(mockedResumeHistory).not.toHaveBeenCalled();
   });
 
+  it.each((["en", "it"] as const).flatMap(locale => [false, true].map(fallback => ({ locale, fallback }))))(
+    "keeps old graded coaching out of paid Tutor recovery ($locale, fallback=$fallback)", async ({ locale, fallback }) => {
+    const paid = { version: 1 as const, available: true, fingerprint: "p".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: fallback ? "vendor/free:free" : "vendor/paid",
+        connection_id: fallback ? "free" : "paid", host: "openrouter.ai", local: false,
+        mode: fallback ? "free" : "paid" },
+      fallback: fallback ? { provider: "openrouter", model: "vendor/paid", connection_id: "paid",
+        host: "openrouter.ai", local: false, mode: "paid" } : null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(paid);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState,
+      review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    expect(await screen.findByTestId("review-older-paid-coaching")).toHaveTextContent(
+      createTranslator(locale)("review.older_paid_coaching"));
+    expect(screen.queryByRole("button", { name: /Resume unfinished analysis|Riprendi l’analisi incompleta/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId("review-action-try-again")).toBeVisible();
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
   it("asks before resuming a retained assessment through a cloud provider", async () => {
     const cloudRoute = { version: 1 as const, available: true, fingerprint: "f".repeat(64),
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },

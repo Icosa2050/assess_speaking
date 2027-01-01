@@ -48,6 +48,7 @@ from assessment_runtime.llm_client import (
     PaidTutorOutputLimitError,
     PaidTutorInvalidAnswerError,
     PaidTutorFormatError,
+    PaidTutorRequestError,
     LLMSchemaError,
     LLMTranscriptUncertaintyError,
     OllamaContextTooLongError,
@@ -1105,6 +1106,17 @@ def run_assessment(
                     warnings.append("paid_tutor_output_limit")
                     errors.append(str(exc))
                     llm_raw = json.dumps({"error": "paid_tutor_output_limit", "detail": str(exc)})
+                except PaidTutorRequestError as exc:
+                    warnings.append("llm_unavailable")
+                    errors.append(str(exc))
+                    routes = provenance.get()
+                    if not isinstance(routes, list):
+                        routes = []
+                        provenance.set(routes)
+                    if not any(isinstance(route, dict) and route.get("failure") == "llm_unavailable" for route in routes):
+                        routes.append({"provider": "openrouter", "model": chosen_model,
+                                       "cost_usd": exc.cost_usd, "failure": "llm_unavailable"})
+                    llm_raw = json.dumps({"error": "llm_unavailable", "detail": str(exc)})
                 except LLMSchemaError as exc:
                     warnings.append("llm_invalid_schema")
                     errors.append(str(exc))
