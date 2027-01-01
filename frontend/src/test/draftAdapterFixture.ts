@@ -5,6 +5,16 @@ import { buildSessionDraft, type SessionDraft } from "@/lib/state/sessionDraft";
 
 let nextId = 1;
 const id = () => (nextId++).toString(16).padStart(32, "0");
+const nativeSubmissionFields = {
+  uploadRequestId: true, audioId: true, assessmentRequestId: true, assessmentId: true,
+  requestFingerprint: true, frozenRequestBody: true, lastConfirmedPhase: true,
+} satisfies Record<keyof DraftSubmission, true>;
+const assertNativeSubmission = (submission: DraftSubmission) => {
+  const allowed = Object.keys(nativeSubmissionFields);
+  if (Object.keys(submission).some(key => !allowed.includes(key))) {
+    throw new Error("Unknown native submission field");
+  }
+};
 
 export const savedDraftFixture = (speakerId = "Alex", sessionId = "saved-attempt"): SavedDraft => {
   const now = Date.now();
@@ -41,9 +51,10 @@ export const draftAdapterFixture = (entries: SavedDraft[] = []) => {
     saveTake: vi.fn(async (draft: SavedDraft, file: File) => ({ ...draft, revision: draft.revision + 1, status: "take_ready" as const,
       take: { ...savedDraftFixture().take!, originalFilename: file.name, size: file.size } })),
     loadTake: vi.fn(async () => new File(["audio"], "saved.wav", { type: "audio/wav" })),
-    markSubmission: vi.fn(async (draft: SavedDraft, status: SavedDraft["status"], submission: DraftSubmission) => ({
-      ...draft, status, submission, revision: draft.revision + 1,
-    })),
+    markSubmission: vi.fn(async (draft: SavedDraft, status: SavedDraft["status"], submission: DraftSubmission) => {
+      assertNativeSubmission(submission);
+      return { ...draft, status, submission, revision: draft.revision + 1 };
+    }),
     discard: vi.fn(async () => undefined),
   } satisfies DraftStoreAdapter;
   return adapter;

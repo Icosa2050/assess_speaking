@@ -880,7 +880,7 @@ class BackendApiTests(unittest.TestCase):
 
     def test_runtime_test_connection_and_whisper_endpoints_return_local_runtime_payloads(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            config = build_backend_runtime_config(log_dir=tmpdir, port=8773)
+            config = build_backend_runtime_config(app_data_dir=tmpdir, cache_dir=Path(tmpdir) / "cache", port=8773)
             client = TestClient(create_app(config))
             with mock.patch(
                 "app_backend.app.test_runtime_connection",
@@ -893,6 +893,7 @@ class BackendApiTests(unittest.TestCase):
                     "test_payload": {
                         "tested_at": "2026-04-30T12:00:00+00:00",
                         "content_preview": "ok",
+                        "output_cutoff": True,
                     },
                 },
             ) as mock_test, mock.patch(
@@ -935,6 +936,7 @@ class BackendApiTests(unittest.TestCase):
                 self.assertEqual(tested_payload["provider"], "ollama")
                 self.assertEqual(tested_payload["discovered_models"], ["llama3", "qwen2.5"])
                 self.assertEqual(tested_payload["tested_at"], "2026-04-30T12:00:00+00:00")
+                self.assertTrue(tested_payload["output_cutoff"])
                 mock_test.assert_called_once()
 
                 status = client.get("/v1/runtime/whisper-models/large-v3-turbo")
@@ -1169,6 +1171,56 @@ class BackendApiTests(unittest.TestCase):
                 self.assertEqual(cancelled.status_code, 200)
                 self.assertEqual(cancelled.json()["phase"], "done")
                 mock_cancel.assert_called_once_with("asmt_1")
+
+    @mock.patch("app_backend.sharing.assessment_route", return_value={"available": True, "fingerprint": "a" * 64})
+    def test_running_resume_route_conflict_returns_existing_job_id(self, _route):
+        from app_backend.jobs import AssessmentResumeRunningError
+        with tempfile.TemporaryDirectory() as tmpdir:
+            app = create_app(build_backend_runtime_config(log_dir=tmpdir, port=8767))
+            client = TestClient(app)
+            with mock.patch.object(app.state.job_manager, "submit",
+                                   side_effect=AssessmentResumeRunningError("asmt_running", "openrouter", "vendor/old")) as submit:
+                response = client.post("/v1/assessments", json={
+                    "audio_id": "aud_1", "sharing_fingerprint": "a" * 64,
+                    "whisper": "small", "provider": "openrouter", "llm_model": "vendor/paid",
+                    "expected_language": "en", "feedback_language": "it", "speaker_id": "learner",
+                    "task_family": "free_monologue", "theme": "travel", "target_duration_sec": 90,
+                    "dry_run": True, "resume_assessment_id": "asmt_prior",
+                })
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.json()["detail"]["code"], "resume_running")
+            self.assertEqual(response.json()["detail"]["assessment_id"], "asmt_running")
+            self.assertEqual(response.json()["detail"]["provider"], "openrouter")
+            self.assertEqual(response.json()["detail"]["model"], "vendor/old")
+            submit.assert_called_once()
+
+    def test_history_resume_receipt_uses_the_retained_recording_identity(self):
+        from app_backend.jobs import _write_json
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = build_backend_runtime_config(app_data_dir=tmpdir, port=8767)
+            app = create_app(config)
+            client = TestClient(app)
+            config.jobs_dir.mkdir(parents=True, exist_ok=True)
+            _write_json(config.jobs_dir / ("asmt_" + "a" * 32 + ".json"), {
+                "assessment_id": "asmt_" + "a" * 32, "status": "completed",
+                "request": {"audio_id": "aud_" + "b" * 32, "speaker_id": "Saved Learner"},
+                "payload": {"report": {"session_id": "saved-session"}},
+            })
+            receipt = {"assessment_id": "asmt_" + "c" * 32, "status": "failed", "report_id": None}
+            with mock.patch.object(app.state.job_manager, "lookup_assessment_request", return_value=receipt) as lookup:
+                response = client.get("/v1/history/saved-session/resume-request/receipt-one",
+                                      params={"sharing_fingerprint": "f" * 64})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), receipt)
+                lookup.assert_called_once_with("receipt-one", audio_id="aud_" + "b" * 32,
+                                               speaker_id="Saved Learner", sharing_fingerprint="f" * 64)
+            with mock.patch.object(app.state.job_manager, "lookup_assessment_request", return_value=None):
+                self.assertEqual(client.get("/v1/history/saved-session/resume-request/receipt-one",
+                                            params={"sharing_fingerprint": "f" * 64}).status_code, 404)
+            with mock.patch.object(app.state.job_manager, "lookup_assessment_request") as lookup:
+                self.assertEqual(client.get("/v1/history/another-session/resume-request/receipt-one",
+                                            params={"sharing_fingerprint": "f" * 64}).status_code, 410)
+                lookup.assert_not_called()
 
     def test_assessment_route_uses_saved_runtime_secret_when_request_omits_key(self):
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -17,7 +17,8 @@ from app_backend.config import (
     SUPPORT_BUNDLE_DIRNAME,
 )
 from app_backend.contracts import CleanupTarget, MaintenanceCleanupResponse
-from app_backend.jobs import prunable_job_metadata_files, unreferenced_job_stage_directories
+from app_backend.jobs import (prunable_job_metadata_files, request_index_files_for_jobs,
+                              unreferenced_job_stage_directories)
 from app_core.cloud_policy import locked_file
 
 logger = logging.getLogger(__name__)
@@ -284,6 +285,25 @@ def _delete_candidates(candidates: list[Path], *, dry_run: bool) -> tuple[int, i
     return deleted_file_count, freed_bytes, warnings
 
 
+def _old_orphaned_job_receipts(jobs_dir: Path, *, now: datetime | None) -> list[Path]:
+    cutoff = _normalize_now(now) - timedelta(days=DEFAULT_JOB_METADATA_RETENTION_DAYS)
+    found: list[Path] = []
+    for path in (jobs_dir / "request-index").glob("*.json"):
+        if path.is_symlink() or not re.fullmatch(r"[0-9a-f]{64}\.json", path.name):
+            continue
+        try:
+            modified = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        assessment_id = payload.get("assessment_id") if isinstance(payload, dict) else None
+        if (modified <= cutoff and isinstance(assessment_id, str) and
+                re.fullmatch(r"asmt_[0-9a-f]{32}", assessment_id) and
+                not (jobs_dir / f"{assessment_id}.json").exists()):
+            found.append(path)
+    return sorted(found)
+
+
 def execute_cleanup(
     runtime_config: BackendRuntimeConfig,
     target: CleanupTarget,
@@ -298,6 +318,16 @@ def execute_cleanup(
     with guard, (locked_file(runtime_config.app_data.uploads_dir / ".upload-requests.lock") if prune_jobs else nullcontext()):
         candidates = cleanup_candidates(runtime_config, target, now=now)
         deleted_file_count, freed_bytes, warnings = _delete_candidates(candidates, dry_run=dry_run)
+        if prune_jobs:
+            # A failed job deletion must retain its receipts for recovery.
+            removed_ids = {path.stem for path in candidates if path.parent == runtime_config.jobs_dir and
+                           re.fullmatch(r"asmt_[0-9a-f]{32}", path.stem) and (dry_run or not path.exists())}
+            receipts = sorted(set(request_index_files_for_jobs(runtime_config.jobs_dir, removed_ids)) |
+                              set(_old_orphaned_job_receipts(runtime_config.jobs_dir, now=now)))
+            count, size, failures = _delete_candidates(receipts, dry_run=dry_run)
+            deleted_file_count += count
+            freed_bytes += size
+            warnings.extend(failures)
         if target in {CleanupTarget.LOGS, CleanupTarget.ALL_SAFE}:
             limited_bytes, limit_warnings = _limit_active_startup_log(runtime_config, dry_run=dry_run)
             freed_bytes += limited_bytes

@@ -115,7 +115,9 @@ for (const locale of ["en", "it"]) {
     await expect(page.locator('a[href="https://console.groq.com/keys"]')).toBeVisible();
     await page.getByTestId("runtime_connection.api_key").fill("groq-fixture");
     await page.getByTestId("runtime_connection.test_connection").click();
-    await expect(page.getByTestId("runtime_connection.form_status")).toContainText("Groq usage limit reached");
+    await expect(page.getByTestId("runtime_connection.form_status")).toContainText(
+      locale === "en" ? "is busy or has reached a request limit. Wait and test again"
+        : "è occupato o ha raggiunto un limite di richieste. Attendi e riprova");
     await expect(page.getByTestId("runtime_connection.api_key")).toHaveValue("groq-fixture");
     await page.getByTestId("runtime_connection.test_connection").click();
     await expect(page.getByTestId("runtime_connection.form_status")).toContainText(`Structured feedback verified: ${selectedModel}`);

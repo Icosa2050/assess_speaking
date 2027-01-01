@@ -799,6 +799,9 @@ class Journal:
                 if path.is_file():
                     candidates.add(path.resolve())
         candidates.update(completed_jobs)
+        from app_backend.jobs import request_index_files_for_jobs
+        candidates.update(request_index_files_for_jobs(
+            self.config.jobs_dir, {path.stem for path in completed_jobs}))
         for report in reports:
             if report.is_symlink():
                 raise JournalError('A retained report is a link. Keep this attempt archived.')

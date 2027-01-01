@@ -55,6 +55,7 @@ const isErrorCode = (value: string): value is ErrorCode =>
   [
     "backend_unavailable",
     "sharing_changed",
+    "resume_running",
     "recording_too_short",
     "local_provider_not_installed",
     "local_provider_not_running",
@@ -98,13 +99,18 @@ const parseErrorResponse = async (response: Response): Promise<ErrorResponse> =>
     const payload = (await response.json()) as { code?: unknown; detail?: unknown; error?: unknown; message?: unknown };
     const nested = payload?.detail && typeof payload.detail === "object" ? payload.detail
       : payload?.error && typeof payload.error === "object" ? payload.error : payload;
-    const error = nested as { code?: unknown; detail?: unknown; message?: unknown } | null;
+    const error = nested as { code?: unknown; detail?: unknown; message?: unknown; assessment_id?: unknown; provider?: unknown; model?: unknown } | null;
     const detail = typeof error?.detail === "string" ? error.detail
       : typeof error?.message === "string" ? error.message
       : typeof payload?.error === "string" ? payload.error : "";
     if (detail.trim()) fallbackDetail = detail;
     if (typeof error?.code === "string" && isErrorCode(error.code)) {
       code = error.code;
+    }
+    if (code === "resume_running" && typeof error?.assessment_id === "string") {
+      return { code, detail: fallbackDetail, assessment_id: error.assessment_id,
+        provider: typeof error.provider === "string" ? error.provider : undefined,
+        model: typeof error.model === "string" ? error.model : undefined };
     }
   } catch {
     // Keep the HTTP status fallback.
@@ -120,6 +126,9 @@ export class ApiClientError extends Error {
   readonly code: ErrorCode;
   readonly detail: string;
   readonly responseStatus: number;
+  readonly assessmentId?: string;
+  readonly resumeProvider?: string;
+  readonly resumeModel?: string;
 
   constructor(responseStatus: number, error: ErrorResponse) {
     super(error.detail);
@@ -127,6 +136,9 @@ export class ApiClientError extends Error {
     this.code = error.code;
     this.detail = error.detail;
     this.responseStatus = responseStatus;
+    this.assessmentId = error.assessment_id;
+    this.resumeProvider = error.provider;
+    this.resumeModel = error.model;
   }
 }
 
@@ -177,6 +189,8 @@ export const createApiClient = (baseUrl?: string) => ({
     requestJson<UploadRequestLookupResponse>(`/v1/uploads/by-request/${pathSegment(requestId)}?${new URLSearchParams({ sha256: take.sha256, original_name: take.originalName })}`, { method: "GET" }, { ...options, baseUrl }),
   getAssessmentByRequest: (requestId: string, identity: { audioId: string; speakerId: string; sharingFingerprint: string }, options?: ClientOptions) =>
     requestJson<AssessmentRequestLookupResponse>(`/v1/assessments/by-request/${pathSegment(requestId)}?${new URLSearchParams({ audio_id: identity.audioId, speaker_id: identity.speakerId, sharing_fingerprint: identity.sharingFingerprint })}`, { method: "GET" }, { ...options, baseUrl }),
+  getHistoryResumeByRequest: (sessionId: string, requestId: string, sharingFingerprint: string, options?: ClientOptions) =>
+    requestJson<AssessmentRequestLookupResponse>(`/v1/history/${pathSegment(sessionId)}/resume-request/${pathSegment(requestId)}?${new URLSearchParams({ sharing_fingerprint: sharingFingerprint })}`, { method: "GET" }, { ...options, baseUrl }),
   getUploadLimits: (options?: ClientOptions) =>
     requestJson<{ max_bytes: number; available_bytes: number }>(
       "/v1/uploads/limits", { method: "GET" }, { ...options, baseUrl },

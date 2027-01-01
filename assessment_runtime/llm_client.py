@@ -53,6 +53,13 @@ class LLMClientError(RuntimeError):
         self.safe_detail = safe_detail
 
 
+class TutorOutputLimitError(LLMClientError):
+    """A fixed, provider-independent cut-off signal for free Tutor repair."""
+
+    def __init__(self, detail: str = "Chat completion was truncated before a final answer") -> None:
+        super().__init__(detail)
+
+
 class PaidTutorOutputLimitError(LLMClientError):
     """A paid Tutor reply ended before feedback was available."""
 
@@ -309,7 +316,7 @@ def _extract_assistant_message_text(result: dict[str, Any]) -> str:
     if not isinstance(message, dict):
         raise LLMClientError("Unexpected chat completion payload: assistant message is not an object")
     if choice.get("finish_reason") == "length":
-        raise LLMClientError("Chat completion was truncated before a final answer")
+        raise TutorOutputLimitError()
     if message.get("refusal"):
         raise LLMClientError("Chat completion refused the request")
     candidate = _coerce_message_text(message.get("content"))
@@ -371,7 +378,7 @@ def _ollama_native_payload(model: str, prompt: str, extra_payload: dict[str, Any
 
 def _extract_ollama_native_text(result: dict[str, Any]) -> str:
     if result.get("done_reason") == "length" or result.get("done") is False:
-        raise LLMClientError("Ollama response was truncated before a final answer")
+        raise TutorOutputLimitError("Ollama response was truncated before a final answer")
     message = result.get("message")
     if not isinstance(message, dict):
         raise LLMClientError("Unexpected Ollama response: missing assistant message")
@@ -1075,7 +1082,21 @@ def test_connection(
             extra_payload=probe_payload,
             tutor_request=normalized_provider == "openrouter" and not model.endswith(":free"),
         )
-    except (PaidTutorRequestError, PaidTutorInvalidAnswerError, PaidTutorOutputLimitError) as exc:
+    except (PaidTutorOutputLimitError, TutorOutputLimitError) as exc:
+        if normalized_provider != "openrouter" or model.endswith(":free"):
+            raise
+        # A length-limited, authenticated answer proves this account can reach
+        # the selected model. It does not prove structured feedback works.
+        return {
+            "provider": normalized_provider,
+            "base_url": runtime_base_url(normalized_provider, base_url),
+            "model": model,
+            "ok": True,
+            "tested_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "content_preview": "",
+            "output_cutoff": True,
+        }
+    except (PaidTutorRequestError, PaidTutorInvalidAnswerError) as exc:
         # A connection probe has no retained learner take; show its actionable
         # provider failure, not the failed-assessment charge warning.
         cause = exc.__cause__
@@ -1083,8 +1104,6 @@ def test_connection(
             raise LLMClientError(str(cause), status=cause.status, not_sent=cause.not_sent) from exc
         if isinstance(exc, PaidTutorInvalidAnswerError):
             raise LLMClientError("Chat completion returned no assistant text") from exc
-        if isinstance(exc, PaidTutorOutputLimitError):
-            raise LLMClientError("Chat completion was truncated before a final answer") from exc
         raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
     if not isinstance(content, str):
         typename = type(content).__name__

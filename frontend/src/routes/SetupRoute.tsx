@@ -521,6 +521,7 @@ export const SetupRoute = () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.readiness });
       setFormStatus("test-succeeded");
       setFormStatusMessage(
+        response.output_cutoff ? translate("runtime_setup.test_output_cutoff", { model: testedModel }) :
         translate("runtime_setup.test_message", {
           endpoint: response.health_endpoint,
           base_url: response.base_url,
@@ -539,9 +540,7 @@ export const SetupRoute = () => {
           providerChoice: connection.provider_choice,
           model: connection.model,
           translate,
-        }) ?? (caught instanceof ApiClientError
-          ? translate("runtime_setup.test_error", { detail })
-          : translate("runtime_setup.test_error_generic")),
+        }) ?? translate("runtime_setup.test_error_generic"),
       );
     } finally {
       setIsBusy(false);

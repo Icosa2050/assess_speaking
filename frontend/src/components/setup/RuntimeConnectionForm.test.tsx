@@ -3,14 +3,53 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RuntimeConnectionForm } from "./RuntimeConnectionForm";
 vi.mock("@/lib/setup/tutorCapabilities", () => ({ LOCAL_TUTOR_ENABLED: true,
-  isLocalTutorConnection: (connection: { provider_choice: string } | null) =>
-    connection?.provider_choice === "ollama_local" || connection?.provider_choice === "lmstudio_local" }));
+  isLocalTutorConnection: (connection: { provider_choice: string; base_url?: string } | null) =>
+    connection?.provider_choice === "ollama_local" || connection?.provider_choice === "lmstudio_local" ||
+    /^http:\/\/(?:localhost|127\.0\.0\.1)(?::|\/)/.test(connection?.base_url || "") }));
 
 const models = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"];
 afterEach(cleanup);
 
 describe("OpenRouter Tutor model setup", () => {
   const draft = { label: "Tutor", base_url: "https://openrouter.ai/api/v1", provider_choice: "openrouter", model: "google/gemini-3.8-flash" };
+
+  it.each(["en", "it"] as const)("shows the connection-test charge note for billable models (%s)", locale => {
+    const note = locale === "it" ? "Provare un modello a pagamento può comportare un piccolo addebito."
+      : "Testing a paid model can cost a small amount.";
+    const props = { locale, initialDraft: draft, initialSecretState: "present" as const,
+      onTest: vi.fn(), onSave: vi.fn() };
+    const { rerender } = render(<RuntimeConnectionForm {...props} />);
+    expect(screen.getByText(note)).toBeVisible();
+    rerender(<RuntimeConnectionForm {...props} initialDraft={{ ...draft, model: "vendor/model:free" }} />);
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    for (const [provider_choice, base_url] of [
+      ["groq", "https://api.groq.com/openai/v1"], ["xai", "https://api.x.ai/v1"],
+      ["openai_compatible", "https://school.example/v1"],
+    ]) {
+      cleanup();
+      render(<RuntimeConnectionForm {...props} initialDraft={{ ...draft, provider_choice, base_url, model: "vendor/model" }} />);
+      expect(screen.getByText(note)).toBeVisible();
+    }
+    cleanup();
+    render(<RuntimeConnectionForm {...props} initialDraft={{ ...draft,
+      provider_choice: "openai_compatible", base_url: "http://127.0.0.1:1234/v1" }} />);
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it.each(["en", "it"] as const)("warns when testing a remote connection with model discovery (%s)", locale => {
+    const onTest = vi.fn();
+    const note = locale === "it" ? "Provare un modello a pagamento può comportare un piccolo addebito."
+      : "Testing a paid model can cost a small amount.";
+    const props = { locale, initialSecretState: "present" as const, onTest, onSave: vi.fn() };
+    const { rerender } = render(<RuntimeConnectionForm {...props} initialDraft={{ ...draft,
+      provider_choice: "openai_compatible", base_url: "https://school.example/v1", model: "" }} />);
+    expect(screen.getByText(note)).toBeVisible();
+    fireEvent.click(screen.getByTestId("runtime_connection.test_connection"));
+    expect(onTest).toHaveBeenCalledWith(expect.objectContaining({ model: "" }));
+    rerender(<RuntimeConnectionForm {...props} initialDraft={{ ...draft,
+      provider_choice: "openai_compatible", base_url: "http://127.0.0.1:1234/v1", model: "" }} />);
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
 
   it("keeps an existing local provider selected in development mode", () => {
     render(<RuntimeConnectionForm locale="en" initialDraft={{ connection_id: "saved-local", label: "Local Tutor",

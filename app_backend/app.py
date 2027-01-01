@@ -63,7 +63,7 @@ from app_backend.contracts import (
     WhisperModelStatusResponse,
 )
 from assessment_runtime.llm_client import LLMClientError
-from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, JobManager, SHARING_CHANGED
+from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, AssessmentResumeRunningError, JobManager, SHARING_CHANGED
 from app_backend.maintenance import execute_cleanup
 from app_backend.whisper_downloads import WhisperDownloadManager
 from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, local_ollama_pull_url, pull_ollama_model
@@ -709,6 +709,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             discovered_models=[str(item) for item in list(result.get("models") or []) if str(item).strip()],
             tested_at=tested_at,
             content_preview=content_preview,
+            output_cutoff=bool((result.get("test_payload") or {}).get("output_cutoff")),
         )
 
     @app.post(
@@ -940,6 +941,30 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 return assessment_resume_route(prior['assessment_id'])
         raise _http_error(404, ErrorCode.VALIDATION, "Recovery data is no longer retained.")
 
+    @app.get("/v1/history/{session_id}/resume-request/{request_id}",
+             response_model=AssessmentRequestLookupResponse, tags=[PRODUCT_API_TAG])
+    def history_resume_request(session_id: str, request_id: str,
+                               sharing_fingerprint: str) -> AssessmentRequestLookupResponse:
+        from app_backend.jobs import _read_json
+        retained = False
+        for path in runtime_config.jobs_dir.glob("*.json"):
+            prior = _read_json(path)
+            report = (prior.get("payload") or {}).get("report") or {}
+            if report.get("session_id") != session_id:
+                continue
+            retained = True
+            saved_request = prior.get("request") or {}
+            found = app.state.job_manager.lookup_assessment_request(
+                request_id, audio_id=str(saved_request.get("audio_id") or ""),
+                speaker_id=str(saved_request.get("speaker_id") or ""),
+                sharing_fingerprint=sharing_fingerprint)
+            if found is not None:
+                return AssessmentRequestLookupResponse(
+                    assessment_id=str(found["assessment_id"]), status=found["status"], report_id=found["report_id"])
+        if not retained:
+            raise _http_error(410, ErrorCode.VALIDATION, "Recovery data is no longer retained.")
+        raise _http_error(404, ErrorCode.VALIDATION, "Assessment request is not retained.")
+
     @app.post("/v1/assessments", response_model=AssessmentCreateResponse, tags=[PRODUCT_API_TAG])
     def create_assessment(request: AssessmentCreateRequest) -> AssessmentCreateResponse:
         if normalize_provider(request.provider) in {"chatgpt", "xai", "groq"}:
@@ -1014,6 +1039,10 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise _http_error(409, ErrorCode.SHARING_CHANGED, str(exc)) from exc
         except ValueError as exc:
             raise _http_error(400, ErrorCode.VALIDATION, str(exc)) from exc
+        except AssessmentResumeRunningError as exc:
+            raise HTTPException(status_code=409, detail={"code": ErrorCode.RESUME_RUNNING.value,
+                "detail": str(exc), "assessment_id": exc.assessment_id,
+                "provider": exc.provider, "model": exc.model}) from exc
         except AssessmentBusyError as exc:
             raise _http_error(409, ErrorCode.RUNTIME, str(exc)) from exc
         except FileNotFoundError as exc:

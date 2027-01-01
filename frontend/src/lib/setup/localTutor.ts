@@ -25,7 +25,7 @@ export const defaultModelForProvider = (providerChoice: string): string => {
   return "";
 };
 
-export type ConnectionErrorKind = "not_running" | "timeout" | "model_missing" | "unauthorized" | "denied" | "unknown";
+export type ConnectionErrorKind = "not_running" | "timeout" | "model_missing" | "format_unsupported" | "unauthorized" | "denied" | "credit" | "busy" | "private_route" | "unknown";
 
 export const classifyConnectionError = (detail: string): ConnectionErrorKind => {
   const text = String(detail || "");
@@ -38,11 +38,16 @@ export const classifyConnectionError = (detail: string): ConnectionErrorKind => 
   // A status code alone is not evidence: providers also answer 404 for routing
   // or policy problems (OpenRouter "No endpoints match ..."), which must keep
   // their own message instead of being turned into "load the model".
-  if (/\bmodel\b[^\n]{0,120}?\b(not found|does not exist)\b|not found, try pulling|model_not_found/i.test(text)) {
+  if (/\bmodel\b[^\n]{0,120}?\b(not found|does not exist|is not loaded)\b|not found, try pulling|model_not_found/i.test(text)) {
     return "model_missing";
   }
   if (/http 403|forbidden|openrouter denied the request/i.test(text)) return "denied";
   if (/http 401|unauthori[sz]ed|invalid api key|incorrect api key|openrouter rejected the saved key/i.test(text)) return "unauthorized";
+  if (/http 402|insufficient (credit|balance)|out of credit/i.test(text)) return "credit";
+  if (text === "This model cannot return the format Tutor feedback needs. Choose another model or connection.") return "format_unsupported";
+  if (/^(?:No private \(zero-retention\) endpoint is available|The OpenRouter workspace guardrail blocks (?:some endpoints and no private \(zero-retention\) route remains|every endpoint))\b.* Choose another model in Vostavo, or check the OpenRouter guardrail: https:\/\/openrouter\.ai\/workspaces\/default\/guardrails$/.test(text)) return "private_route";
+  if (text === "OpenRouter has reached its request limit. Try later or choose another connection.") return "busy";
+  if (/http (429|503)|rate limit|usage limit reached|service (is )?busy/i.test(text)) return "busy";
   return "unknown";
 };
 
@@ -82,10 +87,18 @@ export const describeConnectionError = ({
             model: modelName,
           })
         : translate("runtime_setup.connection_errors.model_missing", { app, model: modelName });
+    case "format_unsupported":
+      return translate("runtime_setup.connection_errors.format_unsupported");
     case "unauthorized":
       return translate("runtime_setup.connection_errors.unauthorized", { app });
     case "denied":
       return translate("runtime_setup.connection_errors.denied", { app });
+    case "credit":
+      return translate("runtime_setup.connection_errors.credit", { app });
+    case "busy":
+      return translate("runtime_setup.connection_errors.busy", { app });
+    case "private_route":
+      return translate("runtime_setup.connection_errors.private_route");
     default:
       return null;
   }

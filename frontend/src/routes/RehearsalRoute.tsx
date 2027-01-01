@@ -14,6 +14,7 @@ import type { AssessmentStatusResponse, JsonRecord, SharingRoute } from "@/lib/a
 import { createTranslator } from "@/lib/i18n";
 import { hasModelGeneratedFeedback } from "@/lib/feedbackProvenance";
 import { formatRecoveryAllowed } from "@/lib/setup/formatRecovery";
+import { findAcceptedHistoryResume, findAcceptedResume, runningResumeJob } from "@/lib/setup/resumeRecovery";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { readAgeBand } from "@/lib/setup/ageGate";
 import { isReviewableTake } from "@/lib/recordingPolicy";
@@ -62,6 +63,7 @@ export const RehearsalRoute = () => {
   const [status, setStatus] = useState("");
   const [cloudConsentPending, setCloudConsentPending] = useState(false);
   const [resumeConsent, setResumeConsent] = useState<{ index: number; reportId: string; route: SharingRoute } | null>(null);
+  const [resumeConflict, setResumeConflict] = useState<{ sessionId: string; partId: string; index: number; jobId: string; requestId: string; routeLabel: string } | null>(null);
   const resumeInFlight = useRef(false);
   const cloudConsentTarget = useRef<{ sessionId: string; partId: string; fingerprint: string } | null>(null);
   const [reports, setReports] = useState<Record<string, JsonRecord>>({});
@@ -119,6 +121,7 @@ export const RehearsalRoute = () => {
     try {
       const next = await getRehearsal(savedSession.id);
       if (!next) throw new Error(t("recording_missing"));
+      setResumeConflict(null);
       setSaved(items => [next, ...items.filter(item => item.id !== next.id)]);
       const reportIds = next.parts.flatMap(part => part.reportId ? [part.reportId] : []);
       setFile(null); setReports({}); setReportLoadStates(Object.fromEntries(reportIds.map(id => [id, "loading" as const])));
@@ -147,6 +150,7 @@ export const RehearsalRoute = () => {
     const next = createRehearsal(language, goal, speaker, { provider: practiceOnly ? "chatgpt_handoff" : runtime.data?.provider || "",
       model: practiceOnly ? "" : runtime.data?.model || "", baseUrl: practiceOnly ? "" : runtime.data?.base_url || "",
       whisper: LOCAL_WHISPER_MODEL, feedbackLanguage: locale });
+    setResumeConflict(null);
     await persist(next); setReports({}); setReportLoadStates({}); setFile(null);
   });
   const remaining = session?.preparationEndsAt ? secondsRemaining(session.preparationEndsAt) : 0;
@@ -307,8 +311,10 @@ export const RehearsalRoute = () => {
     });
   };
 
-  const resumeSavedPart = (index: number, consentConfirmed = false) => {
+  const resumeSavedPart = (index: number, consentConfirmed = false, runningJobId = "") => {
     if (!session || resumeInFlight.current) return;
+    if (runningJobId && (resumeConflict?.sessionId !== session.id || resumeConflict.partId !== session.parts[index]?.id ||
+        resumeConflict.index !== index || resumeConflict.jobId !== runningJobId)) return;
     resumeInFlight.current = true;
     void operate(async () => {
       const abort = new AbortController(); controller.current = abort;
@@ -318,19 +324,29 @@ export const RehearsalRoute = () => {
         const current = await getRehearsal(session.id);
         const part = current?.parts[index];
         if (!current || !part?.reportId) throw new Error(t("recording_missing"));
+        if (runningJobId && (resumeConflict?.sessionId !== current.id || resumeConflict.partId !== part.id ||
+            resumeConflict.jobId !== runningJobId)) throw new Error(t("recording_missing"));
         const oldReportId = part.reportId;
         setStatus(t("analysing", { part: index + 1, total: current.parts.length }));
+        let adoptJobId = runningJobId;
+        if (adoptJobId && ((part.resumeJobId && part.resumeJobId !== adoptJobId) ||
+            (part.resumeRequestId !== resumeConflict?.requestId && part.resumeJobId !== adoptJobId))) {
+          setResumeConflict(null);
+          adoptJobId = "";
+        }
+        if (adoptJobId) {
+          part.resumeJobId = runningJobId;
+          part.resumeRequestId = undefined;
+          part.resumeRequestFingerprint = undefined;
+          setResumeConflict(null);
+          await persist(current, access);
+        }
         if (!part.resumeJobId && part.resumeRequestId && part.resumeRequestFingerprint) {
-          if (!part.audioId) throw new Error(t("recording_missing"));
-          try {
-            const found = await apiClient.getAssessmentByRequest(part.resumeRequestId, {
-              audioId: part.audioId, speakerId: current.speaker,
-              sharingFingerprint: part.resumeRequestFingerprint,
-            });
-            part.resumeJobId = found.assessment_id;
-          } catch (cause) {
-            if (!(cause instanceof ApiClientError && cause.responseStatus === 404)) throw cause;
-          }
+          const found = part.audioId ? await findAcceptedResume(part.resumeRequestId, {
+            audioId: part.audioId, speakerId: current.speaker,
+            sharingFingerprint: part.resumeRequestFingerprint,
+          }) : await findAcceptedHistoryResume(oldReportId, part.resumeRequestId, part.resumeRequestFingerprint);
+          if (found) part.resumeJobId = found.assessment_id;
           part.resumeRequestId = undefined;
           part.resumeRequestFingerprint = undefined;
           await persist(current, access);
@@ -365,6 +381,12 @@ export const RehearsalRoute = () => {
             job = await apiClient.resumeHistory(oldReportId, part.resumeRequestId, route.fingerprint,
               cloudFeedback && (consentConfirmed || rememberedConsent), getFeedbackMode);
           } catch (cause) {
+            const running = runningResumeJob(cause);
+            if (running) {
+              setResumeConflict({ sessionId: current.id, partId: part.id, index,
+                requestId: part.resumeRequestId || "", ...running });
+              throw new Error(translate("review.resume_running"));
+            }
             if (cause instanceof ApiClientError && cause.responseStatus >= 400 && cause.responseStatus < 500 &&
                 cause.responseStatus !== 408 && (cause.responseStatus !== 409 ||
                   ["sharing_changed", "review_limit", "validation_error"].includes(cause.code))) {
@@ -447,7 +469,9 @@ export const RehearsalRoute = () => {
           model: selectedAnalysis?.model || session.runtime.model })}</p>
       <p>{t("saved_notice")}</p><progress value={recorded} max={session.parts.length} aria-label={t("parts_saved")} /> <span>{recorded}/{session.parts.length} {t("parts_saved")}</span>
     </header>
-    {error && error !== "review_limit" && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
+    {error && error !== "review_limit" && <p role="alert">{error}
+      {error === translate("review.resume_running") && resumeConflict?.routeLabel && <> {resumeConflict.routeLabel}</>}
+      {error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
     {busy && !openingReports && <p role="status">{status || t("saving")}</p>}
     {busy && status && <button data-testid="rehearsal-pause-analysis" onClick={() => controller.current?.abort()}>{t("pause_analysis")}</button>}
     {(session.phase === "ready" || session.phase === "preparation") && <div className={styles.card}>
@@ -552,6 +576,9 @@ export const RehearsalRoute = () => {
             </details>}
             {loadedReport && paidFailure && <button data-testid={`rehearsal-resume-${i}`} disabled={busy}
               onClick={() => resumeSavedPart(i)}>{t("resume_saved_part")}</button>}
+            {resumeConflict?.sessionId === session.id && resumeConflict.partId === part.id && resumeConflict.index === i &&
+              <button data-testid={`rehearsal-open-running-${i}`} disabled={busy}
+              onClick={() => resumeSavedPart(i, false, resumeConflict.jobId)}>{translate("review.open_running_feedback")}</button>}
             {resumeConsent?.index === i && <section data-testid={`rehearsal-resume-consent-${i}`}>
               <h4>{translate("tutor.consent_title")}</h4>
               <p>{t("part", { number: i + 1, total: session.parts.length })}</p>
@@ -564,7 +591,7 @@ export const RehearsalRoute = () => {
         </article>;
       })}
     </>}
-    <button data-testid="rehearsal-back" disabled={busy || Boolean(file) || recordingActive} onClick={() => { setSession(null); setError(""); }}>{t("back")}</button>
+    <button data-testid="rehearsal-back" disabled={busy || Boolean(file) || recordingActive} onClick={() => { setResumeConflict(null); setSession(null); setError(""); }}>{t("back")}</button>
     {session.phase === "speaking" && <p>{t("leave_notice")}</p>}
     <Link to="/history">{t("history")}</Link>
   </section>;

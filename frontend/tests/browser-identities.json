@@ -699,6 +699,18 @@
   ],
   "journeys": [
     [
+      "journeys/reviewRunningResume.spec.ts",
+      "",
+      "saved Review resume en",
+      "opens the original running feedback by keyboard without another request"
+    ],
+    [
+      "journeys/reviewRunningResume.spec.ts",
+      "",
+      "saved Review resume it",
+      "opens the original running feedback by keyboard without another request"
+    ],
+    [
       "journeys/bilingualPractice.spec.ts",
       "",
       "en",
@@ -792,6 +804,18 @@
     ]
   ],
   "journeys-chromium": [
+    [
+      "journeys/reviewRunningResume.spec.ts",
+      "",
+      "saved Review resume en",
+      "opens the original running feedback by keyboard without another request"
+    ],
+    [
+      "journeys/reviewRunningResume.spec.ts",
+      "",
+      "saved Review resume it",
+      "opens the original running feedback by keyboard without another request"
+    ],
     [
       "journeys/bilingualPractice.spec.ts",
       "",

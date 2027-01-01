@@ -258,6 +258,91 @@ def test_brokered_tutor_uses_actual_destination_billability(
         assert actual == original  # comparisonKey sees the same practice inputs.
 
 
+def _brokered_cutoff_report(tmp_path, monkeypatch, outcomes, *, model='vendor/free:free',
+                            paid_backup=False, language='en'):
+    import app_core.openrouter_cloud as openrouter
+
+    with provider_server(outcomes, None) as (base, posts):
+        monkeypatch.setattr(openrouter, 'BASE', base)
+        primary = ProviderConnection(connection_id='primary', provider_kind='openrouter',
+                                     default_model=model, secret_ref='fixture')
+        connections = [primary]
+        if paid_backup:
+            connections.append(ProviderConnection(connection_id='backup', provider_kind='openrouter',
+                                                  default_model='vendor/paid', secret_ref='fixture'))
+        settings = CloudSettings(openrouter_modes={
+            'primary': 'free' if model.endswith(':free') else 'paid',
+            **({'backup': 'paid'} if paid_backup else {})},
+            fallback_connection_id='backup' if paid_backup else '', paid_fallback_enabled=paid_backup)
+        state = SimpleNamespace(prefs=AppPreferences(connections=connections, active_connection_id='primary'))
+        runtime = CloudRuntime(tmp_path / 'app', state, lambda _connection: 'fixture-key', settings=settings)
+        manager = JobManager(build_backend_runtime_config(app_data_dir=tmp_path / 'app',
+                                                          cache_dir=tmp_path / 'cache', port=8767))
+        worker_channel, broker_channel = Pipe()
+        alive = Event()
+        alive.set()
+        process = mock.Mock()
+        process.is_alive.side_effect = alive.is_set
+        broker = Thread(target=manager._serve_cloud, args=(process, broker_channel, runtime, Event()), daemon=True)
+        broker.start()
+        try:
+            report = worker_report(tmp_path, monkeypatch, None, credentials=worker_channel,
+                                   provider='openrouter', model=model, language=language,
+                                   billable_fallback_authorized=paid_backup)
+        finally:
+            alive.clear()
+            worker_channel.close()
+            broker.join(2)
+            broker_channel.close()
+        assert not broker.is_alive()
+        return report, list(posts)
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize(('case', 'model', 'outcomes', 'backup', 'calls', 'paid_calls', 'warning'), [
+    ('free-repair', 'vendor/free:free', ('cutoff', 'valid'), False, 2, 0, False),
+    ('free-twice', 'vendor/free:free', ('cutoff', 'cutoff'), False, 2, 0, True),
+    ('free-then-paid-fallback', 'vendor/free:free', ('cutoff', 'http_429', 'valid'), True, 3, 1, False),
+    ('free-no-backup', 'vendor/free:free', ('cutoff', 'http_429'), False, 2, 0, True),
+    ('paid-cutoff', 'vendor/paid', ('cutoff',), False, 1, 1, True),
+])
+def test_real_broker_cutoff_repair_is_bounded(tmp_path, monkeypatch, language, case, model,
+                                             outcomes, backup, calls, paid_calls, warning):
+    report, posts = _brokered_cutoff_report(tmp_path, monkeypatch, outcomes, model=model,
+                                           paid_backup=backup, language=language)
+    assert len(posts) == calls, case
+    assert sum(post['model'] == 'vendor/paid' for post in posts) == paid_calls
+    assert all(post['max_tokens'] == (16384 if post['model'] == 'vendor/paid' else 8192)
+               for post in posts)
+    assert ('llm_unavailable' in report['warnings'] or 'paid_tutor_output_limit' in report['warnings']) is warning
+    if model.endswith(':free') and not paid_calls:
+        assert 'charge' not in ' '.join(report['errors']).lower()
+    if case == 'free-twice':
+        assert report['errors'] == [
+            'Tutor feedback was truncated before it was complete. The recording and transcript are saved.']
+        assert report['input']['cloud_routes'] == []
+    if case == 'paid-cutoff':
+        assert 'paid_tutor_output_limit' in report['warnings']
+
+
+def test_free_broker_cutoff_repair_keeps_one_call_comparison_identity(tmp_path, monkeypatch):
+    from assessment_runtime.runner import AssessmentRunRequest, _build_meta
+
+    reports = []
+    for name, outcomes in (('direct', ('valid',)), ('repaired', ('cutoff', 'valid'))):
+        report, posts = _brokered_cutoff_report(tmp_path / name, monkeypatch, outcomes)
+        assert len(posts) == len(outcomes)
+        reports.append(report)
+    request = AssessmentRunRequest(audio=Path('synthetic.wav'), provider='openrouter',
+                                   llm_model='vendor/free:free', asr_provider='groq',
+                                   expected_language='en', feedback_language='en', target_cefr='B1')
+    contexts = [_build_meta(request=request, report=report, timestamp='2027-01-01T00:00:00Z')['practice']
+                for report in reports]
+    assert len(reports[0]['input']['cloud_routes']) == len(reports[1]['input']['cloud_routes']) == 1
+    assert contexts[0]['analysis_signature'] == contexts[1]['analysis_signature']
+    assert contexts[0] == contexts[1]  # The fields used by comparisonKey are identical.
+
+
 @pytest.mark.parametrize('managed', [True, False], ids=['managed', 'manual-broker'])
 @pytest.mark.parametrize(('outcome', 'cost', 'warning', 'charged'), [
     ('empty', .014, 'paid_tutor_invalid_answer', True),
@@ -757,8 +842,13 @@ def test_broker_pre_dispatch_refusals_keep_original_guidance(tmp_path, monkeypat
 def test_connection_probe_uses_one_post_and_no_assessment_charge_message(outcome, error_text):
     from assessment_runtime.llm_client import LLMClientError, test_connection
     with provider_server(outcome, None) as (base, posts):
-        with pytest.raises(LLMClientError, match=error_text) as failure:
-            test_connection(provider='openrouter', model='vendor/paid', base_url=base,
-                            api_key='fixture-key')
-    assert 'Tutor request failed' not in str(failure.value)
+        if outcome == 'cutoff':
+            result = test_connection(provider='openrouter', model='vendor/paid', base_url=base,
+                                     api_key='fixture-key')
+            assert result['ok'] and result['output_cutoff'] and result['content_preview'] == ''
+        else:
+            with pytest.raises(LLMClientError, match=error_text) as failure:
+                test_connection(provider='openrouter', model='vendor/paid', base_url=base,
+                                api_key='fixture-key')
+            assert 'Tutor request failed' not in str(failure.value)
     assert len(posts) == 1

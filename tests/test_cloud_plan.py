@@ -328,6 +328,28 @@ def test_connection_probe_uses_selected_openrouter_privacy_mode(tmp_path, monkey
         assert 'zdr' not in seen[0] and 'data_collection' not in seen[0]
 
 
+def test_managed_paid_connection_probe_records_limited_success_without_claiming_format(tmp_path, monkeypatch):
+    from assessment_runtime.llm_client import test_connection
+
+    model = 'vendor/model'
+    write_settings(tmp_path, CloudSettings(openrouter_modes={'source': 'paid'}))
+    sends = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(model, '.000001', '.000002'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        sends.append(json.loads(request.content))
+        return httpx.Response(200, json={'usage': {'cost': .001}, 'choices': [
+            {'message': {'content': ''}, 'finish_reason': 'length'}]})
+    transport(monkeypatch, handler)
+    with probe_policy(tmp_path, 'source', model, 'fixture-key'):
+        result = test_connection(provider='openrouter', model=model, api_key='fixture-key')
+    assert result['ok'] and result['output_cutoff']
+    assert result['content_preview'] == ''
+    assert len(sends) == 1
+
+
 @pytest.mark.parametrize(('model', 'private'), [('vendor/model:free', False), ('vendor/model', True)])
 def test_unmanaged_connection_privacy_follows_model_for_tutor_and_probe(tmp_path, monkeypatch, model, private):
     from app_backend.cloud_runtime import CloudRuntime

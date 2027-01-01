@@ -49,6 +49,7 @@ const Probe = () => {
   const updateReview = useAppStore(state => state.updateReview);
   const updateRecording = useAppStore(state => state.updateRecording);
   const assessmentState = useAppStore(state => state.recording.assessmentState);
+  const job = useAppStore(state => state.recording.job);
   const currentDraft = useAppStore(state => state.draft);
   const recovery = useDraftRecovery();
   const location = useLocation();
@@ -71,7 +72,8 @@ const Probe = () => {
     <button onClick={() => recovery.active && void recovery.replaceSetup({ ...recovery.active.setup, sessionId: "next-attempt" }, recovery.active).catch(() => undefined)}>Direct replace probe</button>
     <div data-testid="draft-error-kind">{recovery.error?.kind}</div>
     <div data-testid="draft-supported">{String(recovery.supported)}</div>
-    <div data-testid="probe-assessment">{assessmentState}|{String(sameDraftAttempt(recovery.active, currentDraft))}</div></>;
+    <div data-testid="probe-assessment">{assessmentState}|{String(sameDraftAttempt(recovery.active, currentDraft))}</div>
+    <div data-testid="probe-job">{job.status}|{job.phase}|{String(job.tutorMayBill)}</div></>;
 };
 const show = (bridge: DesktopDraftStoreBridge) => render(
   <MemoryRouter initialEntries={["/speak"]}>
@@ -85,6 +87,30 @@ describe("desktop draft recovery gate", () => {
   beforeEach(() => { vi.stubGlobal("crypto", webcrypto); window.localStorage.clear();
     vi.spyOn(apiClient, "getHistoryDetail").mockResolvedValue({ payload: {} }); });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it.each((["queued", "upload", "transcribing", "analyzing_audio", "scoring_tutor", "missing", "request fails"] as const)
+    .flatMap(lastPhase => (["paid", "free", "uncertain"] as const).map(billing => ({ lastPhase, billing }))))(
+    "restores a cancelled job's last phase or keeps its charge uncertain ($lastPhase, $billing)", async ({ lastPhase, billing }) => {
+      const saved = acceptedDraft();
+      saved.submission!.lastConfirmedPhase = "cancelled";
+      saved.submission!.frozenRequestBody = JSON.stringify(billing === "paid"
+        ? { provider: "openrouter", llm_model: "vendor/paid", cloud_feedback_consent: true }
+        : billing === "free" ? { provider: "openrouter", llm_model: "vendor/free:free", cloud_feedback_consent: false }
+          : { provider: "openai_compatible", llm_model: "vendor/paid", cloud_feedback_consent: true });
+      vi.spyOn(apiClient, "getAssessmentByRequest").mockResolvedValue({ assessment_id: "assessment-1",
+        status: "cancelled", report_id: null });
+      const status = vi.spyOn(apiClient, "getAssessmentStatus");
+      if (lastPhase === "request fails") status.mockRejectedValue(new Error("unavailable"));
+      else status.mockResolvedValue({ assessment_id: "assessment-1", status: "cancelled", phase: "cancelled",
+        progress: 1, last_phase: lastPhase === "missing" ? null : lastPhase });
+      show(fake([saved]));
+      await screen.findByText(/The assessment was cancelled/);
+      fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+      await waitFor(() => expect(screen.getByTestId("probe-job")).toHaveTextContent(
+        lastPhase === "missing" || lastPhase === "request fails" ? "cancelled|cancelled|undefined"
+          : `cancelled|${lastPhase}|${billing === "paid" ? "true" : billing === "free" ? "false" : "undefined"}`));
+      expect(status).toHaveBeenCalledTimes(1);
+    });
 
   it.each([
     ["device-only", "Device-only keys stay on this Mac"],
