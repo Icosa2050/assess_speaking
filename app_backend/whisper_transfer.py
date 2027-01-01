@@ -22,7 +22,7 @@ from assessment_runtime.asr import (
 
 _PROGRESS_RESET = 8 * 1024 * 1024
 _MAX_ATTEMPTS = 32
-_WAITS = (1, 3, 10)
+_WAITS = (1, 3, 10, 30, 60)
 _SMALL = {"config.json", "tokenizer.json", "vocabulary.txt", "vocabulary.json", "preprocessor_config.json"}
 
 
@@ -59,6 +59,8 @@ def _stream(client, url, output, size, report):
             with client.stream("GET", url, headers=headers) as response:
                 status = response.status_code
                 if status in {429, 500, 502, 503, 504} or (offset and status == 403):
+                    if failures == len(_WAITS) or attempt + 1 == _MAX_ATTEMPTS:
+                        response.raise_for_status()
                     continue  # Resolve the original URL again, not a stale signed redirect.
                 if offset and status == 416:
                     output.seek(0)
@@ -85,7 +87,7 @@ def _stream(client, url, output, size, report):
                 if output.tell() == size:
                     return
         except httpx.TransportError:
-            if failures == len(_WAITS) and output.tell() < checkpoint + _PROGRESS_RESET:
+            if attempt + 1 == _MAX_ATTEMPTS or (failures == len(_WAITS) and output.tell() < checkpoint + _PROGRESS_RESET):
                 raise
     raise ModelIntegrityError("Incomplete transcription model")
 

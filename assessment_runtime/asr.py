@@ -457,12 +457,12 @@ def _snapshot_ready(path: Path) -> bool:
     try:
         blobs = path.parent.parent / "blobs"
         if path.parent.name == "snapshots" and weights.is_symlink():
-            if Path(os.path.abspath(path / weights.readlink())).parent != blobs.absolute():
+            if (path / weights.readlink()).parent.resolve() != blobs.resolve():
                 return False
         if marker.is_file():
             expected = json.loads(marker.read_text(encoding="utf-8"))
             blob = weights.resolve(strict=True)
-            if (blob.parent != blobs or blob.name != expected["blob"]
+            if (blob.parent != blobs.resolve() or blob.name != expected["blob"]
                     or blob.stat().st_size != expected["size"]):
                 return False
     except (OSError, KeyError, ValueError, TypeError, RuntimeError):

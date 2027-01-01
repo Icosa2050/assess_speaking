@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from unittest.mock import patch
 
 from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 from huggingface_hub.utils import WeakFileLock
@@ -137,7 +138,7 @@ def test_failed_or_cancelled_transfer_never_publishes(tmp_path, hub, failure):
     assert not list(tmp_path.rglob(SHA))
 
 
-def test_stuck_reads_end_after_three_retries(monkeypatch):
+def test_stuck_reads_end_after_five_retries(monkeypatch):
     calls = []
     def timeout(request):
         calls.append(request)
@@ -145,7 +146,7 @@ def test_stuck_reads_end_after_three_retries(monkeypatch):
     monkeypatch.setattr(time, "sleep", lambda _: None)
     with httpx.Client(transport=httpx.MockTransport(timeout)) as client, pytest.raises(httpx.ReadTimeout):
         _stream(client, "https://example.org/model", BytesIO(), len(WEIGHTS), lambda *_: None)
-    assert len(calls) == 4
+    assert len(calls) == 6
 
 
 def test_redirect_policy():
@@ -329,3 +330,49 @@ def test_space_checked_before_contacting_hub(tmp_path, hub, monkeypatch):
     assert not hub.requests
     space = asr.model_download_disk_space()
     assert space["required_bytes"] - space["available_bytes"] == asr.MODEL_DOWNLOAD_BYTES + asr.MODEL_DOWNLOAD_RESERVE_BYTES - 100
+
+
+@patch.dict(os.environ)
+def test_snapshot_and_status_with_symlinked_cache_root(tmp_path, monkeypatch):
+    from app_backend.app import create_app
+    from app_backend.config import build_backend_runtime_config
+    from fastapi.testclient import TestClient
+    from assessment_runtime import asr
+    os.environ["WHISPER_CACHE_DIR"] = str(tmp_path / "cache" / "whisper")
+    config = build_backend_runtime_config(app_data_dir=tmp_path / "app", cache_dir=tmp_path / "cache", port=8774)
+    link = tmp_path / "moved"
+    link.symlink_to(config.app_data.whisper_cache_dir, target_is_directory=True)
+    monkeypatch.setattr(asr, "_whisper_cache_root", lambda: link)
+    folder = link / ("models--" + REPO.replace("/", "--"))
+    snapshot = folder / "snapshots" / REV
+    snapshot.mkdir(parents=True)
+    (folder / "blobs").mkdir()
+    (folder / "blobs" / SHA).write_bytes(WEIGHTS)
+    (snapshot / "model.bin").symlink_to("../../blobs/" + SHA)
+    for name in ("config.json", "tokenizer.json", "vocabulary.txt"):
+        (snapshot / name).touch()
+    (snapshot / ".vostavo-weights.json").write_text(json.dumps(dict(blob=SHA, size=len(WEIGHTS))))
+    response = TestClient(create_app(config)).get(f"/v1/runtime/whisper-models/{MODEL}")
+    assert (_snapshot_ready(snapshot), response.json()["cached"]) == (True, True)
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_exhausted_server_retries_are_not_integrity_failures(status, monkeypatch):
+    waits = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(status))) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            _stream(client, "https://example.org/model", BytesIO(), 10, lambda *_: None)
+    assert sum(waits) == pytest.approx(104)
+
+
+def test_cancel_during_longest_retry(monkeypatch):
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    ticks = []
+    def cancel(stage, count):
+        ticks.append(stage)
+        if len(ticks) == 450:  # one second into the 60-second retry
+            raise InterruptedError
+    with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(503))) as client:
+        with pytest.raises(InterruptedError):
+            _stream(client, "https://example.org/model", BytesIO(), 10, cancel)
