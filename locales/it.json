@@ -642,6 +642,16 @@
     "microphone_pick_unavailable": "Il microfono scelto non è disponibile. In uso al suo posto: {device}"
   },
   "task": {
+    "check": "Di’ qualche parola per provare il microfono",
+    "after_check": "La registrazione inizierà dopo la verifica.",
+    "example": "Di’ una frase, per esempio «Oggi ho fatto una passeggiata al parco».",
+    "countdown": "Il microfono funziona. La registrazione inizia tra {count}…",
+    "interrupted": "La registrazione non è iniziata",
+    "visible": "Tieni aperta e visibile questa finestra e lascia il microfono collegato, poi riprova.",
+    "allow": "Consenti l’accesso al microfono",
+    "adjust": "Controlla il microfono",
+    "restart": "Ricomincia",
+    "file": "Usa un file audio",
     "question_too_long": "Questa domanda è troppo lunga. Accorciala e riprova.",
     "language": "In quale lingua vuoi esercitarti?",
     "change_language": "Puoi cambiare la lingua di studio in Argomenti.",

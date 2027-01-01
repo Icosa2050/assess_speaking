@@ -6,6 +6,7 @@ import { createTranslator } from "@/lib/i18n";
 import controlStyles from "@/components/ui/controls.module.css";
 import { AppStoreProvider, createAppStore } from "@/lib/state/appStore";
 import { MicrophoneTestPanel, useMicrophoneTest } from "./MicrophoneTestPanel";
+import { TaskMicrophone } from "@/components/speak/TaskMicrophone";
 import * as capture from "@/lib/setup/audioCapture";
 import { persistMicrophoneChoice } from "@/lib/setup/microphoneCheck";
 import { clearMicrophoneCaptures, readMicrophoneCaptures } from "@/lib/setup/microphoneDiagnostics";
@@ -479,6 +480,34 @@ const statusText = () => screen.getByTestId("microphone-test-status").textConten
 const desktop = (bridge: Record<string, unknown>) => {
   (window as Window & { __VOSTAVO_DESKTOP__?: unknown }).__VOSTAVO_DESKTOP__ = bridge;
 };
+
+it.each(["hide", "sleep", "denied", "quiet"])("inline check stops safely and can restart after %s", async reason => {
+  build.v5 = true;
+  const open = vi.fn(), ready = vi.fn();
+  desktop({ openMicrophonePrivacy: open });
+  if (reason === "denied") getUserMedia.mockRejectedValueOnce(new DOMException("blocked", "NotAllowedError"));
+  amplitude = reason === "quiet" ? 0.003 : 0.04;
+  const { store } = renderWithProviders(<TaskMicrophone initial="check" onReady={ready} onFile={vi.fn()} />);
+  await tick(500);
+  if (reason === "hide") {
+    Object.assign(window, { __VOSTAVO_OCCLUDED__: true });
+    act(() => { window.dispatchEvent(new Event("vostavo:occlusionchange")); });
+    Object.assign(window, { __VOSTAVO_OCCLUDED__: false });
+  }
+  if (reason === "sleep") vi.setSystemTime(Date.now() + 60_000);
+  await tick(9000);
+  expect(ready).not.toHaveBeenCalled();
+  if (reason === "denied") {
+    fireEvent.click(screen.getByRole("button", { name: "Open System Settings" }));
+    expect(open).toHaveBeenCalledOnce();
+  } else expect(track.stop).toHaveBeenCalledOnce();
+  amplitude = 0.04;
+  fireEvent.click(screen.getByTestId("mic.retry"));
+  await tick(0); await tick(7000);
+  expect(ready).toHaveBeenCalledOnce();
+  expect(revoke).toHaveBeenCalledWith("blob:test-sample");
+  expect(store.getState().microphoneSetupPassed).toBe(false);
+});
 
 it("keeps waiting for a v5 permission reply and releases a late grant after Stop", async () => {
   build.v5 = true;

@@ -642,6 +642,16 @@
     "microphone_pick_unavailable": "Das gewählte Mikrofon ist nicht verfügbar. Stattdessen verwendet: {device}"
   },
   "task": {
+    "check": "Sag ein paar Worte, um dein Mikrofon zu testen",
+    "after_check": "Die Aufnahme beginnt nach diesem Test.",
+    "example": "Sag einen Satz, zum Beispiel „Heute war ich im Park spazieren.“",
+    "countdown": "Das Mikrofon funktioniert. Die Aufnahme beginnt in {count}…",
+    "interrupted": "Die Aufnahme hat nicht begonnen",
+    "visible": "Lass dieses Fenster sichtbar und das Mikrofon angeschlossen. Starte dann erneut.",
+    "allow": "Erlaube den Zugriff auf das Mikrofon",
+    "adjust": "Überprüfe dein Mikrofon",
+    "restart": "Erneut starten",
+    "file": "Audiodatei verwenden",
     "question_too_long": "Diese Frage ist zu lang. Kürze sie und versuche es erneut.",
     "language": "Welche Sprache möchtest du üben?",
     "change_language": "Unter „Themen“ kannst du die Übungssprache ändern.",

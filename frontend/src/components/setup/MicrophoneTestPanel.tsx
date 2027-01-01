@@ -5,6 +5,7 @@ import { useAppStore, useAppStoreApi } from "@/lib/state/appStore";
 import { INTERNAL_V5 } from "@/lib/navigation";
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
 import { deviceChangeInvalidates, listAudioInputs, MICROPHONE_CHECK_MAX_AGE_DAYS, persistMicrophoneChoice, readMicrophoneChoice } from "@/lib/setup/microphoneCheck";
+import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Field";
 import { createMicrophonePcmCapture, preferredRecordingMimeType, selectMicrophoneTestSample, trimRecordedTake } from "@/lib/setup/audioCapture";
@@ -36,7 +37,7 @@ export const useMicrophoneTest = () => {
   const [listened, setListened] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [windowCovered, setWindowCovered] = useState(false);
-  const [inUse, setInUse] = useState<{ label: string; fellBack: boolean } | null>(null);
+  const [inUse, setInUse] = useState<{ label: string; fellBack: boolean; deviceId?: string; groupId?: string } | null>(null);
   const [captureDiagnostic, setCaptureDiagnostic] = useState<MicrophoneCaptureDiagnostic | null>(null);
   const generation = useRef(0);
   const mounted = useRef(true);
@@ -185,7 +186,7 @@ export const useMicrophoneTest = () => {
       const actualDeviceId = track.getSettings?.().deviceId;
       const fellBack = Boolean(deviceId && actualDeviceId && actualDeviceId !== deviceId);
       if (fellBack) setDeviceId(actualDeviceId!);
-      setInUse({ label: track.label || "", fellBack });
+      setInUse({ label: track.label || "", fellBack, deviceId: actualDeviceId, groupId: track.getSettings?.().groupId });
       if (track.label && (deviceId || fellBack)) persistMicrophoneChoice({
         deviceId: fellBack ? actualDeviceId! : deviceId, voiceProcessing, label: track.label,
       });
@@ -414,7 +415,7 @@ export function MicrophonePrivacyButton({ open, translate }: {
   if (failed) return <p role="alert">{translate("runtime_setup.microphone_privacy_manual")}</p>;
   return <Button variant="primary" onClick={async () => {
     try { await open(); } catch { setFailed(true); }
-  }}>{translate("runtime_setup.microphone_open_privacy")}</Button>;
+  }}><Icon name="settings" size={18} />{translate("runtime_setup.microphone_open_privacy")}</Button>;
 }
 
 export const MicrophoneTestPanel = ({ test, translate }: {

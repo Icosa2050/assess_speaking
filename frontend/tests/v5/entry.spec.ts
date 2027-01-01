@@ -154,20 +154,30 @@ test("older German practice draft is retained without offering German", async ({
 });
 
 test("recording guard releases on leaving Speak, failed start and stop", async ({ page }, info) => {
-  await page.addInitScript(() => {
+  const internal = info.project.name === "v5";
+  if (internal) await page.context().grantPermissions(["microphone"]);
+  await page.addInitScript(internal => {
     localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
     localStorage.setItem("vostavo.microphone-check.v1", JSON.stringify({
-      version: 1, deviceId: "", voiceProcessing: false, passedAt: Date.now(),
+      version: 1, deviceId: internal ? "usb" : "", voiceProcessing: false, passedAt: Date.now(),
     }));
-  });
+    if (!internal) return;
+    // Chromium rotates fake device IDs on reload. Model one stable, explicitly selected mic.
+    const devices = navigator.mediaDevices, request = devices.getUserMedia.bind(devices);
+    devices.enumerateDevices = async () => [{ kind: "audioinput", deviceId: "usb" } as MediaDeviceInfo];
+    devices.getUserMedia = async () => {
+      const stream = await request({ audio: true });
+      stream.getAudioTracks()[0].getSettings = () => ({ deviceId: "usb" });
+      return stream;
+    };
+  }, internal);
   const nav = page.getByRole("navigation");
   const start = page.getByTestId("speak.record_start");
   const stop = page.getByTestId("speak.record_stop");
   for (const action of ["leave", "fail", "stop"]) {
     await page.goto("/session-setup");
-    if (info.project.name === "v5") {
+    if (internal) {
       if (action === "leave") await page.getByTestId("task.it").click();
-      await page.getByTestId("task.start").click();
     } else {
       await page.getByTestId("setup.speaker_id").fill("Alex");
       await page.getByTestId("setup.customize_details").click();
@@ -176,19 +186,29 @@ test("recording guard releases on leaving Speak, failed start and stop", async (
       await page.getByTestId("setup.duration").selectOption("90");
       await page.getByTestId("setup.continue").click();
     }
-    await page.getByTestId("speak.input_mode_record").click();
+    if (!internal) await page.getByTestId("speak.input_mode_record").click();
     await expect(nav).toBeVisible();
     if (action === "fail") {
       await page.evaluate(() => {
+        (window as any).__VOSTAVO_DESKTOP__.openMicrophonePrivacy = async () => { document.body.dataset.privacy = "opened"; };
         navigator.mediaDevices.getUserMedia = () => new Promise<MediaStream>((_, reject) => {
           document.body.dataset.micRequested = "true";
-          window.addEventListener("fail-start", () => reject(new DOMException("Busy", "NotReadableError")), { once: true });
+          window.addEventListener("fail-start", () => reject(new DOMException("Denied", "NotAllowedError")), { once: true });
         });
       });
     }
-    await start.click();
+    if (internal) {
+      await page.getByTestId("task.start").click();
+      await expect(page.getByTestId("mic.preparing")).toBeVisible({ timeout: 4_000 });
+    } else await start.click();
+    if (internal && action === "leave") {
+      await expect(page.getByTestId("mic.countdown")).toBeVisible();
+      await page.getByTestId("mic.cancel").click();
+      await expect(page.getByTestId("task.start")).toBeVisible();
+      await page.getByTestId("task.start").click();
+    }
     if (action === "fail") await expect(page.locator("body")).toHaveAttribute("data-mic-requested", "true");
-    else await expect(start).toHaveAttribute("aria-pressed", "true");
+    else await expect(start).toHaveAttribute("aria-pressed", "true", { timeout: 10_000 });
     await expect(nav).toBeVisible({ visible: info.project.name === "public" });
     if (action === "leave") {
       const origin = await page.evaluate(() => performance.timeOrigin);
@@ -197,7 +217,11 @@ test("recording guard releases on leaving Speak, failed start and stop", async (
       expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
     } else if (action === "fail") {
       await page.evaluate(() => window.dispatchEvent(new Event("fail-start")));
-      await expect(page.getByTestId("speak.microphone_setup_required")).toBeVisible();
+      if (internal) {
+        await page.getByRole("button", { name: "Open System Settings" }).click();
+        await expect(page.locator("body")).toHaveAttribute("data-privacy", "opened");
+        await expect(page.getByTestId("mic.retry")).toBeVisible();
+      } else await expect(page.getByTestId("speak.microphone_setup_required")).toBeVisible();
     } else {
       await stop.click();
       await expect(stop).toBeHidden();

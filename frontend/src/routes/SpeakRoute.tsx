@@ -1,7 +1,9 @@
 import { useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { INTERNAL_V5 } from "@/lib/navigation";
+import { TaskMicrophone, type MicStep } from "@/components/speak/TaskMicrophone";
+import { Link, Navigate, useLocation, useNavigationType, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AssessmentStatusPanel } from "@/components/speak/AssessmentStatusPanel";
@@ -312,8 +314,15 @@ export const SpeakRoute = () => {
   const holdsTake = busy || held;
   const ownsTake = holdsTake || hasRecordingAttachment(recording);
   useTakeGuard(busy, held && lifecycleState !== "completed");
+  const { state } = useLocation();
+  const navigationType = useNavigationType();
+  const [micStep, setMicStep] = useState<MicStep>(() =>
+    INTERNAL_V5 && navigationType === "PUSH" && state?.startTask && !ownsTake && !draftRecovery.active?.take
+      ? Date.now() - state.startTask < 2000 ? "check" : "interrupted" : null);
+  const [count, setCount] = useState(0);
+  const automatic = micStep && typeof micStep === "object" ? micStep : undefined;
   const guardTarget = !hasSetupDraft(draft) ? "/session-setup"
-    : readinessBlocked && !ownsTake ? "/runtime-setup" : null;
+    : !INTERNAL_V5 && readinessBlocked && !ownsTake ? "/runtime-setup" : null;
   const blockedReadinessCheck = speakingChecks.find((row) =>
     row.key !== "microphone" && row.key !== "sample_check" && isBlockingSetupReadinessRow(row) && row.status !== "ready");
   const recoveryNavigationDisabled = recordingActive || saveInFlight.current || localSaveState === "saving" ||
@@ -665,7 +674,11 @@ export const SpeakRoute = () => {
   }
 
   // Keep the take and its controls mounted while readiness reloads for a different route.
-  if (runtimeQuery.isPending || runtimeSettingsQuery.isPending || (speakingChecksPending && !holdsTake)) {
+  if (!guardTarget && typeof micStep === "string") {
+    return <TaskMicrophone initial={micStep} onReady={setMicStep}
+      onFile={() => { setInputMode("upload"); setMicStep(null); }} />;
+  }
+  if (!INTERNAL_V5 && (runtimeQuery.isPending || runtimeSettingsQuery.isPending || (speakingChecksPending && !holdsTake))) {
     return draft.retryOfSessionId ? <Card as="section" role="status" data-testid="speak-retry-runtime-check">
       <h2>{translate("retry.brief_title")}</h2>
       {draft.retryGoalEligible && <p>{draft.coachingGoal.trim()
@@ -1268,7 +1281,15 @@ export const SpeakRoute = () => {
   };
 
   return (
-    <div style={{ display: "grid", gap: "1rem", paddingBottom: "5rem" }}>
+    <>
+    {automatic && <section className="reading">
+      <h2 role="status" aria-live="polite" aria-atomic="true" data-testid={count ? "mic.countdown" : "mic.preparing"}>
+        {count ? translate("task.countdown", { count }) : translate("speak.recording_warming")}
+      </h2>
+      <p lang={draft.learningLanguage}>{draft.promptText}</p>
+      <Button data-testid="mic.cancel" onClick={() => navigate(-1)}>{translate("common.cancel")}</Button>
+    </section>}
+    <div style={{ display: automatic ? "none" : "grid", gap: "1rem", paddingBottom: "5rem" }}>
       {receiptSaveFailed && attachedFile && localSaveState === "saved" ? (
         <StatusBanner title={translate("draft.receipt_failed")} tone="warning">
           <Button onClick={draftRecovery.manageDrafts}>{translate("draft.manage_saved")}</Button>
@@ -1387,7 +1408,12 @@ export const SpeakRoute = () => {
               setCaptureFeedbackMode(active ? (captureFeedbackMode ?? currentFeedbackMode) : null);
             }}
             takeChangesDisabled={handoffWaitingForPlayback}
-            microphoneSetupPassed={microphoneSetupPassed}
+            automatic={automatic} onCountdown={setCount}
+            onAutomatic={result => {
+              if (result) { setRecordingActive(false); setCaptureFeedbackMode(null); }
+              setCount(0); setMicStep(result);
+            }}
+            microphoneSetupPassed={microphoneSetupPassed || Boolean(automatic) || (INTERNAL_V5 && recordingActive)}
             microphoneDeviceId={microphoneDeviceId}
             microphoneVoiceProcessing={microphoneVoiceProcessing}
             onSetupMicrophone={() => navigate("/runtime-setup#runtime-setup-microphone")}
@@ -1518,5 +1544,6 @@ export const SpeakRoute = () => {
       </div>
       <SpeakStatusRail phase={confidencePhase} translate={translate} />
     </div>
+    </>
   );
 };

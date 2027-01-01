@@ -161,6 +161,44 @@ async function advanceSafety(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
 
+it("requires a fresh check when the opened input differs from the checked microphone", async () => {
+  const instances = safetyCapture(() => 0.02);
+  const result = vi.fn();
+  render(<RecorderPanel {...props} automatic={{ deviceId: "unplugged", at: Date.now() }}
+    onAutomatic={result} onFileSelected={vi.fn()} />);
+  await advanceSafety(2000);
+  expect(result).toHaveBeenCalledWith("problem");
+  expect(instances).toHaveLength(0);
+});
+
+it.each(["finish", "sleep", "hide", "cancel"])("counts down after encoder warm-up before the take (%s)", async action => {
+  const instances = safetyCapture(() => 0.02);
+  const started = vi.fn(), count = vi.fn(), selected = vi.fn(), result = vi.fn();
+  const { unmount } = render(<RecorderPanel {...props} automatic={{ deviceId: "", at: Date.now() }}
+    onAutomatic={result} onCountdown={count} onRecordingStarted={started} onFileSelected={selected} maxSeconds={5} />);
+  await advanceSafety(2000);
+  expect(count).toHaveBeenCalledWith(3);
+  expect(started).not.toHaveBeenCalled();
+  if (action === "hide") {
+    Object.assign(window, { __VOSTAVO_OCCLUDED__: true });
+    act(() => { window.dispatchEvent(new Event("vostavo:occlusionchange")); });
+  }
+  if (action === "cancel") unmount();
+  if (action === "sleep") vi.setSystemTime(Date.now() + 60_000);
+  await advanceSafety(8000);
+  expect(instances).toHaveLength(1);
+  if (action === "finish") {
+    expect(count.mock.calls).toEqual([[3], [2], [1]]);
+    expect(started).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
+    expect(vi.mocked(capture.trimRecordedTake).mock.calls[0][1]).toBe(5);
+  } else {
+    if (action !== "cancel") expect(result).toHaveBeenCalledWith("interrupted");
+    expect(started).not.toHaveBeenCalled();
+    expect(selected).not.toHaveBeenCalled();
+  }
+});
+
 it("warns and discards a quiet take with a nonzero noise floor, with actions to retry and test the mic", async () => {
   safetyCapture(() => 0);
   vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, postCueSeconds) => ({

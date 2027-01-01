@@ -45,3 +45,24 @@ export const visibleDeadline = (milliseconds: number, onCovered: (covered: boole
     },
   };
 };
+
+// A sleep can stop timers without a visibility event. Never catch up by starting a recording.
+export function watchStart(interrupt: () => void) {
+  let last = Date.now();
+  const check = () => {
+    const now = Date.now();
+    if (windowIsCovered() || now - last > 2000 || now < last) interrupt();
+    last = now;
+  };
+  const id = window.setInterval(check, 250);
+  document.addEventListener("visibilitychange", check);
+  window.addEventListener("vostavo:occlusionchange", check);
+  window.addEventListener("pagehide", interrupt);
+  check();
+  return () => {
+    window.clearInterval(id);
+    document.removeEventListener("visibilitychange", check);
+    window.removeEventListener("vostavo:occlusionchange", check);
+    window.removeEventListener("pagehide", interrupt);
+  };
+}

@@ -1,0 +1,116 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { MicrophonePrivacyButton, useMicrophoneTest } from "@/components/setup/MicrophoneTestPanel";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Field";
+import { createTranslator } from "@/lib/i18n";
+import { useAppStore } from "@/lib/state/appStore";
+import { listAudioInputs, readMicrophoneCheck } from "@/lib/setup/microphoneCheck";
+import { useTakeGuard } from "@/lib/setup/useTakeGuard";
+import { watchStart } from "@/lib/setup/windowVisibility";
+
+export type CheckedInput = { deviceId: string; groupId?: string; at: number };
+export type MicStep = "check" | "interrupted" | "problem" | CheckedInput | null;
+
+export function TaskMicrophone({ initial, onReady, onFile }: {
+  initial: "check" | "interrupted" | "problem";
+  onReady: (input: CheckedInput) => void;
+  onFile: () => void;
+}) {
+  const test = useMicrophoneTest();
+  const navigate = useNavigate();
+  const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
+  const language = useAppStore(s => s.draft.learningLanguage) === "it" ? "it" : "en";
+  const [step, setStep] = useState(initial);
+  const testing = useRef(false);
+  const current = useRef(test);
+  current.current = test;
+  const running = step === "check";
+  useTakeGuard(test.phase === "warming" || test.phase === "listening");
+  const denied = test.status === "denied";
+  const [levels, setLevels] = useState(Array<number>(50).fill(0));
+  useEffect(() => {
+    if (test.phase !== "listening") return;
+    const timer = window.setInterval(() => setLevels(values => [...values.slice(1), current.current.level]), 100);
+    return () => window.clearInterval(timer);
+  }, [test.phase]);
+  const cancel = () => { test.stop(); navigate(-1); };
+
+  useEffect(() => {
+    if (!running) return;
+    let live = true;
+    testing.current = false;
+    const interrupt = () => {
+      if (!live) return;
+      live = false;
+      current.current.stop();
+      setStep("interrupted");
+    };
+    const cleanup = watchStart(interrupt);
+    const start = window.setTimeout(async () => {
+      const { deviceId, voiceProcessing, passed } = current.current;
+      const saved = passed && readMicrophoneCheck();
+      // A legacy "system default" pass does not identify the hardware after a restart.
+      if (saved && deviceId && deviceId !== "default" && saved.deviceId === deviceId && saved.voiceProcessing === voiceProcessing) {
+        const inputs = await listAudioInputs();
+        const permission = await navigator.permissions?.query({ name: "microphone" as PermissionName }).catch(() => undefined);
+        if (!live) return;
+        if (permission?.state === "granted" && inputs?.some(d => d.deviceId === deviceId) && current.current.passed) {
+          onReady({ deviceId, at: Date.now() });
+          return;
+        }
+      }
+      if (live) { testing.current = true; current.current.start(); }
+    }, 0);
+    return () => { live = false; window.clearTimeout(start); cleanup(); };
+  }, [running, onReady]);
+
+  useEffect(() => {
+    if (!running || !testing.current || test.phase !== "idle") return;
+    if (test.status === "needs_review" && test.preview) {
+      test.stop(); // Dispose of the sample before countdown. This never saves a listener-confirmed pass.
+      onReady({ deviceId: test.inUse?.deviceId || test.deviceId, groupId: test.inUse?.groupId, at: Date.now() });
+    } else setStep("problem");
+  }, [test.phase, test.status, test.preview, running, onReady]);
+
+  return <section className="reading">
+    <strong>{test.inUse?.label || t("runtime_setup.microphone_device")}</strong>
+    <h2 role="status" aria-live="polite" aria-atomic="true" data-testid="mic.title">
+      {t(running ? "task.check" : step === "interrupted" ? "task.interrupted"
+        : denied ? "task.allow" : "task.adjust")}
+    </h2>
+    <p>{running ? t("task.after_check") : step === "interrupted" ? t("task.visible")
+      : denied ? t("runtime_setup.microphone_permission_blocked_help") : t("runtime_setup.microphone_distance")}</p>
+    <div className="accentPanel">
+      {running ? <>
+        <strong lang={language} data-testid="mic.example">{createTranslator(language)("task.example")}</strong>
+        <div className="micWave" role="meter" aria-valuenow={test.level} aria-label={t("runtime_setup.microphone_test_level")}>
+          {levels.map((level, i) => <i key={i} style={{ height: Math.min(100, 12 + level * 2) + "%", opacity: level ? 1 : .18 }} />)}
+        </div>
+        {test.phase === "listening" ? <strong className="micClock" role="timer"
+          aria-label={t("runtime_setup.microphone_test_countdown", { seconds: test.remaining })}>0:0{test.remaining}</strong> :
+          <span role="status">{t(test.phase === "requesting" ? "runtime_setup.microphone_permission_waiting_help"
+            : test.phase === "finalizing" ? "runtime_setup.microphone_test_finalizing" : "runtime_setup.microphone_test_warming")}</span>}
+        <Button data-testid="mic.cancel" onClick={cancel}>{t("runtime_setup.microphone_test_stop")}</Button>
+      </> : <>
+        {step === "problem" && !denied && <p>{t(`runtime_setup.microphone_test_${test.status === "quiet" ? "quiet_settings" : test.status}`)}</p>}
+        {!denied && <Select label={t("runtime_setup.microphone_device")} id="mic-device" value={test.deviceId}
+          onChange={event => test.selectDevice(event.target.value)}>
+          <option value="">{t("runtime_setup.microphone_default_device")}</option>
+          {test.devices.filter(d => d.deviceId).map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || i + 1}</option>)}
+        </Select>}
+        <div className="micActions">
+          {denied && <MicrophonePrivacyButton open={test.openPrivacy} translate={t} />}
+          <Button data-testid="mic.retry" variant={denied && test.openPrivacy ? "secondary" : "primary"}
+            onClick={() => { test.stop(); setLevels(Array(50).fill(0)); setStep("check"); }}>
+            {t(denied ? "runtime_setup.microphone_test_retry" : "task.restart")}
+          </Button>
+        </div>
+      </>}
+    </div>
+    <div className="micActions">
+      {!running && <Button variant="quiet" onClick={cancel}>{t("common.cancel")}</Button>}
+      <Button variant="quiet" data-testid="mic.file" onClick={() => { test.stop(); onFile(); }}>{t("task.file")}</Button>
+    </div>
+  </section>;
+}

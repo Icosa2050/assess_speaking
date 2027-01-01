@@ -113,7 +113,7 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
       if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);
       applySetup(next);
       rememberPracticeLanguage(code);
-      navigate("/speak");
+      navigate("/speak", { state: { startTask: Date.now() } });
     } catch (reason) {
       setError(reason instanceof DraftStoreError ? draftStoreErrorKey(reason.kind) : "draft.storage_error");
     } finally { setBusy(false); }

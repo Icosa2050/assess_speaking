@@ -46,3 +46,8 @@
   border-radius: var(--radius-panel);
   padding: var(--panel-padding);
 }
+
+[data-v5] .micActions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+[data-v5] .micWave { display: flex; gap: 3px; align-items: center; height: 2.75rem; }
+[data-v5] .micWave i { flex: 1; background: var(--color-brand); border-radius: 1rem; }
+[data-v5] .micClock { font-size: 3.5rem; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
