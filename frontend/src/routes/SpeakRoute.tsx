@@ -33,6 +33,7 @@ import { sha256File } from "@/lib/state/sha256Stream";
 import { clearPendingSubmission, digestText, pendingSubmissionKey, readPendingSubmission, writePendingSubmission, type PendingSubmission } from "@/lib/state/pendingSubmission";
 import { hasFirstTakeMilestone, recordFirstTakeMilestone } from "@/lib/history/firstTakeMilestone";
 import { StatusBanner } from "@/components/ui/StatusBanner";
+import { safeSubmissionBody } from "@/lib/setup/submissionReceipt";
 import { LocalProviderRecovery } from "@/components/setup/LocalProviderRecovery";
 import { pollingIntervals, queryKeys } from "@/lib/query/queryClient";
 import { buildSetupReadinessRows, canEnterSpeak, isBlockingSetupReadinessRow, readinessRowDetail } from "@/lib/setup/readiness";
@@ -56,8 +57,6 @@ const isIndeterminateAssessmentResponse = (error: unknown): boolean =>
 
 const emptyReceipt = (uploadRequestId: string): DraftSubmission => ({ uploadRequestId, audioId: "",
   assessmentRequestId: "", assessmentId: "", requestFingerprint: "", frozenRequestBody: "", lastConfirmedPhase: "none" });
-const safeSubmissionBody = (request: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(request).filter(([key]) => !["llm_base_url", "llm_api_key", "openrouter_http_referer", "openrouter_app_title"].includes(key)));
 const isAbsentRequest = (error: unknown): boolean => error instanceof ApiClientError && error.responseStatus === 404;
 class TakeChangedDuringSubmit extends Error {}
 

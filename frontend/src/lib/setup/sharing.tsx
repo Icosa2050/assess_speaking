@@ -35,13 +35,15 @@ export function tutorMayBillFromReceipt(frozenRequestBody: string): boolean | un
     const body = JSON.parse(frozenRequestBody) as Record<string, unknown>;
     const provider = String(body.provider || "").toLowerCase();
     if (!provider) return undefined;
+    if (body.cloud_feedback_consent === false) return false;
     const baseUrl = String(body.llm_base_url || "");
     const model = String(body.llm_model || "");
     const host = (() => { try { return new URL(baseUrl).hostname.toLowerCase(); } catch { return ""; } })();
     const local = isLocalTutorConnection({ provider_choice: provider, base_url: baseUrl });
-    if (provider === "chatgpt_handoff") return body.cloud_feedback_consent === false ? false : undefined;
+    if (provider === "chatgpt_handoff") return undefined;
+    if (provider === "ollama" && !host) return undefined;
     if (tutorDestinationMayBill({ provider, model, connection_id: "", host, local, mode: "" })) return true;
-    return body.cloud_feedback_consent === false ? false : undefined;
+    return undefined;
   } catch { return undefined; }
 }
 export function requiresFreshTutorConsent(route?: SharingRoute): boolean {
