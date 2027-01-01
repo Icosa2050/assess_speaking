@@ -23,6 +23,7 @@ class CloudRuntime:
         self.audio_path = audio_path
         self.cache_root = cache_root
         self.fallback = False
+        self.last_completion_connection = None
         self.cancelled = lambda: False
 
     def _key(self, connection):
@@ -83,9 +84,12 @@ class CloudRuntime:
             return {**result, 'fallback_reason': 'free_provider_quota_or_service'}
 
     def _cached_complete(self, connection, message):
+        self.last_completion_connection = connection
         paid_tutor = (connection is not None and connection.provider_kind == 'openrouter'
                       and not connection.default_model.endswith(':free') and bool(message.get('tutor_request')))
-        message = {**message, 'timeout': 240 if paid_tutor else min(message['timeout'], 120)}
+        message = {**message, 'timeout': 240 if paid_tutor else min(message['timeout'], 120),
+                   'max_output_tokens': max(16384, int(message.get('max_output_tokens') or 0)) if paid_tutor
+                   else message.get('max_output_tokens')}
         schema = message.get('schema')
         if (connection is not None and connection.provider_kind == 'openrouter'
                 and connection.default_model == 'google/gemini-4-hydrogen' and message.get('tutor_request')):

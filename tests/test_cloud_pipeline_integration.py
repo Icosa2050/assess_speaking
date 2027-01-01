@@ -74,6 +74,8 @@ def test_paid_cutoff_keeps_reported_charge_with_retained_take(tmp_path, language
         assert 'paid_tutor_output_limit' in report['warnings'] and report['tutor'] is None
         assert report['input']['cloud_routes'][-1]['cost_usd'] == .063
         assert report['input']['cloud_routes'][-1]['failure'] == 'paid_tutor_output_limit'
+        assert report['input']['cloud_routes'][-1]['provider'] == 'openrouter'
+        assert report['input']['cloud_routes'][-1]['model'] == 'vendor/paid'
         assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == .063
         assert len([item for item in app.dispatches() if item['phase'] == 'tutor']) == 1
         assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
@@ -102,6 +104,8 @@ def test_invalid_paid_reply_requires_fresh_consent_without_retranscribing(tmp_pa
         assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
         assert report['input']['cloud_routes'][-1]['cost_usd'] == .01
         assert report['input']['cloud_routes'][-1]['failure'] == 'paid_tutor_invalid_answer'
+        assert report['input']['cloud_routes'][-1]['provider'] == 'openrouter'
+        assert report['input']['cloud_routes'][-1]['model'] == 'vendor/paid'
         before = app.dispatches()
         assert len([item for item in before if item['phase'] == 'tutor']) == 1
         route = app.request('GET', f'/v1/assessments/{identity}/resume-route')
@@ -127,6 +131,20 @@ def test_invalid_paid_fallback_answer_does_not_send_repair(tmp_path):
         assert report['tutor'] is None and 'paid_tutor_invalid_answer' in report['warnings']
         sends = [item['route'] for item in app.dispatches() if item['phase'] == 'tutor']
         assert sends == ['free', 'paid']
+
+
+def test_cutoff_paid_fallback_reports_actual_model_and_one_charge(tmp_path):
+    from app_core.cloud_policy import SpendingLedger
+    with backend(tmp_path, 'cutoff-paid-fallback') as app:
+        app.configure(fallback=True)
+        status = app.wait(app.submit())
+        report = status['payload']['report']
+        assert report['tutor'] is None and 'paid_tutor_output_limit' in report['warnings']
+        assert report['input']['cloud_routes'][-1] == {
+            'provider': 'openrouter', 'model': 'vendor/paid',
+            'cost_usd': .063, 'failure': 'paid_tutor_output_limit'}
+        assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == .063
+        assert [item['route'] for item in app.dispatches() if item['phase'] == 'tutor'] == ['free', 'paid']
 
 
 @pytest.mark.parametrize('language', ['en', 'it'])

@@ -462,6 +462,39 @@ def test_fallback_only_after_known_free_quota_and_keeps_destination(tmp_path, mo
     assert not runtime.fallback
 
 
+def test_paid_tutor_fallback_sends_destination_limit_and_settles_one_cutoff(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.llm_client import PaidTutorOutputLimitError
+    free = connection('vendor/free:free')
+    paid = connection('vendor/paid', 'paid')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[free, paid], active_connection_id='source'))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', cache_root=tmp_path / 'stages',
+                           settings=CloudSettings(openrouter_modes={'source': 'free', 'paid': 'paid'},
+                                                  fallback_connection_id='paid', paid_fallback_enabled=True))
+    sends = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json={'data': catalog(free.default_model)['data'] +
+                                               catalog(paid.default_model, '.000001', '.000001')['data']})
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        body = json.loads(request.content)
+        sends.append(body)
+        if body['model'] == free.default_model:
+            return httpx.Response(429, json={'error': 'free quota'})
+        return httpx.Response(200, json={'usage': {'cost': .063}, 'choices': [
+            {'message': {'content': None}, 'finish_reason': 'length'}]})
+    transport(monkeypatch, handler)
+    with pytest.raises(PaidTutorOutputLimitError) as failure:
+        runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': free.default_model,
+                        'prompt': 'Tutor response', 'timeout': 120, 'max_output_tokens': 8192,
+                        'json_object': True, 'tutor_request': True})
+    assert failure.value.cost_usd == .063
+    assert [(body['model'], body['max_tokens']) for body in sends] == [
+        (free.default_model, 8192), (paid.default_model, 16384)]
+    assert SpendingLedger(tmp_path).summary()['spent_usd'] == .063
+
+
 def test_settings_refuse_implicit_paid_fallback_and_unknown_schema(tmp_path):
     from pydantic import ValidationError
     with pytest.raises(ValidationError): CloudSettings(paid_fallback_enabled=True)

@@ -85,7 +85,7 @@ def install_transport(root):
             return httpx.Response(200, json={'text': case['text'], 'language': 'english' if case['language'] == 'en' else 'italian', 'words': [{'word': word, 'start': i * .35, 'end': i * .35 + .3} for i, word in enumerate(words)]})
         mode = scenario['mode']
         if phase in ('rubric', 'coaching', 'tutor'):
-            if mode in ('paid-fallback', 'paid-fallback-schema', 'disabled') and route == 'free':
+            if mode in ('paid-fallback', 'paid-fallback-schema', 'cutoff-paid-fallback', 'disabled') and route == 'free':
                 return httpx.Response(429, json={'error': 'fixture quota'})
             if mode == 'auth':
                 return httpx.Response(401, json={'error': 'fixture auth'})
@@ -104,7 +104,7 @@ def install_transport(root):
                 raise httpx.ReadTimeout('Fixture ambiguous outcome')
             if mode == 'resume' and phase == 'tutor':
                 return httpx.Response(503, json={'error': 'fixture interruption'})
-            if mode == 'cutoff-paid' and phase == 'tutor':
+            if mode in ('cutoff-paid', 'cutoff-paid-fallback') and phase == 'tutor':
                 assert route == 'paid'
                 return httpx.Response(200, json={'usage': {'cost': .063}, 'choices': [
                     {'message': {'content': None}, 'finish_reason': 'length'}]})

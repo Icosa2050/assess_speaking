@@ -348,11 +348,13 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 raise SpendingLimitError(ErrorCode.REVIEW_LIMIT.value)
             if result.get("error_type") == "paid_tutor_output_limit":
                 from assessment_runtime.llm_client import PaidTutorOutputLimitError
-                cloud_records.append({"cost_usd": result.get("cost_usd"), "failure": "paid_tutor_output_limit"})
+                cloud_records.append({key: result.get(key) for key in ("provider", "model", "cost_usd")}
+                                     | {"failure": "paid_tutor_output_limit"})
                 raise PaidTutorOutputLimitError(result.get("cost_usd"))
             if result.get("error_type") == "paid_tutor_invalid_answer":
                 from assessment_runtime.llm_client import PaidTutorInvalidAnswerError
-                cloud_records.append({"cost_usd": result.get("cost_usd"), "failure": "paid_tutor_invalid_answer"})
+                cloud_records.append({key: result.get(key) for key in ("provider", "model", "cost_usd")}
+                                     | {"failure": "paid_tutor_invalid_answer"})
                 raise PaidTutorInvalidAnswerError(result.get("cost_usd"))
             if result.get("error_type") == "paid_tutor_format_unsupported":
                 from assessment_runtime.llm_client import PaidTutorFormatError
@@ -846,6 +848,11 @@ class JobManager:
                     if isinstance(exc, PaidTutorInvalidAnswerError):
                         result["error_type"] = "paid_tutor_invalid_answer"
                         result["cost_usd"] = exc.cost_usd
+                    if isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError)):
+                        connection = runtime.last_completion_connection
+                        if connection is not None:
+                            result["provider"] = connection.provider_kind
+                            result["model"] = connection.default_model
                     if isinstance(exc, PaidTutorFormatError):
                         result["error_type"] = "paid_tutor_format_unsupported"
                 finally:
