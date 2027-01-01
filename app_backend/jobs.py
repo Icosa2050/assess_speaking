@@ -325,29 +325,47 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
     def cloud_request(message):
         nonlocal cloud_transport_dead
         nonlocal last_reply
-        from assessment_runtime.llm_client import LLMClientError, OllamaContextTooLongError
+        from assessment_runtime.llm_client import LLMClientError, OllamaContextTooLongError, PaidTutorRequestError
         if cloud_transport_dead:
             raise LLMClientError("Cloud transport stopped. Resume retained work after the provider request finishes.")
         if message.get("operation") == "reject_reply":
             message = {**message, **last_reply}
         message = {**message, "rpc_id": uuid4().hex}
+        def lost_reply(detail):
+            from app_core.tutor_billing import tutor_request_may_bill
+            primary_billed = bool(message.get('operation') == 'completion' and message.get('tutor_request') and
+                tutor_request_may_bill(str(message.get('provider') or ''), str(message.get('model') or ''),
+                                       request_payload.get('llm_base_url')))
+            if primary_billed or (message.get('operation') == 'completion' and message.get('tutor_request') and
+                                  request_payload.get('billable_fallback_authorized')):
+                # The broker accepted the request but its reply was lost. A paid
+                # backup might have run; its destination is unknown to this worker.
+                route = {"cost_usd": None, "failure": "llm_unavailable"}
+                if primary_billed:
+                    route.update(provider=message.get('provider'), model=message.get('model'))
+                cloud_records.append(route)
+                raise PaidTutorRequestError()
+            raise LLMClientError(detail)
         try:
-            if message.get('operation') == 'completion' and message.get('tutor_request'):
-                # The worker cannot see a provider POST after the broker accepts
-                # this RPC. A lost broker reply has an unknown billing outcome.
-                from assessment_runtime.cloud_transport import mark_request_dispatched
-                mark_request_dispatched()
             credentials.send(message)
+        except (EOFError, OSError):
+            cloud_transport_dead = True
+            # A failed pipe send has not handed a complete request to the broker.
+            raise LLMClientError("Cloud session ended. Reconnect and resume retained work.", not_sent=True) from None
+        if message.get('operation') == 'completion' and message.get('tutor_request'):
+            from assessment_runtime.cloud_transport import mark_request_dispatched
+            mark_request_dispatched()
+        try:
             if not credentials.poll(CLOUD_ASR_RESPONSE_TIMEOUT_SEC if message.get("operation") == "asr" else CLOUD_LLM_RESPONSE_TIMEOUT_SEC):
                 cloud_transport_dead = True
-                raise LLMClientError("Cloud request timed out. Retained work can be resumed.")
+                lost_reply("Cloud request timed out. Retained work can be resumed.")
             result = credentials.recv()
         except (EOFError, OSError):
             cloud_transport_dead = True
-            raise LLMClientError("Cloud session ended. Reconnect and resume retained work.") from None
+            lost_reply("Cloud session ended. Reconnect and resume retained work.")
         if result.get("rpc_id") != message["rpc_id"]:
             cloud_transport_dead = True
-            raise LLMClientError("Cloud response did not match its stage. Resume retained work.")
+            lost_reply("Cloud response did not match its stage. Resume retained work.")
         if result.get("error"):
             if result["error"] == SHARING_CHANGED:
                 raise SharingChangedError(SHARING_CHANGED)
@@ -386,11 +404,10 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             cloud_records.append({key: value.get(key) for key in ("provider", "model", "route", "cost_usd", "fallback_reason", "reservation_id", "cache_reused", "original_cost_usd")})
         return value
 
-    from assessment_runtime.cloud_transport import completion, provenance, before_send, billable_fallback_authorized
+    from assessment_runtime.cloud_transport import completion, provenance, before_send
     guard_token = before_send.set(current_access_token if request_payload.get("direct_account") else None)
     transport_token = completion.set(cloud_request if request_payload.get("cloud_broker") else None)
     provenance_token = provenance.set(cloud_records)
-    fallback_token = billable_fallback_authorized.set(bool(request_payload.get("billable_fallback_authorized")))
     if asr_alarm_supported:
         # The default signal action kills a worker even if native ASR is stuck
         # in a C extension and Python cannot run a signal handler.
@@ -487,7 +504,6 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         before_send.reset(guard_token)
         completion.reset(transport_token)
         provenance.reset(provenance_token)
-        billable_fallback_authorized.reset(fallback_token)
 
 
 class AssessmentIdentityConflictError(ValueError):
@@ -737,7 +753,8 @@ class JobManager:
         if cloud_runtime is not None and cloud_runtime.primary is not None:
             from app_core.cloud_policy import usable_fallback_id
             from app_core.tutor_billing import tutor_request_may_bill
-            fallback_id = usable_fallback_id(cloud_runtime.settings, cloud_runtime.primary.connection_id)
+            fallback_id = (usable_fallback_id(cloud_runtime.settings, cloud_runtime.primary.connection_id)
+                           if getattr(cloud_runtime.settings, "paid_fallback_enabled", False) else None)
             fallback = cloud_runtime.connections.get(fallback_id) if fallback_id else None
             worker_request["billable_fallback_authorized"] = bool(fallback is not None and
                 tutor_request_may_bill(fallback.provider_kind, fallback.default_model, fallback.base_url))

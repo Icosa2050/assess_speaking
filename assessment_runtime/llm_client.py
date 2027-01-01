@@ -142,6 +142,14 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
         if (exc.code == 400 and
                 'the prompt is longer than the context length currently available to the model' in detail.lower()):
             raise OllamaContextTooLongError() from exc
+        host = (urlsplit(url).hostname or '').lower()
+        provider_is_openrouter = host == 'openrouter.ai' or host.endswith('.openrouter.ai')
+        model_missing = ('model_not_found' in detail.lower() or
+                         'not found, try pulling' in detail.lower() or
+                         re.search(r'\bmodel\b[^\n]{0,120}?\b(not found|does not exist)\b', detail, re.I))
+        if exc.code in {400, 404} and model_missing and not provider_is_openrouter:
+            raise LLMClientError(f'HTTP {exc.code}: The model was not found.',
+                                 status=exc.code, safe_detail=True) from exc
         if private_openrouter and exc.code == 404 and not format_refusal:
             from app_core.openrouter_cloud import private_route_error
             try:
@@ -808,8 +816,6 @@ def generate_tutor(
                 active_billed = billed_tutor or (route is not None and
                                                  tutor_request_may_bill(str(route.get("provider") or ""),
                                                                         str(route.get("model") or "")))
-                from assessment_runtime.cloud_transport import billable_fallback_authorized
-                active_billed = active_billed or (billable_fallback_authorized.get() and send_state['dispatched'])
                 if active_billed and (exc.not_sent or not send_state['dispatched'] or
                         exc.status is not None and 400 <= exc.status < 500 and exc.status != 408 and
                         (exc.cost_usd is None or exc.cost_usd == 0)):

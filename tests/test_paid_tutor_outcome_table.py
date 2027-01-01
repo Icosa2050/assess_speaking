@@ -41,7 +41,9 @@ def provider_server(outcome, cost):
             if self.path.endswith('/models'):
                 self.answer(200, {'data': [{'id': 'vendor/paid',
                     'pricing': {'prompt': '.000001', 'completion': '.000002', 'request': '0'},
-                    'supported_parameters': ['response_format']}]})
+                    'supported_parameters': ['response_format']},
+                    {'id': 'vendor/free:free', 'pricing': {'prompt': '0', 'completion': '0', 'request': '0'},
+                     'supported_parameters': ['response_format']}]})
             else:
                 self.answer(200, {'data': {'limit': 5, 'limit_remaining': 5}})
 
@@ -61,6 +63,12 @@ def provider_server(outcome, cost):
                 self.answer(400, b'<html>provider-private-body-should-not-leak</html>')
             elif outcome == 'ollama_context_400':
                 self.answer(400, {'error': 'the prompt is longer than the context length currently available to the model'})
+            elif outcome == 'model_missing_404':
+                self.answer(404, {'error': "model 'fixture' not found, try pulling it first"})
+            elif outcome == 'model_code_404':
+                self.answer(404, {'error': {'code': 'model_not_found'}})
+            elif outcome == 'model_code_400':
+                self.answer(400, {'error': {'code': 'model_not_found'}})
             elif outcome == 'empty':
                 self.answer(200, {'choices': [{'message': {'content': None}, 'finish_reason': 'stop'}], **usage})
             elif outcome == 'cutoff':
@@ -87,7 +95,7 @@ def provider_server(outcome, cost):
 
 
 def broker_reply(tmp_path, monkeypatch, base, managed, *, provider='openrouter', model='vendor/paid',
-                 key_reader=None, verify_route=lambda: None):
+                 key_reader=None, verify_route=lambda: None, paid_fallback_enabled=False):
     import app_core.openrouter_cloud as openrouter
     from assessment_runtime import llm_client
     if managed and provider == 'openrouter':
@@ -102,9 +110,17 @@ def broker_reply(tmp_path, monkeypatch, base, managed, *, provider='openrouter',
     connection = ProviderConnection(connection_id='paid', provider_kind=provider,
                                     default_model=model, secret_ref='fixture',
                                     base_url=base if provider in {'openai_compatible', 'ollama'} else None)
-    state = SimpleNamespace(prefs=AppPreferences(connections=[connection], active_connection_id='paid'))
+    connections = [connection]
+    if paid_fallback_enabled:
+        connections.append(ProviderConnection(connection_id='backup', provider_kind='openrouter',
+                                              default_model='vendor/paid', secret_ref='fixture'))
+    state = SimpleNamespace(prefs=AppPreferences(connections=connections, active_connection_id='paid'))
     runtime = CloudRuntime(tmp_path / 'app', state, key_reader or (lambda _connection: 'fixture-key'),
-                           settings=CloudSettings(openrouter_modes={'paid': 'paid'} if managed else {}),
+                           settings=CloudSettings(openrouter_modes={
+                               'paid': 'free' if model.endswith(':free') else 'paid',
+                               **({'backup': 'paid'} if paid_fallback_enabled else {})} if managed else {},
+                               fallback_connection_id='backup' if paid_fallback_enabled else '',
+                               paid_fallback_enabled=paid_fallback_enabled),
                            verify_route=verify_route)
     manager = JobManager(build_backend_runtime_config(app_data_dir=tmp_path / 'app',
                                                       cache_dir=tmp_path / 'cache', port=8767))
@@ -296,6 +312,23 @@ def test_real_ollama_context_refusal_keeps_shorter_recording_help(tmp_path, monk
     assert 'shorter recording' in ' '.join(report['errors']).lower()
 
 
+@pytest.mark.parametrize(('provider', 'outcome', 'model_missing'), [
+    ('ollama', 'model_missing_404', True),
+    ('openai_compatible', 'model_code_404', True),
+    ('openai_compatible', 'model_code_400', True),
+    ('ollama', 'http_404', False),
+])
+def test_real_model_refusal_is_safe_and_specific(provider, outcome, model_missing):
+    from assessment_runtime.llm_client import LLMClientError, test_connection
+    with provider_server(outcome, None) as (base, posts):
+        with pytest.raises(LLMClientError) as failure:
+            test_connection(provider=provider, model='fixture', base_url=base)
+    assert len(posts) == 1
+    assert ('model was not found' in str(failure.value).lower()) is model_missing
+    assert 'model_not_found' not in str(failure.value)
+    assert 'fixture rejection' not in str(failure.value)
+
+
 @pytest.mark.parametrize('billable_fallback_authorized', [False, True])
 def test_lost_free_broker_reply_only_warns_of_charge_when_paid_fallback_authorized(
         tmp_path, monkeypatch, billable_fallback_authorized):
@@ -308,6 +341,29 @@ def test_lost_free_broker_reply_only_warns_of_charge_when_paid_fallback_authoriz
         assert route['failure'] == 'llm_unavailable'
         assert route['cost_usd'] is None
         assert 'provider' not in route and 'model' not in route
+
+
+def test_lost_paid_primary_reply_keeps_its_destination(tmp_path, monkeypatch):
+    report = worker_report(tmp_path, monkeypatch, None, lost_reply=True)
+    assert 'charge may be unknown' in ' '.join(report['errors']).lower()
+    route = report['input']['cloud_routes'][-1]
+    assert (route['provider'], route['model']) == ('openrouter', 'vendor/paid')
+
+
+@pytest.mark.parametrize('paid_fallback_enabled', [False, True])
+@pytest.mark.parametrize('outcome', ['http_500', 'http_502', 'empty', 'cutoff', 'disconnect', 'refusal'])
+def test_answered_free_primary_failure_never_claims_a_charge(
+        tmp_path, monkeypatch, paid_fallback_enabled, outcome):
+    with provider_server(outcome, None) as (base, posts):
+        reply = broker_reply(tmp_path, monkeypatch, base, True, model='vendor/free:free',
+                             paid_fallback_enabled=paid_fallback_enabled)
+        report = worker_report(tmp_path, monkeypatch, reply, model='vendor/free:free',
+                               billable_fallback_authorized=paid_fallback_enabled)
+    assert len(posts) == 1, (reply, report['errors'])
+    assert 'charge may be unknown' not in ' '.join(report['errors']).lower()
+    assert 'reported a charge' not in ' '.join(report['errors']).lower()
+    assert not any(route.get('failure') == 'llm_unavailable' and route.get('model') == 'vendor/paid'
+                   for route in report['input']['cloud_routes'])
 
 
 @pytest.mark.parametrize('provider', ['xai', 'groq'])

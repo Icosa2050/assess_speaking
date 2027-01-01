@@ -75,6 +75,13 @@ describe("localTutor", () => {
       translate,
     })).toBe("Ollama does not have llama3 yet. Download the recommended model here or choose a model already installed.");
   });
+  it.each(["en", "it"] as const)("shows model-download help for the sanitized Ollama 404 in %s", locale => {
+    const t = createTranslator(locale);
+    expect(describeConnectionError({
+      detail: "HTTP 404: The model was not found.", providerChoice: "ollama_local",
+      model: "llama3", translate: t,
+    })).toBe(t("runtime_setup.connection_errors.ollama_model_missing", { model: "llama3" }));
+  });
 
   it("keeps a provider's non-model 404 instead of blaming the model", () => {
     expect(describeConnectionError({
