@@ -394,8 +394,6 @@ export const createApiClient = (baseUrl?: string) => ({
     );
   },
 
-  // Eligibility probe only. All actual previews and sends use the chosen route.
-  getConfiguredSharingRoute: () => requestJson<SharingRoute>("/v1/runtime/sharing", { method: "GET" }, { baseUrl }),
   createAssessment: async (request: AssessmentCreateRequest, { getFeedbackMode, ...options }: ClientOptions & { getFeedbackMode?: ReadAssessmentMode } = {}) => {
     await assertAssessmentAgeBeforeMutation(() => assessmentJson<SharingRoute>("/v1/assessment-route", {
       method: "POST", body: JSON.stringify({ provider: request.provider, llm_model: request.llm_model,

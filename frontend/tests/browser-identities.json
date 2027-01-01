@@ -532,12 +532,12 @@
     [
       "v5/task.spec.ts",
       "v5",
-      "local transcription choice, retries and online alternative (en)"
+      "local transcription choice, retries and stored online preference (en)"
     ],
     [
       "v5/task.spec.ts",
       "v5",
-      "local transcription choice, retries and online alternative (it)"
+      "local transcription choice, retries and stored online preference (it)"
     ],
     [
       "v5/tutor.spec.ts",

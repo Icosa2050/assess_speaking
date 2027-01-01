@@ -59,13 +59,6 @@ export function TranscriptionChoice({ compact, saved }: { compact?: boolean; sav
   const job = data?.download;
   const active = job?.status === "running" || job?.status === "queued";
   useEffect(() => { if (active) trackWhisperDownload(model); }, [active]);
-  const settings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings(), enabled: false });
-  const route = useQuery({ queryKey: ["runtime", "configured-sharing"], queryFn: () => apiClient.getConfiguredSharingRoute(),
-    enabled: !compact && !practice && settings.data?.asr_provider === "groq" });
-  const audio = route.data?.audio;
-  const online = route.isSuccess && route.data.available && audio?.provider === "groq" &&
-    settings.data?.asr_provider === "groq" && settings.data.connections.some(c => c.connection_id === audio.connection_id &&
-      c.provider_key === "groq" && c.has_api_key && c.last_test_status !== "failed");
   const button = (id: string, label: string, click: () => void, disabled = false) =>
     <Button variant="quiet" data-testid={"transcription." + id} disabled={pending || disabled} onClick={click}>{t(label)}</Button>;
 
@@ -86,14 +79,15 @@ export function TranscriptionChoice({ compact, saved }: { compact?: boolean; sav
     </aside>;
   }
   const failed = job?.status === "failed";
-  const deferred = selected === "defer" || job?.status === "cancelled";
+  const cancelled = job?.status === "cancelled";
+  const deferred = selected === "defer" || cancelled;
   if (compact && !failed && !deferred && last !== "error") return null;
   const missing = shortage(data);
   const code = job?.error?.code;
   const local = selected !== "online";
   function message() {
     if (practice) return "practice_audio";
-    if (!local) return online ? "groq" : "no_online";
+    if (!local) return "no_online";
     if (data?.cached) return "installed";
     if (isError || last === "error") return "transfer_error";
     if (missing) return "missing_space";
@@ -102,7 +96,7 @@ export function TranscriptionChoice({ compact, saved }: { compact?: boolean; sav
       if (code === "storage_error") return data?.disk_available_bytes != null && data.disk_required_bytes ? null : "disk";
       return "offline";
     }
-    if (deferred) return "cancelled";
+    if (deferred) return cancelled ? "cancelled" : "deferred";
     return saved ? null : "parallel";
   }
   const text = message();
@@ -111,9 +105,8 @@ export function TranscriptionChoice({ compact, saved }: { compact?: boolean; sav
     {!practice && !compact && <div>
       {local && !data?.cached && (isError || missing
         ? button("check", "task.recheck", () => void refetch())
-        : button("download", failed ? "runtime_setup.whisper_download_retry" : deferred ? "task.again" : "task.download", () => run("download")))}
-      {!local ? button("local", "task.mac", () => { remember("local"); select("local"); })
-        : online && button("online", "task.online", () => { remember("online"); select("online"); })}
+        : button("download", failed ? "runtime_setup.whisper_download_retry" : cancelled ? "task.again" : "task.download", () => run("download")))}
+      {!local && button("local", "task.mac", () => { remember("local"); select("local"); })}
     </div>}
   </aside>;
 }

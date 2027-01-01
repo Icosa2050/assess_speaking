@@ -870,22 +870,24 @@ for (const language of ["en", "it"]) {
 }
 
 for (const language of ["en", "it"]) {
-  test(`local transcription choice, retries and online alternative (${language})`, async ({ page }) => {
+  test(`local transcription choice, retries and stored online preference (${language})`, async ({ page }) => {
     const it = language === "it";
     const panel = page.getByTestId("transcription");
     const start = page.getByTestId("transcription.download");
     const online = page.getByTestId("transcription.online");
     const requests: string[] = [];
     const wake = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
-    let groq = false, space = 1e9, cached = false, practice = false;
+    let space = 1e9, cached = false, practice = false;
     let download: Record<string, unknown> | null = null;
     await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
       ui_locale: language, tutor_intent: practice ? "local" : "tutor", tutor_revision: 3, asr_provider: "groq",
       connections: [{ connection_id: "speech", provider_key: "groq", has_api_key: true }],
     } }));
-    await page.route("**/v1/runtime/sharing", r => r.fulfill({ json: {
-      available: groq, audio: { provider: "groq", connection_id: "speech" },
-    } }));
+    let probes = 0;
+    await page.route("**/v1/runtime/sharing", r => {
+      probes++;
+      return r.fulfill({ json: { available: true, audio: { provider: "groq", connection_id: "speech" } } });
+    });
     await page.route("**/v1/runtime/whisper-models/**", route => {
       if (route.request().method() === "POST") {
         requests.push(route.request().url().split("/").pop()!);
@@ -952,16 +954,30 @@ for (const language of ["en", "it"]) {
     }
     expect(requests).toEqual(Array(6).fill("download?cancellable=true"));
     await page.evaluate(lang => localStorage.setItem("assess-speaking.session-setup.practice-language", lang), language);
-    cached = groq = true;
+    cached = true;
     download = { status: "cancelled" }; // The completed model wins over a late cancellation.
     await page.reload();
     await expect(panel).toContainText(it ? "su questo Mac" : "on this Mac");
     await expect(start).toHaveCount(0);
-    await online.click();
+    await expect(online).toHaveCount(0);
+    expect(probes).toBe(0);
+    await expect(page.getByText(it ? "Se serve, prima controlliamo il microfono." : "If needed, we check your microphone first.")).toBeVisible();
+    const preference = "vostavo.transcription.v1";
+    await page.evaluate(key => localStorage.setItem(key, "online"), preference);
     await page.reload();
-    await expect(panel).toContainText(/Groq/);
+    await expect(panel).toContainText(it ? "Per ricevere feedback" : "For feedback");
+    await expect(page.getByTestId("task.start")).toBeEnabled();
+    expect(await page.evaluate(key => localStorage.getItem(key), preference)).toBe("online");
     await page.getByTestId("transcription.local").click();
-    await expect(panel).not.toContainText(/Groq/);
+    await expect(panel).toContainText(it ? "La tua voce" : "Your speech");
+    expect(await page.evaluate(key => localStorage.getItem(key), preference)).toBe("local");
+    cached = false;
+    download = null;
+    await page.evaluate(key => localStorage.setItem(key, "defer"), preference);
+    await page.reload();
+    await expect(panel).toContainText(it ? "non è ancora" : "No transcription model");
+    await expect(start).toHaveText(it ? "Scarica il modello (1,6 GB)" : "Download model (1.6 GB)");
+    await expect(page.getByTestId("task.start")).toBeEnabled();
     practice = true;
     await page.reload();
     await expect(panel).toContainText(it ? "senza feedback" : "without feedback");
