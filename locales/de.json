@@ -630,6 +630,7 @@
       "timeout": "{app} hat zu lange gebraucht. Prüfe, ob es läuft, und versuche es erneut.",
       "ollama_model_missing": "Das Modell {model} ist noch nicht in Ollama. Lade hier das empfohlene Modell herunter oder wähle ein bereits installiertes Modell.",
       "model_missing": "{app} hat das Modell {model} nicht. Lade es in {app} und versuche es erneut.",
+      "format_unsupported": "Dieses Modell kann kein Tutor-Feedback liefern. Wähle ein anderes Modell oder eine andere Verbindung und teste erneut.",
       "unauthorized": "{app} hat den API-Schlüssel nicht akzeptiert. Prüfe den Schlüssel und versuche es erneut.",
       "denied": "{app} hat die Anfrage abgelehnt. Prüfe das Konto oder wähle eine andere Verbindung.",
       "credit": "Für diesen Test ist bei {app} kein Guthaben verfügbar. Prüfe den Kontostand oder wähle eine andere Verbindung.",

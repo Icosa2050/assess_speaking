@@ -1768,17 +1768,20 @@ describe("Speak route", () => {
         ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled"));
   });
 
-  it.each((["en", "it"] as const).flatMap(locale => (["known-paid", "older-unknown"] as const)
+  it.each((["en", "it"] as const).flatMap(locale => (["known-paid", "pre-tutor", "older-unknown"] as const)
     .map(kind => [locale, kind] as const)))("restores the cancelled job's billing outcome (%s, %s)", async (locale, kind) => {
     const saved = savedDraftFixture();
     saved.status = "assessing";
     const submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "old-request",
       assessmentId: "asmt-old", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "cancelled" as const,
       frozenRequestBody: JSON.stringify({ request_id: "old-request", sharing_fingerprint: "a".repeat(64),
-        audio_id: "audio-1", speaker_id: "bern", ...(kind === "known-paid"
+        audio_id: "audio-1", speaker_id: "bern", ...(kind !== "older-unknown"
           ? { provider: "openrouter", llm_model: "vendor/paid", cloud_feedback_consent: true } : {}) }) };
     saved.submission = submission;
     vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-old", status: "cancelled", report_id: null });
+    vi.mocked(apiClient.getAssessmentStatus).mockResolvedValue({ assessment_id: "asmt-old", status: "cancelled",
+      phase: "cancelled", progress: 1, last_phase: kind === "known-paid" ? "generating_coaching"
+        : kind === "pre-tutor" ? "transcribing" : null });
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64),
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model: kind === "known-paid" ? "vendor/free:free" : "vendor/paid",
@@ -1789,7 +1792,8 @@ describe("Speak route", () => {
     fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("draft.resume_action") }));
     await screen.findByTestId("speak.retry_assessment");
     expect(screen.getByTestId("speak.assessment_status")).toHaveTextContent(createTranslator(locale)(
-      kind === "known-paid" ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled_unknown"));
+      kind === "known-paid" ? "speak.job_status_cancelled_paid" : kind === "pre-tutor"
+        ? "speak.job_status_cancelled" : "speak.job_status_cancelled_unknown"));
   });
 
   it.each(["en", "it"] as const)("keeps a failed job retry target and ignores remembered paid consent (%s)", async locale => {

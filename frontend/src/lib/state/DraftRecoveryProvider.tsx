@@ -30,6 +30,18 @@ const withinBootDeadline = async <T,>(work: () => Promise<T>, deadline: number):
     ]);
   } finally { if (timer) clearTimeout(timer); }
 };
+const cancelledLastPhase = async (assessmentId: string): Promise<string | undefined> => {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const status = await Promise.race([
+      apiClient.getAssessmentStatus(assessmentId, { signal: abort.signal }),
+      new Promise<null>(resolve => { timer = setTimeout(() => { abort.abort(); resolve(null); }, 1500); }),
+    ]);
+    return status?.status === "cancelled" && typeof status.last_phase === "string" ? status.last_phase : undefined;
+  } catch { return undefined; }
+  finally { if (timer) clearTimeout(timer); }
+};
 const verifyCompletedReport = async (entry: SavedDraft, found: AssessmentRequestLookupResponse, expectedReportId?: string): Promise<void> => {
   if (found.status !== "completed" || !found.report_id ||
       (entry.submission?.assessmentId && entry.submission.assessmentId !== found.assessment_id) ||
@@ -498,9 +510,11 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
       applySetup(saved.setup);
       const status = receiptStatusesRef.current[saved.draftId];
       if (status && saved.submission?.assessmentId) {
+        const lastPhase = status === "cancelled" ? await cancelledLastPhase(saved.submission.assessmentId) : undefined;
         appStore.getState().setRecordingJob({ assessmentId: saved.submission.assessmentId, status,
-          phase: status, progress: ["completed", "failed", "cancelled"].includes(status) ? 1 : 0,
-          tutorMayBill: tutorMayBillFromReceipt(saved.submission.frozenRequestBody) });
+          phase: lastPhase || status, progress: ["completed", "failed", "cancelled"].includes(status) ? 1 : 0,
+          tutorMayBill: status === "cancelled" && !lastPhase ? undefined
+            : tutorMayBillFromReceipt(saved.submission.frozenRequestBody) });
       }
       setCurrent(saved);
       setRecoveredFile(file);

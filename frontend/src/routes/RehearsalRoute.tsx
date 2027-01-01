@@ -63,7 +63,7 @@ export const RehearsalRoute = () => {
   const [status, setStatus] = useState("");
   const [cloudConsentPending, setCloudConsentPending] = useState(false);
   const [resumeConsent, setResumeConsent] = useState<{ index: number; reportId: string; route: SharingRoute } | null>(null);
-  const [resumeConflict, setResumeConflict] = useState<{ sessionId: string; partId: string; index: number; jobId: string; routeLabel: string } | null>(null);
+  const [resumeConflict, setResumeConflict] = useState<{ sessionId: string; partId: string; index: number; jobId: string; requestId: string; routeLabel: string } | null>(null);
   const resumeInFlight = useRef(false);
   const cloudConsentTarget = useRef<{ sessionId: string; partId: string; fingerprint: string } | null>(null);
   const [reports, setReports] = useState<Record<string, JsonRecord>>({});
@@ -328,7 +328,13 @@ export const RehearsalRoute = () => {
             resumeConflict.jobId !== runningJobId)) throw new Error(t("recording_missing"));
         const oldReportId = part.reportId;
         setStatus(t("analysing", { part: index + 1, total: current.parts.length }));
-        if (runningJobId) {
+        let adoptJobId = runningJobId;
+        if (adoptJobId && ((part.resumeJobId && part.resumeJobId !== adoptJobId) ||
+            (part.resumeRequestId !== resumeConflict?.requestId && part.resumeJobId !== adoptJobId))) {
+          setResumeConflict(null);
+          adoptJobId = "";
+        }
+        if (adoptJobId) {
           part.resumeJobId = runningJobId;
           part.resumeRequestId = undefined;
           part.resumeRequestFingerprint = undefined;
@@ -377,7 +383,8 @@ export const RehearsalRoute = () => {
           } catch (cause) {
             const running = runningResumeJob(cause);
             if (running) {
-              setResumeConflict({ sessionId: current.id, partId: part.id, index, ...running });
+              setResumeConflict({ sessionId: current.id, partId: part.id, index,
+                requestId: part.resumeRequestId || "", ...running });
               throw new Error(translate("review.resume_running"));
             }
             if (cause instanceof ApiClientError && cause.responseStatus >= 400 && cause.responseStatus < 500 &&

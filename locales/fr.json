@@ -630,6 +630,7 @@
       "timeout": "{app} a mis trop de temps à répondre. Vérifie qu’il est lancé, puis réessaie.",
       "ollama_model_missing": "Ollama ne possède pas encore {model}. Télécharge ici le modèle recommandé ou choisis un modèle déjà installé.",
       "model_missing": "{app} n’a pas le modèle {model}. Charge-le dans {app}, puis réessaie.",
+      "format_unsupported": "Ce modèle ne peut pas fournir de retour du tuteur. Choisis un autre modèle ou une autre connexion, puis refais le test.",
       "unauthorized": "{app} n’a pas accepté la clé API. Vérifie la clé, puis réessaie.",
       "denied": "{app} a refusé la demande. Vérifie le compte ou choisis une autre connexion.",
       "credit": "{app} n’a pas de crédit disponible pour ce test. Vérifie le solde du compte ou choisis une autre connexion.",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 
 import { createTranslator } from "@/lib/i18n";
 import { SUPPORTED_UI_LOCALES } from "@/lib/state/sessionDraft";
@@ -37,6 +38,7 @@ describe("localTutor", () => {
     ["HTTP 402: Payment required", "credit"],
     ["HTTP 429: Too many requests", "busy"],
     ["OpenRouter has reached its request limit. Try later or choose another connection.", "busy"],
+    ["This model cannot return the format Tutor feedback needs. Choose another model or connection.", "format_unsupported"],
     ["HTTP 503: Service unavailable", "busy"],
     ["Groq usage limit reached. Wait and retry.", "busy"],
     ["HTTP 502: Request rejected for a policy reason", "unknown"],
@@ -84,6 +86,17 @@ describe("localTutor", () => {
     expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
       .toBe(t("runtime_setup.connection_errors.private_route"));
     expect(classifyConnectionError("HTTP 404: No endpoints match some unrelated rule")).toBe("unknown");
+  });
+
+  it("keeps the format refusal aligned with the backend and translates it in every language", () => {
+    const detail = "This model cannot return the format Tutor feedback needs. Choose another model or connection.";
+    expect(readFileSync("../assessment_runtime/llm_client.py", "utf8")).toContain(detail);
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      const t = createTranslator(locale);
+      expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
+        .toBe(t("runtime_setup.connection_errors.format_unsupported"));
+    }
+    expect(classifyConnectionError(`${detail} Unexpected provider text`)).toBe("unknown");
   });
 
   it("points to the in-app download when Ollama lacks the model", () => {

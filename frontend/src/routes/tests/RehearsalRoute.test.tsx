@@ -508,6 +508,34 @@ it.each(["en", "it"] as const)("opens a running saved-part resume after a route 
   expect(apiClient.getAssessmentStatus).toHaveBeenCalledWith("asmt_running", expect.anything());
 });
 
+it.each(["newer-job", "newer-receipt"] as const)("does not replace a %s saved by another rehearsal tab", async newer => {
+  const { session } = await openFailedPaidPart("en", "paid_tutor_invalid_answer", 0.063);
+  vi.mocked(apiClient.resumeHistory).mockRejectedValueOnce(Object.assign(new ApiClientError(409, { code: "resume_running", detail: "running" }),
+    { code: "resume_running", assessmentId: "older-job", resumeProvider: "openrouter", resumeModel: "vendor/old", responseStatus: 409 }));
+  fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-resume-consent-0"))
+    .getByRole("button", { name: createTranslator("en")("tutor.consent_confirm") }));
+  expect(await screen.findByTestId("rehearsal-open-running-0")).toBeVisible();
+  const conflictedRequestId = session.parts[0].resumeRequestId;
+  if (newer === "newer-job") {
+    session.parts[0].resumeJobId = "newer-job";
+    vi.mocked(apiClient.getAssessmentStatus).mockRejectedValueOnce(new ApiClientError(503, {
+      code: "runtime_error", detail: "Status unavailable",
+    }));
+  }
+  else {
+    session.parts[0].resumeRequestId = "newer-receipt";
+    vi.mocked(apiClient.getAssessmentByRequest).mockRejectedValueOnce(new ApiClientError(503, {
+      code: "runtime_error", detail: "Lookup unavailable",
+    }));
+  }
+  fireEvent.click(screen.getByTestId("rehearsal-open-running-0"));
+  await waitFor(() => expect(screen.queryByTestId("rehearsal-open-running-0")).not.toBeInTheDocument());
+  expect(session.parts[0].resumeJobId).toBe(newer === "newer-job" ? "newer-job" : undefined);
+  expect(session.parts[0].resumeRequestId).toBe(newer === "newer-receipt" ? "newer-receipt" : conflictedRequestId);
+  expect(apiClient.getAssessmentStatus).not.toHaveBeenCalledWith("older-job", expect.anything());
+});
+
 it.each(["en", "it"] as const)("does not offer another rehearsal's running resume (%s)", async locale => {
   const { session: first, second } = await openFailedPaidPart(locale, "paid_tutor_invalid_answer", 0.063, false, true);
   if (!second) throw new Error("Second rehearsal fixture was not created");

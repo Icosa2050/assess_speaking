@@ -41,7 +41,7 @@ export function tutorMayBillFromReceipt(frozenRequestBody: string): boolean | un
     const host = (() => { try { return new URL(baseUrl).hostname.toLowerCase(); } catch { return ""; } })();
     const local = isLocalTutorConnection({ provider_choice: provider, base_url: baseUrl });
     if (provider === "chatgpt_handoff") return undefined;
-    if (provider === "ollama" && !host) return undefined;
+    if (["ollama", "openai_compatible", "lmstudio"].includes(provider) && !host) return undefined;
     if (tutorDestinationMayBill({ provider, model, connection_id: "", host, local, mode: "" })) return true;
     return undefined;
   } catch { return undefined; }

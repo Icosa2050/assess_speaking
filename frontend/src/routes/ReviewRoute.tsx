@@ -333,7 +333,7 @@ export const ReviewRoute = () => {
     const report = (review.payload.report || {}) as Record<string, unknown>;
     const id = String(report.session_id || review.reportId);
     if (consentConfirmed && requiresFreshTutorConsent(route)) resumeSubmission.current = null;
-    if (resumeSubmission.current?.sessionId !== id) resumeSubmission.current = {
+    if (resumeSubmission.current?.sessionId !== id || resumeSubmission.current.fingerprint !== route.fingerprint) resumeSubmission.current = {
       sessionId: id, requestId: crypto.randomUUID(), fingerprint: route.fingerprint, uncertain: false,
     };
     const requestId = resumeSubmission.current.requestId;

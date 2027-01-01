@@ -18,8 +18,10 @@ describe("cloud consent route", () => {
     [{ provider: "openrouter", llm_model: "vendor/paid", cloud_feedback_consent: true }, true],
     [{ provider: "openrouter", llm_model: "vendor/free:free", cloud_feedback_consent: true }, undefined],
     [{ provider: "openrouter", llm_model: "vendor/free:free", cloud_feedback_consent: false }, false],
+    [{ provider: "groq", llm_model: "vendor/paid", cloud_feedback_consent: true }, true],
+    [{ provider: "xai", llm_model: "vendor/paid", cloud_feedback_consent: true }, true],
     [{ provider: "openai_compatible", llm_model: "vendor/local", llm_base_url: "http://127.0.0.1:1234/v1", cloud_feedback_consent: false }, false],
-    [{ provider: "openai_compatible", llm_model: "vendor/remote", llm_base_url: "https://school.example/v1", cloud_feedback_consent: true }, true],
+    [{ provider: "openai_compatible", llm_model: "vendor/remote", llm_base_url: "https://school.example/v1", cloud_feedback_consent: true }, undefined],
     [{ provider: "chatgpt_handoff", cloud_feedback_consent: false }, false],
     [{ provider: "chatgpt", llm_model: "gpt-test", cloud_feedback_consent: true }, undefined],
     [{ provider: "ollama", llm_model: "cloud-test", llm_base_url: "https://ollama.com", cloud_feedback_consent: true }, undefined],
@@ -28,6 +30,15 @@ describe("cloud consent route", () => {
     const stored = safeSubmissionBody(request);
     expect(stored).not.toHaveProperty("llm_base_url");
     expect(tutorMayBillFromReceipt(JSON.stringify(stored))).toBe(expected);
+  });
+  it.each(["openai_compatible", "ollama", "lmstudio"])("keeps %s locality unknown when the receipt loses its address", provider => {
+    for (const baseUrl of ["http://127.0.0.1:1234/v1", "https://school.example/v1", ""]) {
+      const body = { provider, llm_model: "vendor/paid", llm_base_url: baseUrl, cloud_feedback_consent: true };
+      const stored = safeSubmissionBody(body);
+      expect(tutorMayBillFromReceipt(JSON.stringify(stored)), `${provider} at ${baseUrl}`).toBeUndefined();
+      expect(tutorMayBillFromReceipt(JSON.stringify(body))).toBe(baseUrl ? baseUrl.startsWith("http://127.") ? undefined : true : undefined);
+      expect(tutorMayBillFromReceipt(JSON.stringify({ ...stored, cloud_feedback_consent: false }))).toBe(false);
+    }
   });
   it("never stores a billed yes but remembers a plan yes", () => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "y".repeat(64),

@@ -630,6 +630,7 @@
       "timeout": "{app} tardó demasiado en responder. Comprueba que se está ejecutando y vuelve a intentarlo.",
       "ollama_model_missing": "Ollama todavía no tiene {model}. Descarga aquí el modelo recomendado o elige uno ya instalado.",
       "model_missing": "{app} no tiene el modelo {model}. Cárgalo en {app} y vuelve a intentarlo.",
+      "format_unsupported": "Este modelo no puede ofrecer comentarios del tutor. Elige otro modelo o conexión y vuelve a probar.",
       "unauthorized": "{app} no aceptó la clave de API. Revisa la clave y vuelve a intentarlo.",
       "denied": "{app} rechazó la solicitud. Comprueba la cuenta o elige otra conexión.",
       "credit": "{app} no tiene crédito disponible para esta prueba. Comprueba el saldo de la cuenta o elige otra conexión.",

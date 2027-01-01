@@ -824,6 +824,41 @@ describe("Review route", () => {
     expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
   });
 
+  it("looks up the fingerprint actually sent after a certain failure on another route", async () => {
+    const routeA = { version: 1 as const, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "ollama", model: "model-a", connection_id: "local", host: "localhost", local: true, mode: "" }, fallback: null };
+    const routeB = { ...routeA, fingerprint: "b".repeat(64), analysis: { ...routeA.analysis, model: "model-b" } };
+    const routeC = { ...routeA, fingerprint: "c".repeat(64), analysis: { ...routeA.analysis, model: "model-c" } };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(routeA);
+    mockedResumeHistory.mockReset().mockRejectedValueOnce(new ApiClientError(400, { code: "validation_error", detail: "refused" }))
+      .mockRejectedValueOnce(new TypeError("reply lost")).mockRejectedValueOnce(new TypeError("reply lost"));
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale: "en",
+      appState: { ...validDraftState, review: { reportId: "report-1", transcript: "Saved transcript", scoreOverall: null,
+        band: "", summary: "", payload: resumablePaidPayload } } });
+    const resume = await screen.findByRole("button", { name: "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+    await waitFor(() => expect(resume).toBeEnabled());
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(routeB);
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["runtime", "resume-sharing", "report-1"] }); });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledTimes(3));
+    const sentId = mockedResumeHistory.mock.calls[1][1];
+    expect(mockedResumeHistory.mock.calls[1][2]).toBe(routeB.fingerprint);
+    await waitFor(() => expect(resume).toBeEnabled());
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(routeC);
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ["runtime", "resume-sharing", "report-1"] }); });
+    await waitFor(() => expect(within(screen.getByTestId("sharing-summary")).getByText(/model-c/)).toBeVisible());
+    vi.mocked(apiClient.getHistoryResumeByRequest).mockResolvedValueOnce({ assessment_id: "accepted-b",
+      status: "running", report_id: null });
+    fireEvent.click(screen.getByRole("button", { name: "Resume unfinished analysis" }));
+    await waitFor(() => expect(apiClient.getHistoryResumeByRequest).toHaveBeenCalledWith("report-1", sentId, routeB.fingerprint));
+    expect(mockedResumeHistory).toHaveBeenCalledTimes(3);
+  });
+
   it.each((["en", "it"] as const).flatMap(locale => [503, 410].map(status => ({ locale, status }))))(
     "keeps the original resume receipt when its lookup fails ($locale, $status)", async ({ locale, status }) => {
     mockedResumeHistory.mockReset().mockRejectedValueOnce(new TypeError("Reply lost"));
