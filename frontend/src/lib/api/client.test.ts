@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as navigation from "@/lib/navigation";
 import { createApiClient } from "./client";
 import { AssessmentAgeError } from "@/lib/setup/assessmentAgePolicy";
 import type { AssessmentCreateRequest, SharingRoute } from "./types";
@@ -165,6 +166,19 @@ describe("api client", () => {
     expected_language: "en", feedback_language: "en", speaker_id: "learner", task_family: "free_monologue",
     theme: "Practice", target_duration_sec: 60, cloud_feedback_consent: true,
   };
+
+  it.each([false, true])("uses cached-only transcription on create and both resumes only in v5 (%s)", async internal => {
+    const build = vi.spyOn(navigation, "INTERNAL_V5", "get").mockReturnValue(internal);
+    try {
+      fetchMock.mockImplementation(async () => jsonResponse(cloudRoute));
+      const client = createApiClient("http://localhost:8771");
+      await client.createAssessment(assessment);
+      await client.resumeHistory("session", "request", cloudRoute.fingerprint, true);
+      await client.resumeAssessment("assessment", "request", cloudRoute.fingerprint, true);
+      const bodies = fetchMock.mock.calls.filter(([url]) => /\/assessments$|\/resume$/.test(String(url)));
+      expect(bodies.map(([, init]) => JSON.parse(init.body).cached_only)).toEqual(Array(3).fill(internal || undefined));
+    } finally { build.mockRestore(); }
+  });
 
   it.each(["under_16", "16_17", "under_18", "corrupt"] as const)("blocks every assessment mutation for %s", async age => {
     window.localStorage.setItem("vostavo.setup.age-band.v1", age);

@@ -1,3 +1,4 @@
+import { INTERNAL_V5 } from "@/lib/navigation";
 import { buildApiUrl, desktopSessionHeaders } from "@/lib/runtime/environment";
 import { assertAssessmentAgeBeforeMutation, type ReadAssessmentMode } from "@/lib/setup/assessmentAgePolicy";
 
@@ -49,6 +50,8 @@ type JsonRequestOptions = ClientOptions & {
 const DEFAULT_TIMEOUT_MS = 10_000;
 const LONG_RUNNING_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 180_000;
+// Only a learner action may download the model, including for drafts from older builds.
+const assessmentBody = (body: object) => JSON.stringify(INTERNAL_V5 ? { ...body, cached_only: true } : body);
 const pathSegment = (value: string): string => encodeURIComponent(value);
 
 const isErrorCode = (value: string): value is ErrorCode =>
@@ -394,7 +397,7 @@ export const createApiClient = (baseUrl?: string) => ({
       "/v1/assessments",
       {
         method: "POST",
-        body: JSON.stringify(request),
+        body: assessmentBody(request),
       },
       {
         ...options,
@@ -421,14 +424,14 @@ export const createApiClient = (baseUrl?: string) => ({
   resumeHistory: async (id: string, requestId: string, sharingFingerprint: string, cloudFeedbackConsent = false, getFeedbackMode?: ReadAssessmentMode): Promise<AssessmentCreateResponse> => {
     await assertAssessmentAgeBeforeMutation(() => requestJson<SharingRoute>(`/v1/history/${pathSegment(id)}/resume-route`, { method: "GET" }, { baseUrl }), getFeedbackMode);
     return requestJson<AssessmentCreateResponse>(
-    `/v1/history/${pathSegment(id)}/resume`, {method: "POST", body: JSON.stringify({request_id: requestId, sharing_fingerprint: sharingFingerprint, cloud_feedback_consent: cloudFeedbackConsent})},
+    `/v1/history/${pathSegment(id)}/resume`, {method: "POST", body: assessmentBody({request_id: requestId, sharing_fingerprint: sharingFingerprint, cloud_feedback_consent: cloudFeedbackConsent})},
     {baseUrl, headers: {"Content-Type": "application/json"}},
     );
   },
   resumeAssessment: async (id: string, requestId: string, sharingFingerprint: string, cloudFeedbackConsent = false, getFeedbackMode?: ReadAssessmentMode): Promise<AssessmentCreateResponse> => {
     await assertAssessmentAgeBeforeMutation(() => requestJson<SharingRoute>(`/v1/assessments/${pathSegment(id)}/resume-route`, { method: "GET" }, { baseUrl }), getFeedbackMode);
     return requestJson<AssessmentCreateResponse>(
-    `/v1/assessments/${pathSegment(id)}/resume`, {method: "POST", body: JSON.stringify({request_id: requestId, sharing_fingerprint: sharingFingerprint, cloud_feedback_consent: cloudFeedbackConsent})},
+    `/v1/assessments/${pathSegment(id)}/resume`, {method: "POST", body: assessmentBody({request_id: requestId, sharing_fingerprint: sharingFingerprint, cloud_feedback_consent: cloudFeedbackConsent})},
     {baseUrl, headers: {"Content-Type": "application/json"}},
     );
   },

@@ -245,6 +245,25 @@ def test_blocked_tutor_agrees_at_lookup_submit_and_resume(tmp_path, monkeypatch,
         submit.assert_not_called()
 
 
+@pytest.mark.parametrize("old,new,expected", [(False, True, True), (True, False, True), (False, False, False)])
+def test_resume_can_tighten_cached_only_but_not_weaken_it(tmp_path, old, new, expected):
+    import json
+    from app_backend.jobs import _job_file
+    app, client = client_with_local_route(tmp_path)
+    jobs = app.state.runtime_config.jobs_dir
+    jobs.mkdir(parents=True, exist_ok=True)
+    _job_file(jobs, "prior").write_text(json.dumps({
+        "assessment_id": "prior", "status": "failed", "request": {**assessment_body(), "cached_only": old},
+        "payload": {"report": {"session_id": "old"}},
+    }))
+    with patch.object(app.state.job_manager, "submit", return_value=AssessmentCreateResponse(
+            assessment_id="new", status=JobStatus.QUEUED)) as submit:
+        for path in ["/v1/assessments/prior/resume", "/v1/history/old/resume"]:
+            route = client.get(path + "-route").json()
+            assert client.post(path, json={"sharing_fingerprint": route["fingerprint"], "cached_only": new}).is_success
+            assert submit.call_args.args[0].cached_only is expected
+
+
 def test_changed_revision_requires_consent_even_after_switching_back(tmp_path):
     app, client = client_with_local_route(tmp_path)
     before = client.get('/v1/runtime/sharing').json()
