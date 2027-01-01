@@ -791,6 +791,7 @@ export const SpeakRoute = () => {
     cloudConsentResumeId.current = undefined;
     cloudConsentFingerprint.current = undefined;
     setCloudConsentPending(false);
+    const submittedSelectionId = selectionIdRef.current;
 
     let uploadAttempted = false;
     let uploadPhaseStarted = false;
@@ -878,6 +879,16 @@ export const SpeakRoute = () => {
         setRecordingError(translate("sharing.changed"));
         await Promise.all([runtimeQuery.refetch(), runtimeSettingsQuery.refetch()]); return;
       }
+      const retryFoundTerminalJob = async (found: Awaited<ReturnType<typeof apiClient.getAssessmentByRequest>>) => {
+        if (found.status !== "failed" && found.status !== "cancelled") return false;
+        const latest = await sharingQuery.refetch();
+        if (selectionIdRef.current !== submittedSelectionId) throw new DOMException("Take changed", "AbortError");
+        if (!latest.data?.available || latest.data.fingerprint !== refreshed.data?.fingerprint) {
+          throw new LocalizedFlowError("sharing.changed");
+        }
+        resumeAssessmentId = found.assessment_id;
+        return true;
+      };
       updateRecording(priorTerminalJob ? { error: "" } : { error: "", assessmentState: "idle" });
       if (draftRecovery.supported && (!activeMatches || localSaveState !== "saved")) {
         saveInFlight.current = true;
@@ -926,7 +937,7 @@ export const SpeakRoute = () => {
               const found = await apiClient.getAssessmentByRequest(pending.assessmentRequestId, {
                 audioId: pending.audioId, speakerId: draft.speakerId, sharingFingerprint: sharingQuery.data.fingerprint,
               });
-              if (resumeAssessmentId && ["failed", "cancelled"].includes(found.status)) {
+              if (await retryFoundTerminalJob(found)) {
                 // This explicit retry needs a new request ID. The old request
                 // is terminal, while its uploaded audio remains reusable.
                 pending = { ...pending, assessmentRequestId: "", signatureDigest: "" };
@@ -995,7 +1006,7 @@ export const SpeakRoute = () => {
             audioId: receipt.audioId, speakerId: receiptDraft?.setup.speakerId || draft.speakerId,
             sharingFingerprint: receipt.requestFingerprint,
           });
-          if (resumeAssessmentId && ["failed", "cancelled"].includes(found.status)) {
+          if (await retryFoundTerminalJob(found)) {
             receipt = { ...receipt, assessmentId: found.assessment_id,
               lastConfirmedPhase: found.status === "failed" ? "failed" : "cancelled" };
             await commitReceipt("assessing", receipt);
@@ -1153,6 +1164,7 @@ export const SpeakRoute = () => {
       }
       // Saving the take and receipt may have yielded while the learner changed age.
       if (blockForAge(readAgeBand(), refreshed.data)) return;
+      if (selectionIdRef.current !== submittedSelectionId) return;
       assessmentRequestAttempted = true;
       const created = await apiClient.createAssessment(body, { getFeedbackMode });
       if (draftRecovery.supported && receipt) {
@@ -1168,6 +1180,7 @@ export const SpeakRoute = () => {
         reportPath: "",
       });
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       if (error instanceof AssessmentAgeError) {
         setRecordingError(translate(error.messageKey));
         return;
