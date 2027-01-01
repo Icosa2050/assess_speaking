@@ -36,6 +36,7 @@
 }
 
 .top nav { gap: 4px; }
+.shell:has(:global(.micCue)[data-timed]) .top > :not(h1) { display: none; }
 
 .top .navLink {
   line-height: 1.28;

@@ -643,9 +643,10 @@
   },
   "task": {
     "starting": "L’enregistrement commence dans {count}…",
-    "check": "Dis quelques mots pour tester le micro",
+    "check": "Test du micro",
+    "stop_check": "Arrêter le test",
     "after_check": "L’enregistrement commencera après ce test.",
-    "example": "Dis une phrase, par exemple « Aujourd’hui, je me suis promené dans le parc. »",
+    "example": "Dis « Aujourd’hui, je vais au parc. »",
     "countdown": "Le micro fonctionne. L’enregistrement commence dans {count}…",
     "interrupted": "L’enregistrement n’a pas démarré",
     "visible": "Garde cette fenêtre visible et le micro branché, puis recommence.",

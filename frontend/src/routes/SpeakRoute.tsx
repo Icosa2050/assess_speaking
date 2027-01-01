@@ -3,7 +3,7 @@ import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requ
 import { useEffect, useMemo, useRef, useState } from "react";
 import { forgetInlineCheck } from "@/lib/setup/microphoneCheck";
 import { INTERNAL_V5 } from "@/lib/navigation";
-import { TaskMicrophone, type MicStep } from "@/components/speak/TaskMicrophone";
+import { TaskMicrophone, useMicCue, type MicStep } from "@/components/speak/TaskMicrophone";
 import { Link, Navigate, useLocation, useNavigationType, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -322,6 +322,7 @@ export const SpeakRoute = () => {
       ? Date.now() - state.startTask < 2000 ? "check" : "interrupted" : null);
   const [count, setCount] = useState(0);
   const automatic = micStep && typeof micStep === "object" ? micStep : undefined;
+  const cue = useMicCue(automatic ? count ? "countdown" : "preparing" : undefined);
   const guardTarget = !hasSetupDraft(draft) ? "/session-setup"
     : !INTERNAL_V5 && readinessBlocked && !ownsTake ? "/runtime-setup" : null;
   const blockedReadinessCheck = speakingChecks.find((row) =>
@@ -1284,16 +1285,18 @@ export const SpeakRoute = () => {
   return (
     <>
     {automatic && <section className="reading">
-      <h2 role="status" aria-live="polite" aria-atomic="true" data-testid={count ? "mic.countdown" : "mic.preparing"}>
-        {count ? translate(automatic.remembered ? "task.starting" : "task.countdown", { count }) : translate("speak.recording_warming")}
-      </h2>
+      <div ref={cue} className="accentPanel micCue" data-timed={count > 0 || undefined}>
+        <h2 role="status" aria-live="polite" aria-atomic="true" data-testid={count ? "mic.countdown" : "mic.preparing"}>
+          {count ? translate(automatic.remembered ? "task.starting" : "task.countdown", { count }) : translate("speak.recording_warming")}
+        </h2>
+        <Button data-testid="mic.cancel" onClick={() => {
+          setMicStep("interrupted");
+          setRecordingActive(false);
+          setCaptureFeedbackMode(null);
+          navigate(-1);
+        }}>{translate("common.cancel")}</Button>
+      </div>
       <p lang={draft.learningLanguage}>{draft.promptText}</p>
-      <Button data-testid="mic.cancel" onClick={() => {
-        setMicStep("interrupted");
-        setRecordingActive(false);
-        setCaptureFeedbackMode(null);
-        navigate(-1);
-      }}>{translate("common.cancel")}</Button>
     </section>}
     <div style={{ display: automatic ? "none" : "grid", gap: "1rem", paddingBottom: "5rem" }}>
       {receiptSaveFailed && attachedFile && localSaveState === "saved" ? (

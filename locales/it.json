@@ -643,9 +643,10 @@
   },
   "task": {
     "starting": "La registrazione inizia tra {count}…",
-    "check": "Di’ qualche parola per provare il microfono",
+    "check": "Prova del microfono",
+    "stop_check": "Interrompi la prova",
     "after_check": "La registrazione inizierà dopo la verifica.",
-    "example": "Di’ una frase, per esempio «Oggi ho fatto una passeggiata al parco».",
+    "example": "Di’ «Oggi ho fatto un giro».",
     "countdown": "Il microfono funziona. La registrazione inizia tra {count}…",
     "interrupted": "La registrazione non è iniziata",
     "visible": "Tieni aperta e visibile questa finestra e lascia il microfono collegato, poi riprova.",

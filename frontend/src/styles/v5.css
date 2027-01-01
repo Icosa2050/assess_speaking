@@ -47,6 +47,11 @@
   padding: var(--panel-padding);
 }
 
+[data-v5] .reading:has(.micCue) { gap: 12px; }
+[data-v5] .reading:has(.micCue) h2 { font-size: 1.25rem; }
+[data-v5] .micCue { gap: 10px; grid-template-columns: minmax(0, 1fr); line-height: 1.25; }
+[data-v5] .micCue .micWave { height: 1.5rem; }
+[data-v5] .micCue .micClock { font-size: 2.5rem; }
 [data-v5] .micActions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 [data-v5] .micWave { display: flex; gap: 3px; align-items: center; height: 2.75rem; }
 [data-v5] .micWave i { flex: 1; background: var(--color-brand); border-radius: 1rem; }

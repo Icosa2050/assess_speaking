@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
@@ -69,7 +69,14 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const mounted = useRef(false);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const unlock = useCallback(() => setBusy(false), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.removeEventListener("popstate", unlock);
+    };
+  }, [unlock]);
   const held = mode === "resume";
   const code = language === "it" ? "it" : "en";
   const practice = createTranslator(code);
@@ -116,6 +123,8 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
       rememberPracticeLanguage(code);
       navigate("/speak", { state: { startTask: Date.now() } });
       leaving = true;
+      // Back before Speak renders can leave this same task mounted.
+      window.addEventListener("popstate", unlock, { once: true });
     } catch (reason) {
       setError(reason instanceof DraftStoreError ? draftStoreErrorKey(reason.kind) : "draft.storage_error");
     } finally {

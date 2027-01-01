@@ -494,7 +494,7 @@ it.each(["fr", "es"])("uses a %s example and remembers only the automatic check"
   localStorage.setItem("vostavo.microphone-check.v1", old);
   const example = screen.getByTestId("mic.example");
   expect(example).toHaveAttribute("lang", language);
-  expect(example).toHaveTextContent(language === "fr" ? "Dites une phrase" : "Di una frase");
+  expect(example).toHaveTextContent(language === "fr" ? "je vais au parc" : "voy a pasear por el parque");
   await tick(0); await tick(7000);
   expect(JSON.parse(localStorage.getItem(inlineKey)!)).toMatchObject({ deviceId: "tested-mic", selectedId: "", voiceProcessing: true });
   expect(store.getState().microphoneSetupPassed).toBe(true);

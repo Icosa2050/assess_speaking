@@ -643,9 +643,10 @@
   },
   "task": {
     "starting": "Die Aufnahme beginnt in {count}…",
-    "check": "Sag ein paar Worte, um dein Mikrofon zu testen",
+    "check": "Mikrofontest",
+    "stop_check": "Test stoppen",
     "after_check": "Die Aufnahme beginnt nach diesem Test.",
-    "example": "Sag einen Satz, zum Beispiel „Heute war ich im Park spazieren.“",
+    "example": "Sag „Heute war ich im Park.“",
     "countdown": "Das Mikrofon funktioniert. Die Aufnahme beginnt in {count}…",
     "interrupted": "Die Aufnahme hat nicht begonnen",
     "visible": "Lass dieses Fenster sichtbar und das Mikrofon angeschlossen. Starte dann erneut.",

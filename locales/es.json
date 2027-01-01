@@ -643,9 +643,10 @@
   },
   "task": {
     "starting": "La grabación empieza en {count}…",
-    "check": "Di unas palabras para probar el micrófono",
+    "check": "Prueba del micrófono",
+    "stop_check": "Detener prueba",
     "after_check": "La grabación empezará después de esta prueba.",
-    "example": "Di una frase, por ejemplo «Hoy he dado un paseo por el parque».",
+    "example": "Di «Hoy voy a pasear por el parque».",
     "countdown": "El micrófono funciona. La grabación empieza en {count}…",
     "interrupted": "La grabación no ha empezado",
     "visible": "Mantén esta ventana visible y el micrófono conectado y vuelve a empezar.",

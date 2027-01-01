@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { MicrophonePrivacyButton, useMicrophoneTest } from "@/components/setup/MicrophoneTestPanel";
 import { Button } from "@/components/ui/Button";
@@ -12,6 +12,14 @@ import { watchStart } from "@/lib/setup/windowVisibility";
 export type CheckedInput = { deviceId: string; groupId?: string; at: number; remembered?: boolean };
 export type CheckStep = "check" | "recheck" | "interrupted" | "problem";
 export type MicStep = CheckStep | CheckedInput | null;
+
+export function useMicCue(phase?: string) {
+  const cue = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (phase) cue.current?.scrollIntoView?.({ block: "nearest" });
+  }, [phase]);
+  return cue;
+}
 
 export function TaskMicrophone({ initial, onReady, onFile }: {
   initial: CheckStep;
@@ -28,6 +36,7 @@ export function TaskMicrophone({ initial, onReady, onFile }: {
   const current = useRef(test);
   current.current = test;
   const running = step === "check" || step === "recheck";
+  const cue = useMicCue(running ? test.phase : undefined);
   useTakeGuard(test.phase === "warming" || test.phase === "listening");
   const denied = test.status === "denied";
   const [levels, setLevels] = useState(Array<number>(50).fill(0));
@@ -94,14 +103,15 @@ export function TaskMicrophone({ initial, onReady, onFile }: {
   }, [test.phase, test.status, test.preview, running, onReady]);
 
   return <section className="reading">
-    <strong>{test.inUse?.label || t("runtime_setup.microphone_device")}</strong>
+    {!running && <strong>{test.inUse?.label || t("runtime_setup.microphone_device")}</strong>}
     <h2 role="status" aria-live="polite" aria-atomic="true" data-testid="mic.title">
       {t(running ? "task.check" : step === "interrupted" ? "task.interrupted"
         : denied ? "task.allow" : "task.adjust")}
     </h2>
-    <p>{running ? t("task.after_check") : step === "interrupted" ? t("task.visible")
-      : denied ? t("runtime_setup.microphone_permission_blocked_help") : t("runtime_setup.microphone_distance")}</p>
-    <div className="accentPanel">
+    {!running && <p>{step === "interrupted" ? t("task.visible")
+      : denied ? t("runtime_setup.microphone_permission_blocked_help") : t("runtime_setup.microphone_distance")}</p>}
+    <div ref={cue} className={running ? "accentPanel micCue" : "accentPanel"}
+      data-timed={running && test.phase === "listening" || undefined}>
       {running ? <>
         <strong lang={language} data-testid="mic.example">{createTranslator(language)("task.example")}</strong>
         <div className="micWave" role="meter" aria-valuenow={test.level} aria-label={t("runtime_setup.microphone_test_level")}>
@@ -111,7 +121,7 @@ export function TaskMicrophone({ initial, onReady, onFile }: {
           aria-label={t("runtime_setup.microphone_test_countdown", { seconds: test.remaining })}>0:0{test.remaining}</strong> :
           <span role="status">{t(test.phase === "requesting" ? "runtime_setup.microphone_permission_waiting_help"
             : test.phase === "finalizing" ? "runtime_setup.microphone_test_finalizing" : "runtime_setup.microphone_test_warming")}</span>}
-        <Button data-testid="mic.cancel" onClick={cancel}>{t("runtime_setup.microphone_test_stop")}</Button>
+        <Button data-testid="mic.cancel" onClick={cancel}>{t("task.stop_check")}</Button>
       </> : <>
         {step === "problem" && !denied && <p>{t(`runtime_setup.microphone_test_${test.status === "quiet" ? "quiet_settings" : test.status}`)}</p>}
         {!denied && <Select label={t("runtime_setup.microphone_device")} id="mic-device" value={test.deviceId}
@@ -128,6 +138,7 @@ export function TaskMicrophone({ initial, onReady, onFile }: {
         </div>
       </>}
     </div>
+    {running && <p>{t("task.after_check")} {test.inUse?.label}</p>}
     <div className="micActions">
       {!running && <Button variant="quiet" onClick={cancel}>{t("common.cancel")}</Button>}
       <Button variant="quiet" data-testid="mic.file" onClick={() => { test.stop(); onFile(); }}>{t("task.file")}</Button>

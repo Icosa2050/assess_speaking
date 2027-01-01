@@ -10,6 +10,16 @@ test.beforeEach(async ({ page }) => {
 
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1")!)[0].manifest);
 
+async function checkCue(page: Page, countdown = false) {
+  const cue = page.getByTestId(countdown ? "mic.countdown" : "mic.example");
+  for (const [width, height] of [[1100, 760], [375, 740]]) {
+    await page.setViewportSize({ width, height });
+    await expect(cue).toBeInViewport({ ratio: 1, timeout: 850 });
+    if (!countdown) await expect(page.getByRole("timer")).toBeInViewport({ ratio: 1, timeout: 850 });
+    await expect(page.getByTestId("mic.cancel")).toBeInViewport({ ratio: 1, timeout: 850 });
+  }
+}
+
 for (const language of ["en", "it"]) {
   test(`one Start checks the microphone, counts down and records (${language})`, async ({ page }) => {
     await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
@@ -37,10 +47,18 @@ for (const language of ["en", "it"]) {
     });
     const tracks = () => page.evaluate(() => (window as any).tracks.map((t: MediaStreamTrack) => t.readyState));
     const before = await page.evaluate(() => history.state.idx);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await page.setViewportSize({ width: 375, height: 740 });
     await page.getByTestId("task.start").dblclick();
     await expect(page.getByTestId("mic.example")).toHaveAttribute("lang", language);
+    await expect(page.getByTestId("mic.cancel")).toHaveText(language === "it" ? "Interrompi la prova" : "Stop test");
+    await expect(page.getByRole("timer")).toBeVisible();
+    await checkCue(page);
     expect(await page.evaluate(() => history.state.idx)).toBe(before + 1);
     await expect(page.getByTestId("mic.countdown")).toContainText("3", { timeout: 20_000 });
+    await checkCue(page, true);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+    await page.setViewportSize({ width: 1100, height: 760 });
     expect(await tracks()).toEqual(["ended", "live"]);
     expect((await saved(page)).take).toBeFalsy();
     await page.getByTestId("mic.cancel").click();
@@ -81,6 +99,27 @@ for (const language of ["en", "it"]) {
     await expect(page.getByTestId("microphone-test-playback")).toBeVisible({ timeout: 15_000 });
     await input.selectOption("");
     await expect(page.getByTestId("microphone-test-playback")).toHaveCount(0);
+
+    await page.goto("/");
+    await page.getByTestId("task." + language).click();
+    await page.setViewportSize({ width: 375, height: 740 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+      const media = navigator.mediaDevices, request = media.getUserMedia.bind(media);
+      media.getUserMedia = async () => {
+        media.getUserMedia = request;
+        throw new DOMException("denied", "NotAllowedError");
+      };
+    });
+    await page.getByTestId("task.start").click();
+    await expect(page.getByTestId("mic.retry")).toBeVisible();
+    await expect(page.locator("header nav")).toBeVisible();
+    await page.getByTestId("mic.retry").click();
+    await expect(page.getByRole("timer")).toBeVisible();
+    await checkCue(page);
+    await expect(page.getByTestId("mic.countdown")).toBeVisible({ timeout: 12_000 });
+    await checkCue(page, true);
+    await page.getByTestId("mic.cancel").click();
   });
 }
 
@@ -228,6 +267,8 @@ test("resume another learner in both languages over open options", async ({ page
     await expect(page.getByTestId("setup.speaker_id")).toHaveCount(0);
     await page.getByTestId("task.start").click();
     await expect(page).toHaveURL(/\/speak$/);
+    await expect(page.getByTestId("mic.example")).toHaveAttribute("lang", next.learningLanguage);
+    await page.getByTestId("mic.file").click();
     await expect(page.getByTestId("speak.session_summary")).toContainText(next.speakerId);
     await page.goBack();
   }
@@ -297,13 +338,29 @@ for (const locale of ["en", "it"]) {
     await expect(field).toHaveValue(question + "à");
     await field.fill(question);
     await use.click();
+    // Back immediately after pushState can leave Task mounted before Speak renders.
+    await page.evaluate(() => {
+      const push = history.pushState.bind(history);
+      history.pushState = (...args) => {
+        push(...args);
+        if (location.pathname === "/speak") {
+          history.pushState = push;
+          history.back();
+        }
+      };
+    });
     for (const speaker of ["Ada", "Bea", "Cleo", "Dan"]) {
       await page.getByTestId("task.options").click();
       await page.getByTestId("setup.speaker_id").fill(speaker);
       await page.getByText(it ? "Applica" : "Apply", { exact: true }).click();
       await page.getByTestId("task.start").click();
       if (speaker === "Dan") break;
+      if (speaker === "Ada") {
+        await expect(page.getByTestId("task.start")).toBeEnabled();
+        continue;
+      }
       await expect(page).toHaveURL(/\/speak$/);
+      await expect(page.getByTestId("mic.example")).toHaveAttribute("lang", locale);
       await page.goBack();
     }
     await expect(page.getByRole("alert")).toContainText(it ? "è pieno" : "storage is full");
