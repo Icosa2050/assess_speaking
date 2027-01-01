@@ -431,6 +431,51 @@
       "v5/entry.spec.ts",
       "v5",
       "recording guard releases on leaving Speak, failed start and stop"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "topics, learner, cancel, custom question and repeat"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "older custom draft keeps its exact duration and replacement needs confirmation"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "resume another learner in both languages over open options"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "browser retry still needs confirmation after Resume from Practice"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "a held take keeps its language when browsing Topics"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "choosing a meal after a finished trip clears the old report (en)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "choosing a meal after a finished trip clears the old report (it)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "make room for a fourth learner and start the same long question (en)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "make room for a fourth learner and start the same long question (it)"
     ]
   ],
   "connections": [

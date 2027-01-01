@@ -8,7 +8,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator, resolveUiLocale } from "@/lib/i18n";
-import { isPracticePath } from "@/lib/navigation";
+import { INTERNAL_V5, isPracticePath } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query/queryClient";
 import { AppStoreProvider, useAppStore, useAppStoreApi } from "@/lib/state/appStore";
 import { canApplyMode, useTakeGuard, useTakeState } from "@/lib/setup/useTakeGuard";
@@ -21,6 +21,7 @@ import { LOCAL_TUTOR_ENABLED, isLocalTutorConnection } from "@/lib/setup/tutorCa
 import { clearAgeBand, mayUseAccountRoutes, readAgeBand, saveAgeBand, type AgeBand } from "@/lib/setup/ageGate";
 import { HomeRoute } from "@/routes/HomeRoute";
 
+const TaskRoute = lazy(() => import("@/routes/TaskRoute"));
 const RehearsalRoute = lazy(() => import("@/routes/RehearsalRoute").then(module => ({ default: module.RehearsalRoute })));
 const GuideRoute = lazy(() => import("@/routes/GuideRoute").then(module => ({ default: module.GuideRoute })));
 const HistoryRoute = lazy(() => import("@/routes/HistoryRoute").then(module => ({ default: module.HistoryRoute })));
@@ -235,14 +236,14 @@ export const AppFrame = () => {
           />
         }
       >
-        <Route index element={<HomeRoute />} />
+        <Route index element={INTERNAL_V5 ? <TaskRoute /> : <HomeRoute />} />
         <Route path="runtime-setup" element={<SetupRoute />} />
-        <Route path="session-setup" element={<SessionSetupRoute />} />
+        <Route path="session-setup" element={INTERNAL_V5 ? <TaskRoute /> : <SessionSetupRoute />} />
         <Route path="speak" element={<SpeakRoute />} />
         <Route path="rehearsal" element={<RehearsalRoute />} />
         <Route path="review" element={<ReviewRoute />} />
         <Route path="history" element={<HistoryRoute />} />
-        <Route path="library" element={<LibraryRoute />} />
+        <Route path="library" element={INTERNAL_V5 ? <TaskRoute /> : <LibraryRoute />} />
         <Route path="guide" element={<GuideRoute />} />
         <Route path="settings" element={<SettingsRoute />} />
       </Route>

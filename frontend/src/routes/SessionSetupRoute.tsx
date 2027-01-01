@@ -16,6 +16,9 @@ import { useReadiness } from "@/lib/setup/useReadiness";
 import { initialPracticeLanguage, rememberPracticeLanguage } from "@/lib/setup/practiceLanguagePreference";
 import {
   buildPracticeBrief,
+  draftThemeLabel,
+  draftThemeTitle,
+  promptTooLong,
   languageCodes,
   languageLabel,
   type ThemeEntry,
@@ -181,7 +184,8 @@ const SessionSetupContent = () => {
     }
     draftThemeHydratedRef.current = true;
 
-    const themeMatch = availableThemes.find((theme) => theme.title === draft.themeLabel);
+    const title = draftThemeTitle(draft);
+    const themeMatch = availableThemes.find((theme) => theme.title === title);
     if (!draft.themeLabel || !availableLanguages.includes(draft.learningLanguage)) {
       setSelectedThemeTitle(availableThemes[0]?.title ?? "");
       return;
@@ -195,9 +199,9 @@ const SessionSetupContent = () => {
     }
 
     setSelectedThemeMode("custom");
-    setCustomTheme(draft.themeLabel);
+    setCustomTheme(title);
     setAdvancedTopicOpen(true);
-  }, [availableLanguages, availableThemes, draft.learningLanguage, draft.themeLabel]);
+  }, [availableLanguages, availableThemes, draft]);
 
   useEffect(() => {
     if (
@@ -238,6 +242,7 @@ const SessionSetupContent = () => {
         successFocus: [],
       };
 
+  const tooLong = promptTooLong(brief.prompt);
   const requiredChecks = buildSetupReadinessRows({
     readiness: readinessQuery.data,
     readinessError: readinessQuery.isError && !readinessQuery.data,
@@ -350,7 +355,7 @@ const SessionSetupContent = () => {
       nextErrors.push(translate("setup.error_theme"));
     }
     setErrors(nextErrors);
-    if (nextErrors.length > 0) {
+    if (nextErrors.length > 0 || tooLong) {
       return;
     }
 
@@ -365,20 +370,18 @@ const SessionSetupContent = () => {
       setLibrary(nextLibrary);
     }
 
+    const themeId = themeEntryId({ title: resolvedThemeLabel, level: selectedCefr });
     let nextSetup = buildSessionDraft({
       sessionId: draft.sessionId,
       speakerId: speakerId.trim(),
       learningLanguage: selectedLanguage,
       learningLanguageLabel: selectedLanguageLabel,
       cefrLevel: selectedCefr,
-      themeId: themeEntryId({
-        title: resolvedThemeLabel,
-        level: selectedCefr,
-      }),
-      themeLabel: resolvedThemeLabel,
+      themeId,
+      themeLabel: draftThemeLabel(resolvedThemeLabel),
       taskFamily: resolvedTaskFamily,
       durationSec: selectedDuration,
-      promptId: `${themeEntryId({ title: resolvedThemeLabel, level: selectedCefr })}-${selectedCefr.toLowerCase()}`,
+      promptId: `${themeId}-${selectedCefr.toLowerCase()}`,
       promptText: brief.prompt,
       retryOfSessionId: draft.retryOfSessionId,
       coachingGoal: draft.coachingGoal,
@@ -473,6 +476,7 @@ const SessionSetupContent = () => {
         availableLanguages={availableLanguages}
         availableThemes={availableThemes.map((theme) => ({ title: theme.title }))}
         customTheme={customTheme}
+        promptTooLong={tooLong}
         customThemeEnabled={advancedTopicOpen}
         customThemeSaveEnabled={selectedThemeMode === "custom" && Boolean(customTheme.trim())}
         errors={errors}
