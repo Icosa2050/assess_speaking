@@ -1,6 +1,9 @@
 import io
+import errno
 import json
 import socket
+import ssl
+import threading
 import unittest
 from unittest import mock
 from urllib import error
@@ -513,6 +516,67 @@ class LlmClientTests(unittest.TestCase):
             )
         self.assertIn("timed out", str(ctx.exception))
 
+    def test_paid_manual_key_clear_connection_failures_are_not_charged(self):
+        failures = [ConnectionRefusedError("refused"), socket.gaierror("unknown host"),
+                    OSError(errno.ENETUNREACH, "unreachable"), OSError(errno.EHOSTUNREACH, "host unreachable"),
+                    OSError(errno.ENETDOWN, "network down"),
+                    ssl.SSLCertVerificationError("certificate verify failed")]
+        for reason in failures:
+            with self.subTest(reason=type(reason).__name__), mock.patch(
+                "assessment_runtime.llm_client.request.urlopen", side_effect=error.URLError(reason)
+            ) as send:
+                with self.assertRaises(LLMClientError) as caught:
+                    llm_client._chat_completion("openrouter", "vendor/paid", "prompt", 12, "fixture-key",
+                                                require_json_object=True, tutor_request=True)
+                self.assertTrue(caught.exception.not_sent)
+                self.assertNotIsInstance(caught.exception, llm_client.PaidTutorRequestError)
+                send.assert_called_once()
+
+    @mock.patch("assessment_runtime.llm_client.request.urlopen",
+                side_effect=error.URLError(TimeoutError("connect or partial send timed out")))
+    def test_paid_manual_key_url_timeout_keeps_charge_unknown(self, send):
+        with self.assertRaises(llm_client.PaidTutorRequestError) as caught:
+            llm_client._chat_completion("openrouter", "vendor/paid", "prompt", 12, "fixture-key",
+                                        require_json_object=True, tutor_request=True)
+        self.assertIsNone(caught.exception.cost_usd)
+        send.assert_called_once()
+
+    def test_paid_responses_route_preserves_clear_refusal_status(self):
+        from assessment_runtime.responses_client import ResponsesError
+        with mock.patch("assessment_runtime.responses_client.complete",
+                        side_effect=ResponsesError("Provider allowance exhausted", status=402)):
+            with self.assertRaises(LLMClientError) as caught:
+                llm_client._chat_completion("xai", "grok-test", "prompt", 12, None, api_key="fixture-key",
+                                            tutor_request=True)
+        self.assertEqual(caught.exception.status, 402)
+
+    def test_paid_manual_key_timeout_after_server_reads_post_has_unknown_charge(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        accepted = threading.Event()
+        finish = threading.Event()
+
+        def read_without_reply():
+            connection, _ = listener.accept()
+            with connection:
+                connection.recv(65536)
+                accepted.set()
+                finish.wait(2)
+
+        worker = threading.Thread(target=read_without_reply)
+        worker.start()
+        try:
+            with self.assertRaisesRegex(LLMClientError, "timed out") as caught:
+                llm_client._post_json(f"http://127.0.0.1:{listener.getsockname()[1]}/chat/completions",
+                                      {"model": "vendor/paid"}, {"Content-Type": "application/json"}, 0.05)
+            self.assertTrue(accepted.wait(1))
+            self.assertFalse(caught.exception.not_sent)
+        finally:
+            finish.set()
+            listener.close()
+            worker.join(2)
+
     @mock.patch("assessment_runtime.llm_client._get_json")
     def test_list_models_supports_lmstudio_with_optional_bearer_token(self, mock_get):
         mock_get.return_value = {"data": [{"id": "qwen2.5"}]}
@@ -633,6 +697,19 @@ class LlmClientTests(unittest.TestCase):
         self.assertEqual(request_payload["response_format"], {"type": "json_object"})
         self.assertEqual(request_payload["provider"], {"zdr": True, "data_collection": "deny"})
         self.assertEqual(request_payload["max_tokens"], 1024)
+
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_paid_openrouter_connection_accepts_authenticated_output_cutoff(self, mock_post):
+        mock_post.return_value = {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+        result = llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key")
+        self.assertTrue(result["ok"])
+        self.assertEqual(mock_post.call_count, 1)
+        self.assertEqual(mock_post.call_args.args[1]["max_tokens"], 1024)
+
+    @mock.patch("assessment_runtime.llm_client._chat_completion", return_value="")
+    def test_paid_openrouter_connection_does_not_accept_empty_normal_reply(self, _mock_chat):
+        with self.assertRaises(llm_client.LLMSchemaError):
+            llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key")
 
     @mock.patch("assessment_runtime.llm_client._chat_completion", return_value=VALID_JSON)
     def test_test_connection_rejects_rubric_reply_for_tutor(self, _mock_chat):

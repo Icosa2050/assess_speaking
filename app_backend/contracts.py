@@ -16,6 +16,7 @@ class ErrorCode(str, Enum):
     MEDIA_DECODE_ERROR = "media_decode_error"
     RECORDING_TOO_SHORT = "recording_too_short"
     SHARING_CHANGED = "sharing_changed"
+    RESUME_RUNNING = "resume_running"
     REVIEW_LIMIT = "review_limit"
     MISSING_WHISPER_MODEL = "missing_whisper_model"
     VALIDATION = "validation_error"

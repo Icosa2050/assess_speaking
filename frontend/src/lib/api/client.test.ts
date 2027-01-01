@@ -37,6 +37,17 @@ describe("api client", () => {
     await expect(createApiClient("http://localhost:8771").getHealth()).rejects.toMatchObject({ code, detail });
   });
 
+  it("retains the running resume job ID from a conflict", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ detail: {
+      code: "resume_running", detail: "Feedback is still running", assessment_id: "asmt_running",
+      provider: "openrouter", model: "vendor/old",
+    } }), { status: 409 }));
+    await expect(createApiClient("http://localhost:8771").getHealth()).rejects.toMatchObject({
+      code: "resume_running", assessmentId: "asmt_running", responseStatus: 409,
+      resumeProvider: "openrouter", resumeModel: "vendor/old",
+    });
+  });
+
   it("uses the desktop URL even when the bridge arrives after client creation", async () => {
     const client = createApiClient();
     Object.assign(window, {

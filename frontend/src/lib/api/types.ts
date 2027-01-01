@@ -3,6 +3,7 @@ export type JsonRecord = Record<string, unknown>;
 export type ErrorCode =
   | "recording_too_short"
   | "sharing_changed"
+  | "resume_running"
   | "review_limit"
   | "backend_unavailable"
   | "local_provider_not_installed"
@@ -241,6 +242,9 @@ export interface WhisperModelStatusResponse {
 export interface ErrorResponse {
   code: ErrorCode;
   detail: string;
+  assessment_id?: string;
+  provider?: string;
+  model?: string;
 }
 
 export interface StorageAreaSummary {

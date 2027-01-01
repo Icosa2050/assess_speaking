@@ -1,5 +1,5 @@
 import { useTakeGuard } from "@/lib/setup/useTakeGuard";
-import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
+import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, requiresFreshTutorConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -110,9 +110,11 @@ const buildStatusMessage = ({
   manualHandoff,
   model,
   errorMessage,
+  paidTutorCancelled,
   translate,
 }: {
   errorMessage: string;
+  paidTutorCancelled: boolean;
   hasAttachment: boolean;
   hasMissingAttachment: boolean;
   lifecycleState: string;
@@ -140,7 +142,7 @@ const buildStatusMessage = ({
   }
 
   if (lifecycleState === "cancelled") {
-    return translate("speak.job_status_cancelled");
+    return translate(paidTutorCancelled ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled");
   }
 
   if (hasMissingAttachment) {
@@ -708,6 +710,7 @@ export const SpeakRoute = () => {
     provider: runtime?.provider || "-",
     requiresApiKey: Boolean(runtime?.requires_api_key),
     manualHandoff: chatgptHandoff,
+    paidTutorCancelled: requiresFreshTutorConsent(sharingQuery.data) && recording.job.phase === "scoring_rubric",
     translate,
   });
   const sessionSummary = translate("speak.session_summary", {

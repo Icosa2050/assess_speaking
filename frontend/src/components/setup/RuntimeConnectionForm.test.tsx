@@ -12,6 +12,17 @@ afterEach(cleanup);
 describe("OpenRouter Tutor model setup", () => {
   const draft = { label: "Tutor", base_url: "https://openrouter.ai/api/v1", provider_choice: "openrouter", model: "google/gemini-3.8-flash" };
 
+  it.each(["en", "it"] as const)("shows the connection-test charge note only for paid models (%s)", locale => {
+    const note = locale === "it" ? "Provare un modello a pagamento può comportare un piccolo addebito."
+      : "Testing a paid model can cost a small amount.";
+    const props = { locale, initialDraft: draft, initialSecretState: "present" as const,
+      onTest: vi.fn(), onSave: vi.fn() };
+    const { rerender } = render(<RuntimeConnectionForm {...props} />);
+    expect(screen.getByText(note)).toBeVisible();
+    rerender(<RuntimeConnectionForm {...props} initialDraft={{ ...draft, model: "vendor/model:free" }} />);
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
   it("keeps an existing local provider selected in development mode", () => {
     render(<RuntimeConnectionForm locale="en" initialDraft={{ connection_id: "saved-local", label: "Local Tutor",
       base_url: "http://localhost:11434/v1", provider_choice: "ollama_local", model: "fixture-model" }}

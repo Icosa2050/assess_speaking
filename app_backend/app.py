@@ -63,7 +63,7 @@ from app_backend.contracts import (
     WhisperModelStatusResponse,
 )
 from assessment_runtime.llm_client import LLMClientError
-from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, JobManager, SHARING_CHANGED
+from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, AssessmentResumeRunningError, JobManager, SHARING_CHANGED
 from app_backend.maintenance import execute_cleanup
 from app_backend.whisper_downloads import WhisperDownloadManager
 from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, local_ollama_pull_url, pull_ollama_model
@@ -1014,6 +1014,10 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise _http_error(409, ErrorCode.SHARING_CHANGED, str(exc)) from exc
         except ValueError as exc:
             raise _http_error(400, ErrorCode.VALIDATION, str(exc)) from exc
+        except AssessmentResumeRunningError as exc:
+            raise HTTPException(status_code=409, detail={"code": ErrorCode.RESUME_RUNNING.value,
+                "detail": str(exc), "assessment_id": exc.assessment_id,
+                "provider": exc.provider, "model": exc.model}) from exc
         except AssessmentBusyError as exc:
             raise _http_error(409, ErrorCode.RUNTIME, str(exc)) from exc
         except FileNotFoundError as exc:

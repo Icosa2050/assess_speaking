@@ -53,6 +53,139 @@ class BackendJobsTests(unittest.TestCase):
                 self.assertIs(worker_request["billable_fallback_authorized"], enabled)
                 self.assertIs(saved["request"]["billable_fallback_authorized"], enabled)
 
+    def test_parallel_resume_requests_reuse_one_live_job_even_with_different_ids(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            request = AssessmentCreateRequest(audio_id="saved-audio", request_id="resume-one",
+                resume_assessment_id="asmt_prior", sharing_fingerprint="a" * 64,
+                whisper="tiny", provider="openrouter", llm_model="vendor/paid", expected_language="it",
+                feedback_language="en", speaker_id="learner", task_family="free_monologue", theme="Trip",
+                target_duration_sec=90, cloud_feedback_consent=True)
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            dispatched = []
+
+            def submit_once(next_request, **_kwargs):
+                dispatched.append(next_request.request_id)
+                _write_json(config.jobs_dir / "asmt_running.json", {"assessment_id": "asmt_running",
+                    "status": "running", "request": next_request.model_dump()})
+                manager._processes["asmt_running"] = process
+                return AssessmentCreateResponse(assessment_id="asmt_running", status=JobStatus.RUNNING)
+
+            with mock.patch.object(manager, "_submit", side_effect=submit_once):
+                results = []
+                workers = [threading.Thread(target=lambda item=item: results.append(manager.submit(item)))
+                           for item in (request, request.model_copy(update={"request_id": "resume-two"}))]
+                for worker in workers:
+                    worker.start()
+                for worker in workers:
+                    worker.join(2)
+            self.assertTrue(all(not worker.is_alive() for worker in workers))
+            self.assertEqual([result.assessment_id for result in results], ["asmt_running", "asmt_running"])
+            self.assertEqual(len(dispatched), 1)
+
+    def test_live_resume_with_changed_route_returns_job_to_open_or_cancel(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            request = AssessmentCreateRequest(audio_id="saved-audio", request_id="resume-one",
+                resume_assessment_id="asmt_prior", sharing_fingerprint="a" * 64,
+                whisper="tiny", provider="openrouter", llm_model="vendor/paid", expected_language="it",
+                feedback_language="en", speaker_id="learner", task_family="free_monologue", theme="Trip",
+                target_duration_sec=90, cloud_feedback_consent=True)
+            _write_json(config.jobs_dir / "asmt_running.json", {"assessment_id": "asmt_running",
+                "status": "running", "request": request.model_dump()})
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            manager._processes["asmt_running"] = process
+            with mock.patch.object(manager, "_submit") as submit:
+                for request_id in ("resume-one", "resume-two"):
+                    with self.subTest(request_id=request_id), self.assertRaisesRegex(
+                        AssessmentBusyError, "Feedback for this recording is still running"
+                    ) as caught:
+                        manager.submit(request.model_copy(update={"request_id": request_id,
+                            "sharing_fingerprint": "b" * 64}))
+                    self.assertEqual(getattr(caught.exception, "assessment_id", None), "asmt_running")
+                    self.assertEqual(getattr(caught.exception, "provider", None), "openrouter")
+                    self.assertEqual(getattr(caught.exception, "model", None), "vendor/paid")
+            submit.assert_not_called()
+
+    def test_page_restart_with_a_new_resume_id_finds_the_running_worker(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            request = AssessmentCreateRequest(audio_id="saved-audio", request_id="before-page-restart",
+                resume_assessment_id="asmt_prior", sharing_fingerprint="a" * 64,
+                whisper="tiny", provider="openrouter", llm_model="vendor/paid", expected_language="it",
+                feedback_language="en", speaker_id="learner", task_family="free_monologue", theme="Trip",
+                target_duration_sec=90, cloud_feedback_consent=True)
+            _write_json(config.jobs_dir / "asmt_running.json", {"assessment_id": "asmt_running",
+                "status": "running", "request": request.model_dump()})
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            manager._processes["asmt_running"] = process
+            with mock.patch.object(manager, "_submit") as submit:
+                reopened = manager.submit(request.model_copy(update={"request_id": "after-page-restart"}))
+            self.assertEqual(reopened.assessment_id, "asmt_running")
+            submit.assert_not_called()
+
+    def test_live_resume_does_not_expose_another_learner_job(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            request = AssessmentCreateRequest(audio_id="saved-audio", request_id="resume-one",
+                resume_assessment_id="asmt_prior", sharing_fingerprint="a" * 64,
+                whisper="tiny", provider="openrouter", llm_model="vendor/paid", expected_language="it",
+                feedback_language="en", speaker_id="learner-one", task_family="free_monologue", theme="Trip",
+                target_duration_sec=90, cloud_feedback_consent=True)
+            _write_json(config.jobs_dir / "asmt_running.json", {"assessment_id": "asmt_running",
+                "status": "running", "request": request.model_dump()})
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            manager._processes["asmt_running"] = process
+            with self.assertRaises(AssessmentBusyError) as caught:
+                manager.submit(request.model_copy(update={"request_id": "resume-two", "speaker_id": "learner-two"}))
+            self.assertNotIsInstance(caught.exception, AssessmentIdentityConflictError)
+            self.assertFalse(hasattr(caught.exception, "assessment_id"))
+
+    def test_dead_resume_worker_is_reconciled_before_a_new_send(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            request = AssessmentCreateRequest(audio_id="saved-audio", request_id="new-resume",
+                resume_assessment_id="asmt_prior", sharing_fingerprint="a" * 64,
+                whisper="tiny", provider="openrouter", llm_model="vendor/paid", expected_language="it",
+                feedback_language="en", speaker_id="learner", task_family="free_monologue", theme="Trip",
+                target_duration_sec=90, cloud_feedback_consent=True)
+            _write_json(config.jobs_dir / "asmt_dead.json", {"assessment_id": "asmt_dead",
+                "status": "running", "request": request.model_copy(update={"request_id": "old-resume"}).model_dump()})
+            process = mock.Mock()
+            process.is_alive.return_value = False
+            process.exitcode = 1
+            manager._processes["asmt_dead"] = process
+            with mock.patch.object(manager, "_submit", return_value="new-job") as submit:
+                self.assertEqual(manager.submit(request), "new-job")
+            self.assertEqual(_read_json(config.jobs_dir / "asmt_dead.json")["status"], "failed")
+            submit.assert_called_once()
+
+    def test_stopped_resume_worker_allows_a_new_request(self):
+        for stopped_status in ("failed", "cancelled"):
+            with self.subTest(stopped_status=stopped_status), tempfile.TemporaryDirectory() as app_dir, \
+                    tempfile.TemporaryDirectory() as cache_dir:
+                config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+                manager = JobManager(config)
+                request = AssessmentCreateRequest(audio_id="saved-audio", request_id="resume-one",
+                    resume_assessment_id="asmt_prior", sharing_fingerprint="a" * 64,
+                    whisper="tiny", provider="openrouter", llm_model="vendor/paid", expected_language="it",
+                    feedback_language="en", speaker_id="learner", task_family="free_monologue", theme="Trip",
+                    target_duration_sec=90, cloud_feedback_consent=True)
+                _write_json(config.jobs_dir / "asmt_stopped.json", {"assessment_id": "asmt_stopped",
+                    "status": stopped_status, "request": request.model_dump()})
+                with mock.patch.object(manager, "_submit", return_value="new-job") as submit:
+                    self.assertEqual(manager.submit(request.model_copy(update={"request_id": "resume-two"})), "new-job")
+                submit.assert_called_once()
+
     def test_old_graded_coaching_never_sends_to_paid_tutor(self):
         from app_backend.cloud_runtime import CloudRuntime
         from app_core.cloud_policy import CloudSettings

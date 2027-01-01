@@ -539,9 +539,7 @@ export const SetupRoute = () => {
           providerChoice: connection.provider_choice,
           model: connection.model,
           translate,
-        }) ?? (caught instanceof ApiClientError
-          ? translate("runtime_setup.test_error", { detail })
-          : translate("runtime_setup.test_error_generic")),
+        }) ?? translate("runtime_setup.test_error_generic"),
       );
     } finally {
       setIsBusy(false);

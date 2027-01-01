@@ -1170,6 +1170,28 @@ class BackendApiTests(unittest.TestCase):
                 self.assertEqual(cancelled.json()["phase"], "done")
                 mock_cancel.assert_called_once_with("asmt_1")
 
+    @mock.patch("app_backend.sharing.assessment_route", return_value={"available": True, "fingerprint": "a" * 64})
+    def test_running_resume_route_conflict_returns_existing_job_id(self, _route):
+        from app_backend.jobs import AssessmentResumeRunningError
+        with tempfile.TemporaryDirectory() as tmpdir:
+            app = create_app(build_backend_runtime_config(log_dir=tmpdir, port=8767))
+            client = TestClient(app)
+            with mock.patch.object(app.state.job_manager, "submit",
+                                   side_effect=AssessmentResumeRunningError("asmt_running", "openrouter", "vendor/old")) as submit:
+                response = client.post("/v1/assessments", json={
+                    "audio_id": "aud_1", "sharing_fingerprint": "a" * 64,
+                    "whisper": "small", "provider": "openrouter", "llm_model": "vendor/paid",
+                    "expected_language": "en", "feedback_language": "it", "speaker_id": "learner",
+                    "task_family": "free_monologue", "theme": "travel", "target_duration_sec": 90,
+                    "dry_run": True, "resume_assessment_id": "asmt_prior",
+                })
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.json()["detail"]["code"], "resume_running")
+            self.assertEqual(response.json()["detail"]["assessment_id"], "asmt_running")
+            self.assertEqual(response.json()["detail"]["provider"], "openrouter")
+            self.assertEqual(response.json()["detail"]["model"], "vendor/old")
+            submit.assert_called_once()
+
     def test_assessment_route_uses_saved_runtime_secret_when_request_omits_key(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             app_data_dir = Path(tmpdir) / "app-data"

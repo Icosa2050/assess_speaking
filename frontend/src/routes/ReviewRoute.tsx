@@ -150,6 +150,8 @@ const temporaryStatusError = (error: unknown) => error instanceof ApiClientError
 export const ReviewRoute = () => {
   const draftRecovery = useDraftRecovery();
   const [resumeError, setResumeError] = useState("");
+  const [runningResumeId, setRunningResumeId] = useState("");
+  const [runningResumeRoute, setRunningResumeRoute] = useState("");
   const [missingAssessment, setMissingAssessment] = useState(false);
   const [resuming, setResuming] = useState(false);
   const resumeInFlight = useRef(false);
@@ -298,7 +300,7 @@ export const ReviewRoute = () => {
     resumeConsentFingerprint.current = undefined;
     setResumeConsentPending(false);
     resumeInFlight.current = true;
-    setResuming(true); setResumeError("");
+    setResuming(true); setResumeError(""); setRunningResumeId("");
     const report = (review.payload.report || {}) as Record<string, unknown>;
     const id = String(report.session_id || review.reportId);
     if (resumeSubmission.current?.sessionId !== id) resumeSubmission.current = {sessionId: id, requestId: crypto.randomUUID()};
@@ -317,14 +319,22 @@ export const ReviewRoute = () => {
     void submit().then(created => {
       resumeSubmission.current = null;
       setRecordingAssessing({assessmentId: created.assessment_id, status: created.status, phase: created.status, progress: 0, error: "", reportPath: ""});
-    }).catch(error => setResumeError(
+    }).catch(error => {
+      if (error instanceof ApiClientError && error.code === "resume_running" && error.assessmentId) {
+        setRunningResumeId(error.assessmentId);
+        setRunningResumeRoute([error.resumeProvider, error.resumeModel].filter(Boolean).join(" · "));
+        setResumeError(translate("review.resume_running"));
+        return;
+      }
+      setResumeError(
       error instanceof AssessmentAgeError ? translate(error.messageKey)
         : error instanceof Error && error.message === translate("sharing.changed")
         ? translate("sharing.changed")
         : error instanceof Error && ["age_gate.blocked", "age_gate.required"]
           .some(key => error.message === translate(key)) ? error.message
         : assessmentRequestError(error, translate, route.analysis.provider),
-    )).finally(() => { resumeInFlight.current = false; setResuming(false); });
+      );
+    }).finally(() => { resumeInFlight.current = false; setResuming(false); });
   };
 
   const handleTryAgain = async () => {
@@ -421,7 +431,13 @@ export const ReviewRoute = () => {
         </section>}
         {resumeError && <p role="alert">{resumeError}{resumeError === translate("primary_setup.practice_only_tutor") ? <>
           {" "}<Link to="/settings">{translate("settings.title")}</Link>
-        </> : null}</p>}
+        </> : null}{runningResumeId && <>
+          {runningResumeRoute && <> {runningResumeRoute}</>}
+          {" "}<button type="button" onClick={() => {
+            setRecordingAssessing({assessmentId: runningResumeId, status: "running", phase: "running", progress: 0, error: "", reportPath: ""});
+            setRunningResumeId(""); setRunningResumeRoute(""); setResumeError("");
+          }}>{translate("review.open_running_feedback")}</button>
+        </>}</p>}
       </section>}
 
       <ReviewResult locale={locale} summary={summary} translate={translate} />

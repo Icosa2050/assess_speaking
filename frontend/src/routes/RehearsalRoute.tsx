@@ -62,6 +62,7 @@ export const RehearsalRoute = () => {
   const [status, setStatus] = useState("");
   const [cloudConsentPending, setCloudConsentPending] = useState(false);
   const [resumeConsent, setResumeConsent] = useState<{ index: number; reportId: string; route: SharingRoute } | null>(null);
+  const [resumeConflict, setResumeConflict] = useState<{ index: number; jobId: string; routeLabel: string } | null>(null);
   const resumeInFlight = useRef(false);
   const cloudConsentTarget = useRef<{ sessionId: string; partId: string; fingerprint: string } | null>(null);
   const [reports, setReports] = useState<Record<string, JsonRecord>>({});
@@ -307,7 +308,7 @@ export const RehearsalRoute = () => {
     });
   };
 
-  const resumeSavedPart = (index: number, consentConfirmed = false) => {
+  const resumeSavedPart = (index: number, consentConfirmed = false, runningJobId = "") => {
     if (!session || resumeInFlight.current) return;
     resumeInFlight.current = true;
     void operate(async () => {
@@ -320,6 +321,13 @@ export const RehearsalRoute = () => {
         if (!current || !part?.reportId) throw new Error(t("recording_missing"));
         const oldReportId = part.reportId;
         setStatus(t("analysing", { part: index + 1, total: current.parts.length }));
+        if (runningJobId) {
+          part.resumeJobId = runningJobId;
+          part.resumeRequestId = undefined;
+          part.resumeRequestFingerprint = undefined;
+          setResumeConflict(null);
+          await persist(current, access);
+        }
         if (!part.resumeJobId && part.resumeRequestId && part.resumeRequestFingerprint) {
           if (!part.audioId) throw new Error(t("recording_missing"));
           try {
@@ -365,6 +373,11 @@ export const RehearsalRoute = () => {
             job = await apiClient.resumeHistory(oldReportId, part.resumeRequestId, route.fingerprint,
               cloudFeedback && (consentConfirmed || rememberedConsent), getFeedbackMode);
           } catch (cause) {
+            if (cause instanceof ApiClientError && cause.code === "resume_running" && cause.assessmentId) {
+              setResumeConflict({ index, jobId: cause.assessmentId,
+                routeLabel: [cause.resumeProvider, cause.resumeModel].filter(Boolean).join(" · ") });
+              throw new Error(translate("review.resume_running"));
+            }
             if (cause instanceof ApiClientError && cause.responseStatus >= 400 && cause.responseStatus < 500 &&
                 cause.responseStatus !== 408 && (cause.responseStatus !== 409 ||
                   ["sharing_changed", "review_limit", "validation_error"].includes(cause.code))) {
@@ -447,7 +460,9 @@ export const RehearsalRoute = () => {
           model: selectedAnalysis?.model || session.runtime.model })}</p>
       <p>{t("saved_notice")}</p><progress value={recorded} max={session.parts.length} aria-label={t("parts_saved")} /> <span>{recorded}/{session.parts.length} {t("parts_saved")}</span>
     </header>
-    {error && error !== "review_limit" && <p role="alert">{error}{error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
+    {error && error !== "review_limit" && <p role="alert">{error}
+      {error === translate("review.resume_running") && resumeConflict?.routeLabel && <> {resumeConflict.routeLabel}</>}
+      {error === translate("primary_setup.practice_only_tutor") && <> <Link to="/settings">{translate("settings.title")}</Link></>}</p>}
     {busy && !openingReports && <p role="status">{status || t("saving")}</p>}
     {busy && status && <button data-testid="rehearsal-pause-analysis" onClick={() => controller.current?.abort()}>{t("pause_analysis")}</button>}
     {(session.phase === "ready" || session.phase === "preparation") && <div className={styles.card}>
@@ -552,6 +567,8 @@ export const RehearsalRoute = () => {
             </details>}
             {loadedReport && paidFailure && <button data-testid={`rehearsal-resume-${i}`} disabled={busy}
               onClick={() => resumeSavedPart(i)}>{t("resume_saved_part")}</button>}
+            {resumeConflict?.index === i && <button data-testid={`rehearsal-open-running-${i}`} disabled={busy}
+              onClick={() => resumeSavedPart(i, false, resumeConflict.jobId)}>{translate("review.open_running_feedback")}</button>}
             {resumeConsent?.index === i && <section data-testid={`rehearsal-resume-consent-${i}`}>
               <h4>{translate("tutor.consent_title")}</h4>
               <p>{t("part", { number: i + 1, total: session.parts.length })}</p>

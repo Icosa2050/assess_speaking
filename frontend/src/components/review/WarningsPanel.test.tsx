@@ -32,6 +32,10 @@ describe("transcript uncertainty warnings", () => {
       locale={locale} translate={translate} requiresHumanReview={false} />);
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable"));
     expect(screen.getByTestId("review-warnings")).not.toHaveTextContent(translate("review.warning_codes.llm_unavailable_paid"));
+    rerender(<WarningsPanel warnings={["llm_unavailable"]} report={report(0)}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.llm_unavailable_paid_no_charge"));
   });
   it.each(["en", "it"] as const)("states no charge for a reported zero-cost failed paid request in %s", locale => {
     const translate = createTranslator(locale);
@@ -84,6 +88,11 @@ describe("transcript uncertainty warnings", () => {
       locale={locale} translate={translate} requiresHumanReview={false} />);
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(
       translate("review.warning_codes.paid_tutor_invalid_answer"));
+    rerender(<WarningsPanel warnings={["paid_tutor_invalid_answer"]}
+      report={{ input: { cloud_routes: [{ failure: "paid_tutor_invalid_answer", cost_usd: 0 }] } }}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.paid_tutor_invalid_answer_no_charge"));
     rerender(<MemoryRouter><WarningsPanel warnings={["paid_tutor_format_unsupported"]}
       locale={locale} translate={translate} requiresHumanReview={false} /></MemoryRouter>);
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(

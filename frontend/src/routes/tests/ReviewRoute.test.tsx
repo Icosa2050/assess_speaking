@@ -111,6 +111,10 @@ const reviewPayload = {
 
 const resumableReviewPayload = { ...reviewPayload, report: { ...reviewPayload.report,
   rubric: null, scores: { ...reviewPayload.report.scores, final: null }, warnings: ["llm_unavailable"] } };
+const resumablePaidPayload = { ...reviewPayload, report: { ...reviewPayload.report,
+  rubric: null, warnings: ["paid_tutor_invalid_answer"],
+  scores: { ...reviewPayload.report.scores, final: null, llm: null },
+} };
 
 const validDraftState = {
   draft: {
@@ -602,6 +606,24 @@ describe("Review route", () => {
     fireEvent.click(within(screen.getByTestId("review-cloud-tutor-consent"))
       .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
     expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
+  it.each(["en", "it"] as const)("opens a running resume after a route conflict without another send (%s)", async locale => {
+    mockedResumeHistory.mockRejectedValueOnce(Object.assign(new ApiClientError(409, { code: "resume_running", detail: "running" }),
+      { code: "resume_running", assessmentId: "asmt_running", resumeProvider: "openrouter", resumeModel: "vendor/old" }));
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: resumablePaidPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(createTranslator(locale)("review.resume_running"));
+    expect(alert).toHaveTextContent("openrouter · vendor/old");
+    fireEvent.click(within(alert).getByRole("button", { name: createTranslator(locale)("review.open_running_feedback") }));
+    await waitFor(() => expect(mockedGetAssessmentStatus).toHaveBeenCalledWith("asmt_running"));
+    expect(mockedResumeHistory).toHaveBeenCalledOnce();
   });
 
   it.each(["en", "it"] as const)("sends only one paid resume on a double confirmation (%s)", async locale => {

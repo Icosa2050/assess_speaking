@@ -59,6 +59,14 @@ class AssessmentBusyError(RuntimeError):
     pass
 
 
+class AssessmentResumeRunningError(AssessmentBusyError):
+    def __init__(self, assessment_id: str, provider: str = "", model: str = "") -> None:
+        super().__init__("Feedback for this recording is still running. Open or cancel that analysis before changing connections.")
+        self.assessment_id = assessment_id
+        self.provider = provider
+        self.model = model
+
+
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -718,12 +726,33 @@ class JobManager:
                 return AssessmentCreateResponse(assessment_id=prior["assessment_id"], status=JobStatus(prior["status"]))
             return None
 
+        def existing_live_resume() -> AssessmentCreateResponse | None:
+            if not request.resume_assessment_id:
+                return None
+            for assessment_id, process in list(self._processes.items()):
+                path = _job_file(self._config.jobs_dir, assessment_id)
+                saved = self._reconcile_process(assessment_id, _read_json(path))
+                if saved.get("status") not in INCOMPLETE_JOB_STATUSES or not process.is_alive():
+                    continue
+                prior = saved.get("request") or {}
+                if prior.get("resume_assessment_id") != request.resume_assessment_id:
+                    continue
+                if any(prior.get(key) != getattr(request, key) for key in
+                       ("audio_id", "speaker_id", "expected_language", "feedback_language")):
+                    continue
+                if prior.get("sharing_fingerprint") != request.sharing_fingerprint:
+                    raise AssessmentResumeRunningError(assessment_id, prior.get("provider") or "", prior.get("llm_model") or "")
+                return AssessmentCreateResponse(assessment_id=assessment_id, status=JobStatus(saved["status"]))
+            return None
+
         deadline: float | None = None
         first_pass = True
         while True:
             with self._submit_lock, locked_file(self._config.jobs_dir / "retention.lock"):
                 initial = first_pass
                 if initial:
+                    if prior := existing_live_resume():
+                        return prior
                     if prior := existing_response():
                         return prior
                     self.wait_for_finished_workers()
@@ -736,6 +765,8 @@ class JobManager:
                 else:
                     # A competing submit may have accepted this request while
                     # the cloud wait released both locks.
+                    if not initial and (prior := existing_live_resume()):
+                        return prior
                     if not initial and (prior := existing_response()):
                         return prior
                     if any(process.is_alive() for process in list(self._processes.values())):

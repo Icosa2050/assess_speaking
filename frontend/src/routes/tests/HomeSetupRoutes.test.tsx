@@ -41,7 +41,7 @@ vi.mock("@/lib/api/client", () => ({
   },
 }));
 
-import { apiClient } from "@/lib/api/client";
+import { apiClient, ApiClientError } from "@/lib/api/client";
 import { AppFrame } from "@/App";
 import { practiceReadinessPercent } from "@/routes/HomeRoute";
 import { draftAdapterFixture } from "@/test/draftAdapterFixture";
@@ -398,6 +398,26 @@ describe("Home and Runtime Setup routes", () => {
       health_endpoint: "http://localhost:11434/api/tags", discovered_models: [],
       tested_at: new Date().toISOString(), content_preview: "",
     });
+  });
+
+  it.each(["en", "it"] as const)("keeps paid connection test failures translated in %s", async locale => {
+    const connection = { connection_id: "paid-1", provider_key: "openrouter", provider_choice: "openrouter",
+      provider_label: "OpenRouter", label: "Tutor", model: "vendor/paid", base_url: "https://openrouter.ai/api/v1",
+      is_default: true, is_local: false, requires_api_key: true, has_api_key: true, secret_state: "present" as const,
+      last_test_status: "", last_tested_at: "", openrouter_http_referer: "", openrouter_app_title: "", provider_metadata: {} };
+    mockedGetRuntime.mockResolvedValue({ configured: true, provider: "openrouter", model: connection.model,
+      base_url: connection.base_url, requires_api_key: true, has_api_key: true });
+    mockedGetRuntimeSettings.mockResolvedValue({ ui_locale: locale, whisper_model: "small", active_connection_id: "paid-1",
+      asr_provider: "local", connections: [connection] });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/runtime-setup"], locale });
+    for (const detail of ["HTTP 502: <html>provider failure</html>", "Invalid JSON response: <script>bad</script>",
+      "Chat completion refused the request"]) {
+      mockedPostRuntimeSettingsTestConnection.mockRejectedValueOnce(new ApiClientError(502, { code: "runtime_error", detail }));
+      fireEvent.click(await screen.findByTestId("runtime_connection.test_connection"));
+      await waitFor(() => expect(screen.getByTestId("runtime_connection.form_status")).toHaveTextContent(
+        createTranslator(locale)("runtime_setup.test_error_generic")));
+      expect(screen.getByTestId("runtime_connection.form_status")).not.toHaveTextContent(detail);
+    }
   });
 
   it.each([["en", "Test connection", "Save and use connection"], ["it", "Verifica connessione", "Salva e usa la connessione"]] as const)(

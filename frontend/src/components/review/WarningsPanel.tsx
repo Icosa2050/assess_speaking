@@ -34,7 +34,7 @@ const paidTutorFailure = (report: unknown, failureName: string): Record<string, 
 
 const paidTutorCost = (report: unknown, failureName: string): number | null => {
   const value = paidTutorFailure(report, failureName)?.cost_usd;
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 };
 
 export const failedPaidTutorRequest = (report: unknown): boolean => {
@@ -58,6 +58,9 @@ const warningMessage = (value: string, translate: Translate, report: unknown, lo
     return translate(`review.warning_codes.${normalized}_no_charge`);
   }
   const cost = normalized.startsWith("paid_tutor_") ? paidTutorCost(report, normalized) : null;
+  if (["paid_tutor_output_limit", "paid_tutor_invalid_answer"].includes(normalized) && cost === 0) {
+    return translate(`review.warning_codes.${normalized}_no_charge`);
+  }
   if (["paid_tutor_output_limit", "paid_tutor_invalid_answer"].includes(normalized) && cost !== null) return translate(
     `review.warning_codes.${normalized}_charged`, { amount: new Intl.NumberFormat(locale,
       { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(cost) });
@@ -66,7 +69,8 @@ const warningMessage = (value: string, translate: Translate, report: unknown, lo
       return translate("review.warning_codes.llm_unavailable_paid_no_charge");
     }
     const paidCost = paidTutorCost(report, normalized);
-    return paidCost === null ? translate("review.warning_codes.llm_unavailable_paid")
+    return paidCost === 0 ? translate("review.warning_codes.llm_unavailable_paid_no_charge")
+      : paidCost === null ? translate("review.warning_codes.llm_unavailable_paid")
       : translate("review.warning_codes.llm_unavailable_paid_charged", { amount: new Intl.NumberFormat(locale,
         { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(paidCost) });
   }

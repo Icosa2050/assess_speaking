@@ -831,6 +831,12 @@ export const RuntimeConnectionForm = ({
           </>
         ) : null}
 
+        {providerChoice === "openrouter" && normalizedDraft.model && !normalizedDraft.model.endsWith(":free") ? (
+          <p style={{ margin: 0, lineHeight: 1.55, color: "var(--color-text-muted)" }}>
+            {translate("tutor.test_connection_may_charge")}
+          </p>
+        ) : null}
+
         {displayedStatusMessage ? (
           <p
             id="runtime-connection-form-status"

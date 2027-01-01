@@ -1696,6 +1696,8 @@ describe("Speak route", () => {
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
     mockedCreateAssessment.mockResolvedValueOnce({ assessment_id: "asmt-1", status: "queued" })
       .mockResolvedValueOnce({ assessment_id: "asmt-2", status: "queued" });
+    mockedCancelAssessment.mockResolvedValueOnce({ assessment_id: "asmt-1", status: "cancelled", phase: "cancelled",
+      last_phase: "scoring_rubric", progress: 0.5, error: null, report_path: null, payload: null, summary: null });
     const saved = savedDraftFixture("bern");
     const adapter = draftAdapterFixture([saved]);
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState, draftAdapter: adapter });
@@ -1707,6 +1709,8 @@ describe("Speak route", () => {
     expect(adapter.markSubmission).toHaveBeenCalled();
     fireEvent.click(await screen.findByTestId("speak.cancel_assessment"));
     await screen.findByTestId("speak.retry_assessment");
+    expect(screen.getByTestId("speak.assessment_status")).toHaveTextContent(
+      createTranslator(locale)("speak.job_status_cancelled_paid"));
     window.localStorage.setItem(cloudConsentKey(route), "yes");
     vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-1", status: "cancelled", report_id: null });
 
@@ -2058,6 +2062,40 @@ describe("Speak route", () => {
   });
 
 
+
+  it.each((["en", "it"] as const).flatMap(locale => (["paid", "free-to-paid", "free", "chatgpt"] as const).map(kind => [locale, kind] as const)))("normal submit resumes a failed job after restart (%s, %s)", async (locale, kind) => {
+    const saved = savedDraftFixture();
+    saved.status = "failed" as typeof saved.status;
+    saved.submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "old-request",
+      assessmentId: "asmt-old", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "failed",
+      frozenRequestBody: JSON.stringify({ request_id: "old-request", sharing_fingerprint: "a".repeat(64), audio_id: "audio-1", speaker_id: "bern" }) };
+    const dest = (model: string, mode: string, id: string) => ({ provider: "openrouter", model, connection_id: id, host: "openrouter.ai", local: false, mode });
+    const route = { version: 1 as const, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
+      analysis: kind === "chatgpt" ? { provider: "chatgpt", model: "gpt-test", connection_id: "c", host: "api.openai.com", local: false, mode: "" }
+        : kind === "paid" ? dest("vendor/paid", "paid", "p") : dest("vendor/m:free", "free", "f"),
+      fallback: kind === "free-to-paid" ? dest("vendor/paid", "paid", "p") : null };
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
+    vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-old", status: "failed", report_id: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState, draftAdapter: draftAdapterFixture([saved]) });
+    for (const v of ["v2", "v3", "v4"]) window.localStorage.setItem(`vostavo.tutor.cloud-consent.${v}:${route.fingerprint}`, "yes");
+    fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("draft.resume_action") }));
+    const go = await waitFor(() => { const b = screen.queryByTestId("speak.retry_assessment") ?? screen.getByTestId("speak.submit"); expect(b).toBeEnabled(); return b; });
+    fireEvent.click(go); fireEvent.click(go);
+    if (kind === "paid" || kind === "free-to-paid") {
+      expect(await screen.findByTestId("speak-cloud-tutor-consent")).toBeVisible();
+      await new Promise(r => setTimeout(r, 150));
+      expect(mockedCreateAssessment).not.toHaveBeenCalled();
+      const yes = screen.getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") });
+      fireEvent.click(yes); fireEvent.click(yes);
+    }
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    await new Promise(r => setTimeout(r, 150));
+    expect(mockedCreateAssessment).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("speak-cloud-tutor-consent")).not.toBeInTheDocument();
+    expect(mockedCreateAssessment.mock.calls[0][0]).toMatchObject({ resume_assessment_id: "asmt-old", cloud_feedback_consent: true });
+    expect(mockedUploadAudio).not.toHaveBeenCalled();
+  });
 
   it.each(["en", "it"] as const)("asks again for a saved paid request the server no longer has (%s)", async locale => {
     const saved = savedDraftFixture();
