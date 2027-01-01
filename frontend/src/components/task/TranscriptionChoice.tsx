@@ -4,25 +4,12 @@ import { Button } from "@/components/ui/Button";
 import { apiClient } from "@/lib/api/client";
 import type { WhisperModelStatusResponse } from "@/lib/api/types";
 import { createTranslator } from "@/lib/i18n";
-import { useSharingRoute } from "@/lib/setup/sharing";
+import { choice, remember } from "@/lib/setup/transcriptionChoice";
 import { LOCAL_WHISPER_MODEL as model, trackWhisperDownload, whisperStatusQueryOptions } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore, useAppStoreApi } from "@/lib/state/appStore";
 
-const preference = "vostavo.transcription.v1";
 const mutationKey = ["transcription", model];
 const status = whisperStatusQueryOptions(model);
-type Choice = "local" | "online" | "defer";
-let session: Choice | undefined;
-function choice(): Choice {
-  try {
-    const saved = session ?? localStorage.getItem(preference);
-    return saved === "online" || saved === "defer" ? saved : "local";
-  } catch { return session ?? "local"; }
-}
-function remember(value: Choice) {
-  try { localStorage.setItem(preference, value); session = undefined; }
-  catch { session = value; }
-}
 function shortage(data?: WhisperModelStatusResponse) {
   return data?.disk_available_bytes == null ? 0 : Math.max(0, (data.disk_required_bytes ?? 0) - data.disk_available_bytes);
 }
@@ -73,7 +60,8 @@ export function TranscriptionChoice({ compact, saved }: { compact?: boolean; sav
   const active = job?.status === "running" || job?.status === "queued";
   useEffect(() => { if (active) trackWhisperDownload(model); }, [active]);
   const settings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings(), enabled: false });
-  const route = useSharingRoute(undefined, !compact && !practice && settings.data?.asr_provider === "groq");
+  const route = useQuery({ queryKey: ["runtime", "configured-sharing"], queryFn: () => apiClient.getConfiguredSharingRoute(),
+    enabled: !compact && !practice && settings.data?.asr_provider === "groq" });
   const audio = route.data?.audio;
   const online = route.isSuccess && route.data.available && audio?.provider === "groq" &&
     settings.data?.asr_provider === "groq" && settings.data.connections.some(c => c.connection_id === audio.connection_id &&

@@ -175,6 +175,12 @@ describe("api client", () => {
       await client.createAssessment(assessment);
       await client.resumeHistory("session", "request", cloudRoute.fingerprint, true);
       await client.resumeAssessment("assessment", "request", cloudRoute.fingerprint, true);
+      await client.getSharingRoute();
+      await client.getSharingRoute(assessment);
+      await client.getResumeSharingRoute("session");
+      for (const [, init] of fetchMock.mock.calls) {
+        expect(init.headers["X-Vostavo-Audio-Route"]).toBe(internal ? "local" : undefined);
+      }
       const bodies = fetchMock.mock.calls.filter(([url]) => /\/assessments$|\/resume$/.test(String(url)));
       expect(bodies.map(([, init]) => JSON.parse(init.body).cached_only)).toEqual(Array(3).fill(internal || undefined));
     } finally { build.mockRestore(); }

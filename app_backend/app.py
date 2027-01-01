@@ -8,9 +8,9 @@ from datetime import UTC, datetime
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from starlette.formparsers import MultiPartException
 from starlette.requests import ClientDisconnect
@@ -457,6 +457,10 @@ def _sample_items() -> list[SampleItem]:
                     )
                 )
     return items
+
+
+# An absent header preserves legacy clients. Online transcription needs separate approval.
+AudioRoute = Annotated[Literal["local"] | None, Header(alias="X-Vostavo-Audio-Route")]
 
 
 def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
@@ -907,18 +911,23 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise CloudPolicyError(SHARING_CHANGED)
         return _saved_connection_api_key(current)
 
+    def route_settings(audio_route):
+        from app_core.cloud_policy import read_settings
+        settings = read_settings(runtime_config.app_data.root)
+        return settings.model_copy(update={"asr_provider": "local"}) if audio_route == "local" else settings
+
     @app.post("/v1/assessment-route", tags=[PRODUCT_API_TAG])
-    def sharing_route(selection: dict):
+    def sharing_route(selection: dict, audio_route: AudioRoute = None):
         from app_backend.sharing import assessment_route
-        from app_core.cloud_policy import SpendingLedger, read_settings
+        from app_core.cloud_policy import SpendingLedger
         with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
             root = runtime_config.app_data.root
-            return assessment_route(_load_persisted_state(runtime_config), read_settings(root), selection,
+            return assessment_route(_load_persisted_state(runtime_config), route_settings(audio_route), selection,
                                     ledger=SpendingLedger(root))
 
     @app.get("/v1/runtime/sharing", tags=[PRODUCT_API_TAG])
-    def current_sharing_route():
-        return sharing_route({})
+    def current_sharing_route(audio_route: AudioRoute = None):
+        return sharing_route({}, audio_route)
 
     @app.get("/v1/assessments/by-request/{request_id}", response_model=AssessmentRequestLookupResponse, tags=[PRODUCT_API_TAG])
     def assessment_by_request(request_id: str, audio_id: str, speaker_id: str,
@@ -932,7 +941,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         )
 
     @app.get("/v1/assessments/{assessment_id}/resume-route", tags=[PRODUCT_API_TAG])
-    def assessment_resume_route(assessment_id: str):
+    def assessment_resume_route(assessment_id: str, audio_route: AudioRoute = None):
         from app_backend.jobs import _read_json, _job_file
         with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
             prior = _read_json(_job_file(runtime_config.jobs_dir, assessment_id))
@@ -940,15 +949,15 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                 raise _http_error(404, ErrorCode.VALIDATION, "Recovery data is no longer retained.")
             # ASR cache identity belongs to the retained recording. A resume
             # keeps that model while analysis/fallback use current preferences.
-            return sharing_route({'whisper': prior['request']['whisper']})
+            return sharing_route({'whisper': prior['request']['whisper']}, audio_route)
 
     @app.get("/v1/history/{session_id}/resume-route", tags=[PRODUCT_API_TAG])
-    def history_resume_route(session_id: str):
+    def history_resume_route(session_id: str, audio_route: AudioRoute = None):
         from app_backend.jobs import _read_json
         for path in runtime_config.jobs_dir.glob("*.json"):
             prior = _read_json(path)
             if ((prior.get('payload') or {}).get('report') or {}).get('session_id') == session_id:
-                return assessment_resume_route(prior['assessment_id'])
+                return assessment_resume_route(prior['assessment_id'], audio_route)
         raise _http_error(404, ErrorCode.VALIDATION, "Recovery data is no longer retained.")
 
     @app.get("/v1/history/{session_id}/resume-request/{request_id}",
@@ -976,15 +985,15 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         raise _http_error(404, ErrorCode.VALIDATION, "Assessment request is not retained.")
 
     @app.post("/v1/assessments", response_model=AssessmentCreateResponse, tags=[PRODUCT_API_TAG])
-    def create_assessment(request: AssessmentCreateRequest) -> AssessmentCreateResponse:
+    def create_assessment(request: AssessmentCreateRequest, audio_route: AudioRoute = None) -> AssessmentCreateResponse:
         if normalize_provider(request.provider) in {"chatgpt", "xai", "groq"}:
             request = request.model_copy(update={"provider": normalize_provider(request.provider)})
         try:
-            from app_core.cloud_policy import SpendingLedger, read_settings
+            from app_core.cloud_policy import SpendingLedger
             # Serialize job publication with ChatGPT login and disconnect.
             with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
                 state = _load_persisted_state(runtime_config)
-                cloud = read_settings(runtime_config.app_data.root)
+                cloud = route_settings(audio_route)
                 from assessment_runtime.tutor import CLOUD_TUTOR_MODELS
                 if (request.llm_model in CLOUD_TUTOR_MODELS or
                         request.provider == "openrouter" and request.llm_model.endswith(":free") or
@@ -1017,7 +1026,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
                     with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
                         live = _load_persisted_state(runtime_config)
                         root = runtime_config.app_data.root
-                        current = assessment_route(live, read_settings(root), {}, ledger=SpendingLedger(root))
+                        current = assessment_route(live, route_settings(audio_route), {}, ledger=SpendingLedger(root))
                         if current.get("tutor", {}).get("action") == "review_limit":
                             raise SpendingLimitError("Review the spending limit before retrying.")
                         if not current["available"] or current["destination_fingerprint"] != route["destination_fingerprint"]:
@@ -1061,17 +1070,17 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise _http_error(500, ErrorCode.STORAGE, str(exc)) from exc
 
     @app.post("/v1/history/{session_id}/resume", response_model=AssessmentCreateResponse, tags=[PRODUCT_API_TAG])
-    def resume_history(session_id: str, body: dict) -> AssessmentCreateResponse:
+    def resume_history(session_id: str, body: dict, audio_route: AudioRoute = None) -> AssessmentCreateResponse:
         from app_backend.jobs import _read_json
         for path in runtime_config.jobs_dir.glob("*.json"):
             prior = _read_json(path)
             report = (prior.get("payload") or {}).get("report") or {}
             if report.get("session_id") == session_id:
-                return resume_assessment(prior["assessment_id"], body)
+                return resume_assessment(prior["assessment_id"], body, audio_route)
         raise _http_error(404, ErrorCode.VALIDATION, "Recovery data is no longer retained; make a new recording.")
 
     @app.post("/v1/assessments/{assessment_id}/resume", response_model=AssessmentCreateResponse, tags=[PRODUCT_API_TAG])
-    def resume_assessment(assessment_id: str, body: dict) -> AssessmentCreateResponse:
+    def resume_assessment(assessment_id: str, body: dict, audio_route: AudioRoute = None) -> AssessmentCreateResponse:
         with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
             from app_backend.jobs import _read_json, _job_file
             prior = _read_json(_job_file(runtime_config.jobs_dir, assessment_id))
@@ -1080,14 +1089,14 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             state = _load_persisted_state(runtime_config)
             selected = active_connection(state.prefs)
             if not selected:
-                raise _sharing_changed(current_sharing_route())
+                raise _sharing_changed(current_sharing_route(audio_route))
             request = AssessmentCreateRequest.model_validate({**prior["request"], "request_id": body.get("request_id", ""),
                 "sharing_fingerprint": body.get("sharing_fingerprint", ""),
                 "cloud_feedback_consent": body.get("cloud_feedback_consent") is True,
                 "cached_only": prior["request"].get("cached_only", False) or body.get("cached_only") is True,
                 "resume_assessment_id": assessment_id, "provider": selected.provider_kind, "llm_model": selected.default_model,
                 "llm_base_url": selected.base_url, "llm_api_key": ""})
-            return create_assessment(request)
+            return create_assessment(request, audio_route)
 
     @app.get("/v1/assessments/{assessment_id}", response_model=AssessmentStatusResponse, tags=[PRODUCT_API_TAG])
     def assessment_status(assessment_id: str) -> AssessmentStatusResponse:

@@ -264,6 +264,41 @@ def test_resume_can_tighten_cached_only_but_not_weaken_it(tmp_path, old, new, ex
             assert submit.call_args.args[0].cached_only is expected
 
 
+def test_explicit_local_audio_overrides_saved_groq_through_dispatch_and_both_resumes(tmp_path, monkeypatch):
+    import json
+    from app_backend.jobs import _job_file
+    app, client = client_with_local_route(tmp_path)
+    config = app.state.runtime_config
+    speech = connection("groq", connection_id="speech", base_url="", secret_ref="fixture")
+    monkeypatch.setattr("app_core.runtime_resolver.get_secret", lambda _: "fixture")
+    save_workspace_prefs(config.app_data.reports_dir, {"provider": "ollama", "active_connection_id": "primary",
+        "connections": serialize_connections([connection(is_local=True), speech])})
+    write_settings(config.app_data.root, CloudSettings(asr_provider="groq", asr_connection_id="speech"))
+    config.jobs_dir.mkdir(parents=True, exist_ok=True)
+    _job_file(config.jobs_dir, "prior").write_text(json.dumps({
+        "assessment_id": "prior", "status": "failed", "request": assessment_body(),
+        "payload": {"report": {"session_id": "old"}},
+    }))
+    old = client.get("/v1/runtime/sharing").json()
+    assert old["available"] and old["audio"]["provider"] == "groq"
+    client.headers["X-Vostavo-Audio-Route"] = "local"
+    summary = client.get("/v1/runtime/sharing").json()
+    assert summary["audio"]["local"] and summary["fingerprint"] != old["fingerprint"]
+    with patch.object(app.state.job_manager, "submit", return_value=AssessmentCreateResponse(
+            assessment_id="new", status=JobStatus.QUEUED)) as submit:
+        for path in ["/v1/assessments", "/v1/assessments/prior/resume", "/v1/history/old/resume"]:
+            route = (client.get(path + "-route") if path.endswith("/resume")
+                     else client.post("/v1/assessment-route", json=assessment_body())).json()
+            assert route == summary
+            body = {**assessment_body(), "sharing_fingerprint": route["fingerprint"]}
+            assert client.post(path, json=body).is_success
+            assert not submit.call_args.kwargs.get("cloud_runtime")
+            submit.call_args.kwargs["direct_key_reader"]()  # Final route check is local too.
+            for choice in ("online", "defer"):
+                assert client.post(path, json=body, headers={"X-Vostavo-Audio-Route": choice}).status_code == 422
+        assert submit.call_count == 3
+
+
 def test_changed_revision_requires_consent_even_after_switching_back(tmp_path):
     app, client = client_with_local_route(tmp_path)
     before = client.get('/v1/runtime/sharing').json()
