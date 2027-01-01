@@ -596,7 +596,6 @@ describe("Review route", () => {
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model, connection_id: connectionId, host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(replacementRoute);
-    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v4:${replacementRoute.fingerprint}`, "yes");
     mockedResumeHistory.mockResolvedValue({ assessment_id: "asmt-replacement", status: "queued" });
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,
       input: { ...reviewPayload.report.input, provider: "openrouter", llm_model: "vendor/paid", llm_connection_id: "paid-old" }, rubric: null,
@@ -606,6 +605,7 @@ describe("Review route", () => {
       review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 0,
         band: "", summary: "", payload },
     } });
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.v4:${replacementRoute.fingerprint}`, "yes");
     const resume = await screen.findByRole("button", { name: locale === "en" ? "Resume unfinished analysis" : "Riprendi l’analisi incompleta" });
     await waitFor(() => expect(resume).toBeEnabled());
     fireEvent.click(resume);
@@ -613,6 +613,51 @@ describe("Review route", () => {
     expect(mockedResumeHistory).not.toHaveBeenCalled();
     fireEvent.click(within(consent).getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
     await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledWith("report-1", expect.any(String), replacementRoute.fingerprint, true, expect.any(Function)));
+  });
+
+  it.each([
+    ["en", "vendor/paid", "vendor/paid", false, "llm_unavailable", true],
+    ["it", "vendor/paid", "vendor/paid", false, "llm_unavailable", true],
+    ["en", "vendor/model:free", "vendor/model:free", true, "llm_unavailable", true],
+    ["it", "vendor/model:free", "vendor/model:free", true, "llm_unavailable", true],
+    ["en", "vendor/model:free", "vendor/paid", false, "llm_unavailable", true],
+    ["it", "vendor/model:free", "vendor/paid", false, "llm_unavailable", true],
+    ["en", "vendor/paid", "vendor/model:free", false, "llm_unavailable", false],
+    ["it", "vendor/paid", "vendor/model:free", false, "llm_unavailable", false],
+    ["en", "vendor/paid", "vendor/model:free", false, "paid_tutor_output_limit", false],
+    ["it", "vendor/paid", "vendor/model:free", false, "paid_tutor_output_limit", false],
+    ["en", "vendor/paid", "vendor/model:free", false, "paid_tutor_format_unsupported", false],
+    ["it", "vendor/paid", "vendor/model:free", false, "paid_tutor_format_unsupported", false],
+  ] as const)("uses the current route for consent on a retained %s take (%s -> %s, fallback %s, %s)", async (
+    locale, priorModel, currentModel, paidFallback, warning, freshConsent,
+  ) => {
+    const route = { version: 1 as const, available: true, fingerprint: "r".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: currentModel, connection_id: "current", host: "openrouter.ai",
+        local: false, mode: currentModel.endsWith(":free") ? "free" : "paid" },
+      fallback: paidFallback ? { provider: "openrouter", model: "vendor/paid", connection_id: "fallback",
+        host: "openrouter.ai", local: false, mode: "paid" } : null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
+    mockedResumeHistory.mockResolvedValue({ assessment_id: "asmt-retry", status: "queued" });
+    const payload = { ...reviewPayload, report: { ...reviewPayload.report,
+      input: { ...reviewPayload.report.input, provider: "openrouter", llm_model: priorModel,
+        llm_connection_id: priorModel === currentModel ? "current" : "prior" }, rubric: null,
+      scores: { ...reviewPayload.report.scores, final: null }, warnings: [warning] } };
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 0,
+        band: "", summary: "", payload },
+    } });
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.${freshConsent ? "v4" : "v3"}:${route.fingerprint}`, "yes");
+    const resume = await screen.findByRole("button", { name: locale === "en" ? "Resume unfinished analysis" : "Riprendi l’analisi incompleta" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    if (freshConsent) {
+      expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeInTheDocument();
+      expect(mockedResumeHistory).not.toHaveBeenCalled();
+    } else {
+      await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+      expect(screen.queryByTestId("review-cloud-tutor-consent")).not.toBeInTheDocument();
+    }
   });
 
   it.each([

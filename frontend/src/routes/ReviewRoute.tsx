@@ -287,7 +287,12 @@ export const ReviewRoute = () => {
     }
     let rememberedConsent = false;
     try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
-    if (cloudFeedback && !consentConfirmed && (!rememberedConsent || warnings.includes("paid_tutor_output_limit") || warnings.includes("paid_tutor_invalid_answer") || formatUnsupported)) {
+    const paidTutorRoute = [route.analysis, route.fallback].some(destination => destination?.provider === "openrouter" &&
+      !destination.model.endsWith(":free") && destination.mode !== "free");
+    const paidRetry = paidTutorRoute && warnings.some(warning => [
+      "paid_tutor_output_limit", "paid_tutor_invalid_answer", "paid_tutor_format_unsupported", "llm_unavailable",
+    ].includes(String(warning)));
+    if (cloudFeedback && !consentConfirmed && (!rememberedConsent || paidRetry)) {
       setResumeConsentPending(true);
       return;
     }

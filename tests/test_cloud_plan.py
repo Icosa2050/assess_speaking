@@ -279,7 +279,8 @@ def test_free_price_refuses_tiers_and_nonzero_fees(tmp_path, monkeypatch, extra)
     assert not SpendingLedger(tmp_path).path.exists()
 
 
-def test_paid_access_with_free_model_keeps_private_policy_unset(tmp_path, monkeypatch):
+def test_paid_access_with_free_model_keeps_private_policy_unset_and_free_cutoff(tmp_path, monkeypatch):
+    from assessment_runtime.llm_client import LLMClientError
     model = 'vendor/model:free'
     def handler(request):
         if request.url.path.endswith('/models'):
@@ -291,11 +292,13 @@ def test_paid_access_with_free_model_keeps_private_policy_unset(tmp_path, monkey
         assert body['provider']['allow_fallbacks'] is False
         assert body['provider']['require_parameters'] is True
         assert 'zdr' not in body['provider'] and 'data_collection' not in body['provider']
-        return httpx.Response(200, json={'usage': {'cost': 0}, 'choices': [{'message': {'content': '{}'}}]})
+        return httpx.Response(200, json={'usage': {'cost': 0}, 'choices': [
+            {'message': {'content': '{}'}, 'finish_reason': 'length'}]})
     transport(monkeypatch, handler)
-    result = complete(root=tmp_path, connection=connection(model), api_key='fixture-key', mode='paid',
-                      settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2)
-    assert result['text'] == '{}'
+    with pytest.raises(LLMClientError, match='truncated'):
+        complete(root=tmp_path, connection=connection(model), api_key='fixture-key', mode='paid',
+                 settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2,
+                 tutor_request=True)
 
 
 @pytest.mark.parametrize(('mode', 'model', 'private'), [

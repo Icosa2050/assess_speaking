@@ -331,7 +331,7 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
         from assessment_runtime.llm_client import (LLMClientError, PaidTutorInvalidAnswerError,
                                                    PaidTutorOutputLimitError, _extract_assistant_message_text)
         choices = result.get('choices')
-        if (tutor_request and mode == 'paid' and isinstance(choices, list) and choices
+        if (tutor_request and mode == 'paid' and not free_model and isinstance(choices, list) and choices
                 and isinstance(choices[0], dict) and choices[0].get('finish_reason') == 'length'):
             try:
                 reported_cost = (result.get('usage') or {}).get('cost')
