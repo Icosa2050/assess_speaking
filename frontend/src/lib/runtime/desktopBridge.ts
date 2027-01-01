@@ -20,6 +20,7 @@ export interface DraftSubmission {
   assessmentId: string;
   requestFingerprint: string;
   frozenRequestBody: string;
+  tutorMayBill?: boolean;
   lastConfirmedPhase: "none" | "upload" | "assessment" | "completed" | "failed" | "cancelled";
 }
 

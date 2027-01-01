@@ -79,6 +79,7 @@ export interface AssessmentJobState {
   progress: number;
   error: string;
   reportPath: string;
+  tutorMayBill?: boolean;
 }
 
 export interface RecordingState {
@@ -169,6 +170,7 @@ export const buildAssessmentJobState = (
   progress: overrides.progress ?? 0,
   error: overrides.error ?? "",
   reportPath: overrides.reportPath ?? "",
+  tutorMayBill: overrides.tutorMayBill,
 });
 
 export const buildRecordingState = (

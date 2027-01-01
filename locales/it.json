@@ -812,6 +812,7 @@
     "job_status_running_remote_provider": "La tua valutazione è in corso tramite {provider} con il modello {model}.",
     "job_status_cancelled": "La valutazione è stata annullata. Puoi aggiornare note o registrazione e riprovare.",
     "job_status_cancelled_paid": "La richiesta al Tutor a pagamento è stata annullata e potrebbe essere stata addebitata. La registrazione e la trascrizione sono salvate. Riprova con una nuova conferma.",
+    "job_status_cancelled_unknown": "La valutazione è stata annullata. Se la richiesta al Tutor ha raggiunto un servizio a pagamento, potrebbe essere stata addebitata. La registrazione e la trascrizione sono salvate. Una nuova richiesta a pagamento richiede una nuova conferma.",
     "job_phase": "Fase attuale: {phase}.",
     "job_auto_refresh": "Questo stato si aggiorna automaticamente ogni pochi secondi.",
     "job_phase_queued": "In attesa del processo di elaborazione locale",

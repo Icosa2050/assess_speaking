@@ -498,7 +498,8 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
       const status = receiptStatusesRef.current[saved.draftId];
       if (status && saved.submission?.assessmentId) {
         appStore.getState().setRecordingJob({ assessmentId: saved.submission.assessmentId, status,
-          phase: status, progress: ["completed", "failed", "cancelled"].includes(status) ? 1 : 0 });
+          phase: status, progress: ["completed", "failed", "cancelled"].includes(status) ? 1 : 0,
+          tutorMayBill: saved.submission.tutorMayBill });
       }
       setCurrent(saved);
       setRecoveredFile(file);

@@ -812,6 +812,7 @@
     "job_status_running_remote_provider": "Deine Auswertung läuft über {provider} mit Modell {model}.",
     "job_status_cancelled": "Die Auswertung wurde abgebrochen. Du kannst Aufnahme oder Notizen anpassen und es erneut versuchen.",
     "job_status_cancelled_paid": "Die kostenpflichtige Tutor-Anfrage wurde abgebrochen und möglicherweise berechnet. Aufnahme und Transkript sind gespeichert. Versuche es mit neuer Zustimmung erneut.",
+    "job_status_cancelled_unknown": "Die Auswertung wurde abgebrochen. Falls die Tutor-Anfrage einen kostenpflichtigen Dienst erreicht hat, wurde sie möglicherweise berechnet. Aufnahme und Transkript sind gespeichert. Eine neue kostenpflichtige Anfrage braucht eine neue Zustimmung.",
     "job_phase": "Aktueller Schritt: {phase}.",
     "job_auto_refresh": "Dieser Status aktualisiert sich alle paar Sekunden automatisch.",
     "job_phase_queued": "Warten auf die Verarbeitung",

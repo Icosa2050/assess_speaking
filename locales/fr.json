@@ -812,6 +812,7 @@
     "job_status_running_remote_provider": "Ton évaluation s’exécute via {provider} avec le modèle {model}.",
     "job_status_cancelled": "L’évaluation a été annulée. Tu peux modifier tes notes ou ton enregistrement, puis réessayer.",
     "job_status_cancelled_paid": "La demande payante au tuteur a été annulée et a peut-être été facturée. L’enregistrement et la transcription sont sauvegardés. Réessaie après avoir donné un nouvel accord.",
+    "job_status_cancelled_unknown": "L’évaluation a été annulée. Si la demande au tuteur a atteint un service payant, elle a peut-être été facturée. L’enregistrement et la transcription sont sauvegardés. Une nouvelle demande payante exige un nouvel accord.",
     "job_phase": "Étape actuelle : {phase}.",
     "job_auto_refresh": "Cet état s’actualise automatiquement toutes les quelques secondes.",
     "job_phase_queued": "En attente du processus local",

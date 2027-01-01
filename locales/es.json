@@ -812,6 +812,7 @@
     "job_status_running_remote_provider": "Tu evaluación se está realizando a través de {provider} con el modelo {model}.",
     "job_status_cancelled": "La evaluación se ha cancelado. Puedes ajustar las notas o la grabación y volver a intentarlo.",
     "job_status_cancelled_paid": "La solicitud de pago al tutor se canceló y es posible que se haya cobrado. La grabación y la transcripción están guardadas. Vuelve a intentarlo con una nueva autorización.",
+    "job_status_cancelled_unknown": "La evaluación se canceló. Si la solicitud al tutor llegó a un servicio de pago, es posible que se haya cobrado. La grabación y la transcripción están guardadas. Una nueva solicitud de pago requiere otra autorización.",
     "job_phase": "Paso actual: {phase}.",
     "job_auto_refresh": "El estado se actualiza automáticamente cada pocos segundos.",
     "job_phase_queued": "Esperando al proceso local",

@@ -1590,20 +1590,19 @@ describe("Speak route", () => {
     expect(vi.mocked(adapter.markSubmission).mock.calls.map(call => call[1])).toEqual([
       "upload_uncertain", "uploaded", "assessment_uncertain", "assessing",
     ]);
-    expect(vi.mocked(adapter.markSubmission).mock.calls[3][2]).toMatchObject({
+    expect(vi.mocked(adapter.markSubmission).mock.calls[3][2]).toMatchObject(status === "failed" ? {
+      assessmentId: "asmt-1", audioId: "audio-1",
+    } : {
       assessmentRequestId: requestId, assessmentId: "asmt-existing", audioId: "audio-1",
     });
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
-    expect(mockedCreateAssessment).toHaveBeenCalledOnce();
+    expect(mockedCreateAssessment).toHaveBeenCalledTimes(status === "failed" ? 2 : 1);
     expect(window.localStorage.getItem(pending[0][0])).toBeNull();
     if (status === "failed") {
-      expect(screen.getByTestId("speak.status_panel")).toHaveTextContent("This audio file could not be decoded");
-      expect(screen.getByTestId("speak.status_panel")).not.toHaveTextContent("raw decoder exception");
-      fireEvent.click(await screen.findByTestId("speak.retry_assessment"));
-      await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(2));
       expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({
         resume_assessment_id: "asmt-existing", audio_id: "audio-1",
       });
+      expect(mockedCreateAssessment.mock.calls[1][0].request_id).not.toBe(requestId);
       expect(mockedUploadAudio).toHaveBeenCalledOnce();
     }
   });
@@ -1685,6 +1684,56 @@ describe("Speak route", () => {
     expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({ resume_assessment_id: "asmt-1", audio_id: "audio-1" });
     expect(mockedCreateAssessment.mock.calls[1][0].request_id).not.toBe(mockedCreateAssessment.mock.calls[0][0].request_id);
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
+  });
+
+  it.each((["en", "it"] as const).flatMap(locale => (["free-to-paid", "paid-to-free"] as const)
+    .map(change => [locale, change] as const)))("keeps a cancelled job's original billing route (%s, %s)", async (locale, change) => {
+    const destination = (model: string, mode: string) => ({ provider: "openrouter", model, connection_id: mode,
+      host: "openrouter.ai", local: false, mode });
+    const route = (paid: boolean) => ({ version: 1 as const, available: true, fingerprint: (paid ? "p" : "f").repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: paid ? destination("vendor/paid", "paid") : destination("vendor/free:free", "free"), fallback: null });
+    const initiallyPaid = change === "paid-to-free";
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route(initiallyPaid));
+    mockedCreateAssessment.mockResolvedValue({ assessment_id: "asmt-original", status: "queued" });
+    mockedGetAssessmentStatus.mockResolvedValue({ assessment_id: "asmt-original", status: "cancelled",
+      phase: "cancelled", last_phase: "scoring_rubric", progress: 1,
+      error: null, report_path: null, payload: null, summary: null });
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    await screen.findByTestId("speak.retry_assessment");
+    act(() => queryClient.setQueriesData({ queryKey: ["runtime", "sharing"] }, route(!initiallyPaid)));
+    await screen.findByText(initiallyPaid ? /vendor\/free:free/ : /vendor\/paid/);
+    expect(screen.getByTestId("speak.assessment_status")).toHaveTextContent(
+      createTranslator(locale)(initiallyPaid ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled"));
+  });
+
+  it.each((["en", "it"] as const).flatMap(locale => (["known-paid", "older-unknown"] as const)
+    .map(kind => [locale, kind] as const)))("restores the cancelled job's billing outcome (%s, %s)", async (locale, kind) => {
+    const saved = savedDraftFixture();
+    saved.status = "assessing";
+    const submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "old-request",
+      assessmentId: "asmt-old", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "cancelled" as const,
+      frozenRequestBody: JSON.stringify({ request_id: "old-request", sharing_fingerprint: "a".repeat(64), audio_id: "audio-1", speaker_id: "bern" }) };
+    if (kind === "known-paid") Object.assign(submission, { tutorMayBill: true });
+    saved.submission = submission;
+    vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-old", status: "cancelled", report_id: null });
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: kind === "known-paid" ? "vendor/free:free" : "vendor/paid",
+        connection_id: "current", host: "openrouter.ai", local: false, mode: kind === "known-paid" ? "free" : "paid" }, fallback: null });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState,
+      draftAdapter: draftAdapterFixture([saved]) });
+    await waitFor(() => expect(apiClient.getAssessmentByRequest).toHaveBeenCalledOnce());
+    fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("draft.resume_action") }));
+    await screen.findByTestId("speak.retry_assessment");
+    expect(screen.getByTestId("speak.assessment_status")).toHaveTextContent(createTranslator(locale)(
+      kind === "known-paid" ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled_unknown"));
   });
 
   it.each(["en", "it"] as const)("keeps a failed job retry target and ignores remembered paid consent (%s)", async locale => {
@@ -3053,7 +3102,7 @@ describe("Speak route", () => {
 
     expect(
       await within(statusPanel).findByText(
-        "The assessment was cancelled. You can adjust your notes or recording and try again.",
+        createTranslator("en")("speak.job_status_cancelled_paid"),
       ),
     ).toBeVisible();
     expect(within(statusPanel).getByTestId("speak.handoff_hint")).toHaveTextContent(

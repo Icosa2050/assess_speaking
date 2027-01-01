@@ -812,6 +812,7 @@
     "job_status_running_remote_provider": "Your assessment is running via {provider} with model {model}.",
     "job_status_cancelled": "The assessment was cancelled. You can adjust your notes or recording and try again.",
     "job_status_cancelled_paid": "The paid Tutor request was cancelled and may have been charged. Your recording and transcript are saved. Try again with fresh approval.",
+    "job_status_cancelled_unknown": "The assessment was cancelled. If its Tutor request reached a paid service, it may have been charged. Your recording and transcript are saved. A new paid request needs fresh approval.",
     "job_phase": "Current step: {phase}.",
     "job_auto_refresh": "This status refreshes automatically every few seconds.",
     "job_phase_queued": "Waiting for the local worker",

@@ -59,6 +59,7 @@ const emptyReceipt = (uploadRequestId: string): DraftSubmission => ({ uploadRequ
 const safeSubmissionBody = (request: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(request).filter(([key]) => !["llm_base_url", "llm_api_key", "openrouter_http_referer", "openrouter_app_title"].includes(key)));
 const isAbsentRequest = (error: unknown): boolean => error instanceof ApiClientError && error.responseStatus === 404;
+class TakeChangedDuringSubmit extends Error {}
 
 const cardStyle = {
   display: "grid",
@@ -114,7 +115,7 @@ const buildStatusMessage = ({
   translate,
 }: {
   errorMessage: string;
-  paidTutorCancelled: boolean;
+  paidTutorCancelled?: boolean;
   hasAttachment: boolean;
   hasMissingAttachment: boolean;
   lifecycleState: string;
@@ -142,7 +143,8 @@ const buildStatusMessage = ({
   }
 
   if (lifecycleState === "cancelled") {
-    return translate(paidTutorCancelled ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled");
+    return translate(paidTutorCancelled === undefined ? "speak.job_status_cancelled_unknown"
+      : paidTutorCancelled ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled");
   }
 
   if (hasMissingAttachment) {
@@ -710,7 +712,7 @@ export const SpeakRoute = () => {
     provider: runtime?.provider || "-",
     requiresApiKey: Boolean(runtime?.requires_api_key),
     manualHandoff: chatgptHandoff,
-    paidTutorCancelled: requiresFreshTutorConsent(sharingQuery.data) && recording.job.phase === "scoring_rubric",
+    paidTutorCancelled: recording.job.tutorMayBill,
     translate,
   });
   const sessionSummary = translate("speak.session_summary", {
@@ -856,7 +858,7 @@ export const SpeakRoute = () => {
         progress: ["completed", "failed", "cancelled"].includes(found.status) ? 1 : 0,
         error: found.status === "failed"
           ? assessmentErrorDetail(failedStatus?.error ?? { code: "unknown_error" }, translate, runtimeQuery.data?.provider) : "",
-        reportPath: failedStatus?.report_path ?? "" });
+        reportPath: failedStatus?.report_path ?? "", tutorMayBill: receiptDraft?.submission?.tutorMayBill });
     };
     const priorTerminalJob = recording.job.assessmentId && (recording.job.status === "failed" || recording.job.status === "cancelled")
       ? recording.job : null;
@@ -882,7 +884,7 @@ export const SpeakRoute = () => {
       const retryFoundTerminalJob = async (found: Awaited<ReturnType<typeof apiClient.getAssessmentByRequest>>) => {
         if (found.status !== "failed" && found.status !== "cancelled") return false;
         const latest = await sharingQuery.refetch();
-        if (selectionIdRef.current !== submittedSelectionId) throw new DOMException("Take changed", "AbortError");
+        if (selectionIdRef.current !== submittedSelectionId) throw new TakeChangedDuringSubmit();
         if (!latest.data?.available || latest.data.fingerprint !== refreshed.data?.fingerprint) {
           throw new LocalizedFlowError("sharing.changed");
         }
@@ -1151,6 +1153,7 @@ export const SpeakRoute = () => {
       if (draftRecovery.supported && receipt) {
         receipt = { ...receipt, assessmentRequestId: submission.current.requestId,
           assessmentId: terminalRetry ? "" : receipt.assessmentId,
+          tutorMayBill: requiresFreshTutorConsent(sharingQuery.data),
           requestFingerprint: replayingFrozen ? receipt.requestFingerprint : sharingQuery.data.fingerprint,
           frozenRequestBody: replayingFrozen ? receipt.frozenRequestBody
             : JSON.stringify({ ...safeRequest, request_id: submission.current.requestId }),
@@ -1173,6 +1176,7 @@ export const SpeakRoute = () => {
       }
       setRecordingAssessing({
         assessmentId: created.assessment_id,
+        tutorMayBill: requiresFreshTutorConsent(sharingQuery.data),
         status: created.status,
         phase: created.status,
         progress: 0,
@@ -1180,7 +1184,7 @@ export const SpeakRoute = () => {
         reportPath: "",
       });
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (error instanceof TakeChangedDuringSubmit) return;
       if (error instanceof AssessmentAgeError) {
         setRecordingError(translate(error.messageKey));
         return;
