@@ -10,7 +10,7 @@ const builds = ["public", "v5"].map((name, index) => {
   const vite = `${quote(process.execPath)} node_modules/vite/bin/vite.js`;
   const url = `http://127.0.0.1:${port}`;
   return {
-    project: { name, use: { baseURL: url } },
+    project: { name, testIgnore: name === "public" ? /task\.spec\.ts$/ : [], use: { baseURL: url } },
     server: { ...frontend, url, env: { ...frontend.env, VOSTAVO_INTERNAL_V5: name === "v5" ? "1" : "0" },
       command: `${vite} build --outDir ${out} && ${vite} preview --outDir ${out} --host 127.0.0.1 --port ${port} --strictPort` },
   };

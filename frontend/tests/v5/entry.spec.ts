@@ -3,12 +3,12 @@ import { injectDraftBridge } from "../draftRecoveryFixture";
 import { readyReadiness } from "../readinessStub";
 
 test.use({ adultAgeGate: false, viewport: { width: 1100, height: 760 } });
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, info) => {
   await injectDraftBridge(page);
   await page.route("**/v1/readiness*", route => route.fulfill({ json: readyReadiness }));
 });
 
-test("age gate before deep links and adult restart", async ({ page }) => {
+test("age gate before deep links and adult restart", async ({ page }, info) => {
   await page.goto("/library");
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await page.getByRole("radio", { name: "Under 18" }).check();
@@ -24,7 +24,8 @@ test("age gate before deep links and adult restart", async ({ page }) => {
   await page.goto("/v5/not-built-yet");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('nav a[href="/"]')).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("home.runtime_setup_button").or(page.getByTestId("home.start_new"))).toBeVisible();
+  if (info.project.name === "v5") await expect(page.getByTestId("task.it")).toBeVisible();
+  else await expect(page.getByTestId("home.runtime_setup_button").or(page.getByTestId("home.start_new"))).toBeVisible();
   await expect(page.getByTestId("shell.route_error")).toHaveCount(0);
 });
 
@@ -78,12 +79,35 @@ for (const language of ["en", "it"] as const) {
     await nav.locator('a[href="/library"]').click();
     await expect(page).toHaveURL(/\/library$/);
     await page.goto("/session-setup");
+    if (internal) {
+      await page.getByTestId(`task.${language}`).click();
+      const prompt = page.getByTestId("task.prompt");
+      await expect(prompt).toHaveAttribute("lang", language);
+      await expect(prompt).toContainText(language === "en" ? "Tell the story" : "Racconta un viaggio");
+      await page.setViewportSize({ width: 1100, height: 760 });
+      await page.screenshot({ path: info.outputPath("task-wide.png") });
+      await page.setViewportSize({ width: 375, height: 740 });
+      await page.getByTestId("task.meaning").click();
+      await expect(page.getByTestId("task.translation")).toHaveAttribute("lang", language === "it" ? "en" : "it");
+      await page.getByTestId("task.options").click();
+      await expect(page.getByTestId("setup.speaker_id")).toHaveValue(language === "it" ? "Studente" : "Learner");
+      await page.screenshot({ path: info.outputPath("exercise.png"), fullPage: true });
+      await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+        ui_locale: language === "en" ? "it" : "en", connections: [], active_connection_id: "",
+      } }));
+      await page.reload();
+      await expect(page.locator("html")).toHaveAttribute("lang", language === "en" ? "it" : "en");
+      await page.getByTestId(`task.${language}`).click();
+      await page.getByTestId("task.options").click();
+      await expect(page.getByTestId("setup.speaker_id")).toHaveValue(language === "it" ? "Studente" : "Learner");
+      return;
+    }
     await page.getByTestId("setup.learning_language").selectOption(language);
     await expect(page.getByTestId("setup.learning_language")).toHaveValue(language);
   });
 }
 
-test("older German practice draft is retained without offering German", async ({ page }) => {
+test("older German practice draft is retained without offering German", async ({ page }, info) => {
   await page.goto("/");
   await page.evaluate(async () => {
     localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
@@ -98,9 +122,14 @@ test("older German practice draft is retained without offering German", async ({
   await page.reload();
   await expect(page.getByTestId("draft.entry")).toContainText("Alex");
   await page.getByRole("button", { name: "Resume", exact: true }).click();
-  const picker = page.getByTestId("setup.learning_language");
-  await expect(picker).toHaveValue("");
-  expect(await picker.locator("option").evaluateAll(items => items.map(item => item.getAttribute("value")))).toEqual(["", "en", "it"]);
+  if (info.project.name === "v5") {
+    await expect(page.getByTestId("task.language").locator("button")).toHaveText(["English", "Italiano"]);
+    await expect(page.getByTestId("task.prompt")).toHaveCount(0);
+  } else {
+    const picker = page.getByTestId("setup.learning_language");
+    await expect(picker).toHaveValue("");
+    expect(await picker.locator("option").evaluateAll(items => items.map(item => item.getAttribute("value")))).toEqual(["", "en", "it"]);
+  }
   await expect(page.getByTestId("shell.route_error")).toHaveCount(0);
   expect(await draft()).toBe(original);
 });
@@ -117,12 +146,17 @@ test("recording guard releases on leaving Speak, failed start and stop", async (
   const stop = page.getByTestId("speak.record_stop");
   for (const action of ["leave", "fail", "stop"]) {
     await page.goto("/session-setup");
-    await page.getByTestId("setup.speaker_id").fill("Alex");
-    await page.getByTestId("setup.customize_details").click();
-    await page.getByTestId("setup.learning_language").selectOption("it");
-    await page.getByTestId("setup.cefr").selectOption("B1");
-    await page.getByTestId("setup.duration").selectOption("90");
-    await page.getByTestId("setup.continue").click();
+    if (info.project.name === "v5") {
+      if (action === "leave") await page.getByTestId("task.it").click();
+      await page.getByTestId("task.start").click();
+    } else {
+      await page.getByTestId("setup.speaker_id").fill("Alex");
+      await page.getByTestId("setup.customize_details").click();
+      await page.getByTestId("setup.learning_language").selectOption("it");
+      await page.getByTestId("setup.cefr").selectOption("B1");
+      await page.getByTestId("setup.duration").selectOption("90");
+      await page.getByTestId("setup.continue").click();
+    }
     await page.getByTestId("speak.input_mode_record").click();
     await expect(nav).toBeVisible();
     if (action === "fail") {
@@ -140,7 +174,7 @@ test("recording guard releases on leaving Speak, failed start and stop", async (
     if (action === "leave") {
       const origin = await page.evaluate(() => performance.timeOrigin);
       await page.goBack();
-      await expect(page.getByTestId("setup.speaker_id")).toBeVisible();
+      await expect(page.getByTestId(info.project.name === "v5" ? "task.start" : "setup.speaker_id")).toBeVisible();
       expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
     } else if (action === "fail") {
       await page.evaluate(() => window.dispatchEvent(new Event("fail-start")));

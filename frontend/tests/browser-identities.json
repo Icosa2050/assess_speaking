@@ -431,6 +431,21 @@
       "v5/entry.spec.ts",
       "v5",
       "recording guard releases on leaving Speak, failed start and stop"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "topics, learner, cancel, custom question and repeat"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "older custom draft keeps its exact duration and replacement needs confirmation"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "a held take keeps its language when browsing Topics"
     ]
   ],
   "connections": [

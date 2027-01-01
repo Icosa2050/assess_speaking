@@ -1,0 +1,102 @@
+import { expect, test, type Page } from "../fixtures";
+import { injectDraftBridge } from "../draftRecoveryFixture";
+import { stubReadyReadiness } from "../readinessStub";
+
+test.beforeEach(async ({ page }) => {
+  await injectDraftBridge(page);
+  await stubReadyReadiness(page);
+});
+
+const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1")!)[0].manifest);
+
+test("topics, learner, cancel, custom question and repeat", async ({ page }) => {
+  await page.route("**/v1/history", route => route.fulfill({ json: { items: [
+    { speaker_id: "Alex", timestamp: "2026-10-12" }, { speaker_id: "Jo", timestamp: "2026-10-15" },
+  ] } }));
+  await page.goto("/");
+  await page.getByTestId("task.it").click();
+  await page.getByTestId("task.options").click();
+  const learner = page.getByTestId("setup.speaker_id");
+  await expect(learner).toHaveValue("Jo");
+  await learner.fill("Sam");
+  await page.getByTestId("setup.cefr").selectOption("C1");
+  await page.getByText("Cancel", { exact: true }).click();
+  await page.getByTestId("task.options").click();
+  await expect(learner).toHaveValue("Jo");
+  await expect(page.getByTestId("setup.cefr")).toHaveValue("B1");
+  await learner.fill("  ");
+  await page.getByText("Apply", { exact: true }).click();
+  await expect(page.getByText("Learner name or nickname is required.")).toBeVisible();
+  await learner.fill("Sam");
+  await expect(page.getByText(/earlier recordings/)).toBeVisible();
+  await page.getByTestId("setup.duration").selectOption("120");
+  await page.getByTestId("setup.cefr").selectOption("C1");
+  await page.getByText("Apply", { exact: true }).click();
+  await page.locator('nav a[href="/library"]').click();
+  await page.getByTestId("task.en").click();
+  await page.getByText(/Describe a special dinner/).click();
+  await expect(page.getByTestId("task.prompt")).toContainText("Describe a special dinner");
+  await expect(page.getByTestId("task.prompt")).toHaveAttribute("lang", "en");
+  await page.locator('nav a[href="/library"]').click();
+  await page.getByText("Write a prompt").click();
+  await page.getByRole("textbox").fill("Why learn a language?");
+  await page.getByText("Use this prompt").click();
+  await expect(page.getByTestId("task.meaning")).toHaveCount(0);
+  await page.evaluate(() => {
+    const store = (window as any).__VOSTAVO_DESKTOP__.draftStore;
+    const save = store.saveSetup;
+    store.saveSetup = async () => { store.saveSetup = save; throw Error("Storage unavailable"); };
+  });
+  await page.getByTestId("task.start").click();
+  await expect(page.getByText(/Could not use local draft storage/).first()).toBeVisible();
+  await expect(page.getByTestId("task.prompt")).toHaveText("Why learn a language?");
+  await page.getByTestId("task.start").click();
+  await expect(page).toHaveURL(/\/speak$/);
+  expect((await saved(page)).setup).toMatchObject({ speakerId: "Sam", cefrLevel: "C1", durationSec: 120,
+    learningLanguage: "en", promptText: "Why learn a language?" });
+  await page.goBack();
+  await expect(page.getByTestId("task.prompt")).toHaveText("Why learn a language?");
+  await page.getByTestId("task.start").click();
+  await expect(page).toHaveURL(/\/speak$/);
+});
+
+test("older custom draft keeps its exact duration and replacement needs confirmation", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => (window as any).__VOSTAVO_DESKTOP__.draftStore.saveSetup({
+    sessionId: "old", speakerId: "Alex", learningLanguage: "it", learningLanguageLabel: "Italiano",
+    cefrLevel: "B2", durationSec: 75, themeId: "old", themeLabel: "Roma", promptText: "Parla di Roma.",
+  }));
+  await page.reload();
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(page.getByTestId("task.prompt")).toHaveText("Parla di Roma.");
+  await expect(page.getByTestId("task.meaning")).toHaveCount(0);
+  await page.getByTestId("task.options").click();
+  await expect(page.getByTestId("setup.duration")).toHaveValue("75");
+  await page.locator('nav a[href="/library"]').click();
+  await page.getByText(/Racconta un viaggio/).click();
+  await page.getByTestId("task.start").click();
+  await page.getByTestId("local-confirm-cancel").click();
+  expect((await saved(page)).setup).toMatchObject({ durationSec: 75, promptText: "Parla di Roma." });
+});
+
+test("a held take keeps its language when browsing Topics", async ({ page }, info) => {
+  await page.goto("/");
+  await page.getByTestId("task.it").click();
+  await page.getByTestId("task.start").click();
+  await page.getByTestId("speak.input_mode_upload").click();
+  await page.getByTestId("speak.upload_input").setInputFiles(`${info.config.metadata.fixtureRoot}/tone.wav`);
+  await expect.poll(async () => (await saved(page)).take?.mediaId).toBeTruthy();
+  const original = await saved(page);
+  await page.locator('nav a[href="/library"]').click();
+  await page.getByTestId("task.en").click();
+  await expect(page.getByText(/Describe a special dinner/)).toBeVisible();
+  await page.getByTestId("task.resume").click();
+  await expect(page).toHaveURL(/\/speak$/);
+  await expect(page.getByTestId("speak.recording_status")).toContainText("Record at least 30 seconds");
+  expect(await page.locator("audio[controls]").evaluate(async audio => {
+    const bytes = await fetch((audio as HTMLAudioElement).src).then(response => response.arrayBuffer());
+    return (await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes)).duration;
+  })).toBe(2);
+  expect(await saved(page)).toEqual(original);
+  expect(original.setup.learningLanguage).toBe("it");
+});
