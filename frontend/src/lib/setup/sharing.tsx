@@ -5,6 +5,7 @@ import type { SharingDestination, SharingRoute, SharingSelection } from "@/lib/a
 import { routeUsesCloud } from "@/lib/setup/assessmentAgePolicy";
 import { createTranslator } from "@/lib/i18n";
 import type { UiLocale } from "@/lib/state/sessionDraft";
+import { isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { HYDROGEN_ESTIMATED_COST_CENTS, HYDROGEN_UPPER_COST_CENTS, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
 
 export function useSharingRoute(selection?: SharingSelection, enabled = true) {
@@ -27,6 +28,21 @@ export function tutorDestinationMayBill(destination: SharingDestination | null):
     // The backend's sharing destination supplies the parsed, lowercased hostname.
     if (destination.provider === "ollama" && destination.host === "ollama.com") return false;
     return true;
+}
+/** Old saved receipts contain only the primary destination, so an unknown backup stays unknown. */
+export function tutorMayBillFromReceipt(frozenRequestBody: string): boolean | undefined {
+  try {
+    const body = JSON.parse(frozenRequestBody) as Record<string, unknown>;
+    const provider = String(body.provider || "").toLowerCase();
+    if (!provider) return undefined;
+    const baseUrl = String(body.llm_base_url || "");
+    const model = String(body.llm_model || "");
+    const host = (() => { try { return new URL(baseUrl).hostname.toLowerCase(); } catch { return ""; } })();
+    const local = isLocalTutorConnection({ provider_choice: provider, base_url: baseUrl });
+    if (provider === "chatgpt_handoff") return body.cloud_feedback_consent === false ? false : undefined;
+    if (tutorDestinationMayBill({ provider, model, connection_id: "", host, local, mode: "" })) return true;
+    return body.cloud_feedback_consent === false ? false : undefined;
+  } catch { return undefined; }
 }
 export function requiresFreshTutorConsent(route?: SharingRoute): boolean {
   if (!route?.available) return false;

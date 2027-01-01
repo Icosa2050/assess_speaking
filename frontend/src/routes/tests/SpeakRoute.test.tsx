@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { readFileSync } from "node:fs";
 
 import { QueryClient } from "@tanstack/react-query";
 import { createTranslator } from "@/lib/i18n";
@@ -1194,6 +1195,14 @@ describe("Speak route", () => {
     fireEvent.click(screen.getByTestId("speak.submit"));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     await waitFor(() => expect(adapter.markSubmission).toHaveBeenCalledWith(expect.anything(), "assessing", expect.objectContaining({ assessmentId: "asmt-1" })));
+    const rust = readFileSync("src-tauri/src/draft_store.rs", "utf8");
+    const nativeSubmission = rust.match(/pub struct Submission \{([^}]+)\}/)?.[1];
+    expect(nativeSubmission).toBeTruthy();
+    const nativeKeys = [...nativeSubmission!.matchAll(/^\s*(\w+):/gm)]
+      .map(([, field]) => field.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase())).sort();
+    for (const [, , submission] of adapter.markSubmission.mock.calls) {
+      expect(Object.keys(submission).sort()).toEqual(nativeKeys);
+    }
   });
 
   it("does not post until a failed upload receipt can be committed on retry", async () => {
@@ -1687,7 +1696,8 @@ describe("Speak route", () => {
   });
 
   it.each((["en", "it"] as const).flatMap(locale => (["free-to-paid", "paid-to-free"] as const)
-    .map(change => [locale, change] as const)))("keeps a cancelled job's original billing route (%s, %s)", async (locale, change) => {
+    .flatMap(change => (["scoring_rubric", "transcribing"] as const)
+      .map(phase => [locale, change, phase] as const))))("keeps a cancelled job's original route and phase (%s, %s, %s)", async (locale, change, phase) => {
     const destination = (model: string, mode: string) => ({ provider: "openrouter", model, connection_id: mode,
       host: "openrouter.ai", local: false, mode });
     const route = (paid: boolean) => ({ version: 1 as const, available: true, fingerprint: (paid ? "p" : "f").repeat(64),
@@ -1697,7 +1707,7 @@ describe("Speak route", () => {
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route(initiallyPaid));
     mockedCreateAssessment.mockResolvedValue({ assessment_id: "asmt-original", status: "queued" });
     mockedGetAssessmentStatus.mockResolvedValue({ assessment_id: "asmt-original", status: "cancelled",
-      phase: "cancelled", last_phase: "scoring_rubric", progress: 1,
+      phase: "cancelled", last_phase: phase, progress: 1,
       error: null, report_path: null, payload: null, summary: null });
     const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState });
     fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
@@ -1710,7 +1720,8 @@ describe("Speak route", () => {
     act(() => queryClient.setQueriesData({ queryKey: ["runtime", "sharing"] }, route(!initiallyPaid)));
     await screen.findByText(initiallyPaid ? /vendor\/free:free/ : /vendor\/paid/);
     expect(screen.getByTestId("speak.assessment_status")).toHaveTextContent(
-      createTranslator(locale)(initiallyPaid ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled"));
+      createTranslator(locale)(initiallyPaid && phase === "scoring_rubric"
+        ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled"));
   });
 
   it.each((["en", "it"] as const).flatMap(locale => (["known-paid", "older-unknown"] as const)
@@ -1719,8 +1730,9 @@ describe("Speak route", () => {
     saved.status = "assessing";
     const submission = { uploadRequestId: "upload-one", audioId: "audio-1", assessmentRequestId: "old-request",
       assessmentId: "asmt-old", requestFingerprint: "a".repeat(64), lastConfirmedPhase: "cancelled" as const,
-      frozenRequestBody: JSON.stringify({ request_id: "old-request", sharing_fingerprint: "a".repeat(64), audio_id: "audio-1", speaker_id: "bern" }) };
-    if (kind === "known-paid") Object.assign(submission, { tutorMayBill: true });
+      frozenRequestBody: JSON.stringify({ request_id: "old-request", sharing_fingerprint: "a".repeat(64),
+        audio_id: "audio-1", speaker_id: "bern", ...(kind === "known-paid"
+          ? { provider: "openrouter", llm_model: "vendor/paid", cloud_feedback_consent: true } : {}) }) };
     saved.submission = submission;
     vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-old", status: "cancelled", report_id: null });
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "a".repeat(64),
@@ -3098,11 +3110,14 @@ describe("Speak route", () => {
     fireEvent.click(within(statusPanel).getByText("Add optional context"));
     expect(within(statusPanel).getByText("Runtime: OpenRouter · google/gemini-3.1-pro-preview · Whisper large-v3-turbo")).toBeVisible();
 
+    mockedCancelAssessment.mockResolvedValueOnce({ assessment_id: "asmt-1", status: "cancelled",
+      phase: "cancelled", last_phase: "transcribing", progress: 1, error: null,
+      report_path: null, payload: null, summary: null });
     fireEvent.click(screen.getByRole("button", { name: "Cancel assessment" }));
 
     expect(
       await within(statusPanel).findByText(
-        createTranslator("en")("speak.job_status_cancelled_paid"),
+        createTranslator("en")("speak.job_status_cancelled"),
       ),
     ).toBeVisible();
     expect(within(statusPanel).getByTestId("speak.handoff_hint")).toHaveTextContent(

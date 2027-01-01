@@ -6,13 +6,25 @@ import { MemoryRouter } from "react-router-dom";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { CloudConsentDetails, SharingSummary, cloudConsentKey, rememberCloudConsent, rememberedCloudConsent, requiresCloudConsent, requiresFreshTutorConsent } from "./sharing";
+import { CloudConsentDetails, SharingSummary, cloudConsentKey, rememberCloudConsent, rememberedCloudConsent, requiresCloudConsent, requiresFreshTutorConsent, tutorMayBillFromReceipt } from "./sharing";
 import type { SharingRoute } from "@/lib/api/types";
 
 const billingRoutes = JSON.parse(readFileSync(resolve(process.cwd(), "../tests/fixtures/tutor_billing_routes.json"), "utf8")) as
   { provider: string; model: string; host: string; local: boolean; billable: boolean }[];
 
 describe("cloud consent route", () => {
+  it.each([
+    [{ provider: "openrouter", llm_model: "vendor/paid", cloud_feedback_consent: true }, true],
+    [{ provider: "openrouter", llm_model: "vendor/free:free", cloud_feedback_consent: true }, undefined],
+    [{ provider: "openrouter", llm_model: "vendor/free:free", cloud_feedback_consent: false }, false],
+    [{ provider: "openai_compatible", llm_model: "vendor/local", llm_base_url: "http://127.0.0.1:1234/v1", cloud_feedback_consent: false }, false],
+    [{ provider: "openai_compatible", llm_model: "vendor/remote", llm_base_url: "https://school.example/v1", cloud_feedback_consent: true }, true],
+    [{ provider: "chatgpt_handoff", cloud_feedback_consent: false }, false],
+    [{ provider: "chatgpt", llm_model: "gpt-test", cloud_feedback_consent: true }, undefined],
+    [{ cloud_feedback_consent: true }, undefined],
+  ] as const)("derives saved-job billing only when the frozen request proves it (%j)", (request, expected) => {
+    expect(tutorMayBillFromReceipt(JSON.stringify(request))).toBe(expected);
+  });
   it("never stores a billed yes but remembers a plan yes", () => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "y".repeat(64),
       audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },

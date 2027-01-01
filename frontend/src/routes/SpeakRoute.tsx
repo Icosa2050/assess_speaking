@@ -1,5 +1,5 @@
 import { useTakeGuard } from "@/lib/setup/useTakeGuard";
-import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, requiresFreshTutorConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
+import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, requiresFreshTutorConsent, tutorMayBillFromReceipt, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -112,10 +112,12 @@ const buildStatusMessage = ({
   model,
   errorMessage,
   paidTutorCancelled,
+  jobPhase,
   translate,
 }: {
   errorMessage: string;
   paidTutorCancelled?: boolean;
+  jobPhase: string;
   hasAttachment: boolean;
   hasMissingAttachment: boolean;
   lifecycleState: string;
@@ -143,6 +145,9 @@ const buildStatusMessage = ({
   }
 
   if (lifecycleState === "cancelled") {
+    if (["queued", "analyzing_audio", "transcribing", "upload"].includes(jobPhase)) {
+      return translate("speak.job_status_cancelled");
+    }
     return translate(paidTutorCancelled === undefined ? "speak.job_status_cancelled_unknown"
       : paidTutorCancelled ? "speak.job_status_cancelled_paid" : "speak.job_status_cancelled");
   }
@@ -713,6 +718,7 @@ export const SpeakRoute = () => {
     requiresApiKey: Boolean(runtime?.requires_api_key),
     manualHandoff: chatgptHandoff,
     paidTutorCancelled: recording.job.tutorMayBill,
+    jobPhase: recording.job.phase,
     translate,
   });
   const sessionSummary = translate("speak.session_summary", {
@@ -858,7 +864,8 @@ export const SpeakRoute = () => {
         progress: ["completed", "failed", "cancelled"].includes(found.status) ? 1 : 0,
         error: found.status === "failed"
           ? assessmentErrorDetail(failedStatus?.error ?? { code: "unknown_error" }, translate, runtimeQuery.data?.provider) : "",
-        reportPath: failedStatus?.report_path ?? "", tutorMayBill: receiptDraft?.submission?.tutorMayBill });
+        reportPath: failedStatus?.report_path ?? "",
+        tutorMayBill: tutorMayBillFromReceipt(receiptDraft?.submission?.frozenRequestBody || "") });
     };
     const priorTerminalJob = recording.job.assessmentId && (recording.job.status === "failed" || recording.job.status === "cancelled")
       ? recording.job : null;
@@ -1153,7 +1160,6 @@ export const SpeakRoute = () => {
       if (draftRecovery.supported && receipt) {
         receipt = { ...receipt, assessmentRequestId: submission.current.requestId,
           assessmentId: terminalRetry ? "" : receipt.assessmentId,
-          tutorMayBill: requiresFreshTutorConsent(sharingQuery.data),
           requestFingerprint: replayingFrozen ? receipt.requestFingerprint : sharingQuery.data.fingerprint,
           frozenRequestBody: replayingFrozen ? receipt.frozenRequestBody
             : JSON.stringify({ ...safeRequest, request_id: submission.current.requestId }),

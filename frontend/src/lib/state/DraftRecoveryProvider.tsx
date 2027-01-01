@@ -7,6 +7,7 @@ import { createTranslator } from "@/lib/i18n";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentRequestLookupResponse, JobStatus } from "@/lib/api/types";
 import type { DraftSubmission, SavedDraft } from "@/lib/runtime/desktopBridge";
+import { tutorMayBillFromReceipt } from "@/lib/setup/sharing";
 import { useAppStore, useAppStoreApi } from "./appStore";
 import { createDraftStoreAdapter, draftStoreErrorKey, DraftStoreError, normalizedLearner, sameDraftAttempt, type DraftStoreAdapter } from "./draftStore";
 import { clearRetryDraft, readLegacyRetryBrief, readRetryDraft } from "./retryBriefStorage";
@@ -499,7 +500,7 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
       if (status && saved.submission?.assessmentId) {
         appStore.getState().setRecordingJob({ assessmentId: saved.submission.assessmentId, status,
           phase: status, progress: ["completed", "failed", "cancelled"].includes(status) ? 1 : 0,
-          tutorMayBill: saved.submission.tutorMayBill });
+          tutorMayBill: tutorMayBillFromReceipt(saved.submission.frozenRequestBody) });
       }
       setCurrent(saved);
       setRecoveredFile(file);
