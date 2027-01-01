@@ -1008,12 +1008,16 @@ def test_connection(
             extra_payload=probe_payload,
             tutor_request=normalized_provider == "openrouter" and not model.endswith(":free"),
         )
-    except PaidTutorRequestError as exc:
+    except (PaidTutorRequestError, PaidTutorInvalidAnswerError, PaidTutorOutputLimitError) as exc:
         # A connection probe has no retained learner take; show its actionable
-        # transport failure, not the failed-assessment charge warning.
+        # provider failure, not the failed-assessment charge warning.
         cause = exc.__cause__
         if isinstance(cause, LLMClientError):
             raise LLMClientError(str(cause), status=cause.status, not_sent=cause.not_sent) from exc
+        if isinstance(exc, PaidTutorInvalidAnswerError):
+            raise LLMClientError("Chat completion returned no assistant text") from exc
+        if isinstance(exc, PaidTutorOutputLimitError):
+            raise LLMClientError("Chat completion was truncated before a final answer") from exc
         raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
     if not isinstance(content, str):
         typename = type(content).__name__

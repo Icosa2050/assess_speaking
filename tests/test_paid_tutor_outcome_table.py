@@ -233,6 +233,8 @@ def test_direct_manual_paid_outcome_uses_one_post(outcome, cost, error_type):
 
 
 @pytest.mark.parametrize(('outcome', 'error_text'), [
+    ('empty', 'Chat completion returned no assistant text'),
+    ('cutoff', 'Chat completion was truncated before a final answer'),
     ('http_401', 'HTTP 401'), ('http_403', 'HTTP 403'),
     ('http_502', 'HTTP 502'),
 ])
