@@ -725,6 +725,47 @@ it("does not request the microphone after switching to Upload during native conf
   expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
 });
+it.each(["cancel", "dialog throws", "prepare false", "prepare throws", "locked", "upload", "unconfirmed",
+  "locked during dialog", "superseded", "unmounted"])("ends an automatic start safely: %s", async reason => {
+  vi.useFakeTimers();
+  microphone();
+  const close = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = close; });
+  vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
+  const result = vi.fn();
+  const automatic = { deviceId: "mic", at: Date.now() };
+  let release!: (allowed: boolean) => void;
+  const pending = ["locked during dialog", "superseded", "unmounted"].includes(reason);
+  const panel = <RecorderPanel {...props} previewUrl="blob:original" onFileSelected={vi.fn()}
+    automatic={automatic} onAutomatic={result} takeChangesDisabled={reason === "locked"}
+    inputMode={reason === "upload" ? "upload" : "record"} microphoneSetupPassed={reason !== "unconfirmed"}
+    onBeforeReplace={() => {
+      if (reason === "dialog throws") throw Error("dialog");
+      return pending ? new Promise<boolean>(resolve => { release = resolve; }) : reason !== "cancel";
+    }}
+    onPrepareRecording={async () => {
+      if (reason === "prepare throws") throw Error("preparation");
+      return reason !== "prepare false";
+    }} />;
+  const { rerender, unmount } = render(panel);
+  await advanceSafety(1);
+  if (pending) {
+    // Changing a parent callback must not supersede the current confirmation.
+    rerender(<RecorderPanel {...panel.props} onFileSelected={vi.fn()} />);
+    await advanceSafety(1);
+    expect(close).not.toHaveBeenCalled();
+    if (reason === "unmounted") unmount();
+    else rerender(<RecorderPanel {...panel.props} automatic={reason === "superseded" ? undefined : automatic}
+      takeChangesDisabled={reason === "locked during dialog"} />);
+    await act(async () => release(true));
+  }
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  if (!["locked", "upload", "unconfirmed"].includes(reason)) expect(close).toHaveBeenCalledOnce();
+  if (reason === "superseded" || reason === "unmounted") expect(result).not.toHaveBeenCalled();
+  else expect(result.mock.calls).toEqual([[null]]);
+  if (reason.startsWith("prepare")) expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_failed");
+});
+
 it("cancels a pending capture when result handoff locks take changes", async () => {
   const close = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = close; });

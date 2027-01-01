@@ -576,12 +576,14 @@ export const RecorderPanel = ({
   };
 
   const handleStartRecording = async (retrying = false) => {
-    if (confirmationPendingRef.current) return;
-    if (takeChangesDisabledRef.current) return;
-    if (inputModeRef.current !== "record" || !mountedRef.current) return;
+    const releaseAutomatic = () => {
+      if (automatic && mountedRef.current) onAutomatic?.(null);
+    };
+    if (confirmationPendingRef.current || takeChangesDisabledRef.current ||
+        inputModeRef.current !== "record" || !mountedRef.current) return releaseAutomatic();
     if (!microphoneSetupPassed) {
       setRecorderMessage(translate("speak.microphone_setup_required"));
-      return;
+      return releaseAutomatic();
     }
     if (typeof window !== "undefined" && window.isSecureContext === false && !isLocalRecordingHost()) {
       onMicrophoneStatusChange?.("unsupported");
@@ -620,10 +622,12 @@ export const RecorderPanel = ({
     }
     const armedMeter = meterContext.current;
     const attemptIsCurrent = () => mountedRef.current && startAttemptRef.current === attempt && inputModeRef.current === "record" && !takeChangesDisabledRef.current;
-    const cancelStart = () => {
+    const cancelStart = (preparationFailed = false) => {
       if (startAttemptRef.current === attempt) {
         startAttemptRef.current += 1;
         confirmationPendingRef.current = false;
+        if (automatic && preparationFailed) setRecorderMessage(translate("speak.recording_failed"));
+        releaseAutomatic();
       }
       if (armedMeter && meterContext.current === armedMeter) {
         cleanupRecorder();
@@ -646,7 +650,7 @@ export const RecorderPanel = ({
       try {
         prepared = await onPrepareRecording();
       } catch { /* Storage failed; keep the microphone closed. */ }
-      if (!prepared || !attemptIsCurrent()) { cancelStart(); return; }
+      if (!prepared || !attemptIsCurrent()) { cancelStart(!prepared); return; }
       confirmationPendingRef.current = false;
     }
 
@@ -1096,10 +1100,16 @@ export const RecorderPanel = ({
     return () => {
       window.clearTimeout(timer);
       live = false;
+      // A late confirmation must not start capture for a superseded automatic input.
+      if (confirmationPendingRef.current) {
+        startAttemptRef.current += 1;
+        confirmationPendingRef.current = false;
+        cleanupRecorder();
+      }
       navigator.mediaDevices?.removeEventListener?.("devicechange", changed);
       cleanup();
     };
-  }, [automatic]);
+  }, [automatic, cleanupRecorder]);
 
   useEffect(() => {
     if (automatic && recorderPhase === "error") onAutomatic?.("problem");

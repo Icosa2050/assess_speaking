@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Routes } from "react-router-dom";
 import TaskRoute from "@/routes/TaskRoute";
 import { SpeakRoute } from "@/routes/SpeakRoute";
+import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
+import { rememberInlineCheck } from "@/lib/setup/microphoneCheck";
 import { AppFrame } from "@/App";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
@@ -776,6 +778,30 @@ describe("Speak route", () => {
       expect(screen.getByText("Settings")).toBeVisible();
     });
   }
+
+  it.each(["en", "it"] as const)("returns to the saved take after cancelling automatic replacement (%s)", async locale => {
+    build.v5 = true;
+    const saved = savedDraftFixture();
+    saved.take!.inputMethod = "record";
+    const adapter = draftAdapterFixture([saved]);
+    const { store } = renderWithProviders(<>
+      <LocalDraftConfirmation locale={locale} />
+      <Routes><Route path="/speak" element={<SpeakRoute />} /></Routes>
+    </>, { initialEntries: ["/speak"], locale, draftAdapter: adapter,
+      appState: { ...validDraftState, microphoneSetupPassed: false } });
+    fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("draft.resume_action") }));
+    await screen.findByTestId("speak.remove_recording");
+    rememberInlineCheck({ deviceId: "mic", groupId: "", selectedId: store.getState().microphoneDeviceId,
+      voiceProcessing: store.getState().microphoneVoiceProcessing, passedAt: Date.now() });
+    fireEvent.click(screen.getByTestId("speak.microphone_setup"));
+    await screen.findByTestId("mic.preparing");
+    await cancelDraftConfirmation();
+    await waitFor(() => expect(screen.queryByTestId("mic.preparing")).not.toBeInTheDocument());
+    expect(screen.getByTestId("speak.remove_recording")).toBeVisible();
+    expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "saved.wav");
+    expect(adapter.discard).not.toHaveBeenCalled();
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
 
   it("keeps recording blocked without calibration while upload remains usable", async () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
