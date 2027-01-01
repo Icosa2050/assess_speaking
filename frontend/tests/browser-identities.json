@@ -404,6 +404,11 @@
     ],
     [
       "v5/entry.spec.ts",
+      "public",
+      "recording guard releases on leaving Speak, failed start and stop"
+    ],
+    [
+      "v5/entry.spec.ts",
       "v5",
       "age gate before deep links and adult restart"
     ],
@@ -421,6 +426,11 @@
       "v5/entry.spec.ts",
       "v5",
       "older German practice draft is retained without offering German"
+    ],
+    [
+      "v5/entry.spec.ts",
+      "v5",
+      "recording guard releases on leaving Speak, failed start and stop"
     ]
   ],
   "connections": [

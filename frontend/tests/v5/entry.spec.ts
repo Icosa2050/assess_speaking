@@ -104,3 +104,52 @@ test("older German practice draft is retained without offering German", async ({
   await expect(page.getByTestId("shell.route_error")).toHaveCount(0);
   expect(await draft()).toBe(original);
 });
+
+test("recording guard releases on leaving Speak, failed start and stop", async ({ page }, info) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+    localStorage.setItem("vostavo.microphone-check.v1", JSON.stringify({
+      version: 1, deviceId: "", voiceProcessing: false, passedAt: Date.now(),
+    }));
+  });
+  const nav = page.getByRole("navigation");
+  const start = page.getByTestId("speak.record_start");
+  const stop = page.getByTestId("speak.record_stop");
+  for (const action of ["leave", "fail", "stop"]) {
+    await page.goto("/session-setup");
+    await page.getByTestId("setup.speaker_id").fill("Alex");
+    await page.getByTestId("setup.customize_details").click();
+    await page.getByTestId("setup.learning_language").selectOption("it");
+    await page.getByTestId("setup.cefr").selectOption("B1");
+    await page.getByTestId("setup.duration").selectOption("90");
+    await page.getByTestId("setup.continue").click();
+    await page.getByTestId("speak.input_mode_record").click();
+    await expect(nav).toBeVisible();
+    if (action === "fail") {
+      await page.evaluate(() => {
+        navigator.mediaDevices.getUserMedia = () => new Promise<MediaStream>((_, reject) => {
+          document.body.dataset.micRequested = "true";
+          window.addEventListener("fail-start", () => reject(new DOMException("Busy", "NotReadableError")), { once: true });
+        });
+      });
+    }
+    await start.click();
+    if (action === "fail") await expect(page.locator("body")).toHaveAttribute("data-mic-requested", "true");
+    else await expect(start).toHaveAttribute("aria-pressed", "true");
+    await expect(nav).toBeVisible({ visible: info.project.name === "public" });
+    if (action === "leave") {
+      const origin = await page.evaluate(() => performance.timeOrigin);
+      await page.goBack();
+      await expect(page.getByTestId("setup.speaker_id")).toBeVisible();
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
+    } else if (action === "fail") {
+      await page.evaluate(() => window.dispatchEvent(new Event("fail-start")));
+      await expect(page.getByTestId("speak.microphone_setup_required")).toBeVisible();
+    } else {
+      await stop.click();
+      await expect(stop).toBeHidden();
+    }
+    await expect(nav).toBeVisible();
+    await page.evaluate(() => localStorage.removeItem("draft-playwright-v1"));
+  }
+});
