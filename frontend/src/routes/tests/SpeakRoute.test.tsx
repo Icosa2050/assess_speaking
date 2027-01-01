@@ -1687,7 +1687,7 @@ describe("Speak route", () => {
     expect(mockedUploadAudio).toHaveBeenCalledOnce();
   });
 
-  it("keeps a saved assessment retry target through fresh cloud consent", async () => {
+  it.each(["en", "it"] as const)("keeps a failed job retry target and ignores remembered paid consent (%s)", async locale => {
     const route = { version: 1, available: true, fingerprint: "f".repeat(64),
       audio: { provider: "local", model: "large-v3-turbo", connection_id: "", host: "", local: true, mode: "" },
       analysis: { provider: "openrouter", model: "google/gemini-3.8-flash", connection_id: "cloud",
@@ -1698,22 +1698,22 @@ describe("Speak route", () => {
       .mockResolvedValueOnce({ assessment_id: "asmt-2", status: "queued" });
     const saved = savedDraftFixture("bern");
     const adapter = draftAdapterFixture([saved]);
-    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState, draftAdapter: adapter });
-    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState, draftAdapter: adapter });
+    fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("draft.resume_action") }));
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     fireEvent.click(screen.getByTestId("speak.submit"));
-    fireEvent.click(await screen.findByRole("button", { name: "Agree and get Tutor feedback" }));
+    fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
     expect(adapter.markSubmission).toHaveBeenCalled();
     fireEvent.click(await screen.findByTestId("speak.cancel_assessment"));
     await screen.findByTestId("speak.retry_assessment");
-    window.localStorage.removeItem(cloudConsentKey(route));
+    window.localStorage.setItem(cloudConsentKey(route), "yes");
     vi.mocked(apiClient.getAssessmentByRequest).mockResolvedValue({ assessment_id: "asmt-1", status: "cancelled", report_id: null });
 
     fireEvent.click(screen.getByTestId("speak.retry_assessment"));
     expect(await screen.findByTestId("speak-cloud-tutor-consent")).toBeVisible();
     expect(mockedCreateAssessment).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
+    fireEvent.click(screen.getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
     await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(2));
     expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({
       resume_assessment_id: "asmt-1", cloud_feedback_consent: true,
