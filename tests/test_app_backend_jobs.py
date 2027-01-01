@@ -365,6 +365,22 @@ class BackendJobsTests(unittest.TestCase):
                     self.assertEqual(getattr(caught.exception, "model", None), "vendor/paid")
             submit.assert_not_called()
 
+    def test_live_resume_without_request_id_still_compares_the_route(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            request = self._receipt_order_request(request_id="", fingerprint="a" * 64)
+            _write_json(config.jobs_dir / "asmt_running.json", {"assessment_id": "asmt_running",
+                "status": "running", "request": request.model_dump()})
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            manager._processes["asmt_running"] = process
+            with mock.patch.object(manager, "_submit") as submit:
+                self.assertEqual(manager.submit(request).assessment_id, "asmt_running")
+                with self.assertRaises(AssessmentResumeRunningError):
+                    manager.submit(request.model_copy(update={"sharing_fingerprint": "b" * 64}))
+            submit.assert_not_called()
+
     def test_page_restart_with_a_new_resume_id_finds_the_running_worker(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
             config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)

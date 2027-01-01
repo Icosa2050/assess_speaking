@@ -741,7 +741,7 @@ class JobManager:
 
     def submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None,
                llm_connection_id: str = "", direct_key_reader=None) -> AssessmentCreateResponse:
-        identity = _sanitize_request_metadata(request.model_dump()) if request.request_id else None
+        identity = _sanitize_request_metadata(request.model_dump())
 
         def receipt_conflict(assessment_id: str, prior: dict[str, Any]) -> None:
             process = self._processes.get(assessment_id)
@@ -756,7 +756,7 @@ class JobManager:
             raise AssessmentIdentityConflictError("This submission ID already belongs to a different request or sharing route.")
 
         def existing_response() -> AssessmentCreateResponse | None:
-            if identity is None:
+            if not request.request_id:
                 return None
             index_path = _request_index_file(self._config.jobs_dir, request.request_id)
             index = {} if index_path.is_symlink() else _read_json(index_path)
@@ -797,12 +797,12 @@ class JobManager:
                 if any(prior.get(key) != getattr(request, key) for key in
                        ("audio_id", "speaker_id", "expected_language", "feedback_language")):
                     continue
-                same_input = identity is None or all(
+                same_input = all(
                     (prior.get(key, "upload") if key == "input_method" else prior.get(key)) == value
                     for key, value in identity.items() if key != "request_id")
                 if not same_input:
                     raise AssessmentResumeRunningError(assessment_id, prior.get("provider") or "", prior.get("llm_model") or "")
-                if identity is not None and prior.get("request_id") != request.request_id:
+                if request.request_id and prior.get("request_id") != request.request_id:
                     index_path = _request_index_file(self._config.jobs_dir, request.request_id)
                     index = {} if index_path.is_symlink() else _read_json(index_path)
                     if index and (index.get("joined_identity_sha256") != _identity_digest(identity) or
