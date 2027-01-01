@@ -34,12 +34,13 @@ export default function TaskRoute() {
   const { key, pathname } = useLocation();
   const pending = useAppStore(s => s.retryRestorePending);
   const assessment = useAppStore(s => s.recording.assessmentState);
+  const report = useAppStore(s => s.review.reportId);
   const recovery = useDraftRecovery();
   const held = recovery.hasUnsentTake || pending;
   // Leaving Speak releases the browser-only file. Its old audio path cannot resume submission.
   const unfinished = assessment === "queued" || assessment === "running" ||
     (assessment === "uncertain" && recovery.supported);
-  const mode = held || unfinished ? "resume" : assessment === "idle" ? "continue" : "fresh";
+  const mode = held || unfinished ? "resume" : assessment === "idle" && !report ? "continue" : "fresh";
   // Recovery may navigate to the same URL. Reset the whole form, including open options.
   return <TaskContent key={key} pathname={pathname} mode={mode} />;
 }
@@ -117,7 +118,12 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     } finally { setBusy(false); }
   }
 
-  const resume = <Button data-testid="task.resume" variant="primary" onClick={() => navigate("/speak")}>{t("home.resume")}</Button>;
+  const manage = recovery.supported && (recovery.hasStoredEntries || recovery.error) &&
+    <Button variant="quiet" disabled={busy} onClick={recovery.manageDrafts}>{t("draft.manage_saved")}</Button>;
+  const resume = <div className={styles.row}>
+    <Button data-testid="task.resume" variant="primary" onClick={() => navigate("/speak")}>{t("home.resume")}</Button>
+    {manage}
+  </div>;
   const picker = <div className={styles.row} data-testid="task.language">{languages.map(lang =>
     <Button size="large" key={lang} disabled={busy} data-testid={`task.${lang}`} lang={lang} aria-pressed={library ? code === lang : undefined}
       variant={library && code === lang ? "primary" : "secondary"}
@@ -148,8 +154,9 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
       <Button onClick={() => { setCustom(false); setError(""); }}>{t("common.cancel")}</Button></div>
   </form>;
   if (library) return <section className={styles.page}>
-    <h2>{t("task.topics")}</h2>{picker}
+    <h2>{t("task.topics")}</h2>
     {held && resume}
+    {picker}
     {topics.map(id => <button key={id} className={styles.topic} disabled={held} onClick={() => choose(exercise(code, id))}>
       <strong>{t(`task.${id}`)}</strong><span lang={code}>{practice(`task.${id}_question`)}</span>
     </button>)}
@@ -169,8 +176,7 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     <div className={styles.action}>
       <strong>{t("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: task.durationSec })}</strong>
       {error && <p role="alert">{t(error)}</p>}
-      {recovery.supported && (recovery.hasStoredEntries || recovery.error) &&
-        <Button variant="quiet" disabled={busy} onClick={recovery.manageDrafts}>{t("draft.manage_saved")}</Button>}
+      {manage}
       <Button size="large" data-testid="task.start" variant="primary" disabled={editing || busy}
         onClick={start}>{t("task.start")}</Button>
     </div>

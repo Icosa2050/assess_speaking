@@ -733,7 +733,7 @@ describe("Session Setup route", () => {
     expect(await screen.findByTestId("runtime_setup.screen")).toBeVisible();
   });
 
-  it.each(["topic", "custom", "language", "time", "level", "name", "unchanged", "cancel", "back", "continue"])(
+  it.each(["topic", "idle report", "custom", "language", "time", "level", "name", "unchanged", "cancel", "back", "continue"])(
     "keeps the task and finished report together on %s", async action => {
       const topics = ["topic", "custom", "back"].includes(action);
       const draft = { ...savedDraftFixture("Bea").setup, durationSec: 90 as const, cefrLevel: "B1" as const,
@@ -747,7 +747,8 @@ describe("Session Setup route", () => {
         <Route path="/review" element={<ReviewRoute />} /><Route path="/speak" element={<p>Speak</p>} />
         <Route path="*" element={<Exercise />} />
       </Routes>, { locale: "en", initialEntries: ["/review", topics ? "/library" : "/"], appState: {
-        draft, ...(action === "continue" ? {} : { recording: { assessmentState: "completed" as const },
+        draft, ...(action === "continue" ? {} : {
+          recording: { assessmentState: action === "idle report" ? "idle" : "completed" },
           review: { reportId: "trip", payload: { metrics: { duration_sec: 60 }, report: { session_id: "trip",
             checks: { language_pass: true, min_words_pass: true, content_validity_pass: true },
             rubric: { overall: 4 }, coaching: { next_focus: "Finish clearly" } } } } }),
@@ -765,7 +766,7 @@ describe("Session Setup route", () => {
       else {
         fireEvent.click(await screen.findByTestId("task.options"));
         const name = await screen.findByTestId("setup.speaker_id");
-        if (action === "name" || action === "cancel") fireEvent.change(name, { target: { value: "Jo" } });
+        if (action === "name" || action === "idle report" || action === "cancel") fireEvent.change(name, { target: { value: "Jo" } });
         if (action === "level") fireEvent.change(screen.getByTestId("setup.cefr"), { target: { value: "C1" } });
         if (action === "time" || action === "continue")
           fireEvent.change(screen.getByTestId("setup.duration"), { target: { value: "120" } });
@@ -862,6 +863,33 @@ describe("Session Setup route", () => {
       expect(await screen.findByTestId("setup.speaker_id")).toHaveValue("Bea");
     });
 
+    it.each(["/", "/session-setup", "/library"])("can switch learners on %s without losing a held take", async path => {
+      const alex = savedDraftFixture("Alex");
+      const adapter = draftAdapterFixture([alex, { ...savedDraftFixture("Bea", "other"), status: "setup", take: null }]);
+      const { store } = renderWithProviders(<Routes>
+        <Route path="/speak" element={<Link to={path}>Back</Link>} />
+        <Route path="*" element={<TaskRoute />} />
+      </Routes>, { locale, draftAdapter: adapter });
+      const open = async (learner: string) => {
+        const entry = (await screen.findAllByTestId("draft.entry")).find(row => row.textContent?.includes(learner))!;
+        fireEvent.click(within(entry).getByRole("button", { name: resume }));
+      };
+      const manage = italian ? "Gestisci bozze salvate" : "Manage saved drafts";
+      await open("Alex");
+      fireEvent.click(await screen.findByText("Back"));
+      expect(await screen.findByTestId("task.resume")).toBe(screen.getAllByRole("button")[0]);
+      fireEvent.click(screen.getByText(manage));
+      await open("Bea");
+      await screen.findByTestId("task.prompt");
+      expect(store.getState().draft.speakerId).toBe("Bea");
+      fireEvent.click(screen.getByText(manage));
+      await open("Alex");
+      await screen.findByText("Back");
+      expect(adapter.loadTake).toHaveBeenCalledTimes(2);
+      expect(adapter.loadTake).toHaveBeenLastCalledWith(alex);
+      expect(adapter.discard).not.toHaveBeenCalled();
+    });
+
     it.each(["/", "/session-setup", "/library"])("protects a pending retry on %s", async path => {
       const { store } = renderWithProviders(<Routes>
         <Route path={path} element={<TaskRoute />} /><Route path="/speak" element={<p>Speak</p>} />
@@ -874,7 +902,7 @@ describe("Session Setup route", () => {
     });
 
     it.each([["de", "idle"], ["it", "idle"], ["it", "failed"], ["it", "cancelled"]] as const)(
-      "offers only Resume for a held %s take (%s)", async (language, assessmentState) => {
+      "offers Resume for a held %s take (%s)", async (language, assessmentState) => {
       const saved = savedDraftFixture();
       saved.setup.learningLanguage = language;
       const { store } = renderWithProviders(<Routes>
