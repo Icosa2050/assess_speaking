@@ -45,11 +45,12 @@ OLLAMA_TOO_LONG_MESSAGE = (
 
 class LLMClientError(RuntimeError):
     def __init__(self, detail: str, *, status: int | None = None, not_sent: bool = False,
-                 cost_usd: float | None = None) -> None:
+                 cost_usd: float | None = None, safe_detail: bool = False) -> None:
         super().__init__(detail)
         self.status = status
         self.not_sent = not_sent
         self.cost_usd = cost_usd
+        self.safe_detail = safe_detail
 
 
 class PaidTutorOutputLimitError(LLMClientError):
@@ -141,7 +142,7 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
             except json.JSONDecodeError:
                 mapped = None
             if mapped:
-                raise LLMClientError(mapped, status=exc.code, cost_usd=reported_cost) from exc
+                raise LLMClientError(mapped, status=exc.code, cost_usd=reported_cost, safe_detail=True) from exc
         if url.startswith('https://openrouter.ai/api/v1/') and 400 <= exc.code < 500 and exc.code != 408:
             if format_refusal:
                 safe = 'This model does not support response_format json_object. Choose another model or connection.'
@@ -152,11 +153,11 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
                     403: 'OpenRouter denied the request. Check the account or choose another connection.',
                     429: 'OpenRouter has reached its request limit. Try later or choose another connection.',
                 }.get(exc.code, f'OpenRouter rejected the request (HTTP {exc.code}). Choose another model or connection.')
-            raise LLMClientError(safe, status=exc.code, cost_usd=reported_cost) from exc
+            raise LLMClientError(safe, status=exc.code, cost_usd=reported_cost, safe_detail=True) from exc
         safe = ("This model does not support response_format json_object. Choose another model or connection."
                 if format_refusal else
                 f"HTTP {exc.code}: The provider rejected the request. Check the account, model or connection.")
-        raise LLMClientError(safe, status=exc.code, cost_usd=reported_cost) from exc
+        raise LLMClientError(safe, status=exc.code, cost_usd=reported_cost, safe_detail=True) from exc
     except (TimeoutError, socket.timeout) as exc:
         raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc
     except error.URLError as exc:

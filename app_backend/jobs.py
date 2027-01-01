@@ -868,11 +868,12 @@ class JobManager:
                                                                PaidTutorFormatError, PaidTutorInvalidAnswerError,
                                                                PaidTutorRequestError)
                     from app_core.tutor_billing import tutor_request_may_bill
-                    connection = runtime.last_completion_connection
+                    connection = getattr(runtime, 'last_completion_connection', None)
                     billable = bool(message.get('tutor_request') and connection is not None and
                                     tutor_request_may_bill(connection.provider_kind, connection.default_model,
                                                            connection.base_url))
-                    dispatched = bool(runtime.last_completion_dispatched and not getattr(exc, 'not_sent', False))
+                    dispatched = bool(getattr(runtime, 'last_completion_dispatched', False) and
+                                      not getattr(exc, 'not_sent', False))
                     status = getattr(exc, 'status', None)
                     cost = getattr(exc, 'cost_usd', None)
                     rejected_before_generation = bool(not dispatched or
@@ -880,8 +881,9 @@ class JobManager:
                     safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
                                             OllamaContextTooLongError, PaidTutorOutputLimitError,
                                             PaidTutorFormatError, PaidTutorInvalidAnswerError,
-                                            PaidTutorRequestError)) or (isinstance(exc, LLMClientError) and
-                                            rejected_before_generation and not cost)
+                                            PaidTutorRequestError)) or (message.get('tutor_request') and
+                                            isinstance(exc, LLMClientError) and rejected_before_generation and
+                                            not cost and (not dispatched or exc.safe_detail))
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
                     if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
                         result["error"] = ErrorCode.REVIEW_LIMIT.value
