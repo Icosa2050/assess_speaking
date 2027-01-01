@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Route, Routes } from "react-router-dom";
 import TaskRoute from "@/routes/TaskRoute";
+import { SpeakRoute } from "@/routes/SpeakRoute";
 import { AppFrame } from "@/App";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
@@ -22,6 +23,12 @@ import * as capabilities from "@/lib/setup/tutorCapabilities";
 import { useTutorChoice } from "@/lib/setup/useTutorStatus";
 import { cloudConsentKey } from "@/lib/setup/sharing";
 import { capturedAudioSeconds, trimRecordedTake } from "@/lib/setup/audioCapture";
+
+const build = vi.hoisted(() => ({ v5: false }));
+vi.mock("@/lib/navigation", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/navigation")>(), get INTERNAL_V5() { return build.v5; },
+}));
+afterEach(() => { build.v5 = false; });
 
 vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/setup/audioCapture")>();
@@ -736,6 +743,40 @@ describe("Speak route", () => {
     await waitFor(() => expect(goalField).toBeEnabled());
     expect(clearGoal).toBeEnabled();
   });
+  for (const locale of ["en", "it"] as const) {
+    const renderMicrophoneRetry = (passed: boolean) => renderWithProviders(<Routes>
+      <Route path="/speak" element={<SpeakRoute />} />
+      <Route path="/runtime-setup" element={<p>Settings</p>} />
+    </Routes>, { initialEntries: ["/speak"], locale, appState: {
+      ...validDraftState, microphoneSetupPassed: passed, draft: { ...validDraftState.draft, learningLanguage: locale },
+    } });
+
+    it.each(["short", "discarded"])("rechecks the microphone on Speak after a %s take (" + locale + ")", async kind => {
+      build.v5 = true;
+      const { store } = renderMicrophoneRetry(true);
+      fireEvent.click(await screen.findByTestId("speak.record_start"));
+      await screen.findByTestId("speak.record_stop");
+      // An inline pass allows capture but leaves no listener-confirmed calibration.
+      act(() => store.getState().setMicrophoneSetupPassed(false));
+      await stopRecordedTake();
+      const remove = await screen.findByTestId("speak.remove_recording");
+      expect(screen.getByTestId("speak.submit")).toBeDisabled();
+      if (kind === "discarded") {
+        fireEvent.click(remove);
+        await waitFor(() => expect(remove).not.toBeInTheDocument());
+      }
+      fireEvent.click(await screen.findByTestId("speak.microphone_setup"));
+      expect(screen.getByTestId("mic.example")).toHaveAttribute("lang", locale);
+      expect(store.getState().microphoneSetupPassed).toBe(false);
+    });
+
+    it("keeps the public microphone check in runtime setup (" + locale + ")", async () => {
+      renderMicrophoneRetry(false);
+      fireEvent.click(await screen.findByTestId("speak.microphone_setup"));
+      expect(screen.getByText("Settings")).toBeVisible();
+    });
+  }
+
   it("keeps recording blocked without calibration while upload remains usable", async () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
       appState: { ...validDraftState, microphoneSetupPassed: false } });

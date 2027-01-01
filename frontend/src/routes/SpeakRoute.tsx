@@ -1426,7 +1426,7 @@ export const SpeakRoute = () => {
             microphoneSetupPassed={microphoneSetupPassed || Boolean(automatic) || (INTERNAL_V5 && recordingActive)}
             microphoneDeviceId={microphoneDeviceId}
             microphoneVoiceProcessing={microphoneVoiceProcessing}
-            onSetupMicrophone={() => navigate("/runtime-setup#runtime-setup-microphone")}
+            onSetupMicrophone={() => INTERNAL_V5 ? setMicStep("check") : navigate("/runtime-setup#runtime-setup-microphone")}
             canRemove={Boolean(attachedFile)}
             goalSeconds={draft.durationSec > 0 ? draft.durationSec : undefined}
           takeSeconds={inputMode === "record" && attachedFile ? recordedDurationSec : null}
