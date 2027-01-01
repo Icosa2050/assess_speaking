@@ -260,6 +260,12 @@ for (const language of ["en", "it"] as const) {
       await page.getByRole("button", { name: language === "en" ? "Return to the recording step" : "Torna alla registrazione" }).click();
       await expect(page).toHaveURL(/\/speak$/);
       await page.getByTestId("speak.submit").click();
+      const secondConsent = page.getByTestId("speak-cloud-tutor-consent");
+      await expect(secondConsent).toBeVisible();
+      expect(attempts.map(attempt => attempt.status)).toEqual([409]);
+      await secondConsent.getByRole("button", {
+        name: language === "en" ? "Agree and get Tutor feedback" : "Acconsento e ricevo il feedback",
+      }).click();
       await expect(page).toHaveURL(/\/review$/, { timeout: 60_000 });
       expect(attempts.map(attempt => attempt.status)).toEqual([409, 200]);
       expect(attempts[0].audio).toBeTruthy();
