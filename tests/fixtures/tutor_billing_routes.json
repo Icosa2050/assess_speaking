@@ -1,0 +1,14 @@
+[
+  {"provider":"openrouter","model":"vendor/free:free","base_url":"https://openrouter.ai/api/v1","host":"openrouter.ai","local":false,"billable":false},
+  {"provider":"openrouter","model":"vendor/paid","base_url":"https://openrouter.ai/api/v1","host":"openrouter.ai","local":false,"billable":true},
+  {"provider":"chatgpt","model":"gpt-test","base_url":"https://api.openai.com/v1","host":"api.openai.com","local":false,"billable":false},
+  {"provider":"ollama","model":"cloud-model","base_url":"https://ollama.com","host":"ollama.com","local":false,"billable":false},
+  {"provider":"ollama","model":"cloud-model","base_url":"https://other.ollama.com","host":"other.ollama.com","local":false,"billable":true},
+  {"provider":"ollama","model":"local-model","base_url":"http://localhost:11434","host":"localhost","local":true,"billable":false},
+  {"provider":"lmstudio","model":"local-model","base_url":"http://127.0.0.1:1234/v1","host":"127.0.0.1","local":true,"billable":false},
+  {"provider":"lmstudio","model":"remote-model","base_url":"https://remote.example/v1","host":"remote.example","local":false,"billable":true},
+  {"provider":"openai_compatible","model":"remote-model","base_url":"https://remote.example/v1","host":"remote.example","local":false,"billable":true},
+  {"provider":"xai","model":"model","base_url":"https://api.x.ai/v1","host":"api.x.ai","local":false,"billable":true},
+  {"provider":"groq","model":"model","base_url":"https://api.groq.com/openai/v1","host":"api.groq.com","local":false,"billable":true},
+  {"provider":"future-provider","model":"model","base_url":"https://future.example/v1","host":"future.example","local":false,"billable":true}
+]

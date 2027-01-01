@@ -10,9 +10,10 @@ from app_core.runtime_providers import default_base_url
 
 
 class ResponsesError(RuntimeError):
-    def __init__(self, detail, status=None):
+    def __init__(self, detail, status=None, not_sent=False):
         super().__init__(detail)
         self.status = status
+        self.not_sent = not_sent
 
 
 def _cloud_url(provider: str) -> str:
@@ -45,8 +46,12 @@ def complete(*, provider: str, model: str, prompt: str, api_key: str,
                     groq_payload['reasoning_effort'] = 'low'
                 if schema:
                     groq_payload['response_format'] = {'type': 'json_schema', 'json_schema': schema}
+                from assessment_runtime.cloud_transport import mark_request_dispatched
+                mark_request_dispatched()
                 result = client.chat.completions.create(**groq_payload)
                 return _extract_assistant_message_text(result.model_dump())
+            from assessment_runtime.cloud_transport import mark_request_dispatched
+            mark_request_dispatched()
             with client.responses.create(**payload) as stream:
                 for event in stream:
                     if time.monotonic() > deadline:
@@ -65,19 +70,27 @@ def complete(*, provider: str, model: str, prompt: str, api_key: str,
                         if not text:
                             raise ResponsesError('The provider returned no feedback text.')
                         return text
-    except (httpx.HTTPError, httpx2.HTTPError):
-        raise ResponsesError('The provider connection was interrupted. Retry feedback later.') from None
+    except (httpx.HTTPError, httpx2.HTTPError) as exc:
+        raise ResponsesError('The provider connection was interrupted. Retry feedback later.',
+                             not_sent=isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout,
+                                                       httpx2.ConnectError, httpx2.ConnectTimeout))) from None
     except OpenAIError as exc:
         status = getattr(exc, 'status_code', None)
+        not_sent = isinstance(getattr(exc, '__cause__', None),
+                              (httpx.ConnectError, httpx.ConnectTimeout, httpx2.ConnectError, httpx2.ConnectTimeout))
+        if not_sent:
+            raise ResponsesError('The provider could not be reached. Check the connection and try again.',
+                                 not_sent=True) from None
         if status in (401, 403):
-            raise ResponsesError('Account authorization failed. Reconnect your account.') from None
+            raise ResponsesError('Account authorization failed. Reconnect your account.', status=status) from None
         if status == 413 and provider == 'groq':
-            raise ResponsesError('Groq rejected the feedback request as too large. Try a shorter practice attempt or a provider with higher limits. Your recording is retained.') from None
+            raise ResponsesError('Groq rejected the feedback request as too large. Try a shorter practice attempt or a provider with higher limits. Your recording is retained.', status=status) from None
         if status == 429 and provider == 'groq':
             raise ResponsesError('Groq usage limit reached. Wait and retry; for long attempts, check your account token limits. Your recording is retained.', status=429) from None
         if status in (402, 429):
             raise ResponsesError('Provider allowance or credits are exhausted. Check your provider account.', status=status) from None
-        raise ResponsesError('The provider request failed. Check the connection and selected model.') from None
+        raise ResponsesError('The provider request failed. Check the connection and selected model.',
+                             status=status, not_sent=not_sent) from None
     raise ResponsesError('The connection ended before feedback completed. Please retry.')
 
 

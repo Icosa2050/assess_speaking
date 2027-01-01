@@ -9,6 +9,51 @@ import pytest
 from tests.helpers.cloud_harness import backend
 
 
+@pytest.mark.parametrize('mode', ['timeout-paid', 'server-paid', 'refusal-content-paid',
+                                  'credits-charged-paid', 'no-choices-paid'])
+@pytest.mark.parametrize('language', ['en', 'it'])
+def test_failed_paid_tutor_request_retains_take_and_charge_context(tmp_path, mode, language):
+    from app_core.cloud_policy import SpendingLedger
+    with backend(tmp_path, mode, language) as app:
+        _, paid = app.configure()
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        status = app.wait(app.submit(language=language, paid=True))
+        assert status['status'] == 'completed'
+        assert status['payload']['transcript_full']
+        report = status['payload']['report']
+        assert 'llm_unavailable' in report['warnings'] and report['tutor'] is None
+        failure = report['input']['cloud_routes'][-1]
+        assert {key: failure[key] for key in ('provider', 'model', 'failure')} == {
+            'provider': 'openrouter', 'model': 'vendor/paid', 'failure': 'llm_unavailable'}
+        expected_cost = {'no-choices-paid': .01, 'server-paid': .021,
+                         'refusal-content-paid': .014, 'credits-charged-paid': .005}.get(mode)
+        assert failure['cost_usd'] == expected_cost
+        if failure['cost_usd'] is not None:
+            assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == failure['cost_usd']
+        assert len([item for item in app.dispatches() if item['phase'] == 'tutor']) == 1
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+
+
+@pytest.mark.parametrize('mode', ['refusal-paid', 'credits-paid', 'guardrail-paid', 'connect-paid'])
+@pytest.mark.parametrize('language', ['en', 'it'])
+def test_rejected_paid_tutor_request_shows_no_charge_claim(tmp_path, mode, language):
+    from app_core.cloud_policy import SpendingLedger
+    with backend(tmp_path, mode, language) as app:
+        _, paid = app.configure()
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        status = app.wait(app.submit(language=language, paid=True))
+        assert status['status'] == 'completed'
+        report = status['payload']['report']
+        assert 'llm_unavailable' in report['warnings'] and report['tutor'] is None
+        assert not any(route.get('failure') == 'llm_unavailable' for route in report['input']['cloud_routes'])
+        assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == 0
+        assert len([item for item in app.dispatches() if item['phase'] == 'tutor']) == 1
+        if mode == 'guardrail-paid':
+            assert 'guardrail' in ' '.join(report['errors']).lower()
+        if mode == 'credits-paid':
+            assert 'insufficient credits' in ' '.join(report['errors']).lower()
+
+
 @pytest.mark.parametrize('mode', ['free', 'paid-fallback', 'disabled', 'auth', 'schema', 'unknown', 'resume', 'chatgpt'])
 def test_real_cloud_pipeline(tmp_path, mode):
     with backend(tmp_path, mode) as app:
@@ -59,6 +104,111 @@ def test_real_cloud_pipeline(tmp_path, mode):
             assert [(c['phase'], c['route']) for c in after if c['phase'] != 'other'] == [('tutor', 'free')]
             assert old_path.is_file()
             assert len(app.request('GET', '/v1/history')['items']) == 1
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+def test_paid_cutoff_keeps_reported_charge_with_retained_take(tmp_path, language):
+    from app_core.cloud_policy import SpendingLedger
+    with backend(tmp_path, 'cutoff-paid', language) as app:
+        _, paid = app.configure()
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        status = app.wait(app.submit(language=language, paid=True))
+        assert status['status'] == 'completed'
+        assert status['payload']['transcript_full']
+        report = status['payload']['report']
+        assert 'paid_tutor_output_limit' in report['warnings'] and report['tutor'] is None
+        assert report['input']['cloud_routes'][-1]['cost_usd'] == .063
+        assert report['input']['cloud_routes'][-1]['failure'] == 'paid_tutor_output_limit'
+        assert report['input']['cloud_routes'][-1]['provider'] == 'openrouter'
+        assert report['input']['cloud_routes'][-1]['model'] == 'vendor/paid'
+        assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == .063
+        assert len([item for item in app.dispatches() if item['phase'] == 'tutor']) == 1
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+        app.set_scenario('free', language)
+        retry = app.request('POST', f"/v1/assessments/{status['assessment_id']}/resume", json={
+            'request_id': 'fixture-fresh-consent', 'cloud_feedback_consent': True})
+        recovered = app.wait(retry['assessment_id'])
+        assert recovered['payload']['report']['tutor']
+        assert [item['phase'] for item in app.dispatches() if item['phase'] in {'asr', 'tutor'}] == [
+            'asr', 'tutor', 'tutor']
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize('groq_asr', [False, True])
+@pytest.mark.parametrize('invalid_mode', ['schema', 'plain-paid', 'broken-paid', 'empty-paid'])
+def test_invalid_paid_reply_requires_fresh_consent_without_retranscribing(tmp_path, language, groq_asr, invalid_mode):
+    with backend(tmp_path, invalid_mode, language) as app:
+        _, paid = app.configure(groq_asr=groq_asr)
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        identity = app.submit(language=language, paid=True)
+        status = app.wait(identity)
+        assert status['status'] == 'completed'
+        report = status['payload']['report']
+        assert report['tutor'] is None and 'paid_tutor_invalid_answer' in report['warnings']
+        assert status['payload']['transcript_full']
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+        assert report['input']['cloud_routes'][-1]['cost_usd'] == .01
+        assert report['input']['cloud_routes'][-1]['failure'] == 'paid_tutor_invalid_answer'
+        assert report['input']['cloud_routes'][-1]['provider'] == 'openrouter'
+        assert report['input']['cloud_routes'][-1]['model'] == 'vendor/paid'
+        before = app.dispatches()
+        assert len([item for item in before if item['phase'] == 'tutor']) == 1
+        route = app.request('GET', f'/v1/assessments/{identity}/resume-route')
+        refused = app.api.post(f'/v1/assessments/{identity}/resume', json={
+            'request_id': 'fixture-no-consent', 'sharing_fingerprint': route['fingerprint'],
+            'cloud_feedback_consent': False})
+        assert refused.status_code == 400
+        assert app.dispatches() == before
+        app.set_scenario('free', language)
+        retry = app.request('POST', f'/v1/assessments/{identity}/resume', json={
+            'request_id': 'fixture-fresh-consent', 'cloud_feedback_consent': True})
+        recovered = app.wait(retry['assessment_id'])
+        assert recovered['payload']['report']['tutor']
+        assert [item['phase'] for item in app.dispatches() if item['phase'] in {'asr', 'tutor'}] == [
+            'asr', 'tutor', 'tutor']
+
+
+def test_invalid_paid_fallback_answer_does_not_send_repair(tmp_path):
+    with backend(tmp_path, 'paid-fallback-schema') as app:
+        app.configure(fallback=True)
+        status = app.wait(app.submit())
+        report = status['payload']['report']
+        assert report['tutor'] is None and 'paid_tutor_invalid_answer' in report['warnings']
+        sends = [item['route'] for item in app.dispatches() if item['phase'] == 'tutor']
+        assert sends == ['free', 'paid']
+
+
+def test_cutoff_paid_fallback_reports_actual_model_and_one_charge(tmp_path):
+    from app_core.cloud_policy import SpendingLedger
+    with backend(tmp_path, 'cutoff-paid-fallback') as app:
+        app.configure(fallback=True)
+        status = app.wait(app.submit())
+        report = status['payload']['report']
+        assert report['tutor'] is None and 'paid_tutor_output_limit' in report['warnings']
+        assert report['input']['cloud_routes'][-1] == {
+            'provider': 'openrouter', 'model': 'vendor/paid',
+            'cost_usd': .063, 'failure': 'paid_tutor_output_limit'}
+        assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == .063
+        assert [item['route'] for item in app.dispatches() if item['phase'] == 'tutor'] == ['free', 'paid']
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+def test_manual_paid_format_refusal_keeps_take_and_does_not_retry(tmp_path, language):
+    with backend(tmp_path, 'format-refusal', language) as app:
+        _, paid = app.configure(groq_asr=True)
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        settings = app.request('GET', '/v1/runtime/cloud')['settings']
+        settings['openrouter_modes'].pop(paid)
+        app.request('PUT', '/v1/runtime/cloud', json=settings)
+        status = app.wait(app.submit(language=language, paid=True))
+        assert status['status'] == 'completed'
+        report = status['payload']['report']
+        assert status['payload']['transcript_full'] and report['tutor'] is None
+        assert 'paid_tutor_format_unsupported' in report['warnings']
+        assert report['input']['llm_connection_id'] == paid
+        assert [item['phase'] for item in app.dispatches() if item['phase'] in {'asr', 'tutor'}] == [
+            'asr', 'tutor']
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
 
 
 def test_legacy_cloud_resume_requires_consent_in_current_request(tmp_path):
@@ -167,6 +317,7 @@ def test_lookup_outage_keeps_assessment_without_limit_action(tmp_path, language,
         assert status['status'] == 'completed' and status['payload']['transcript_full']
         report = status['payload']['report']
         assert not report.get('tutor') and 'llm_unavailable' in report['warnings']
+        assert not any(route.get('failure') == 'llm_unavailable' for route in report['input']['cloud_routes'])
         assert 'review_limit' not in report.get('errors', [])
         assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
         assert any(c.get('path', '').endswith('/key' if paid else '/models') for c in app.dispatches())

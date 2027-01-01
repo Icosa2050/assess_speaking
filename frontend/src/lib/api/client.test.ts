@@ -103,6 +103,22 @@ describe("api client", () => {
     );
   });
 
+  it("keeps the OpenRouter connection probe browser deadline above health and capability limits", async () => {
+    vi.useFakeTimers();
+    try {
+      await createApiClient("http://localhost:8771").postRuntimeSettingsTestConnection({ connection: {
+        provider_choice: "openrouter", label: "Tutor", model: "vendor/paid", base_url: "https://openrouter.ai/api/v1",
+      } });
+      const signal = (fetchMock.mock.lastCall?.[1] as RequestInit).signal as AbortSignal;
+      vi.advanceTimersByTime(70_000);
+      expect(signal.aborted).toBe(false);
+      vi.advanceTimersByTime(80_000);
+      expect(signal.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("encodes dynamic assessment path segments", async () => {
     const client = createApiClient("http://localhost:8771");
 

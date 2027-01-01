@@ -135,7 +135,7 @@ for (const language of ["en", "it"] as const) {
     const access = panel.getByRole("button", { name: language === "en" ? "Use paid Tutor feedback" : "Usa il feedback del Tutor a pagamento" });
     await expect(access).toBeVisible();
     await expect(panel).toContainText(language === "en" ? "No free Tutor model" : "Nessun modello Tutor gratuito");
-    await expect(panel).toContainText(language === "en" ? "About 4–5 cents per feedback" : "Circa 4–5 centesimi per feedback");
+    await expect(panel).toContainText(language === "en" ? "Usually 4–8 US cents per feedback" : "Di solito 4–8 centesimi di dollaro per feedback");
     await page.screenshot({ path: testInfo.outputPath(`${language}-access-choice.png`), fullPage: true });
     const before = await (await request.get(`${backend}/v1/runtime/cloud`, { headers })).json();
     expect(before.settings.openrouter_modes).toEqual({});
@@ -165,7 +165,7 @@ for (const language of ["en", "it"] as const) {
     await page.getByTestId("speak.submit").click();
     const consent = page.getByTestId("speak-cloud-tutor-consent");
     await expect(consent).toBeVisible();
-    await expect(consent).toContainText(language === "en" ? "About 4–5 cents per feedback" : "Circa 4–5 centesimi per feedback");
+    await expect(consent).toContainText(language === "en" ? "Usually 4–8 US cents per feedback" : "Di solito 4–8 centesimi di dollaro per feedback");
     await page.screenshot({ path: testInfo.outputPath(`${language}-send-confirmation.png`), fullPage: true });
     await consent.getByRole("button", { name: language === "en" ? "Agree and get Tutor feedback" : "Acconsento e ricevo il feedback" }).click();
     await expect(page).toHaveURL(/\/review$/, { timeout: 60_000 });
@@ -260,6 +260,12 @@ for (const language of ["en", "it"] as const) {
       await page.getByRole("button", { name: language === "en" ? "Return to the recording step" : "Torna alla registrazione" }).click();
       await expect(page).toHaveURL(/\/speak$/);
       await page.getByTestId("speak.submit").click();
+      const secondConsent = page.getByTestId("speak-cloud-tutor-consent");
+      await expect(secondConsent).toBeVisible();
+      expect(attempts.map(attempt => attempt.status)).toEqual([409]);
+      await secondConsent.getByRole("button", {
+        name: language === "en" ? "Agree and get Tutor feedback" : "Acconsento e ricevo il feedback",
+      }).click();
       await expect(page).toHaveURL(/\/review$/, { timeout: 60_000 });
       expect(attempts.map(attempt => attempt.status)).toEqual([409, 200]);
       expect(attempts[0].audio).toBeTruthy();

@@ -38,7 +38,9 @@ describe("damaged journal browser coordination", () => {
       provider: "openrouter", model: "test", baseUrl: "", whisper: "small", feedbackLanguage: "en",
     });
     const part = { ...session.parts[0], recorded: true };
-    session.parts = [{ ...part, audioId: "upload", resumeAssessmentId: "refused" }];
+    session.parts = [{ ...part, audioId: "upload", jobId: "running", resumeAssessmentId: "refused",
+      resumeJobId: "resume-job", resumeRequestId: "resume-request", resumeRequestFingerprint: "a".repeat(64),
+      assessmentRequestId: "assessment-request", assessmentRequestFingerprint: "b".repeat(64) }];
     const key = `${session.id}:0`;
     vi.mocked(snapshotRehearsals).mockResolvedValueOnce({ sessions: [session],
       recordings: [{ key, blob: new Blob(["take"], { type: "audio/wav" }) }] });
@@ -49,6 +51,7 @@ describe("damaged journal browser coordination", () => {
     expect(JSON.parse(exported[1].body).browser).toEqual({ sessions: [{ ...session, parts: [part] }],
       recordings: [{ key, file: "media/take.wav", type: "audio/wav" }] });
     expect(session.parts[0].resumeAssessmentId).toBe("refused");
+    expect(session.parts[0].resumeRequestId).toBe("resume-request");
   });
 
   it("keeps a saved retry after an additive learner restore", async () => {

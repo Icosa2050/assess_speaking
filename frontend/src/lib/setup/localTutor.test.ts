@@ -32,6 +32,10 @@ describe("localTutor", () => {
     ["HTTP 404", "unknown"],
     ["HTTP 404: The requested path does not exist", "unknown"],
     ["HTTP 401: Unauthorized", "unauthorized"],
+    ["HTTP 403: Forbidden", "denied"],
+    ["OpenRouter could not be reached. Check the connection and try again.", "not_running"],
+    ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
+    ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
     ["Enter a model name or use a provider that exposes models in the health check.", "unknown"],
   ])("classifies %s as %s", (detail, kind) => {
     expect(classifyConnectionError(detail)).toBe(kind);
@@ -50,6 +54,19 @@ describe("localTutor", () => {
     })).toMatch(/^The LM Studio server is not running/);
   });
 
+  it.each(["en", "it"] as const)("translates paid connection failures instead of showing backend English (%s)", locale => {
+    const t = createTranslator(locale);
+    for (const [detail, expected] of [
+      ["Request timed out after 10.0s", "timeout"],
+      ["OpenRouter could not be reached. Check the connection and try again.", "remote_unreachable"],
+      ["OpenRouter rejected the saved key. Reconnect the account.", "unauthorized"],
+      ["OpenRouter denied the request. Check the account or choose another connection.", "denied"],
+    ] as const) {
+      expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: t }))
+        .toBe(t(`runtime_setup.connection_errors.${expected}`, { app: "OpenRouter" }));
+    }
+  });
+
   it("points to the in-app download when Ollama lacks the model", () => {
     expect(describeConnectionError({
       detail: "HTTP 404: model 'llama3' not found, try pulling it first",
@@ -57,6 +74,13 @@ describe("localTutor", () => {
       model: "llama3",
       translate,
     })).toBe("Ollama does not have llama3 yet. Download the recommended model here or choose a model already installed.");
+  });
+  it.each(["en", "it"] as const)("shows model-download help for the sanitized Ollama 404 in %s", locale => {
+    const t = createTranslator(locale);
+    expect(describeConnectionError({
+      detail: "HTTP 404: The model was not found.", providerChoice: "ollama_local",
+      model: "llama3", translate: t,
+    })).toBe(t("runtime_setup.connection_errors.ollama_model_missing", { model: "llama3" }));
   });
 
   it("keeps a provider's non-model 404 instead of blaming the model", () => {

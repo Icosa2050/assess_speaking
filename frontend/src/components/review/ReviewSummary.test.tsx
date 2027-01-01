@@ -677,10 +677,14 @@ describe("Review quality safeguards", () => {
     expect(screen.queryByTestId("review-next-exercise")).not.toBeInTheDocument();
   });
 
-  it("shows deterministic guidance when AI rubric validation fails without inventing a grade", () => {
+  it.each((["en", "it"] as const).flatMap(locale =>
+    ["llm_invalid_schema", "paid_tutor_output_limit", "paid_tutor_invalid_answer",
+      "paid_tutor_format_unsupported"].map(warning => ({ locale, warning }))))(
+    "shows deterministic guidance after an unusable answer ($locale, $warning)", ({ locale, warning }) => {
     const summary = summarize({
       eligibility: { version: 1, state: "content_unverified" },
-      warnings: ["llm_invalid_schema"], rubric: null,
+      input: { feedback_language: locale, expected_language: locale },
+      warnings: [warning], rubric: null,
       scores: { mode: "rules_only", final: null },
       coaching: {
         coach_summary: "Try a longer answer with more detail.",
@@ -693,10 +697,11 @@ describe("Review quality safeguards", () => {
     expect(summary.strengths).toEqual([]);
     expect(summary.nextFocus).toBe("Continue to the 90-second target.");
     expect(summary.priorities).toEqual(["Add one specific detail."]);
-    render(<ReviewSummary locale="en" summary={summary} translate={createTranslator("en")} />);
+    render(<ReviewSummary locale={locale} summary={summary} translate={createTranslator(locale)} />);
     expect(screen.getByTestId("review-general-practice-tips")).toBeVisible();
     expect(screen.getByTestId("review-coach-summary")).toHaveTextContent("Try a longer answer with more detail.");
     expect(screen.queryByTestId("ai-feedback-label")).not.toBeInTheDocument();
+    expect(summary.generalPracticeTips).toBe(true);
   });
 
   it("leaves translated compact fallback in the current UI language", () => {
@@ -708,7 +713,8 @@ describe("Review quality safeguards", () => {
   });
 
   it.each((["en", "it"] as const).flatMap(locale =>
-    ["llm_invalid_schema", "llm_unavailable"].map(warning => ({ locale, warning }))))(
+    ["llm_invalid_schema", "llm_unavailable", "paid_tutor_output_limit", "paid_tutor_invalid_answer",
+      "paid_tutor_format_unsupported"].map(warning => ({ locale, warning }))))(
     "shows safe legacy coaching beside an empty compact placeholder ($locale, $warning)", ({ locale, warning }) => {
       const summary = summarize({ input: { feedback_language: locale, expected_language: "en" },
         warnings: [warning], coaching: { coach_summary: "Rule-based practice tip.", next_focus: "Add one clear detail." } });

@@ -60,7 +60,10 @@ export async function createLearnerBackup(allowMissing: boolean, progress: (done
       }
       // Provider routing and worker IDs belong to this installation, not the backup.
       const sessions = snapshot.sessions.map(session => ({ ...session, runtime: { ...session.runtime, baseUrl: "" },
-        parts: session.parts.map(({ jobId: _job, audioId: _audio, resumeAssessmentId: _resume, ...part }) => part) }));
+        parts: session.parts.map(({ jobId: _job, audioId: _audio, resumeAssessmentId: _resume,
+          resumeJobId: _resumeJob, resumeRequestId: _resumeRequest,
+          resumeRequestFingerprint: _resumeFingerprint, assessmentRequestId: _assessmentRequest,
+          assessmentRequestFingerprint: _assessmentFingerprint, ...part }) => part) }));
       return await journalRequest<BackupResult>(`${id}/export`, { browser: { sessions, recordings }, allow_missing: allowMissing }, signal);
     } finally {
       await journalRequest(`${id}/abort`, {}).catch(() => { /* Recovery remains visible if cleanup loses its response. */ });
@@ -103,7 +106,10 @@ export async function commitLearnerRestore(preview: RestorePreview, signal: Abor
       const sessions = preview.browser.sessions.map(session => ({ ...session, revision: 1, restoredFrom: preview.id,
         preparationEndsAt: undefined, phase: (session.parts.every(part => part.recorded) ? "review" : "ready") as "review" | "ready",
         runtime: { ...session.runtime, baseUrl: "" },
-        parts: session.parts.map(({ jobId: _job, audioId: _audio, resumeAssessmentId: _resume, ...part }) => part) }));
+        parts: session.parts.map(({ jobId: _job, audioId: _audio, resumeAssessmentId: _resume,
+          resumeJobId: _resumeJob, resumeRequestId: _resumeRequest,
+          resumeRequestFingerprint: _resumeFingerprint, assessmentRequestId: _assessmentRequest,
+          assessmentRequestFingerprint: _assessmentFingerprint, ...part }) => part) }));
       await stageRehearsals({ id: preview.id, phase: "staged", sessions, recordings }, access);
       signal.throwIfAborted();
       committing();

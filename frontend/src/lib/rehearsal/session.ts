@@ -4,6 +4,9 @@ export type RehearsalLanguage = "en" | "it";
 export type RehearsalPart = {
   id: string; prompt: string; durationSec: number; taskFamily?: TaskFamily;
   recorded: boolean; audioId?: string; jobId?: string; resumeAssessmentId?: string; reportId?: string;
+  resumeJobId?: string;
+  resumeRequestId?: string; resumeRequestFingerprint?: string;
+  assessmentRequestId?: string; assessmentRequestFingerprint?: string;
   retryOf?: string; missingRecording?: boolean;
 };
 export type Rehearsal = {

@@ -23,6 +23,8 @@ class CloudRuntime:
         self.audio_path = audio_path
         self.cache_root = cache_root
         self.fallback = False
+        self.last_completion_connection = None
+        self.last_completion_dispatched = False
         self.cancelled = lambda: False
 
     def _key(self, connection):
@@ -60,11 +62,13 @@ class CloudRuntime:
                               cached=cached_chunk if cache else None, cancelled=self.cancelled)
         if message['operation'] != 'completion' or not self.primary:
             raise CloudPolicyError('Unsupported cloud operation or missing saved connection.')
+        self.last_completion_connection = None
+        self.last_completion_dispatched = False
         if message['provider'] != self.primary.provider_kind or message['model'] != self.primary.default_model:
             raise CloudPolicyError('The assessment provider snapshot does not match its saved connection.')
         fallback_id = usable_fallback_id(self.settings, self.primary.connection_id)
         primary = self.connections.get(fallback_id) if self.fallback else self.primary
-        message = {**message, 'timeout': min(float(message.get('timeout', 120)), 120)}
+        message = {**message, 'timeout': float(message.get('timeout', 120))}
         try:
             return self._cached_complete(primary, message)
         except Exception as exc:  # quality: allow[broad-except] boundary considers only explicitly typed transient failures
@@ -83,6 +87,13 @@ class CloudRuntime:
             return {**result, 'fallback_reason': 'free_provider_quota_or_service'}
 
     def _cached_complete(self, connection, message):
+        self.last_completion_connection = connection
+        self.last_completion_dispatched = False
+        paid_tutor = (connection is not None and connection.provider_kind == 'openrouter'
+                      and not connection.default_model.endswith(':free') and bool(message.get('tutor_request')))
+        message = {**message, 'timeout': 240 if paid_tutor else min(message['timeout'], 120),
+                   'max_output_tokens': max(16384, int(message.get('max_output_tokens') or 0)) if paid_tutor
+                   else message.get('max_output_tokens')}
         schema = message.get('schema')
         if (connection is not None and connection.provider_kind == 'openrouter'
                 and connection.default_model == 'google/gemini-4-hydrogen' and message.get('tutor_request')):
@@ -94,6 +105,14 @@ class CloudRuntime:
             # OpenRouter Tutor and retained coaching use JSON mode regardless of
             # the source provider; Gemini does not accept their strict schemas.
             message = {**message, 'schema': None, 'json_object': True}
+        from assessment_runtime.cloud_transport import track_request_dispatched
+        with track_request_dispatched() as sent:
+            try:
+                return self._cached_complete_with_marker(connection, message)
+            finally:
+                self.last_completion_dispatched = sent['dispatched']
+
+    def _cached_complete_with_marker(self, connection, message):
         if not self.cache_root or connection is None:
             return self._complete(connection, message)
         from assessment_runtime.checkpoints import StageCache
@@ -139,10 +158,13 @@ class CloudRuntime:
             extra = {'response_format': {'type': 'json_schema', 'json_schema': message['schema']}} if message.get('schema') else {}
             if message.get('max_output_tokens'):
                 extra['max_tokens'] = message['max_output_tokens']
-            return {'text': _chat_completion(connection.provider_kind, connection.default_model, message['prompt'], message['timeout'], None,
-                                             api_key=key, base_url=connection.base_url, extra_payload=extra, require_json_object=True,
-                                             native_context_size=message.get('native_context_size')),
-                    'provider': connection.provider_kind, 'model': connection.default_model, 'cost_usd': None}
+            reply_metadata = {}
+            text = _chat_completion(connection.provider_kind, connection.default_model, message['prompt'], message['timeout'], None,
+                                    api_key=key, base_url=connection.base_url, extra_payload=extra, require_json_object=True,
+                                    native_context_size=message.get('native_context_size'),
+                                    tutor_request=bool(message.get('tutor_request')), reply_metadata=reply_metadata)
+            return {'text': text, 'provider': connection.provider_kind, 'model': connection.default_model,
+                    'cost_usd': reply_metadata.get('cost_usd')}
         key = self._key(connection)
         if connection.provider_kind == 'openrouter':
             if connection.connection_id not in self.settings.openrouter_modes:
@@ -157,12 +179,16 @@ class CloudRuntime:
                 # The JSON compatibility retry is a separate POST.
                 token = before_send.set(lambda: self._key(connection))
                 try:
+                    reply_metadata = {}
                     text = _chat_completion('openrouter', connection.default_model, message['prompt'], message['timeout'], key,
                                             api_key=key, base_url='https://openrouter.ai/api/v1', extra_payload=extra,
-                                            require_json_object=bool(message.get('json_object')))
+                                            require_json_object=bool(message.get('json_object')),
+                                            tutor_request=bool(message.get('tutor_request')),
+                                            reply_metadata=reply_metadata)
                 finally:
                     before_send.reset(token)
-                return {'text': text, 'provider': 'openrouter', 'model': connection.default_model, 'cost_usd': None}
+                return {'text': text, 'provider': 'openrouter', 'model': connection.default_model,
+                        'cost_usd': reply_metadata.get('cost_usd')}
             from app_core.openrouter_cloud import complete
             effective_settings = self.settings.model_copy(update={
                 'max_output_tokens': max(self.settings.max_output_tokens, int(message.get('max_output_tokens') or 0))
@@ -171,7 +197,7 @@ class CloudRuntime:
                             mode=self.settings.openrouter_modes.get(connection.connection_id, 'free'), settings=effective_settings,
                             prompt=message['prompt'], schema=message.get('schema'), timeout=message['timeout'],
                             json_object=bool(message.get('json_object')),
-                            tutor_temperature=message.get('tutor_temperature'))
+                            tutor_temperature=message.get('tutor_temperature'), tutor_request=bool(message.get('tutor_request')))
         from assessment_runtime.responses_client import complete
         return {'text': complete(provider=connection.provider_kind, model=connection.default_model, prompt=message['prompt'],
                                  api_key=key, timeout_sec=message['timeout'], schema=message.get('schema')),

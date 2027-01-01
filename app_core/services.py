@@ -909,6 +909,8 @@ def _runtime_setup_test_timeout(provider_choice: str = "", base_url: str = "", t
     is_localhost_endpoint = "localhost" in candidate or "127.0.0.1" in candidate
     if selected_choice in {"chatgpt", "xai", "groq"}:
         return max(float(timeout_sec), 60.0)
+    if selected_choice == "openrouter":
+        return max(float(timeout_sec), 60.0)
     if is_local_setup_provider or is_localhost_endpoint:
         return max(float(timeout_sec), 30.0)
     return float(timeout_sec)
@@ -993,7 +995,7 @@ def test_runtime_connection(
         provider=normalized_provider,
         base_url=sanitized_base_url or resolved_url,
         api_key=api_key,
-        timeout_sec=timeout_sec,
+        timeout_sec=min(timeout_sec, 10.0) if normalized_provider == "openrouter" else timeout_sec,
         openrouter_http_referer=openrouter_http_referer,
         openrouter_app_title=openrouter_app_title,
     )

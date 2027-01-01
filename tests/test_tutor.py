@@ -4,6 +4,7 @@ import json
 import hashlib
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -385,7 +386,7 @@ def test_recent_errors_include_saved_legacy_rubric_examples(tmp_path):
 
 def test_cloud_tutor_uses_one_validated_completion_without_grammar_regexes():
     with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(payload())) as complete:
-        result, _ = llm_client.generate_tutor("openrouter", "google/gemini-3.8-flash", "prompt",
+        result, _ = llm_client.generate_tutor("openrouter", "vendor/model:free", "prompt",
                                                transcript=TRANSCRIPT, asr_words=None)
     assert len(result.errors) == 4
     complete.assert_called_once()
@@ -398,10 +399,203 @@ def test_truncated_cloud_tutor_retries_the_same_single_stage_response():
         llm_client.LLMClientError("Chat completion was truncated before a final answer"),
         json.dumps(payload()),
     ]) as complete:
-        result, _ = llm_client.generate_tutor("openrouter", "google/gemini-3.8-flash", "prompt",
+        result, _ = llm_client.generate_tutor("openrouter", "vendor/model:free", "prompt",
                                                transcript=TRANSCRIPT)
     assert len(result.errors) == 4
     assert complete.call_count == 2
+
+
+def test_truncated_paid_tutor_does_not_send_a_second_request():
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    def sent_then_truncated(*_args, **_kwargs):
+        mark_request_dispatched()
+        raise llm_client.LLMClientError("Chat completion was truncated before a final answer")
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=sent_then_truncated) as complete:
+        with pytest.raises(llm_client.PaidTutorOutputLimitError):
+            llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
+                                      transcript=TRANSCRIPT)
+    complete.assert_called_once()
+    assert complete.call_args.kwargs["extra_payload"] == {"max_tokens": 16384}
+
+
+@pytest.mark.parametrize("invalid", ["{}", "Sorry, I cannot assess this.", '{"scores":'])
+def test_invalid_paid_tutor_answer_is_rejected_without_repair_request(invalid):
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=[invalid, json.dumps(payload())]) as complete:
+        with pytest.raises(llm_client.PaidTutorInvalidAnswerError):
+            llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
+                                      transcript=TRANSCRIPT)
+    complete.assert_called_once()
+
+
+@pytest.mark.parametrize("provider", ["groq", "xai"])
+@pytest.mark.parametrize("outcome", ["invalid", "truncated"])
+def test_billable_sdk_tutor_never_repairs_after_an_unusable_reply(provider, outcome):
+    sdk = mock.MagicMock()
+    sdk.__enter__.return_value = sdk
+    if provider == "groq":
+        result = mock.Mock()
+        result.model_dump.return_value = {"choices": [{"message": {"content": "{}"},
+            "finish_reason": "length" if outcome == "truncated" else "stop"}]}
+        sdk.chat.completions.create.return_value = result
+        expected = llm_client.PaidTutorOutputLimitError if outcome == "truncated" else llm_client.PaidTutorInvalidAnswerError
+    else:
+        events = ([SimpleNamespace(type="response.incomplete")] if outcome == "truncated" else [
+            SimpleNamespace(type="response.output_text.delta", delta="{}"),
+            SimpleNamespace(type="response.completed", response=SimpleNamespace(status="completed")),
+        ])
+        sdk.responses.create.return_value.__enter__.return_value = events
+        expected = llm_client.PaidTutorRequestError if outcome == "truncated" else llm_client.PaidTutorInvalidAnswerError
+    with mock.patch("assessment_runtime.responses_client.OpenAI", return_value=sdk), \
+         mock.patch("assessment_runtime.responses_client.DefaultHttpxClient"):
+        with pytest.raises(expected):
+            llm_client.generate_tutor(provider, "fixture-model", "prompt", transcript=TRANSCRIPT,
+                                      api_key="fixture-key")
+    if provider == "groq":
+        sdk.chat.completions.create.assert_called_once()
+    else:
+        sdk.responses.create.assert_called_once()
+
+
+@pytest.mark.parametrize("outcome", ["invalid", "truncated"])
+def test_unknown_cost_remote_tutor_never_repairs(outcome):
+    response = {"choices": [{"message": {"content": "{}"},
+        "finish_reason": "length" if outcome == "truncated" else "stop"}]}
+    with mock.patch.object(llm_client, "_post_json", return_value=response) as post:
+        with pytest.raises(llm_client.PaidTutorOutputLimitError if outcome == "truncated"
+                           else llm_client.PaidTutorInvalidAnswerError):
+            llm_client.generate_tutor("openai_compatible", "remote-model", "prompt", transcript=TRANSCRIPT,
+                                      base_url="https://remote.example/v1", api_key="fixture-key")
+    post.assert_called_once()
+
+
+def test_paid_invalid_reply_keeps_reported_cost_without_provenance_list():
+    from assessment_runtime.cloud_transport import provenance
+    response = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}],
+                "usage": {"cost": 0.014}}
+    token = provenance.set(None)
+    try:
+        with mock.patch.object(llm_client, "_post_json", return_value=response) as post:
+            with pytest.raises(llm_client.PaidTutorInvalidAnswerError) as caught:
+                llm_client.generate_tutor("openrouter", "vendor/paid", "prompt", transcript=TRANSCRIPT,
+                                          api_key="fixture-key")
+    finally:
+        provenance.reset(token)
+    post.assert_called_once()
+    assert caught.value.cost_usd == 0.014
+
+
+def test_empty_paid_tutor_answer_is_rejected_without_repair_request():
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    def sent_then_empty(*_args, **_kwargs):
+        mark_request_dispatched()
+        raise llm_client.LLMClientError("Chat completion returned no assistant text")
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=sent_then_empty) as complete:
+        with pytest.raises(llm_client.PaidTutorInvalidAnswerError):
+            llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
+                                      transcript=TRANSCRIPT)
+    complete.assert_called_once()
+
+
+def test_invalid_free_tutor_answer_still_repairs():
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=["{}", json.dumps(payload())]) as complete:
+        result, _ = llm_client.generate_tutor("openrouter", "vendor/model:free", "prompt",
+                                               transcript=TRANSCRIPT)
+    assert result.scores["overall"] == 3
+    assert complete.call_count == 2
+
+
+@pytest.mark.parametrize(("provider", "tutor_url"), [
+    ("chatgpt", None), ("ollama", "https://ollama.com"),
+])
+def test_plan_tutor_answer_still_repairs(provider, tutor_url):
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=["{}", json.dumps(payload())]) as complete:
+        result, _ = llm_client.generate_tutor(provider, "fixture-model", "prompt",
+                                               transcript=TRANSCRIPT, base_url=tutor_url)
+    assert result.scores["overall"] == 3
+    assert complete.call_count == 2
+
+
+@pytest.mark.parametrize(("scaled_delay", "times_out"), [(0.015, False), (0.075, True)])
+def test_paid_connection_probe_has_total_sixty_second_budget_without_resend(scaled_delay, times_out):
+    import time
+    from assessment_runtime.total_deadline import with_total_deadline
+
+    def scaled_deadline(call, seconds):
+        assert seconds == 60
+        return with_total_deadline(call, seconds / 1000)
+
+    def provider_reply(*_args):
+        time.sleep(scaled_delay)
+        answer = payload()
+        answer["errors"] = []
+        return {"choices": [{"message": {"content": json.dumps(answer)}, "finish_reason": "stop"}]}
+
+    with mock.patch("assessment_runtime.total_deadline.with_total_deadline", side_effect=scaled_deadline), \
+         mock.patch.object(llm_client, "_post_json", side_effect=provider_reply) as post:
+        if times_out:
+            with pytest.raises(llm_client.LLMClientError, match="Request timed out after 60.0s"):
+                llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key", timeout_sec=60)
+        else:
+            llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key", timeout_sec=60)
+    post.assert_called_once()
+
+
+@pytest.mark.parametrize(("status", "expected_error"), [
+    (400, llm_client.PaidTutorFormatError),
+    (404, llm_client.PaidTutorFormatError),
+    (502, llm_client.LLMClientError),
+])
+def test_paid_json_format_refusal_never_sends_compatibility_request_even_in_connection_probe(status, expected_error):
+    with mock.patch.object(llm_client, "_post_json", side_effect=llm_client.LLMClientError(
+        f"HTTP {status}: response_format json_object is unsupported", status=status)) as send:
+        with pytest.raises(expected_error):
+            llm_client.test_connection(provider="openrouter", model="vendor/paid", api_key="fixture-key")
+    send.assert_called_once()
+
+
+def test_paid_tutor_allows_240_seconds_without_changing_free_timeout():
+    with mock.patch.object(llm_client, "_chat_completion", return_value=json.dumps(payload())) as complete:
+        llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
+                                  transcript=TRANSCRIPT, timeout_sec=180)
+        llm_client.generate_tutor("openrouter", "vendor/model:free", "prompt",
+                                  transcript=TRANSCRIPT, timeout_sec=180)
+    assert [call.args[3] for call in complete.call_args_list] == [240, 180]
+
+
+def test_paid_tutor_timeout_never_resends():
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    def sent_then_timeout(*_args, **_kwargs):
+        mark_request_dispatched()
+        raise llm_client.LLMClientError("Request timed out after 240.0s")
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=sent_then_timeout) as complete:
+        with pytest.raises(llm_client.PaidTutorRequestError, match="may be unknown"):
+            llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
+                                      transcript=TRANSCRIPT)
+    complete.assert_called_once()
+
+
+def test_paid_tutor_connection_loss_never_resends():
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    def sent_then_lost(*_args, **_kwargs):
+        mark_request_dispatched()
+        raise llm_client.LLMClientError("Network error: connection lost")
+    with mock.patch.object(llm_client, "_chat_completion", side_effect=sent_then_lost) as complete:
+        with pytest.raises(llm_client.PaidTutorRequestError, match="may be unknown"):
+            llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt",
+                                      transcript=TRANSCRIPT)
+    complete.assert_called_once()
+
+
+def test_paid_tutor_budget_reaches_cloud_transport_without_changing_free_budget():
+    from assessment_runtime.cloud_transport import completion
+    messages = []
+    token = completion.set(lambda message: (messages.append(message) or {"text": json.dumps(payload())}))
+    try:
+        llm_client.generate_tutor("openrouter", "google/gemini-4-hydrogen", "prompt", transcript=TRANSCRIPT)
+        llm_client.generate_tutor("openrouter", "vendor/model:free", "prompt", transcript=TRANSCRIPT)
+    finally:
+        completion.reset(token)
+    assert [message["max_output_tokens"] for message in messages] == [16384, 8192]
 
 
 def test_tutor_budget_reaches_cloud_transport():
@@ -409,7 +603,7 @@ def test_tutor_budget_reaches_cloud_transport():
     messages = []
     token = completion.set(lambda message: (messages.append(message) or {"text": json.dumps(payload())}))
     try:
-        llm_client.generate_tutor("openrouter", "google/gemini-3.8-flash", "prompt", transcript=TRANSCRIPT)
+        llm_client.generate_tutor("openrouter", "vendor/model:free", "prompt", transcript=TRANSCRIPT)
     finally:
         completion.reset(token)
     assert len(messages) == 1
@@ -446,6 +640,41 @@ def test_runtime_sends_level_and_topic_and_makes_one_tutor_call(word_probability
         assert all(item["certainty"] == "possible_asr_artifact" and item["listen_to_check"]
                    for item in report["tutor"]["errors"])
         assert assess_speaking._report_grammar_categories(report) == ""
+
+
+def test_direct_paid_failures_do_not_inherit_prior_assessment_provenance():
+    asr = {"text": TRANSCRIPT, "words": [{"text": word, "t0": i, "t1": i + 1}
+            for i, word in enumerate(TRANSCRIPT.split())], "detected_language": "en",
+           "language_probability": .99, "compute_type_used": "default", "compute_fallback_used": False}
+    with mock.patch.object(assess_speaking, "transcribe", return_value=asr), \
+         mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 90.0, "pauses": []}), \
+         mock.patch.object(assess_speaking, "generate_tutor", side_effect=[
+             llm_client.PaidTutorRequestError(.014), llm_client.PaidTutorRequestError(.025)]):
+        reports = [assess_speaking.run_assessment(Path("synthetic.wav"), provider="openrouter",
+            llm_model=model, asr_provider="local", expected_language="en", feedback_language="en",
+            min_word_count=1)["report"] for model in ("vendor/first", "vendor/second")]
+    assert reports[0]["input"]["cloud_routes"][-1]["model"] == "vendor/first"
+    assert reports[0]["input"]["cloud_routes"][-1]["cost_usd"] == .014
+    assert reports[1]["input"]["cloud_routes"] == [{"provider": "openrouter", "model": "vendor/second",
+                                                      "cost_usd": .025, "failure": "llm_unavailable"}]
+
+
+def test_paid_cutoff_keeps_transcript_and_marks_saved_report(tmp_path):
+    audio = tmp_path / "synthetic.wav"
+    audio.write_bytes(b"fixture audio")
+    asr = {"text": TRANSCRIPT, "words": [{"text": word, "probability": 0.99}
+        for word in TRANSCRIPT.split()], "detected_language": "en", "language_probability": 0.99}
+    with mock.patch.object(assess_speaking, "transcribe", return_value=asr), \
+         mock.patch.object(assess_speaking, "load_audio_features", return_value={"duration_sec": 90.0, "pauses": []}), \
+         mock.patch.object(assess_speaking, "generate_tutor", side_effect=llm_client.PaidTutorOutputLimitError()) as send:
+        output = assess_speaking.run_assessment(audio, provider="openrouter",
+            llm_model="google/gemini-4-hydrogen", expected_language="en", feedback_language="en",
+            min_word_count=1, stage_cache_dir=tmp_path / "stages")
+    send.assert_called_once()
+    assert output["transcript_full"] == TRANSCRIPT
+    assert "paid_tutor_output_limit" in output["report"]["warnings"]
+    assert output["report"]["tutor"] is None
+    assert (tmp_path / "stages" / "manifest.json").exists()
 
 
 def test_stage_cache_invalidates_tutor_when_asr_evidence_changes(tmp_path):

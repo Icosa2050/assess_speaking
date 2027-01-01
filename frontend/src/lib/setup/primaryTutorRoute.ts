@@ -3,8 +3,10 @@ import freeTutorModels from "../../../../app_core/free_tutor_models.json" with {
 /** This model passed English and Italian Tutor quality gates. */
 export const PAID_TUTOR_MODEL = "google/gemini-4-hydrogen";
 export const HYDROGEN_GLOBAL_BASE_URL = "https://openrouter.ai/api/v1";
-// Measured 2026-12-23 global Hydrogen release gate: $0.036942 EN and $0.0424995 IT per feedback before purchase fees.
-export const HYDROGEN_ESTIMATED_COST_CENTS = "4–5";
+// Current text prices reserve up to about 21 US cents for a 20-minute fast-speech import.
+// Measured 1 Jan 2027: 3.7–7.9 US cents across English and Italian feedback.
+export const HYDROGEN_ESTIMATED_COST_CENTS = "4–8";
+export const HYDROGEN_UPPER_COST_CENTS = "21";
 export const TUTOR_CLOUD_MODELS = [
   { id: PAID_TUTOR_MODEL, label: "Tutor · Gemini 4 Hydrogen (English and Italian)" },
 ] as const;

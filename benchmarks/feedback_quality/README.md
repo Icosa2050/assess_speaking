@@ -45,8 +45,8 @@ assessment job. CLI-backed Claude runs patch only the transport, keeping the
 cloud validation path. The default arm is Gemini 3.8 Flash via OpenRouter.
 The two selectable Tutor cloud models force local ASR in the product sharing
 route and job snapshot, even if an older Groq speech setting is saved. Only
-the transcript and task context go to OpenRouter. Tutor requests allow up to
-8,192 output tokens so the complete error inventory is not cut off.
+the transcript and task context go to OpenRouter. Paid OpenRouter Tutor requests
+allow up to 16,384 output tokens; free and local requests retain 8,192.
 
 Run the gate from the repository root, with the owner's existing OpenRouter
 connection and logged-in Claude/Codex CLIs. Keep all generated data outside

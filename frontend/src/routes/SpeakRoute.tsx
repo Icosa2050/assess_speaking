@@ -1,5 +1,5 @@
 import { useTakeGuard } from "@/lib/setup/useTakeGuard";
-import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
+import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -285,6 +285,7 @@ export const SpeakRoute = () => {
   const [retryError, setRetryError] = useState("");
   const [cloudConsentPending, setCloudConsentPending] = useState(false);
   const cloudConsentResumeId = useRef<string | undefined>(undefined);
+  const cloudConsentFingerprint = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!cloudConsentPending) return;
     const consent = document.querySelector<HTMLElement>('[data-testid="speak-cloud-tutor-consent"]');
@@ -768,19 +769,24 @@ export const SpeakRoute = () => {
       return true;
     };
     if (blockForAge(readAgeBand(), sharingQuery.data)) return;
+    if (consentConfirmed && cloudConsentFingerprint.current !== sharingQuery.data?.fingerprint) {
+      setCloudConsentPending(false);
+      setRecordingError(translate("sharing.changed"));
+      return;
+    }
     if (handoffWaitingForPlayback || draftRecovery.retryParentCheckPending || readinessBlocked || recordingActive || localSaveUncertain || saveInFlight.current || submittingRef.current || !attachedFile || selectedCaf || !isReviewableTake(recordedDurationSec ?? 0) || !sharingQuery.data?.available) {
       return;
     }
     const cloudFeedback = requiresCloudConsent(sharingQuery.data);
-    const consentKey = cloudConsentKey(sharingQuery.data);
-    let rememberedConsent = false;
-    try { rememberedConsent = window.localStorage.getItem(consentKey) === "yes"; } catch { /* private storage may be unavailable */ }
+    const rememberedConsent = rememberedCloudConsent(sharingQuery.data);
     if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
       cloudConsentResumeId.current = resumeAssessmentId;
+      cloudConsentFingerprint.current = sharingQuery.data.fingerprint;
       setCloudConsentPending(true);
       return;
     }
     cloudConsentResumeId.current = undefined;
+    cloudConsentFingerprint.current = undefined;
     setCloudConsentPending(false);
 
     let uploadAttempted = false;
@@ -1455,11 +1461,10 @@ export const SpeakRoute = () => {
                 <Button size="large" variant="primary" onClick={() => {
                   const route = sharingQuery.data;
                   if (!route?.available) return;
-                  const key = cloudConsentKey(route);
-                  try { window.localStorage.setItem(key, "yes"); } catch { /* consent still applies to this submission */ }
+                  if (route.fingerprint === cloudConsentFingerprint.current) rememberCloudConsent(route);
                   void handleSubmit(cloudConsentResumeId.current, true);
                 }}>{translate("tutor.consent_confirm")}</Button>
-                <Button onClick={() => { cloudConsentResumeId.current = undefined; setCloudConsentPending(false); }}>{translate("tutor.consent_cancel")}</Button>
+                <Button onClick={() => { cloudConsentResumeId.current = undefined; cloudConsentFingerprint.current = undefined; setCloudConsentPending(false); }}>{translate("tutor.consent_cancel")}</Button>
               </div>
             </Card>
           )}

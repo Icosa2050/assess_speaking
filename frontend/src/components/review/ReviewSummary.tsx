@@ -357,7 +357,8 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   // A rejected rubric has no trustworthy score, but the backend still builds
   // deterministic practice guidance. Keep that guidance visible as a fallback.
   const showGuidance = !transcriptUncertain && (!notAssessable ||
-    (asTextList(report.warnings).includes("llm_invalid_schema") && Object.keys(rubric).length === 0));
+    (asTextList(report.warnings).some(warning => ["llm_invalid_schema", "paid_tutor_invalid_answer",
+      "paid_tutor_output_limit", "paid_tutor_format_unsupported"].includes(warning)) && Object.keys(rubric).length === 0));
   const compactSummaryFull = firstSafeFullText(coaching.summary, coaching.coach_summary);
   const compactNextStepFull = firstSafeFullText(coaching.next_step, coaching.next_focus);
   const compactSummary = trimReportText(compactSummaryFull, 160);
@@ -380,7 +381,8 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   const fallbackLanguage = String(reportInput.feedback_language || "");
   const compactReport = generatedCompact || (!notAssessable &&
     ["en", "de", "it", "fr", "es"].includes(fallbackLanguage) &&
-    asTextList(report.warnings).some(warning => ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema"].includes(warning))
+    asTextList(report.warnings).some(warning => ["coaching_unavailable", "llm_unavailable", "llm_context_too_long",
+      "llm_invalid_schema", "paid_tutor_output_limit", "paid_tutor_invalid_answer", "paid_tutor_format_unsupported"].includes(warning))
     ? { summary: "", summaryFull: "", summaryFiltered: false, fixes: [], nextStep: "", nextStepFull: "", nextStepFiltered: false,
         practiceLanguage: String(reportInput.expected_language || "it"),
         feedbackLanguage: fallbackLanguage }
@@ -433,7 +435,9 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     deterministicScore: notAssessable ? null : asNumberOrNull(scores.deterministic),
     failedGates,
     generalPracticeTips: showGuidance && asTextList(report.warnings).some((warning) =>
-      ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema", "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning)),
+      ["coaching_unavailable", "llm_unavailable", "llm_context_too_long", "llm_invalid_schema",
+        "paid_tutor_output_limit", "paid_tutor_invalid_answer", "paid_tutor_format_unsupported",
+        "llm_skipped_low_word_count", "llm_skipped_transcript_uncertain", "llm_skipped_language_mismatch"].includes(warning)),
     transcriptUncertain,
     targetDurationSec: asNumberOrNull(reportInput.target_duration_sec),
     spokenDurationSec: asNumberOrNull(metrics.speaking_time_sec),

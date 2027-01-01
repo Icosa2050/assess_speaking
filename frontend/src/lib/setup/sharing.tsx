@@ -5,7 +5,7 @@ import type { SharingDestination, SharingRoute, SharingSelection } from "@/lib/a
 import { routeUsesCloud } from "@/lib/setup/assessmentAgePolicy";
 import { createTranslator } from "@/lib/i18n";
 import type { UiLocale } from "@/lib/state/sessionDraft";
-import { HYDROGEN_ESTIMATED_COST_CENTS, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
+import { HYDROGEN_ESTIMATED_COST_CENTS, HYDROGEN_UPPER_COST_CENTS, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
 
 export function useSharingRoute(selection?: SharingSelection, enabled = true) {
   return useQuery({ queryKey: ["runtime", "sharing", selection ?? null], queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
@@ -18,6 +18,28 @@ export function cloudConsentKey(route: SharingRoute): string {
 }
 export function requiresCloudConsent(route?: SharingRoute): boolean {
   return routeUsesCloud(route);
+}
+/** A route is billed if either Tutor destination can charge per request or its cost is unknown. */
+export function requiresFreshTutorConsent(route?: SharingRoute): boolean {
+  if (!route?.available) return false;
+  return [route.analysis, route.fallback].some(destination => {
+    if (!destination || destination.local) return false;
+    if (destination.provider === "openrouter") return !destination.model.endsWith(":free");
+    if (destination.provider === "chatgpt") return false;
+    // The backend's sharing destination supplies the parsed, lowercased hostname.
+    if (destination.provider === "ollama" && destination.host === "ollama.com") return false;
+    return true;
+  });
+}
+export function rememberedCloudConsent(route: SharingRoute): boolean {
+  if (requiresFreshTutorConsent(route)) return false;
+  try { return window.localStorage.getItem(cloudConsentKey(route)) === "yes"; }
+  catch { return false; }
+}
+export function rememberCloudConsent(route: SharingRoute): void {
+  if (requiresFreshTutorConsent(route)) return;
+  try { window.localStorage.setItem(cloudConsentKey(route), "yes"); }
+  catch { /* Consent still applies to this submission. */ }
 }
 export function modelProviderName(model: string): string {
   const provider = model.split("/")[0]?.toLowerCase();
@@ -40,11 +62,15 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
     <p style={{ margin: 0 }}>{t(route.audio.local ? "tutor.consent_audio_local" : "tutor.consent_audio_groq", { provider: route.audio.provider })}</p>
     <p style={{ margin: 0 }}>{t(route.analysis.local ? "tutor.consent_text_local"
       : route.analysis.provider === "openrouter" && openrouterDisclosureMode(route.analysis) === "free" ? "tutor.consent_body_free"
+        : route.analysis.provider === "chatgpt" || route.analysis.provider === "ollama" && route.analysis.host === "ollama.com"
+          ? "tutor.consent_body_plan"
         : route.analysis.provider === "openrouter" ? "tutor.consent_body" : "tutor.consent_body_direct", {
       provider, host: route.analysis.host, recipient,
     })}</p>
-    {[route.audio, route.analysis, route.fallback].some(item => item && !item.local && item.provider !== "chatgpt") &&
-      <p style={{ margin: 0 }}>{t("tutor.consent_key_change")}</p>}
+    {requiresFreshTutorConsent(route)
+      ? <p style={{ margin: 0 }}>{t("tutor.consent_every_paid_feedback")}</p>
+      : [route.audio, route.analysis, route.fallback].some(item => item && !item.local && item.provider !== "chatgpt") &&
+        <p style={{ margin: 0 }}>{t("tutor.consent_key_change")}</p>}
     {route.fallback && !route.fallback.local ? <p style={{ margin: 0 }}>{t("tutor.consent_fallback", {
       provider: route.fallback.provider === "openrouter" ? "OpenRouter" : route.fallback.provider, host: route.fallback.host,
       recipient: route.fallback.provider === "openrouter" ? modelProviderName(route.fallback.model) : route.fallback.provider,
@@ -55,7 +81,7 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
     {openrouterModes.has("paid") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_paid")}</p>}
     {route.analysis.provider === "openrouter" && route.analysis.model === PAID_TUTOR_MODEL &&
       route.analysis.host === "openrouter.ai" && openrouterDisclosureMode(route.analysis) === "paid" &&
-      <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor_access.estimated_price", { cents: HYDROGEN_ESTIMATED_COST_CENTS })}</p>}
+      <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor_access.estimated_price", { cents: HYDROGEN_ESTIMATED_COST_CENTS, maximum: HYDROGEN_UPPER_COST_CENTS })}</p>}
   </>;
 }
 function ReviewLimit({ locale, kept }: { locale: UiLocale; kept: boolean }) {

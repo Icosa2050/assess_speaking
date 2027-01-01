@@ -54,6 +54,7 @@ def test_feedback_cache_tracks_connection_and_endpoint(tmp_path, monkeypatch, ch
         args["llm_connection_id"] = "second"
     second = execute_assessment_run(AssessmentRunRequest(audio=source, no_log=True, **args))
     assert first.report["session_id"] == second.report["session_id"]
+    assert second.report["input"]["llm_connection_id"] == args["llm_connection_id"]
     assert audio.call_count == speech.call_count == 1
     assert tutor.call_count == (1 if changed == "unchanged" else 2)
     manifest = (tmp_path / "stages" / "manifest.json").read_text()

@@ -550,12 +550,23 @@ def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch
         saved['warnings'].append('coaching_unavailable')
         saved.pop('coaching', None)
         _write_json(config.jobs_dir / (prior['assessment_id'] + '.json'), prior)
+        with pytest.raises(ValueError, match="older result can't be completed with a paid Tutor"):
+            run(prior)
+        assert posts == 1
+        assert manager._resolve_audio_path(upload.audio_id).read_bytes() == b'fixture'
+        return
     allowed = stage in {'schema', 'compatibility'}
     if stage == 'resume':
         prior = run()
         assert prior['status'] == 'failed'
     refused = run(prior)
-    assert refused['status'] == 'failed' and refused['error']['code'] == reason, refused.get('error')
+    if stage in {'schema', 'compatibility'}:
+        assert refused['status'] == 'completed', refused.get('error')
+        warning = 'paid_tutor_invalid_answer' if stage == 'schema' else 'paid_tutor_format_unsupported'
+        assert warning in refused['payload']['report']['warnings']
+        assert refused['payload']['transcript_full'] == transcript.strip()
+    else:
+        assert refused['status'] == 'failed' and refused['error']['code'] == reason, refused.get('error')
     assert posts == int(stage in {'schema', 'compatibility', 'coaching'})
     assert manager._resolve_audio_path(upload.audio_id).read_bytes() == b'fixture'
     allowed = True

@@ -16,6 +16,7 @@ from app_core.cloud_policy import CloudSettings, CloudPolicyError, SpendingLedge
 from app_core.state import ProviderConnection, AppPreferences
 from app_core.openrouter_cloud import complete, OpenRouterError, paid_key_limit_status, probe_policy, free_tutor_model, free_tutor_model_available
 from assessment_runtime.checkpoints import StageCache
+from assessment_runtime.llm_client import PaidTutorRequestError
 from assessment_runtime.groq_asr import normalize, GroqASRError
 
 
@@ -279,7 +280,8 @@ def test_free_price_refuses_tiers_and_nonzero_fees(tmp_path, monkeypatch, extra)
     assert not SpendingLedger(tmp_path).path.exists()
 
 
-def test_paid_access_with_free_model_keeps_private_policy_unset(tmp_path, monkeypatch):
+def test_paid_access_with_free_model_keeps_private_policy_unset_and_free_cutoff(tmp_path, monkeypatch):
+    from assessment_runtime.llm_client import LLMClientError
     model = 'vendor/model:free'
     def handler(request):
         if request.url.path.endswith('/models'):
@@ -291,11 +293,13 @@ def test_paid_access_with_free_model_keeps_private_policy_unset(tmp_path, monkey
         assert body['provider']['allow_fallbacks'] is False
         assert body['provider']['require_parameters'] is True
         assert 'zdr' not in body['provider'] and 'data_collection' not in body['provider']
-        return httpx.Response(200, json={'usage': {'cost': 0}, 'choices': [{'message': {'content': '{}'}}]})
+        return httpx.Response(200, json={'usage': {'cost': 0}, 'choices': [
+            {'message': {'content': '{}'}, 'finish_reason': 'length'}]})
     transport(monkeypatch, handler)
-    result = complete(root=tmp_path, connection=connection(model), api_key='fixture-key', mode='paid',
-                      settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2)
-    assert result['text'] == '{}'
+    with pytest.raises(LLMClientError, match='truncated'):
+        complete(root=tmp_path, connection=connection(model), api_key='fixture-key', mode='paid',
+                 settings=CloudSettings(), prompt='Tutor response', schema=None, timeout=2,
+                 tutor_request=True)
 
 
 @pytest.mark.parametrize(('mode', 'model', 'private'), [
@@ -457,6 +461,73 @@ def test_fallback_only_after_known_free_quota_and_keeps_destination(tmp_path, mo
     monkeypatch.setattr(runtime, '_complete', lambda *_: (_ for _ in ()).throw(OpenRouterError('unknown remote outcome')))
     with pytest.raises(OpenRouterError): runtime.handle(message)
     assert not runtime.fallback
+
+
+def test_late_free_attempt_and_late_paid_fallback_finish_with_separate_deadlines(tmp_path, monkeypatch):
+    import time
+    import app_core.openrouter_cloud as openrouter
+    from app_backend.cloud_runtime import CloudRuntime
+    free = connection('vendor/free:free')
+    paid = connection('vendor/paid', 'paid')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[free, paid], active_connection_id='source'))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', settings=CloudSettings(
+        openrouter_modes={'source': 'free', 'paid': 'paid'}, fallback_connection_id='paid',
+        paid_fallback_enabled=True))
+    monkeypatch.setattr(openrouter, 'FREE_TUTOR_TOTAL_DEADLINE_SEC', .07)
+    monkeypatch.setattr(openrouter, 'PAID_TUTOR_TOTAL_DEADLINE_SEC', .07)
+    sends = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json={'data': catalog(free.default_model)['data'] +
+                                               catalog(paid.default_model, '.000001', '.000001')['data']})
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        body = json.loads(request.content)
+        sends.append(body['model'])
+        time.sleep(.04)
+        if body['model'] == free.default_model:
+            return httpx.Response(429, json={'error': 'free quota'})
+        return httpx.Response(200, json={'usage': {'cost': .01}, 'choices': [
+            {'message': {'content': 'accepted'}}]})
+    transport(monkeypatch, handler)
+    result = runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': free.default_model,
+                             'prompt': 'Tutor response', 'timeout': 120, 'max_output_tokens': 8192,
+                             'json_object': True, 'tutor_request': True})
+    assert result['text'] == 'accepted'
+    assert sends == [free.default_model, paid.default_model]
+
+
+def test_paid_tutor_fallback_sends_destination_limit_and_settles_one_cutoff(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.llm_client import PaidTutorOutputLimitError
+    free = connection('vendor/free:free')
+    paid = connection('vendor/paid', 'paid')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[free, paid], active_connection_id='source'))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', cache_root=tmp_path / 'stages',
+                           settings=CloudSettings(openrouter_modes={'source': 'free', 'paid': 'paid'},
+                                                  fallback_connection_id='paid', paid_fallback_enabled=True))
+    sends = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json={'data': catalog(free.default_model)['data'] +
+                                               catalog(paid.default_model, '.000001', '.000001')['data']})
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        body = json.loads(request.content)
+        sends.append(body)
+        if body['model'] == free.default_model:
+            return httpx.Response(429, json={'error': 'free quota'})
+        return httpx.Response(200, json={'usage': {'cost': .063}, 'choices': [
+            {'message': {'content': None}, 'finish_reason': 'length'}]})
+    transport(monkeypatch, handler)
+    with pytest.raises(PaidTutorOutputLimitError) as failure:
+        runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': free.default_model,
+                        'prompt': 'Tutor response', 'timeout': 120, 'max_output_tokens': 8192,
+                        'json_object': True, 'tutor_request': True})
+    assert failure.value.cost_usd == .063
+    assert [(body['model'], body['max_tokens']) for body in sends] == [
+        (free.default_model, 8192), (paid.default_model, 16384)]
+    assert SpendingLedger(tmp_path).summary()['spent_usd'] == .063
 
 
 def test_settings_refuse_implicit_paid_fallback_and_unknown_schema(tmp_path):
@@ -677,6 +748,59 @@ def test_groq_quota_uses_only_explicit_paid_fallback(tmp_path, monkeypatch):
     runtime.cancelled = lambda: True
     with pytest.raises(CloudPolicyError, match='cancelled'): runtime.handle(message)
     assert not runtime.fallback
+
+
+@pytest.mark.parametrize('failure', [
+    'timeout', 'connection_lost', 'server_error', 'cut_off', 'invalid_answer',
+])
+def test_billed_tutor_primary_does_not_send_paid_fallback_after_uncertain_failure(tmp_path, monkeypatch, failure):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.responses_client import ResponsesError
+    from assessment_runtime.llm_client import PaidTutorOutputLimitError, PaidTutorInvalidAnswerError
+
+    primary = ProviderConnection(connection_id='groq', provider_kind='groq', default_model='text-model')
+    paid = connection('vendor/stronger', 'paid')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary, paid], active_connection_id='groq'))
+    write_settings(tmp_path, CloudSettings(openrouter_modes={'paid': 'paid'},
+        fallback_connection_id='paid', paid_fallback_enabled=True))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture')
+    errors = {
+        'timeout': ResponsesError('timed out'),
+        'connection_lost': ResponsesError('connection lost'),
+        'server_error': ResponsesError('server error', status=503),
+        'cut_off': PaidTutorOutputLimitError(),
+        'invalid_answer': PaidTutorInvalidAnswerError(),
+    }
+    calls = []
+    def dispatch(conn, _message):
+        calls.append(conn.connection_id)
+        raise errors[failure]
+    monkeypatch.setattr(runtime, '_complete', dispatch)
+    with pytest.raises(type(errors[failure])):
+        runtime.handle({'operation': 'completion', 'provider': 'groq', 'model': 'text-model', 'tutor_request': True})
+    assert calls == ['groq']
+    assert not runtime.fallback
+
+
+def test_groq_429_may_send_one_paid_fallback_and_stops_if_it_fails(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.responses_client import ResponsesError
+
+    primary = ProviderConnection(connection_id='groq', provider_kind='groq', default_model='text-model')
+    paid = connection('vendor/stronger', 'paid')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary, paid], active_connection_id='groq'))
+    write_settings(tmp_path, CloudSettings(openrouter_modes={'paid': 'paid'},
+        fallback_connection_id='paid', paid_fallback_enabled=True))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture')
+    calls = []
+    def dispatch(conn, _message):
+        calls.append(conn.connection_id)
+        if conn.connection_id == 'groq': raise ResponsesError('quota', status=429)
+        raise OpenRouterError('fallback unavailable', status=503)
+    monkeypatch.setattr(runtime, '_complete', dispatch)
+    with pytest.raises(OpenRouterError, match='fallback unavailable'):
+        runtime.handle({'operation': 'completion', 'provider': 'groq', 'model': 'text-model', 'tutor_request': True})
+    assert calls == ['groq', 'paid']
 
 
 @pytest.mark.parametrize('provider', ['groq', 'chatgpt'])
@@ -901,6 +1025,8 @@ def test_global_hydrogen_tutor_request_matches_quality_gate_fields(tmp_path, mon
     runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key',
                            settings=CloudSettings(openrouter_modes={'source': 'paid'}))
     sent = []
+    timeouts = []
+    reservations = []
     def handler(request):
         if request.url.path.endswith('/models'):
             data = catalog(primary.default_model, '.0000015', '.0000075')
@@ -909,21 +1035,212 @@ def test_global_hydrogen_tutor_request_matches_quality_gate_fields(tmp_path, mon
         if request.url.path.endswith('/key'):
             return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
         sent.append(json.loads(request.content))
+        timeouts.append(request.extensions['timeout']['read'])
+        rows = json.loads((tmp_path / 'cloud-spending.json').read_text())['requests']
+        reservations.append(Decimal(list(rows.values())[-1]['amount']))
         return httpx.Response(200, json={'usage': {'cost': .04}, 'choices': [{'message': {'content': '{}'}}]})
     transport(monkeypatch, handler)
     runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
-                    'prompt': 'Tutor response', 'timeout': 300, 'max_output_tokens': 8192,
+                    'prompt': 'Tutor response', 'timeout': 300, 'max_output_tokens': 16384,
                     'schema': None, 'json_object': True, 'tutor_request': True})
     assert len(sent) == 1
+    assert timeouts == [240]
+    assert reservations[0] == Decimal('0.13749120')  # exact fixture reservation
     body = sent[0]
     assert body['model'] == 'google/gemini-4-hydrogen'
-    assert body['max_tokens'] == 8192
+    assert body['max_tokens'] == 16384
     assert body['temperature'] == 0.2
     assert body['response_format'] == {'type': 'json_object'}
     assert {key: body['provider'][key] for key in ('zdr', 'data_collection', 'require_parameters')} == {
         'zdr': True, 'data_collection': 'deny', 'require_parameters': True}
     assert 'order' not in body['provider']
     assert 'reasoning' not in body
+    runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
+                    'prompt': 'Tutor response', 'timeout': 300, 'max_output_tokens': 8192,
+                    'schema': None, 'json_object': True, 'tutor_request': True})
+    original = {**sent[1], 'max_tokens': 16384}
+    assert original == body
+
+
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize('duration', [300, 1200])
+def test_fast_speech_full_context_reservation_fits_displayed_current_price(tmp_path, monkeypatch, language, duration):
+    import re
+    from assessment_runtime.tutor import tutor_prompt
+    from app_backend.uploads import MAX_UPLOAD_SECONDS, MAX_RECORDING_SECONDS
+    assert {MAX_RECORDING_SECONDS, MAX_UPLOAD_SECONDS} == {300, 1200}
+    cases = json.loads((Path(__file__).parent.parent / 'benchmarks/feedback_quality/corpus_synthetic.json').read_text())
+    case = max((item for item in cases if item['language'] == language),
+               key=lambda item: len(item['transcript'].encode('utf-8')))
+    words = case['transcript'].split()
+    count = duration * 300 // 60  # intentionally fast 300 spoken words per minute
+    transcript = ' '.join((words * ((count + len(words) - 1) // len(words)))[:count])
+    recent = [f"{transcript[i * 25:(i + 1) * 25]} → {transcript[(i + 1) * 25:(i + 2) * 25]}"
+              for i in range(5)]
+    prompt = tutor_prompt(transcript, language=language, feedback_language=language,
+                          target_cefr='C1', theme=case['theme'], target_duration_sec=duration,
+                          recent_errors=recent)
+    prices = json.loads((Path(__file__).parent / 'fixtures/openrouter_text_prices.json').read_text())['google/gemini-4-hydrogen']
+    shown = re.search(r'HYDROGEN_UPPER_COST_CENTS = "(\d+)"',
+                      (Path(__file__).parent.parent / 'frontend/src/lib/setup/primaryTutorRoute.ts').read_text())
+    assert shown is not None
+    reservations = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json={'data': [{'id': 'google/gemini-4-hydrogen',
+                'pricing': prices, 'supported_parameters': ['response_format', 'temperature']}]})
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        body = json.loads(request.content)
+        assert body['max_tokens'] == 16384 and body['response_format'] == {'type': 'json_object'}
+        rows = json.loads((tmp_path / 'cloud-spending.json').read_text())['requests']
+        reservations.append(Decimal(list(rows.values())[-1]['amount']))
+        return httpx.Response(200, json={'usage': {'cost': .01}, 'choices': [{'message': {'content': '{}'}}]})
+    transport(monkeypatch, handler)
+    complete(root=tmp_path, connection=connection('google/gemini-4-hydrogen'), api_key='fixture-key',
+             mode='paid', settings=CloudSettings().model_copy(update={'max_output_tokens': 16384}),
+             prompt=prompt, schema=None, timeout=240, json_object=True, tutor_request=True,
+             tutor_temperature=.2)
+    assert len(reservations) == 1
+    assert reservations[0] <= Decimal(shown.group(1)) / 100, (language, duration, reservations[0])
+
+
+def test_manual_paid_tutor_cutoff_uses_typed_failure_without_automatic_resend(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.llm_client import LLMClientError, PaidTutorOutputLimitError
+    primary = connection('google/gemini-4-hydrogen')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id=primary.connection_id))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', settings=CloudSettings())
+    sent = Mock(side_effect=PaidTutorOutputLimitError(.014))
+    monkeypatch.setattr('assessment_runtime.llm_client._chat_completion', sent)
+    with pytest.raises(PaidTutorOutputLimitError):
+        runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
+                        'prompt': 'Tutor response', 'timeout': 180, 'max_output_tokens': 16384,
+                        'json_object': True, 'tutor_request': True})
+    sent.assert_called_once()
+    assert sent.call_args.args[3] == 240
+
+
+def test_paid_tutor_cutoff_settles_charge_without_caching_a_reply(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.llm_client import PaidTutorOutputLimitError
+    primary = connection('google/gemini-4-hydrogen')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id=primary.connection_id))
+    cache_root = tmp_path / 'stages'
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', cache_root=cache_root,
+                           settings=CloudSettings(openrouter_modes={'source': 'paid'}))
+    sends = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(primary.default_model, '.0000015', '.0000075'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        sends.append(json.loads(request.content))
+        return httpx.Response(200, json={'usage': {'cost': .063}, 'choices': [
+            {'message': {'content': None}, 'finish_reason': 'length'}]})
+    transport(monkeypatch, handler)
+    message = {'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
+               'prompt': 'Tutor response', 'timeout': 30, 'max_output_tokens': 16384,
+               'json_object': True, 'tutor_request': True}
+    with pytest.raises(PaidTutorOutputLimitError) as failure:
+        runtime.handle(message)
+    assert failure.value.cost_usd == .063
+    assert len(sends) == 1 and sends[0]['max_tokens'] == 16384
+    assert SpendingLedger(tmp_path).summary()['spent_usd'] == .063
+    assert not (cache_root / 'cloud-replies' / 'manifest.json').exists()
+
+
+@pytest.mark.parametrize(('reply', 'error_type', 'cost', 'message'), [
+    (401, OpenRouterError, 0, 'saved key'),
+    (403, OpenRouterError, 0, 'denied'),
+    (402, OpenRouterError, 0, 'insufficient credits'),
+    (404, OpenRouterError, 0, 'guardrail'),
+    (429, OpenRouterError, 0, 'request limit'),
+    ('connect', OpenRouterError, 0, 'could not be reached'),
+    (408, PaidTutorRequestError, None, 'may be unknown'),
+    (502, PaidTutorRequestError, None, 'may be unknown'),
+    ('502-cost', PaidTutorRequestError, .021, 'charge of \\$0.021'),
+    ('402-cost', PaidTutorRequestError, .005, 'charge of \\$0.005'),
+    ('502-zero', PaidTutorRequestError, 0, 'reported no charge'),
+    ('refusal-zero', PaidTutorRequestError, 0, 'reported no charge'),
+    ('refusal', PaidTutorRequestError, .014, 'charge of \\$0.014'),
+])
+def test_paid_rejection_and_charge_text_agree_with_ledger(tmp_path, monkeypatch, reply, error_type, cost, message):
+    primary = connection('vendor/paid')
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(primary.default_model, '.000001', '.000001'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        if reply == 'connect':
+            raise httpx.ConnectError('fixture connection refused')
+        if reply == 404:
+            return httpx.Response(404, json={'error': {'message':
+                'No endpoints matching your guardrail restrictions and data policy',
+                'metadata': {'ineligibility_reasons': [{'reason': 'guardrail_blocked'}]}}})
+        if reply == '502-cost':
+            return httpx.Response(502, json={'error': 'temporary', 'usage': {'cost': .021}})
+        if reply == '502-zero':
+            return httpx.Response(502, json={'error': 'temporary', 'usage': {'cost': 0}})
+        if reply == '402-cost':
+            return httpx.Response(402, json={'error': 'credits', 'usage': {'cost': .005}})
+        if reply == 'refusal':
+            return httpx.Response(200, json={'usage': {'cost': .014}, 'choices': [
+                {'message': {'refusal': 'cannot answer', 'content': None}}]})
+        if reply == 'refusal-zero':
+            return httpx.Response(200, json={'usage': {'cost': 0}, 'choices': [
+                {'message': {'refusal': 'cannot answer', 'content': None}}]})
+        return httpx.Response(reply, json={'error': 'fixture rejection'})
+    transport(monkeypatch, handler)
+    with pytest.raises(error_type, match=message) as failure:
+        complete(root=tmp_path, connection=primary, api_key='fixture-key', mode='paid',
+                 settings=CloudSettings().model_copy(update={'max_output_tokens': 16384}),
+                 prompt='Tutor', schema=None, timeout=240, json_object=True, tutor_request=True)
+    spent = SpendingLedger(tmp_path).summary()['spent_usd']
+    if cost is None:
+        assert spent == 0 and failure.value.cost_usd is None
+    else:
+        assert spent == cost and (getattr(failure.value, 'cost_usd', None) or 0) == cost
+
+
+def test_malformed_paid_tutor_choices_keep_reported_charge(tmp_path, monkeypatch):
+    from assessment_runtime.llm_client import PaidTutorRequestError
+    primary = connection('google/gemini-4-hydrogen')
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(primary.default_model, '.0000015', '.0000075'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        return httpx.Response(200, json={'usage': {'cost': .001}, 'choices': [None]})
+    transport(monkeypatch, handler)
+    with pytest.raises(PaidTutorRequestError) as failure:
+        complete(root=tmp_path, connection=primary, api_key='fixture-key', mode='paid',
+                 settings=CloudSettings(max_output_tokens=8192), prompt='Tutor response', schema=None,
+                 timeout=240, json_object=True, tutor_request=True)
+    assert failure.value.cost_usd == .001
+
+
+@pytest.mark.parametrize(('status', 'cost'), [(400, None), (404, None), (400, .003), (404, .003)])
+def test_managed_paid_format_refusal_keeps_type_and_reported_charge(tmp_path, monkeypatch, status, cost):
+    from assessment_runtime.llm_client import PaidTutorFormatError, PaidTutorRequestError
+    primary = connection('vendor/paid')
+    posts = []
+    def handler(request):
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog(primary.default_model, '.000001', '.000002'))
+        if request.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        posts.append(json.loads(request.content))
+        return httpx.Response(status, json={'error': 'response_format json_object is unsupported',
+                                            **({'usage': {'cost': cost}} if cost is not None else {})})
+    transport(monkeypatch, handler)
+    with pytest.raises(PaidTutorRequestError if cost else PaidTutorFormatError) as failure:
+        complete(root=tmp_path, connection=primary, api_key='fixture-key', mode='paid',
+                 settings=CloudSettings().model_copy(update={'max_output_tokens': 16384}), prompt='Tutor', schema=None,
+                 timeout=240, json_object=True, tutor_request=True)
+    assert len(posts) == 1
+    assert getattr(failure.value, 'cost_usd', None) == cost
+    assert SpendingLedger(tmp_path).summary()['spent_usd'] == (cost or 0)
 
 
 @pytest.mark.parametrize(('model', 'tutor_request', 'supports_temperature', 'expected'), [
@@ -975,6 +1292,28 @@ def test_hydrogen_tutor_temperature_invalidates_old_reply_cache(tmp_path, monkey
                              'json_object': True, 'tutor_request': True})
     assert result['text'] == 'new reply' and result['reply_cache_id'] != old_name
     assert sent.call_args.kwargs['tutor_temperature'] == .2
+
+
+def test_paid_tutor_limit_invalidates_old_reply_cache(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    primary = connection('google/gemini-4-hydrogen')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary], active_connection_id=primary.connection_id))
+    cache_root = tmp_path / 'stages'
+    old_identity = {'connection_id': 'source', 'provider': 'openrouter', 'model': primary.default_model,
+                    'base_url': primary.base_url, 'mode': 'paid', 'prompt': 'same prompt', 'schema': None,
+                    'max_output_tokens': 8192, 'json_object': True, 'version': 1, 'tutor_temperature': .2}
+    old_name = 'reply-' + hashlib.sha256(json.dumps(old_identity, sort_keys=True).encode()).hexdigest()
+    StageCache(cache_root / 'cloud-replies').run(old_name, old_identity, lambda: {'text': 'old cut-off reply'})
+    sent = Mock(return_value={'text': 'new reply', 'cost_usd': .01})
+    monkeypatch.setattr('app_core.openrouter_cloud.complete', sent)
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture-key', cache_root=cache_root,
+                           settings=CloudSettings(openrouter_modes={'source': 'paid'}))
+    result = runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
+                             'prompt': 'same prompt', 'timeout': 30, 'max_output_tokens': 16384,
+                             'json_object': True, 'tutor_request': True})
+    assert result['text'] == 'new reply' and result['reply_cache_id'] != old_name
+    sent.assert_called_once()
+    assert sent.call_args.kwargs['settings'].max_output_tokens == 16384
 
 
 def test_old_manual_openrouter_route_uses_its_saved_model_without_a_managed_mode(tmp_path, monkeypatch):
@@ -1119,13 +1458,16 @@ def test_invalid_feedback_reply_is_unpublished_and_explicit_resume_can_regenerat
 
 @pytest.mark.parametrize('status', [400,401,402,403,422,429,408,503])
 def test_definite_paid_rejection_releases_estimate_but_uncertain_failure_retains_it(tmp_path, monkeypatch, status):
+    sends = []
     def handler(request):
         if request.url.path.endswith('/models'): return httpx.Response(200,json=catalog('vendor/model','.000001','.000002'))
         if request.url.path.endswith('/key'): return httpx.Response(200,json={'data':{'limit':5,'limit_remaining':5}})
+        sends.append(request)
         return httpx.Response(status,json={'error':{'code':status}})
     transport(monkeypatch,handler)
     with pytest.raises(OpenRouterError):
         complete(root=tmp_path,connection=connection('vendor/model'),api_key='fixture-key',mode='paid',settings=CloudSettings(),prompt='test',schema=None,timeout=2)
+    assert len(sends) == 1
     summary = SpendingLedger(tmp_path).summary()
     assert bool(summary['unresolved_requests']) == (status in {408,503})
     assert summary['spent_usd'] == 0

@@ -45,6 +45,10 @@ from assessment_runtime.dimension_scoring import aggregate_dimension_scores, sco
 from assessment_runtime.feedback import build_fallback_coaching, generate_feedback
 from assessment_runtime.llm_client import (
     LLMClientError,
+    PaidTutorOutputLimitError,
+    PaidTutorInvalidAnswerError,
+    PaidTutorFormatError,
+    PaidTutorRequestError,
     LLMSchemaError,
     LLMTranscriptUncertaintyError,
     OllamaContextTooLongError,
@@ -982,6 +986,9 @@ def run_assessment(
         tmp_wav = _convert_to_wav(audio)
         created_tmp = True
 
+    # Broker workers own their provenance list. Direct calls need one scoped
+    # list per assessment so a later take cannot inherit an earlier charge.
+    provenance_token = provenance.set([]) if provenance.get() is None else None
     try:
         timings_ms: dict[str, float] = {}
         warnings: list[str] = []
@@ -1090,6 +1097,45 @@ def run_assessment(
                     rubric_obj = tutor_obj.to_rubric()
                     coaching_obj = tutor_obj.to_coaching(
                         feedback_language=chosen_feedback_language, practice_language=chosen_language)
+                except PaidTutorFormatError as exc:
+                    warnings.append("paid_tutor_format_unsupported")
+                    errors.append(str(exc))
+                    routes = provenance.get()
+                    if isinstance(routes, list) and not any(isinstance(route, dict) and
+                            route.get("failure") == "paid_tutor_format_unsupported" for route in routes):
+                        routes.append({"provider": chosen_provider, "model": chosen_model,
+                                       "connection_id": llm_connection_id, "cost_usd": 0,
+                                       "request_sent": True, "failure": "paid_tutor_format_unsupported"})
+                    llm_raw = json.dumps({"error": "paid_tutor_format_unsupported", "detail": str(exc)})
+                except PaidTutorInvalidAnswerError as exc:
+                    warnings.append("paid_tutor_invalid_answer")
+                    errors.append(str(exc))
+                    routes = provenance.get()
+                    if isinstance(routes, list) and not any(isinstance(route, dict) and
+                            route.get("failure") == "paid_tutor_invalid_answer" for route in routes):
+                        routes.append({"provider": chosen_provider, "model": chosen_model,
+                                       "cost_usd": exc.cost_usd, "failure": "paid_tutor_invalid_answer"})
+                    llm_raw = json.dumps({"error": "paid_tutor_invalid_answer", "detail": str(exc)})
+                except PaidTutorOutputLimitError as exc:
+                    warnings.append("paid_tutor_output_limit")
+                    errors.append(str(exc))
+                    routes = provenance.get()
+                    if isinstance(routes, list) and not any(isinstance(route, dict) and
+                            route.get("failure") == "paid_tutor_output_limit" for route in routes):
+                        routes.append({"provider": chosen_provider, "model": chosen_model,
+                                       "cost_usd": exc.cost_usd, "failure": "paid_tutor_output_limit"})
+                    llm_raw = json.dumps({"error": "paid_tutor_output_limit", "detail": str(exc)})
+                except PaidTutorRequestError as exc:
+                    warnings.append("llm_unavailable")
+                    errors.append(str(exc))
+                    routes = provenance.get()
+                    if not isinstance(routes, list):
+                        routes = []
+                        provenance.set(routes)
+                    if not any(isinstance(route, dict) and route.get("failure") == "llm_unavailable" for route in routes):
+                        routes.append({"provider": chosen_provider, "model": chosen_model,
+                                       "cost_usd": exc.cost_usd, "failure": "llm_unavailable"})
+                    llm_raw = json.dumps({"error": "llm_unavailable", "detail": str(exc)})
                 except LLMSchemaError as exc:
                     warnings.append("llm_invalid_schema")
                     errors.append(str(exc))
@@ -1180,6 +1226,7 @@ def run_assessment(
             "input": {
                 "provider": chosen_provider,
                 "llm_model": chosen_model,
+                "llm_connection_id": llm_connection_id,
                 "analysis_local": _analysis_endpoint_local(
                     chosen_llm_base_url, provider=chosen_provider, cloud_broker=cloud_broker),
                 "whisper_model": whisper_model,
@@ -1253,6 +1300,8 @@ def run_assessment(
             out["suggested_training"] = suggestions
         return out
     finally:
+        if provenance_token is not None:
+            provenance.reset(provenance_token)
         if created_tmp:
             try:
                 tmp_wav.unlink()

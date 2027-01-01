@@ -14,7 +14,7 @@ from app_backend.config import build_backend_runtime_config
 from app_backend.contracts import AssessmentCreateRequest, AssessmentCreateResponse, ErrorCode, JobStatus
 from app_backend.jobs import (
     AssessmentBusyError, AssessmentIdentityConflictError, JobManager,
-    LOCAL_ASR_TIMEOUT_SEC, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json,
+    CLOUD_LLM_RESPONSE_TIMEOUT_SEC, LOCAL_ASR_TIMEOUT_SEC, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json,
     _update_job_file, _write_json, prunable_job_metadata_files,
 )
 from app_core.cloud_policy import locked_file
@@ -23,6 +23,102 @@ from test_schemas import _report_data
 
 
 class BackendJobsTests(unittest.TestCase):
+    def test_billable_fallback_is_saved_in_worker_job_snapshot(self):
+        from app_backend.cloud_runtime import CloudRuntime
+        from app_core.cloud_policy import CloudSettings
+        from app_core.state import AppPreferences, ProviderConnection
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as app_dir, \
+                    tempfile.TemporaryDirectory() as cache_dir:
+                config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+                manager = JobManager(config)
+                upload = manager.register_upload(data=b"audio", filename="clip.wav")
+                connections = [ProviderConnection(connection_id="free", provider_kind="openrouter",
+                    default_model="vendor/free:free", secret_ref="fixture")]
+                if enabled:
+                    connections.append(ProviderConnection(connection_id="paid", provider_kind="openrouter",
+                        default_model="vendor/paid", secret_ref="fixture"))
+                settings = CloudSettings(openrouter_modes={"free": "free", **({"paid": "paid"} if enabled else {})},
+                    fallback_connection_id="paid" if enabled else "", paid_fallback_enabled=enabled)
+                state = SimpleNamespace(prefs=AppPreferences(connections=connections, active_connection_id="free"))
+                runtime = CloudRuntime(app_dir, state, lambda _connection: "fixture", settings=settings)
+                request = AssessmentCreateRequest(audio_id=upload.audio_id, whisper="tiny", provider="openrouter",
+                    llm_model="vendor/free:free", expected_language="en", feedback_language="en",
+                    speaker_id="test", task_family="generic", theme="test", target_duration_sec=90,
+                    input_method="record")
+                with mock.patch.object(manager._ctx, "Process") as process:
+                    created = manager.submit(request, cloud_runtime=runtime)
+                worker_request = process.call_args.kwargs["args"][1]
+                saved = _read_json(config.jobs_dir / f"{created.assessment_id}.json")
+                self.assertIs(worker_request["billable_fallback_authorized"], enabled)
+                self.assertIs(saved["request"]["billable_fallback_authorized"], enabled)
+
+    def test_old_graded_coaching_never_sends_to_paid_tutor(self):
+        from app_backend.cloud_runtime import CloudRuntime
+        from app_core.cloud_policy import CloudSettings
+        from app_core.state import AppPreferences, ProviderConnection
+        cases = (
+            ("openrouter", "vendor/paid", "", False, True, True),
+            ("groq", "model", "", False, True, True),
+            ("xai", "model", "", False, True, True),
+            ("openai_compatible", "model", "https://example.org/v1", False, True, True),
+            ("openrouter", "vendor/free:free", "", True, True, True),
+            ("openrouter", "vendor/free:free", "", False, True, False),
+            ("chatgpt", "model", "", False, True, False),
+            ("ollama", "model", "https://ollama.com/api", False, True, False),
+            ("ollama", "model", "http://127.0.0.1:11434", False, True, False),
+            ("openai_compatible", "model", "http://127.0.0.1:1234/v1", False, True, False),
+            ("groq", "model", "", False, False, True),
+            ("openai_compatible", "model", "https://example.org/v1", False, False, True),
+            ("ollama", "model", "http://127.0.0.1:11434", False, False, False),
+        )
+        for provider, primary_model, base_url, fallback, managed, blocked in cases:
+            with self.subTest(provider=provider, primary_model=primary_model, fallback=fallback,
+                              managed=managed), \
+                    tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+                config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+                manager = JobManager(config)
+                upload = manager.register_upload(data=b"audio", filename="clip.wav")
+                report = _report_data()
+                report["metrics"]["duration_sec"] = 90
+                report["checks"]["content_validity_pass"] = True
+                report["warnings"] = ["coaching_unavailable"]
+                retained = {"report": report, "metrics": report["metrics"], "transcript_full": "Saved transcript"}
+                _write_json(config.jobs_dir / "asmt_prior.json", {"status": "completed",
+                    "request": {"audio_id": upload.audio_id}, "payload": retained})
+                primary = ProviderConnection(connection_id="source", provider_kind=provider,
+                    default_model=primary_model, base_url=base_url, secret_ref="fixture")
+                connections = [primary]
+                if fallback:
+                    connections.append(ProviderConnection(connection_id="paid", provider_kind="openrouter",
+                        default_model="vendor/paid", secret_ref="fixture"))
+                settings = CloudSettings(openrouter_modes={"source": "free" if primary_model.endswith(":free") else "paid",
+                    **({"paid": "paid"} if fallback else {})}, fallback_connection_id="paid" if fallback else "",
+                    paid_fallback_enabled=fallback)
+                state = SimpleNamespace(prefs=AppPreferences(connections=connections, active_connection_id="source"))
+                runtime = CloudRuntime(app_dir, state, lambda _connection: "fixture", settings=settings) if managed else None
+                request = AssessmentCreateRequest(audio_id=upload.audio_id, whisper="tiny", provider=provider,
+                    llm_model=primary_model, expected_language="en", feedback_language="en", speaker_id="test",
+                    task_family="generic", theme="test", target_duration_sec=90, input_method="record",
+                    resume_assessment_id="asmt_prior", llm_base_url=base_url)
+                with mock.patch.object(manager._ctx, "Process") as process:
+                    if blocked:
+                        with self.assertRaisesRegex(ValueError, "older result can't be completed"):
+                            manager.submit(request, cloud_runtime=runtime)
+                        if provider == "openrouter" and primary_model == "vendor/paid":
+                            with self.assertRaisesRegex(ValueError, "Choose a Tutor model"):
+                                manager.submit(request.model_copy(update={"llm_model": None}), cloud_runtime=runtime)
+                            if runtime:
+                                runtime.primary.default_model = None
+                                with self.assertRaisesRegex(ValueError, "Choose a Tutor model"):
+                                    manager.submit(request, cloud_runtime=runtime)
+                        process.assert_not_called()
+                        self.assertEqual(list(config.jobs_dir.glob("*.json")), [config.jobs_dir / "asmt_prior.json"])
+                        self.assertEqual(_read_json(config.jobs_dir / "asmt_prior.json")["payload"], retained)
+                    else:
+                        manager.submit(request, cloud_runtime=runtime)
+                        process.assert_called_once()
+
     def test_completed_graded_resume_passes_saved_report_only_to_worker(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
             config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
@@ -235,7 +331,8 @@ class BackendJobsTests(unittest.TestCase):
                 manager._serve_cloud(process, channel, runtime, threading.Event())
             broker_reply = channel.send.call_args.args[0]
             self.assertEqual(broker_reply, {"error": OLLAMA_TOO_LONG_MESSAGE,
-                                            "error_type": "ollama_context_too_long", "rpc_id": "context"})
+                                            "error_type": "ollama_context_too_long", "rpc_id": "context",
+                                            "status": None, "cost_usd": None})
 
             # The worker must reconstruct the safe type; otherwise run_assessment
             # would see a generic LLMClientError and lose its warning code.
@@ -575,6 +672,11 @@ class BackendJobsTests(unittest.TestCase):
             submit.assert_called_once()
 
     def test_status_warning_deadline_uses_configured_model_timeout_and_cloud_phase(self):
+        from app_core.openrouter_cloud import (FREE_TUTOR_TOTAL_DEADLINE_SEC, PAID_TUTOR_TOTAL_DEADLINE_SEC,
+                                               OPENROUTER_PREFLIGHT_TIMEOUT_SEC)
+        self.assertEqual(CLOUD_LLM_RESPONSE_TIMEOUT_SEC,
+                         FREE_TUTOR_TOTAL_DEADLINE_SEC + PAID_TUTOR_TOTAL_DEADLINE_SEC +
+                         4 * OPENROUTER_PREFLIGHT_TIMEOUT_SEC + QUIET_WARNING_MARGIN_SEC)
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
             config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
             manager = JobManager(config)
@@ -583,6 +685,16 @@ class BackendJobsTests(unittest.TestCase):
                 "phase": "scoring_rubric", "request": {"cloud_broker": False}}), encoding="utf-8")
             with mock.patch.dict(os.environ, {"LLM_TIMEOUT_SEC": "240.5"}):
                 self.assertEqual(manager.get_status("asmt_deadline").quiet_warning_after_sec, 241 + QUIET_WARNING_MARGIN_SEC)
+            job_file.write_text(json.dumps({"assessment_id": "asmt_deadline", "status": "running",
+                "phase": "scoring_rubric", "request": {"cloud_broker": False, "provider": "openrouter",
+                    "llm_model": "vendor/paid"}}), encoding="utf-8")
+            self.assertEqual(manager.get_status("asmt_deadline").quiet_warning_after_sec,
+                             PAID_TUTOR_TOTAL_DEADLINE_SEC + QUIET_WARNING_MARGIN_SEC)
+            job_file.write_text(json.dumps({"assessment_id": "asmt_deadline", "status": "running",
+                "phase": "scoring_rubric", "request": {"cloud_broker": True, "provider": "openrouter",
+                    "llm_model": "vendor/free:free"}}), encoding="utf-8")
+            self.assertEqual(manager.get_status("asmt_deadline").quiet_warning_after_sec,
+                             CLOUD_LLM_RESPONSE_TIMEOUT_SEC + QUIET_WARNING_MARGIN_SEC)
             job_file.write_text(json.dumps({"assessment_id": "asmt_deadline", "status": "running",
                 "phase": "transcribing", "request": {"cloud_broker": False}}), encoding="utf-8")
             self.assertIsNone(manager.get_status("asmt_deadline").quiet_warning_after_sec)
