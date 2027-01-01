@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppFrame } from "@/App";
@@ -532,6 +532,101 @@ describe("Review route", () => {
     fireEvent.click(resume);
     fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent")).getByRole("button", { name: "Agree and get Tutor feedback" }));
     await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledWith("report-1", expect.any(String), cloudRoute.fingerprint, true, expect.any(Function)));
+  });
+
+  it.each([
+    ["en", "openrouter", "openrouter.ai", "vendor/paid", true],
+    ["it", "openrouter", "openrouter.ai", "vendor/paid", true],
+    ["en", "chatgpt", "api.openai.com", "gpt-test", false],
+    ["it", "chatgpt", "api.openai.com", "gpt-test", false],
+    ["en", "ollama", "ollama.com", "cloud-model", false],
+    ["it", "ollama", "ollama.com", "cloud-model", false],
+  ] as const)("uses current Tutor route consent on a kept take (%s, %s)", async (locale, provider, host, model, billed) => {
+    const route = { version: 1 as const, available: true, fingerprint: "k".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider, model, connection_id: "account", host, local: false, mode: "" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
+    mockedResumeHistory.mockResolvedValue({ assessment_id: "asmt-resumed", status: "queued" });
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    window.localStorage.setItem(`vostavo.tutor.cloud-consent.${provider === "openrouter" ? "v4" : "v2"}:${route.fingerprint}`, "yes");
+    const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    if (billed) {
+      expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeVisible();
+      expect(mockedResumeHistory).not.toHaveBeenCalled();
+      fireEvent.click(within(screen.getByTestId("review-cloud-tutor-consent"))
+        .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    }
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+  });
+
+  it.each(["en", "it"] as const)("voids resume consent when the Tutor connection changes (%s)", async locale => {
+    const route = { version: 1 as const, available: true, fingerprint: "o".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "old", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
+    const { queryClient } = renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeVisible();
+    act(() => queryClient.setQueryData(["runtime", "resume-sharing", "report-1"], {
+      ...route, fingerprint: "n".repeat(64), analysis: { ...route.analysis, connection_id: "new" },
+    }));
+    fireEvent.click(within(screen.getByTestId("review-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    expect(mockedResumeHistory).not.toHaveBeenCalled();
+  });
+
+  it.each(["en", "it"] as const)("sends only one paid resume on a double confirmation (%s)", async locale => {
+    const route = { version: 1 as const, available: true, fingerprint: "d".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
+    let finish!: (value: Awaited<ReturnType<typeof apiClient.resumeHistory>>) => void;
+    mockedResumeHistory.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    const confirm = within(await screen.findByTestId("review-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+    finish({ assessment_id: "one-job", status: "queued" });
+  });
+
+  it.each(["en", "it"] as const)("does not automatically repeat an uncertain paid resume (%s)", async locale => {
+    const route = { version: 1 as const, available: true, fingerprint: "u".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(route);
+    mockedResumeHistory.mockRejectedValueOnce(new TypeError("Connection lost"));
+    renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
+      ...validDraftState, review: { reportId: "report-1", transcript: "Full transcript text", scoreOverall: 3.5,
+        band: "4", summary: "", payload: reviewPayload },
+    } });
+    const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    fireEvent.click(within(await screen.findByTestId("review-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    await waitFor(() => expect(mockedResumeHistory).toHaveBeenCalledOnce());
+    await waitFor(() => expect(resume).toBeEnabled());
+    fireEvent.click(resume);
+    expect(await screen.findByTestId("review-cloud-tutor-consent")).toBeVisible();
+    expect(mockedResumeHistory).toHaveBeenCalledOnce();
   });
 
   it.each(["en", "it"] as const)("keeps a charged cutoff take and requires fresh consent in %s", async locale => {

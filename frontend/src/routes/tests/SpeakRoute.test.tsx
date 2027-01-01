@@ -1760,6 +1760,58 @@ describe("Speak route", () => {
     window.localStorage.removeItem(`vostavo.tutor.cloud-consent.v2:${fingerprint}`);
   });
 
+  it.each([
+    ["en", "openrouter", "openrouter.ai", "vendor/paid", true],
+    ["it", "openrouter", "openrouter.ai", "vendor/paid", true],
+    ["en", "xai", "api.x.ai", "model", true],
+    ["it", "xai", "api.x.ai", "model", true],
+    ["en", "chatgpt", "api.openai.com", "gpt-test", false],
+    ["it", "chatgpt", "api.openai.com", "gpt-test", false],
+    ["en", "ollama", "ollama.com", "cloud-model", false],
+    ["it", "ollama", "ollama.com", "cloud-model", false],
+  ] as const)("uses a fresh yes for billed Tutor, remembered yes for plan (%s, %s)", async (locale, provider, host, model, billed) => {
+    const route = { version: 1 as const, available: true, fingerprint: "s".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider, model, connection_id: "account", host, local: false, mode: "" }, fallback: null };
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
+    renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState });
+    window.localStorage.setItem(cloudConsentKey(route), "yes");
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    if (billed) {
+      expect(await screen.findByTestId("speak-cloud-tutor-consent")).toBeVisible();
+      expect(mockedCreateAssessment).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    }
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    if (billed) expect(window.localStorage.getItem(cloudConsentKey(route))).toBe("yes"); // Old value is ignored, not removed.
+  });
+
+  it.each(["en", "it"] as const)("voids consent when the Tutor connection changes before the send (%s)", async locale => {
+    const route = { version: 1 as const, available: true, fingerprint: "o".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "old", host: "openrouter.ai", local: false, mode: "paid" }, fallback: null };
+    vi.mocked(apiClient.getSharingRoute).mockResolvedValue(route);
+    const { queryClient, store } = renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale, appState: validDraftState });
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    expect(await screen.findByTestId("speak-cloud-tutor-consent")).toBeVisible();
+    const sharingKey = queryClient.getQueryCache().findAll({ queryKey: ["runtime", "sharing"] })
+      .find(query => (query.state.data as { fingerprint?: string } | undefined)?.fingerprint === route.fingerprint)!.queryKey;
+    act(() => queryClient.setQueryData(sharingKey, {
+      ...route, fingerprint: "n".repeat(64), analysis: { ...route.analysis, connection_id: "new", model: "vendor/new-paid" },
+    }));
+    await screen.findByText(/vendor\/new-paid/);
+    fireEvent.click(screen.getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    expect(mockedCreateAssessment).not.toHaveBeenCalled();
+    expect(store.getState().recording.error).toBe(createTranslator(locale)("sharing.changed"));
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(createTranslator(locale)("sharing.changed"));
+  });
+
   it("asks again when a free route has a paid fallback and old v3 consent", async () => {
     const fingerprint = "7".repeat(64);
     const route = { version: 1, available: true, fingerprint,

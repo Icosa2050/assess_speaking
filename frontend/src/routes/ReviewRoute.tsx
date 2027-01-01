@@ -1,4 +1,4 @@
-import { CloudConsentDetails, cloudConsentKey, requiresCloudConsent, SharingSummary } from "@/lib/setup/sharing";
+import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, requiresFreshTutorConsent, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -151,7 +151,9 @@ export const ReviewRoute = () => {
   const [resumeError, setResumeError] = useState("");
   const [missingAssessment, setMissingAssessment] = useState(false);
   const [resuming, setResuming] = useState(false);
+  const resumeInFlight = useRef(false);
   const [resumeConsentPending, setResumeConsentPending] = useState(false);
+  const resumeConsentFingerprint = useRef<string | undefined>(undefined);
   const resumeSubmission = useRef<{sessionId: string; requestId: string} | null>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -278,7 +280,7 @@ export const ReviewRoute = () => {
 
   const handleResume = (consentConfirmed = false) => {
     const route = sharingQuery.data;
-    if (!route?.available || resuming) return;
+    if (!route?.available || resuming || resumeInFlight.current) return;
     const cloudFeedback = requiresCloudConsent(route);
     const ageRestriction = assessmentFeedbackRestriction(readAgeBand(), route, getFeedbackMode());
     const ageError = ageRestriction ? translate(ageRestriction) : "";
@@ -287,18 +289,20 @@ export const ReviewRoute = () => {
       setResumeError(ageError);
       return;
     }
-    let rememberedConsent = false;
-    try { rememberedConsent = window.localStorage.getItem(cloudConsentKey(route)) === "yes"; } catch { /* private storage may be unavailable */ }
-    const paidTutorRoute = [route.analysis, route.fallback].some(destination => destination?.provider === "openrouter" &&
-      !destination.model.endsWith(":free") && destination.mode !== "free");
-    const paidRetry = paidTutorRoute && warnings.some(warning => [
-      "paid_tutor_output_limit", "paid_tutor_invalid_answer", "paid_tutor_format_unsupported", "llm_unavailable",
-    ].includes(String(warning)));
-    if (cloudFeedback && !consentConfirmed && (!rememberedConsent || paidRetry)) {
+    const rememberedConsent = rememberedCloudConsent(route);
+    if (consentConfirmed && resumeConsentFingerprint.current !== route.fingerprint) {
+      setResumeConsentPending(false);
+      setResumeError(translate("sharing.changed"));
+      return;
+    }
+    if (cloudFeedback && !consentConfirmed && !rememberedConsent) {
+      resumeConsentFingerprint.current = route.fingerprint;
       setResumeConsentPending(true);
       return;
     }
+    resumeConsentFingerprint.current = undefined;
     setResumeConsentPending(false);
+    resumeInFlight.current = true;
     setResuming(true); setResumeError("");
     const report = (review.payload.report || {}) as Record<string, unknown>;
     const id = String(report.session_id || review.reportId);
@@ -311,7 +315,7 @@ export const ReviewRoute = () => {
       if (currentRestriction) throw new AssessmentAgeError(currentRestriction);
       try { return await apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback, getFeedbackMode); }
       catch (error) {
-        if (!(error instanceof TypeError)) throw error;
+        if (!(error instanceof TypeError) || requiresFreshTutorConsent(route)) throw error;
         return apiClient.resumeHistory(id, requestId, refreshed.data.fingerprint, cloudFeedback, getFeedbackMode);
       }
     };
@@ -325,7 +329,7 @@ export const ReviewRoute = () => {
         : error instanceof Error && ["age_gate.blocked", "age_gate.required"]
           .some(key => error.message === translate(key)) ? error.message
         : assessmentRequestError(error, translate, route.analysis.provider),
-    )).finally(() => setResuming(false));
+    )).finally(() => { resumeInFlight.current = false; setResuming(false); });
   };
 
   const handleTryAgain = async () => {
@@ -414,10 +418,10 @@ export const ReviewRoute = () => {
             <Button variant="primary" onClick={() => {
               const route = sharingQuery.data;
               if (!route?.available) return;
-              try { window.localStorage.setItem(cloudConsentKey(route), "yes"); } catch { /* consent still applies to this submission */ }
+              if (route.fingerprint === resumeConsentFingerprint.current) rememberCloudConsent(route);
               handleResume(true);
             }}>{translate("tutor.consent_confirm")}</Button>
-            <Button onClick={() => setResumeConsentPending(false)}>{translate("tutor.consent_cancel")}</Button>
+            <Button onClick={() => { resumeConsentFingerprint.current = undefined; setResumeConsentPending(false); }}>{translate("tutor.consent_cancel")}</Button>
           </div>
         </section>}
         {resumeError && <p role="alert">{resumeError}{resumeError === translate("primary_setup.practice_only_tutor") ? <>

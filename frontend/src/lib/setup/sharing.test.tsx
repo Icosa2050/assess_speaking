@@ -4,10 +4,64 @@ import { MemoryRouter } from "react-router-dom";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { CloudConsentDetails, SharingSummary, cloudConsentKey, requiresCloudConsent } from "./sharing";
+import { CloudConsentDetails, SharingSummary, cloudConsentKey, rememberCloudConsent, rememberedCloudConsent, requiresCloudConsent, requiresFreshTutorConsent } from "./sharing";
 import type { SharingRoute } from "@/lib/api/types";
 
 describe("cloud consent route", () => {
+  it("never stores a billed yes but remembers a plan yes", () => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "y".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai", local: false, mode: "paid" },
+      fallback: null };
+    window.localStorage.removeItem(cloudConsentKey(route));
+    rememberCloudConsent(route);
+    expect(window.localStorage.getItem(cloudConsentKey(route))).toBeNull();
+    window.localStorage.setItem(cloudConsentKey(route), "yes");
+    expect(rememberedCloudConsent(route)).toBe(false);
+    const plan = { ...route, analysis: { ...route.analysis, provider: "chatgpt", model: "gpt-test", host: "api.openai.com" } };
+    window.localStorage.removeItem(cloudConsentKey(plan));
+    rememberCloudConsent(plan);
+    expect(rememberedCloudConsent(plan)).toBe(true);
+    window.localStorage.removeItem(cloudConsentKey(route));
+    window.localStorage.removeItem(cloudConsentKey(plan));
+  });
+  it.each(["en", "it"] as const)("classifies every Tutor destination and a billed fallback (%s)", locale => {
+    const base: SharingRoute = { version: 1, available: true, fingerprint: "p".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "openrouter", model: "vendor/free:free", connection_id: "free", host: "openrouter.ai", local: false, mode: "free" },
+      fallback: null };
+    const destination = (provider: string, host: string, model = "test", local = false) =>
+      ({ ...base.analysis, provider, host, model, local });
+    for (const [provider, host, model, local, billed] of [
+      ["openrouter", "openrouter.ai", "vendor/free:free", false, false],
+      ["openrouter", "openrouter.ai", "vendor/paid", false, true],
+      ["chatgpt", "api.openai.com", "gpt-test", false, false],
+      ["ollama", "ollama.com", "cloud-model", false, false],
+      ["ollama", "other.ollama.com", "cloud-model", false, true],
+      ["lmstudio", "remote.example", "model", false, true],
+      ["openai_compatible", "remote.example", "model", false, true],
+      ["xai", "api.x.ai", "model", false, true],
+      ["groq", "api.groq.com", "model", false, true],
+      ["future-provider", "example.test", "model", false, true],
+      ["ollama", "localhost", "local-model", true, false],
+    ] as const) {
+      expect(requiresFreshTutorConsent({ ...base, analysis: destination(provider, host, model, local) }),
+        `${locale}: ${provider} at ${host}`).toBe(billed);
+    }
+    expect(requiresFreshTutorConsent({ ...base, fallback: destination("openrouter", "openrouter.ai", "vendor/paid") })).toBe(true);
+  });
+
+  it.each(["en", "it"] as const)("explains plan allowance and fresh paid consent (%s)", locale => {
+    const route: SharingRoute = { version: 1, available: true, fingerprint: "p".repeat(64),
+      audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+      analysis: { provider: "chatgpt", model: "gpt-test", connection_id: "account", host: "api.openai.com", local: false, mode: "" },
+      fallback: null };
+    const { rerender } = render(<CloudConsentDetails route={route} locale={locale} />);
+    expect(screen.getByText(locale === "en" ? /uses your plan's allowance/i : /quota del tuo piano/i)).toBeVisible();
+    expect(screen.queryByText(locale === "en" ? /may incur a charge/i : /potrebbero esserci costi/i)).not.toBeInTheDocument();
+    rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, provider: "xai", host: "api.x.ai" } }} locale={locale} />);
+    expect(screen.getByText(locale === "en" ? /ask before every paid feedback/i : /prima di ogni feedback a pagamento/i)).toBeVisible();
+  });
   it.each(["en", "it"] as const)("names Groq audio but shows no Tutor price for a manual paid route (%s)", locale => {
     const route: SharingRoute = { version: 1, available: true, fingerprint: "g".repeat(64),
       audio: { provider: "groq", model: "whisper-large-v3", connection_id: "audio", host: "api.groq.com", local: false, mode: "" },
@@ -25,7 +79,7 @@ describe("cloud consent route", () => {
       analysis: { provider: "openrouter", model: "google/gemini-4-hydrogen", connection_id: "account", host: "openrouter.ai", local: false, mode: "paid" },
       fallback: null };
     const { rerender } = render(<CloudConsentDetails route={route} locale={locale} />);
-    expect(screen.getByText(locale === "en" ? "If you connect a different account or key, we will ask you again." : "Se colleghi un altro account o un'altra chiave, te lo chiederemo di nuovo.")).toBeVisible();
+    expect(screen.getByText(locale === "en" ? "We ask before every paid feedback request." : "Ti chiediamo conferma prima di ogni feedback a pagamento.")).toBeVisible();
     expect(screen.getByText(locale === "en" ? /4–8 US cents.*21 US cents/ : /4–8 centesimi di dollaro.*21 centesimi di dollaro/)).toBeVisible();
     rerender(<CloudConsentDetails route={{ ...route, analysis: { ...route.analysis, model: "vendor/old-model" } }} locale={locale} />);
     expect(screen.queryByText(/4–8/)).not.toBeInTheDocument();

@@ -750,6 +750,59 @@ def test_groq_quota_uses_only_explicit_paid_fallback(tmp_path, monkeypatch):
     assert not runtime.fallback
 
 
+@pytest.mark.parametrize('failure', [
+    'timeout', 'connection_lost', 'server_error', 'cut_off', 'invalid_answer',
+])
+def test_billed_tutor_primary_does_not_send_paid_fallback_after_uncertain_failure(tmp_path, monkeypatch, failure):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.responses_client import ResponsesError
+    from assessment_runtime.llm_client import PaidTutorOutputLimitError, PaidTutorInvalidAnswerError
+
+    primary = ProviderConnection(connection_id='groq', provider_kind='groq', default_model='text-model')
+    paid = connection('vendor/stronger', 'paid')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary, paid], active_connection_id='groq'))
+    write_settings(tmp_path, CloudSettings(openrouter_modes={'paid': 'paid'},
+        fallback_connection_id='paid', paid_fallback_enabled=True))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture')
+    errors = {
+        'timeout': ResponsesError('timed out'),
+        'connection_lost': ResponsesError('connection lost'),
+        'server_error': ResponsesError('server error', status=503),
+        'cut_off': PaidTutorOutputLimitError(),
+        'invalid_answer': PaidTutorInvalidAnswerError(),
+    }
+    calls = []
+    def dispatch(conn, _message):
+        calls.append(conn.connection_id)
+        raise errors[failure]
+    monkeypatch.setattr(runtime, '_complete', dispatch)
+    with pytest.raises(type(errors[failure])):
+        runtime.handle({'operation': 'completion', 'provider': 'groq', 'model': 'text-model', 'tutor_request': True})
+    assert calls == ['groq']
+    assert not runtime.fallback
+
+
+def test_groq_429_may_send_one_paid_fallback_and_stops_if_it_fails(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    from assessment_runtime.responses_client import ResponsesError
+
+    primary = ProviderConnection(connection_id='groq', provider_kind='groq', default_model='text-model')
+    paid = connection('vendor/stronger', 'paid')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary, paid], active_connection_id='groq'))
+    write_settings(tmp_path, CloudSettings(openrouter_modes={'paid': 'paid'},
+        fallback_connection_id='paid', paid_fallback_enabled=True))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture')
+    calls = []
+    def dispatch(conn, _message):
+        calls.append(conn.connection_id)
+        if conn.connection_id == 'groq': raise ResponsesError('quota', status=429)
+        raise OpenRouterError('fallback unavailable', status=503)
+    monkeypatch.setattr(runtime, '_complete', dispatch)
+    with pytest.raises(OpenRouterError, match='fallback unavailable'):
+        runtime.handle({'operation': 'completion', 'provider': 'groq', 'model': 'text-model', 'tutor_request': True})
+    assert calls == ['groq', 'paid']
+
+
 @pytest.mark.parametrize('provider', ['groq', 'chatgpt'])
 @pytest.mark.parametrize('kind', ['tutor', 'coaching'])
 def test_paid_openrouter_fallback_uses_destination_json_protocol(tmp_path, monkeypatch, provider, kind):

@@ -315,6 +315,32 @@ it.each(["en", "it"] as const)("requires another model before resuming an unsupp
   fireEvent.click(screen.getByTestId("rehearsal-resume-0"));
   expect(await screen.findByTestId("rehearsal-resume-consent-0")).toBeVisible();
 });
+const openTwoPartFeedback = async (locale: "en" | "it", provider: string, host: string, model: string,
+  existingJob = false) => {
+  const session = createRehearsal("en", "B1", "Alex", {
+    provider, model, baseUrl: "", whisper: "small", feedbackLanguage: locale,
+  });
+  session.phase = "review";
+  session.parts = session.parts.slice(0, 2).map(part => ({ ...part, recorded: true, audioId: `audio-${part.id}` }));
+  if (existingJob) session.parts[0].jobId = "existing-job";
+  vi.mocked(listRehearsals).mockResolvedValue([session]);
+  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ version: 1, available: true, fingerprint: "m".repeat(64),
+    audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
+    analysis: { provider, model, connection_id: "account", host, local: false, mode: "" }, fallback: null });
+  vi.mocked(apiClient.createAssessment).mockImplementation(async () => ({ assessment_id: `job-${vi.mocked(apiClient.createAssessment).mock.calls.length}` } as Awaited<ReturnType<typeof apiClient.createAssessment>>));
+  vi.mocked(apiClient.getAssessmentStatus).mockImplementation(async id => ({ assessment_id: id, phase: "completed", progress: 1,
+    status: "completed", payload: { report: { session_id: `report-${id}` } } } as Awaited<ReturnType<typeof apiClient.getAssessmentStatus>>));
+  vi.mocked(saveRehearsal).mockImplementation(async next => next);
+  vi.mocked(withJournalLock).mockImplementation(async action => action({} as Parameters<typeof action>[0]));
+  Object.defineProperty(navigator, "locks", { configurable: true, value: {
+    request: vi.fn(async (_key: string, _options: unknown, action: (lock: object) => Promise<unknown>) => action({})),
+  } });
+  renderWithProviders(<RehearsalRoute />, { initialEntries: ["/rehearsal"], locale,
+    appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
+  return session;
+};
 
 it.each([
   ["under_16", "Vostavo is for adults. You must be 18 or older to use this app."],
@@ -380,6 +406,57 @@ it("asks before uploading a cloud rehearsal and submits the confirmed consent", 
   fireEvent.click(screen.getByRole("button", { name: "Agree and get Tutor feedback" }));
   await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledWith(expect.objectContaining({ cloud_feedback_consent: true, input_method: "record" }), { getFeedbackMode: expect.any(Function) }));
   expect(apiClient.uploadAudio).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["en", "openrouter", "openrouter.ai", "vendor/paid", true],
+  ["it", "openrouter", "openrouter.ai", "vendor/paid", true],
+  ["en", "chatgpt", "api.openai.com", "gpt-test", false],
+  ["it", "chatgpt", "api.openai.com", "gpt-test", false],
+  ["en", "ollama", "ollama.com", "cloud-model", false],
+  ["it", "ollama", "ollama.com", "cloud-model", false],
+] as const)("uses one consent per billed rehearsal part, all parts for plan (%s, %s)", async (locale, provider, host, model, billed) => {
+  const session = await openTwoPartFeedback(locale, provider, host, model);
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-cloud-tutor-consent"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledTimes(billed ? 1 : 2));
+  if (billed) {
+    await waitFor(() => expect(session.parts[0].reportId).toBeTruthy());
+    expect(session.parts[1].reportId).toBeUndefined();
+    expect(screen.getByText(createTranslator(locale)("rehearsal.feedback_parts_remaining", { done: 1, remaining: 1 }))).toBeVisible();
+    fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+    expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
+    expect(apiClient.createAssessment).toHaveBeenCalledOnce();
+    fireEvent.click(within(screen.getByTestId("rehearsal-cloud-tutor-consent"))
+      .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+    await waitFor(() => expect(apiClient.createAssessment).toHaveBeenCalledTimes(2));
+  }
+  await waitFor(() => expect(vi.mocked(saveRehearsal).mock.lastCall?.[0].parts.every(part => part.reportId)).toBe(true));
+});
+
+it.each(["en", "it"] as const)("keeps a failed paid rehearsal part open without starting the next (%s)", async locale => {
+  const session = await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid");
+  vi.mocked(apiClient.createAssessment).mockRejectedValueOnce(new Error("Tutor unavailable"));
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  const confirm = within(await screen.findByTestId("rehearsal-cloud-tutor-consent"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") });
+  fireEvent.click(confirm);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Tutor unavailable");
+  expect(apiClient.createAssessment).toHaveBeenCalledOnce();
+  expect(session.parts.every(part => !part.reportId)).toBe(true);
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
+  expect(apiClient.createAssessment).toHaveBeenCalledOnce();
+});
+
+it.each(["en", "it"] as const)("only polls an accepted paid job after restart, then asks for the next part (%s)", async locale => {
+  const session = await openTwoPartFeedback(locale, "openrouter", "openrouter.ai", "vendor/paid", true);
+  fireEvent.click(await screen.findByTestId("rehearsal-analyse"));
+  await waitFor(() => expect(apiClient.getAssessmentStatus).toHaveBeenCalledWith("existing-job", expect.anything()));
+  expect(await screen.findByTestId("rehearsal-cloud-tutor-consent")).toBeVisible();
+  expect(session.parts[0].reportId).toBe("report-existing-job");
+  expect(apiClient.createAssessment).not.toHaveBeenCalled();
 });
 
 it("rechecks consent against a reloaded rehearsal before a cross-tab upload", async () => {
