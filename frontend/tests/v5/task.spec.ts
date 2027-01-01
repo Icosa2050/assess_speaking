@@ -10,10 +10,18 @@ test.beforeEach(async ({ page }) => {
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1")!)[0].manifest);
 
 test("topics, learner, cancel, custom question and repeat", async ({ page }) => {
+  await page.route("**/v1/history", route => route.fulfill({ status: 500 }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Continue without it" }).click();
+  await page.getByTestId("task.it").click();
+  await page.getByTestId("task.options").click();
+  await expect(page.getByTestId("setup.speaker_id")).toHaveValue("Learner");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
   await page.route("**/v1/history", route => route.fulfill({ json: { items: [
     { speaker_id: "Alex", timestamp: "2026-10-12" }, { speaker_id: "Jo", timestamp: "2026-10-15" },
   ] } }));
-  await page.goto("/");
+  await page.getByRole("button", { name: "Check again" }).click();
   await page.getByTestId("task.it").click();
   await page.getByTestId("task.options").click();
   const learner = page.getByTestId("setup.speaker_id");

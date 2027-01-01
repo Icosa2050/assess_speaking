@@ -21,9 +21,13 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds
 const defaultNameKey = "vostavo.default-learner.v1";
 
 // Only remember the generated default. Custom names belong to the draft and history.
-function defaultName(fallback: string) {
-  try { return localStorage.getItem(defaultNameKey) || fallback; }
-  catch { return fallback; }
+function defaultName(fallback: string, remember = false) {
+  try {
+    const stored = localStorage.getItem(defaultNameKey);
+    if (stored) return stored;
+    if (remember) localStorage.setItem(defaultNameKey, fallback);
+  } catch { /* The draft still keeps its name. */ }
+  return fallback;
 }
 
 export default function TaskRoute() {
@@ -54,7 +58,6 @@ export default function TaskRoute() {
   const held = recovery.hasUnsentTake;
   const code = language === "it" ? "it" : "en";
   const practice = createTranslator(code);
-  const meaning = locale === code ? (code === "it" ? "en" : "it") : locale;
   useEffect(() => setPage(library ? "library" : pathname === "/" ? "home" : "setup"), [library, pathname, setPage]);
 
   function exercise(lang: typeof code, topic: string, question?: string) {
@@ -70,15 +73,9 @@ export default function TaskRoute() {
   }
   const task = hasSetupDraft(draft) && draft.learningLanguage === code ? draft : exercise(code, "trip");
   const prepared = topics.find(id => task.promptId === `task-${id}-${code}` && task.promptText === practice(`task.${id}_question`));
-  function rememberDefault() {
-    if (draft.speakerId || recent) return;
-    try { if (!localStorage.getItem(defaultNameKey)) localStorage.setItem(defaultNameKey, learner); }
-    catch { /* The draft still keeps its name. */ }
-  }
-
   function choose(next: SessionDraft) {
     if (held) return;
-    rememberDefault();
+    if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);
     updateDraft(next);
     setLanguage(next.learningLanguage);
     if (library) navigate("/session-setup");
@@ -95,7 +92,7 @@ export default function TaskRoute() {
         await recovery.replaceSetup(task, previous);
       } else await recovery.saveSetup(task);
       if (!mounted.current) return;
-      rememberDefault();
+      if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);
       applySetup(task);
       rememberPracticeLanguage(code);
       navigate("/speak");
@@ -112,7 +109,11 @@ export default function TaskRoute() {
 
   if (!draft.speakerId && history.isPending) return <p role="status">{t("shell.loading")}</p>;
   if (!draft.speakerId && !history.data) return <section className={styles.page}>
-    <p role="alert">{t("task.history_error")}</p><Button onClick={() => void history.refetch()}>{t("first_run.check_again")}</Button>
+    <p role="alert">{t("task.history_error")}</p>
+    <div className={styles.row}>
+      <Button onClick={() => void history.refetch()}>{t("first_run.check_again")}</Button>
+      <Button onClick={() => updateDraft({ speakerId: defaultName(t("task.learner"), true) })}>{t("task.without_history")}</Button>
+    </div>
   </section>;
   if (library && custom) return <form className={styles.page} onSubmit={event => {
     event.preventDefault();
@@ -142,8 +143,8 @@ export default function TaskRoute() {
   return <section className={styles.page}>
     <strong><span lang={code}>{uiLocaleNativeName(code)}</span> · {task.cefrLevel} · {clock(task.durationSec)}</strong>
     <h2 data-testid="task.prompt" lang={code}>{task.promptText}</h2>
-    {prepared && <details><summary data-testid="task.meaning">{t("task.meaning")}</summary>
-      <p data-testid="task.translation" lang={meaning}>{createTranslator(meaning)(`task.${prepared}_question`)}</p></details>}
+    {prepared && locale !== code && <details><summary data-testid="task.meaning">{t("task.meaning")}</summary>
+      <p data-testid="task.translation" lang={locale}>{t(`task.${prepared}_question`)}</p></details>}
     <p>{t(`task.${prepared ?? "custom"}_aim`)}</p>
     <div className={styles.action}>
       <strong>{t("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: task.durationSec })}</strong>

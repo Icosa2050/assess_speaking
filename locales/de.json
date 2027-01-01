@@ -641,9 +641,10 @@
   "task": {
     "language": "Welche Sprache möchtest du üben?",
     "change_language": "Unter „Themen“ kannst du die Übungssprache ändern.",
-    "learner": "Lernprofil",
+    "learner": "Gast",
     "new_name": "Der neue Name gilt für die nächste Aufnahme. Frühere Aufnahmen behalten den bisherigen Namen.",
-    "history_error": "Der zuletzt verwendete Name konnte nicht geladen werden. Versuche es erneut.",
+    "history_error": "Der Verlauf konnte nicht geladen werden. Wenn du mit dem Standardnamen fortfährst, bleiben frühere Aufnahmen unverändert.",
+    "without_history": "Ohne Verlauf fortfahren",
     "topics": "Wähle ein Thema",
     "write": "Eigene Frage schreiben",
     "question": "Frage",

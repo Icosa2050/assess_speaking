@@ -641,9 +641,10 @@
   "task": {
     "language": "In quale lingua vuoi esercitarti?",
     "change_language": "Puoi cambiare la lingua di studio in Argomenti.",
-    "learner": "Studente",
+    "learner": "Ospite",
     "new_name": "Il nuovo nome vale per la prossima registrazione. Le registrazioni precedenti mantengono il nome originale.",
-    "history_error": "Non è stato possibile recuperare l’ultimo nome usato. Riprova per continuare.",
+    "history_error": "Non è stato possibile caricare la cronologia. Se continui con il nome predefinito, le registrazioni precedenti resteranno invariate.",
+    "without_history": "Continua senza cronologia",
     "topics": "Scegli un argomento",
     "write": "Scrivi una domanda",
     "question": "Domanda",

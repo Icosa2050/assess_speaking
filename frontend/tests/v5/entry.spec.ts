@@ -3,7 +3,7 @@ import { injectDraftBridge } from "../draftRecoveryFixture";
 import { readyReadiness } from "../readinessStub";
 
 test.use({ adultAgeGate: false, viewport: { width: 1100, height: 760 } });
-test.beforeEach(async ({ page }, info) => {
+test.beforeEach(async ({ page }) => {
   await injectDraftBridge(page);
   await page.route("**/v1/readiness*", route => route.fulfill({ json: readyReadiness }));
 });
@@ -87,10 +87,9 @@ for (const language of ["en", "it"] as const) {
       await page.setViewportSize({ width: 1100, height: 760 });
       await page.screenshot({ path: info.outputPath("task-wide.png") });
       await page.setViewportSize({ width: 375, height: 740 });
-      await page.getByTestId("task.meaning").click();
-      await expect(page.getByTestId("task.translation")).toHaveAttribute("lang", language === "it" ? "en" : "it");
+      await expect(page.getByTestId("task.meaning")).toHaveCount(0);
       await page.getByTestId("task.options").click();
-      await expect(page.getByTestId("setup.speaker_id")).toHaveValue(language === "it" ? "Studente" : "Learner");
+      await expect(page.getByTestId("setup.speaker_id")).toHaveValue(language === "it" ? "Ospite" : "Learner");
       await page.screenshot({ path: info.outputPath("exercise.png"), fullPage: true });
       await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
         ui_locale: language === "en" ? "it" : "en", connections: [], active_connection_id: "",
@@ -98,8 +97,11 @@ for (const language of ["en", "it"] as const) {
       await page.reload();
       await expect(page.locator("html")).toHaveAttribute("lang", language === "en" ? "it" : "en");
       await page.getByTestId(`task.${language}`).click();
+      await page.getByTestId("task.meaning").click();
+      await expect(page.getByTestId("task.translation")).toHaveAttribute("lang", language === "it" ? "en" : "it");
+      await expect(page.getByTestId("task.translation")).toContainText(language === "it" ? "Tell the story" : "Racconta un viaggio");
       await page.getByTestId("task.options").click();
-      await expect(page.getByTestId("setup.speaker_id")).toHaveValue(language === "it" ? "Studente" : "Learner");
+      await expect(page.getByTestId("setup.speaker_id")).toHaveValue(language === "it" ? "Ospite" : "Learner");
       return;
     }
     await page.getByTestId("setup.learning_language").selectOption(language);
@@ -125,11 +127,13 @@ test("older German practice draft is retained without offering German", async ({
   if (info.project.name === "v5") {
     await expect(page.getByTestId("task.language").locator("button")).toHaveText(["English", "Italiano"]);
     await expect(page.getByTestId("task.prompt")).toHaveCount(0);
-  } else {
-    const picker = page.getByTestId("setup.learning_language");
-    await expect(picker).toHaveValue("");
-    expect(await picker.locator("option").evaluateAll(items => items.map(item => item.getAttribute("value")))).toEqual(["", "en", "it"]);
+    await expect(page.getByTestId("shell.route_error")).toHaveCount(0);
+    expect(await draft()).toBe(original);
+    return;
   }
+  const picker = page.getByTestId("setup.learning_language");
+  await expect(picker).toHaveValue("");
+  expect(await picker.locator("option").evaluateAll(items => items.map(item => item.getAttribute("value")))).toEqual(["", "en", "it"]);
   await expect(page.getByTestId("shell.route_error")).toHaveCount(0);
   expect(await draft()).toBe(original);
 });
