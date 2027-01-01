@@ -13,6 +13,7 @@ const MAX_LABEL_LEN: usize = 256;
 /// Per-channel fallback for devices without a main-element volume.
 const MAX_CHANNEL_ELEMENT: u32 = 8;
 const SOUND_INPUT_SETTINGS_URL: &str = "x-apple.systempreferences:com.apple.preference.sound?input";
+const MICROPHONE_PRIVACY_URL: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InputVolume {
@@ -241,14 +242,23 @@ pub async fn set_microphone_input_volume(device_label: Option<String>, volume: f
 /// Opens System Settings at Sound > Input for devices without a level control.
 #[tauri::command]
 pub fn open_sound_input_settings() -> Result<(), String> {
+    open_settings(SOUND_INPUT_SETTINGS_URL)
+}
+
+#[tauri::command]
+pub fn open_microphone_privacy() -> Result<(), String> {
+    open_settings(MICROPHONE_PRIVACY_URL)
+}
+
+fn open_settings(url: &'static str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        let status = std::process::Command::new("/usr/bin/open").arg(SOUND_INPUT_SETTINGS_URL).status()
-            .map_err(|_| "Sound settings could not be opened".to_string())?;
-        if status.success() { Ok(()) } else { Err("Sound settings could not be opened".into()) }
+        let status = std::process::Command::new("/usr/bin/open").arg(url).status()
+            .map_err(|_| "System Settings could not be opened".to_string())?;
+        if status.success() { Ok(()) } else { Err("System Settings could not be opened".into()) }
     }
     #[cfg(not(target_os = "macos"))]
-    { let _ = SOUND_INPUT_SETTINGS_URL; Err("Sound settings are only available on macOS".into()) }
+    { let _ = url; Err("System Settings are only available on macOS".into()) }
 }
 
 #[cfg(test)]
@@ -353,5 +363,6 @@ mod tests {
     #[test]
     fn sound_settings_url_is_fixed() {
         assert_eq!(SOUND_INPUT_SETTINGS_URL, "x-apple.systempreferences:com.apple.preference.sound?input");
+        assert_eq!(MICROPHONE_PRIVACY_URL, "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
     }
 }

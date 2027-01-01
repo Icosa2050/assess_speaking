@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { apiClient } from "@/lib/api/client";
 import { createTranslator, uiLocaleNativeName } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
@@ -129,18 +130,18 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
       variant={library && code === lang ? "primary" : "secondary"}
       onClick={() => library ? setLanguage(lang) : choose(exercise(lang, "trip"))}>{uiLocaleNativeName(lang)}</Button>)}</div>;
 
-  if (held && !library) return <section className={styles.page}>
+  if (held && !library) return <section className="reading">
     <h2>{t("draft.resume_title")}</h2>{resume}
   </section>;
   if (!draft.speakerId && history.isPending) return <p role="status">{t("shell.loading")}</p>;
-  if (!draft.speakerId && !history.data) return <section className={styles.page}>
+  if (!draft.speakerId && !history.data) return <section className="reading">
     <p role="alert">{t("task.history_error")}</p>
     <div className={styles.row}>
       <Button onClick={() => void history.refetch()}>{t("first_run.check_again")}</Button>
       <Button onClick={() => updateDraft({ speakerId: defaultName(t("task.learner"), true) })}>{t("task.without_history")}</Button>
     </div>
   </section>;
-  if (library && custom) return <form className={styles.page} onSubmit={event => {
+  if (library && custom) return <form className="reading" onSubmit={event => {
     event.preventDefault();
     const question = String(new FormData(event.currentTarget).get("question")).trim();
     if (!question) return setError("setup.error_theme");
@@ -153,7 +154,7 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     <div className={styles.row}><Button type="submit" variant="primary">{t("task.use")}</Button>
       <Button onClick={() => { setCustom(false); setError(""); }}>{t("common.cancel")}</Button></div>
   </form>;
-  if (library) return <section className={styles.page}>
+  if (library) return <section className="reading">
     <h2>{t("task.topics")}</h2>
     {held && resume}
     {picker}
@@ -163,22 +164,22 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     {!held && <><Button onClick={() => setCustom(true)}>{t("task.write")}</Button>
       <Link to="/rehearsal">{t("rehearsal.title")}</Link></>}
   </section>;
-  if (!language) return <section className={styles.page}>
+  if (!language) return <section className="reading">
     <h2>{t("task.language")}</h2><p>{t("task.change_language")}</p>{picker}
   </section>;
 
-  return <section className={styles.page}>
+  return <section className="reading">
     <strong><span lang={code}>{uiLocaleNativeName(code)}</span> · {task.cefrLevel} · {clock(task.durationSec)}</strong>
     <h2 data-testid="task.prompt" lang={code}>{task.promptText}</h2>
     {prepared && locale !== code && <details><summary data-testid="task.meaning">{t("task.meaning")}</summary>
       <p data-testid="task.translation" lang={locale}>{t(`task.${prepared}_question`)}</p></details>}
     <p>{t(`task.${prepared ?? "custom"}_aim`)}</p>
-    <div className={styles.action}>
-      <strong>{t("speak.timer_target", { minimum: MIN_REVIEW_SECONDS, goal: task.durationSec })}</strong>
+    <div className="accentPanel">
+      <strong>{t("task.target", { minimum: MIN_REVIEW_SECONDS, goal: task.durationSec })}</strong>
       {error && <p role="alert">{t(error)}</p>}
       {manage}
       <Button size="large" data-testid="task.start" variant="primary" disabled={editing || busy}
-        onClick={start}>{t("task.start")}</Button>
+        onClick={start}><Icon name="microphone" size={18} />{t("task.start")}</Button>
     </div>
     <details inert={busy} open={editing} onToggle={event => setEditing(event.currentTarget.open)}>
       <summary data-testid="task.options">{t("task.options")}</summary>

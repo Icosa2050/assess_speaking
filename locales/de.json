@@ -639,6 +639,9 @@
     "microphone_test_quiet_settings": "Dein Mikrofon ist zu leise: Wir konnten dich kaum hören. Erhöhe den Eingangspegel in den Ton-Einstellungen oder sprich näher am Mikrofon und wähle dann „Erneut testen“.",
     "microphone_input_volume": "Mikrofonpegel",
     "microphone_input_volume_device": "Ändert den macOS-Eingangspegel von {device}. Sonst ändert ihn nichts.",
+    "microphone_open_privacy": "Systemeinstellungen öffnen",
+    "microphone_privacy_manual": "Öffne die Systemeinstellungen von Hand und folge den Schritten oben.",
+    "microphone_distance": "Komm näher ans Mikrofon, wenn du zu leise klingst. Geh etwas zurück, wenn der Ton verzerrt ist.",
     "microphone_open_sound_settings": "Ton-Einstellungen öffnen",
     "microphone_in_use": "Verwendet: {device}",
     "microphone_pick_unavailable": "Das gewählte Mikrofon ist nicht verfügbar. Stattdessen verwendet: {device}"
@@ -659,6 +662,7 @@
     "meaning": "Bedeutung anzeigen",
     "options": "Übungsoptionen",
     "apply": "Übernehmen",
+    "target": "Nimm mindestens {minimum} Sekunden auf. Versuche, {goal} Sekunden lang zu sprechen.",
     "start": "Starten",
     "trip": "Ein Ort, an den du zurückkehren möchtest",
     "trip_question": "Erzähle von einer Reise, an die du dich erinnerst. Warum würdest du wieder dorthin fahren?",

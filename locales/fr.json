@@ -639,6 +639,9 @@
     "microphone_test_quiet_settings": "Ton micro est trop faible : on t’entend à peine. Augmente le niveau d’entrée dans les réglages Son ou parle plus près du micro, puis choisis Refaire le test.",
     "microphone_input_volume": "Niveau du micro",
     "microphone_input_volume_device": "Modifie le niveau d’entrée macOS de {device}. Rien d’autre ne le modifie.",
+    "microphone_open_privacy": "Ouvrir Réglages Système",
+    "microphone_privacy_manual": "Ouvre Réglages Système manuellement et suis les étapes ci-dessus.",
+    "microphone_distance": "Rapproche-toi du micro si ta voix est trop faible. Éloigne-toi si le son est déformé.",
     "microphone_open_sound_settings": "Ouvrir les réglages Son",
     "microphone_in_use": "Utilisé : {device}",
     "microphone_pick_unavailable": "Le micro choisi n’est pas disponible. Utilisé à la place : {device}"
@@ -659,6 +662,7 @@
     "meaning": "Afficher le sens",
     "options": "Options de l’exercice",
     "apply": "Appliquer",
+    "target": "Enregistrez au moins {minimum} secondes. Essayez de parler pendant {goal} secondes.",
     "start": "Commencer",
     "trip": "Un lieu où tu aimerais retourner",
     "trip_question": "Raconte un voyage dont tu te souviens. Pourquoi aimerais-tu y retourner ?",
