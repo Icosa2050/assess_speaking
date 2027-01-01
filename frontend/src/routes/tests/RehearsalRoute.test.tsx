@@ -115,12 +115,19 @@ const openSavedTutorPart = async (locale: "en" | "it", coaching: Record<string, 
 };
 
 const openFailedPaidPart = async (locale: "en" | "it", warning: string, cost: number | null = null,
-  contentUnverified = false) => {
+  contentUnverified = false, includeSecond = false) => {
   const session = createRehearsal("en", "B1", "Alex", {
     provider: "openrouter", model: "vendor/paid", baseUrl: "", whisper: "small", feedbackLanguage: locale,
   });
   session.phase = "review";
   session.parts = [{ ...session.parts[0], recorded: true, reportId: "failed-report", audioId: "saved-audio" }];
+  if (includeSecond) session.parts.push({ ...session.parts[0], id: "first-other-part", reportId: "first-other-report" });
+  const second = includeSecond ? structuredClone(session) : null;
+  if (second) {
+    second.id = "another-rehearsal";
+    second.speaker = "Bea";
+    second.parts[0] = { ...second.parts[0], id: "another-part", reportId: "another-report" };
+  }
   const report = { session_id: "failed-report", metrics: { duration_sec: 90 }, scores: { final: null },
     checks: { ...assessableChecks, content_validity_pass: contentUnverified ? null : true },
     eligibility: { state: contentUnverified ? "content_unverified" : "assessable" }, rubric: null, warnings: [warning],
@@ -132,8 +139,8 @@ const openFailedPaidPart = async (locale: "en" | "it", warning: string, cost: nu
     audio: { provider: "local", model: "small", connection_id: "", host: "", local: true, mode: "" },
     analysis: { provider: "openrouter", model: "vendor/paid", connection_id: "paid", host: "openrouter.ai",
       local: false, mode: "paid" }, fallback: null };
-  vi.mocked(listRehearsals).mockResolvedValue([session]);
-  vi.mocked(getRehearsal).mockResolvedValue(session);
+  vi.mocked(listRehearsals).mockResolvedValue(second ? [session, second] : [session]);
+  vi.mocked(getRehearsal).mockImplementation(async id => id === session.id ? session : second ?? undefined);
   vi.mocked(loadPartRecording).mockResolvedValue(undefined);
   const detail = { payload: { report, transcript_full: "Saved transcript" } } as
     Awaited<ReturnType<typeof apiClient.getHistoryDetail>>;
@@ -149,7 +156,7 @@ const openFailedPaidPart = async (locale: "en" | "it", warning: string, cost: nu
     appState: { draft: { speakerId: "Alex" }, microphoneSetupPassed: true } });
   fireEvent.click(await screen.findByRole("button", { name: /EN.*Alex/ }));
   await screen.findByTestId("rehearsal-result-0");
-  return { session, route, report };
+  return { session, route, report, second };
 };
 
 it.each(["en", "it"] as const)("keeps only confirmed saved Tutor coaching in rehearsal (%s)", async locale => {
@@ -499,6 +506,25 @@ it.each(["en", "it"] as const)("opens a running saved-part resume after a route 
   await waitFor(() => expect(session.parts[0].reportId).toBe("recovered-report"));
   expect(apiClient.resumeHistory).toHaveBeenCalledOnce();
   expect(apiClient.getAssessmentStatus).toHaveBeenCalledWith("asmt_running", expect.anything());
+});
+
+it.each(["en", "it"] as const)("does not offer another rehearsal's running resume (%s)", async locale => {
+  const { session: first, second } = await openFailedPaidPart(locale, "paid_tutor_invalid_answer", 0.063, false, true);
+  if (!second) throw new Error("Second rehearsal fixture was not created");
+  const otherPartId = first.parts[1]?.reportId;
+  vi.mocked(apiClient.resumeHistory).mockRejectedValueOnce(Object.assign(new ApiClientError(409, { code: "resume_running", detail: "running" }),
+    { code: "resume_running", assessmentId: "asmt_running", resumeProvider: "openrouter", resumeModel: "vendor/old", responseStatus: 409 }));
+  fireEvent.click(await screen.findByTestId("rehearsal-resume-0"));
+  fireEvent.click(within(await screen.findByTestId("rehearsal-resume-consent-0"))
+    .getByRole("button", { name: createTranslator(locale)("tutor.consent_confirm") }));
+  expect(await screen.findByTestId("rehearsal-open-running-0")).toBeVisible();
+  fireEvent.click(screen.getByTestId("rehearsal-back"));
+  fireEvent.click(await screen.findByRole("button", { name: /EN.*Bea/ }));
+  await screen.findByTestId("rehearsal-result-0");
+  expect(screen.queryByTestId("rehearsal-open-running-0")).not.toBeInTheDocument();
+  expect(second.parts[0].reportId).toBe("another-report");
+  expect(first.parts[1]?.reportId).toBe(otherPartId);
+  expect(apiClient.getAssessmentStatus).not.toHaveBeenCalled();
 });
 
 it.each(["en", "it"] as const)("uses a new request ID after a running saved-part resume fails and is approved again (%s)", async locale => {

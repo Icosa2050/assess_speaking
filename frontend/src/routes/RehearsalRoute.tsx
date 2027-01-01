@@ -63,7 +63,7 @@ export const RehearsalRoute = () => {
   const [status, setStatus] = useState("");
   const [cloudConsentPending, setCloudConsentPending] = useState(false);
   const [resumeConsent, setResumeConsent] = useState<{ index: number; reportId: string; route: SharingRoute } | null>(null);
-  const [resumeConflict, setResumeConflict] = useState<{ index: number; jobId: string; routeLabel: string } | null>(null);
+  const [resumeConflict, setResumeConflict] = useState<{ sessionId: string; partId: string; index: number; jobId: string; routeLabel: string } | null>(null);
   const resumeInFlight = useRef(false);
   const cloudConsentTarget = useRef<{ sessionId: string; partId: string; fingerprint: string } | null>(null);
   const [reports, setReports] = useState<Record<string, JsonRecord>>({});
@@ -121,6 +121,7 @@ export const RehearsalRoute = () => {
     try {
       const next = await getRehearsal(savedSession.id);
       if (!next) throw new Error(t("recording_missing"));
+      setResumeConflict(null);
       setSaved(items => [next, ...items.filter(item => item.id !== next.id)]);
       const reportIds = next.parts.flatMap(part => part.reportId ? [part.reportId] : []);
       setFile(null); setReports({}); setReportLoadStates(Object.fromEntries(reportIds.map(id => [id, "loading" as const])));
@@ -149,6 +150,7 @@ export const RehearsalRoute = () => {
     const next = createRehearsal(language, goal, speaker, { provider: practiceOnly ? "chatgpt_handoff" : runtime.data?.provider || "",
       model: practiceOnly ? "" : runtime.data?.model || "", baseUrl: practiceOnly ? "" : runtime.data?.base_url || "",
       whisper: LOCAL_WHISPER_MODEL, feedbackLanguage: locale });
+    setResumeConflict(null);
     await persist(next); setReports({}); setReportLoadStates({}); setFile(null);
   });
   const remaining = session?.preparationEndsAt ? secondsRemaining(session.preparationEndsAt) : 0;
@@ -311,6 +313,8 @@ export const RehearsalRoute = () => {
 
   const resumeSavedPart = (index: number, consentConfirmed = false, runningJobId = "") => {
     if (!session || resumeInFlight.current) return;
+    if (runningJobId && (resumeConflict?.sessionId !== session.id || resumeConflict.partId !== session.parts[index]?.id ||
+        resumeConflict.index !== index || resumeConflict.jobId !== runningJobId)) return;
     resumeInFlight.current = true;
     void operate(async () => {
       const abort = new AbortController(); controller.current = abort;
@@ -320,6 +324,8 @@ export const RehearsalRoute = () => {
         const current = await getRehearsal(session.id);
         const part = current?.parts[index];
         if (!current || !part?.reportId) throw new Error(t("recording_missing"));
+        if (runningJobId && (resumeConflict?.sessionId !== current.id || resumeConflict.partId !== part.id ||
+            resumeConflict.jobId !== runningJobId)) throw new Error(t("recording_missing"));
         const oldReportId = part.reportId;
         setStatus(t("analysing", { part: index + 1, total: current.parts.length }));
         if (runningJobId) {
@@ -371,7 +377,7 @@ export const RehearsalRoute = () => {
           } catch (cause) {
             const running = runningResumeJob(cause);
             if (running) {
-              setResumeConflict({ index, ...running });
+              setResumeConflict({ sessionId: current.id, partId: part.id, index, ...running });
               throw new Error(translate("review.resume_running"));
             }
             if (cause instanceof ApiClientError && cause.responseStatus >= 400 && cause.responseStatus < 500 &&
@@ -563,7 +569,8 @@ export const RehearsalRoute = () => {
             </details>}
             {loadedReport && paidFailure && <button data-testid={`rehearsal-resume-${i}`} disabled={busy}
               onClick={() => resumeSavedPart(i)}>{t("resume_saved_part")}</button>}
-            {resumeConflict?.index === i && <button data-testid={`rehearsal-open-running-${i}`} disabled={busy}
+            {resumeConflict?.sessionId === session.id && resumeConflict.partId === part.id && resumeConflict.index === i &&
+              <button data-testid={`rehearsal-open-running-${i}`} disabled={busy}
               onClick={() => resumeSavedPart(i, false, resumeConflict.jobId)}>{translate("review.open_running_feedback")}</button>}
             {resumeConsent?.index === i && <section data-testid={`rehearsal-resume-consent-${i}`}>
               <h4>{translate("tutor.consent_title")}</h4>
@@ -577,7 +584,7 @@ export const RehearsalRoute = () => {
         </article>;
       })}
     </>}
-    <button data-testid="rehearsal-back" disabled={busy || Boolean(file) || recordingActive} onClick={() => { setSession(null); setError(""); }}>{t("back")}</button>
+    <button data-testid="rehearsal-back" disabled={busy || Boolean(file) || recordingActive} onClick={() => { setResumeConflict(null); setSession(null); setError(""); }}>{t("back")}</button>
     {session.phase === "speaking" && <p>{t("leave_notice")}</p>}
     <Link to="/history">{t("history")}</Link>
   </section>;
