@@ -19,6 +19,8 @@ class ErrorCode(str, Enum):
     RESUME_RUNNING = "resume_running"
     REVIEW_LIMIT = "review_limit"
     MISSING_WHISPER_MODEL = "missing_whisper_model"
+    MODEL_INTEGRITY = "model_integrity"
+    DOWNLOAD_BUSY = "download_busy"
     VALIDATION = "validation_error"
     CONFIG = "configuration_error"
     RUNTIME = "runtime_error"
@@ -107,6 +109,7 @@ LOCAL_RUNTIME_MANAGEMENT_ROUTES: tuple[str, ...] = (
     "/v1/runtime/settings/connections/{connection_id}",
     "/v1/runtime/whisper-models/{model_size}",
     "/v1/runtime/whisper-models/{model_size}/download",
+    "/v1/runtime/whisper-models/{model_size}/cancel",
 )
 
 

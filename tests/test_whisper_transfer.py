@@ -66,6 +66,8 @@ def hub(tmp_path, monkeypatch):
                     self.wfile.write(data[offset:offset+len(BLOCK)])
                 except ConnectionError:
                     break
+                if data is WEIGHTS and offset == 0:
+                    state.release.wait(3)
                 time.sleep(.01)
 
     monkeypatch.setenv("WHISPER_CACHE_DIR", str(tmp_path / "cache"))
@@ -75,6 +77,8 @@ def hub(tmp_path, monkeypatch):
     monkeypatch.setattr("app_backend.whisper_transfer._https_only", loopback)
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         server.digest, server.mode, server.ranges, server.requests = SHA, "", [], []
+        server.release = threading.Event()
+        server.release.set()
         server.url = f"http://127.0.0.1:{server.server_port}"
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -268,3 +272,60 @@ def test_retry_repairs_blob_and_link_without_writing_through_them(tmp_path, hub,
     assert link.resolve().name == SHA and link.read_bytes() == WEIGHTS
     assert _snapshot_ready(link.parent)
     assert outside.exists() == (damage == "elsewhere")
+
+
+def test_cancel_in_file(tmp_path, hub):
+    from app_backend.whisper_downloads import WhisperDownloadManager
+    from huggingface_hub import constants
+    original = constants.HF_HUB_DISABLE_XET
+    task = transfer(tmp_path, hub.url)
+    manager = WhisperDownloadManager(task.download)
+    hub.release.clear()
+    manager.start(MODEL)
+    try:
+        deadline = time.monotonic() + 5
+        while not manager.status(MODEL).downloaded_bytes and time.monotonic() < deadline:
+            time.sleep(.005)
+        assert 0 < manager.status(MODEL).progress < 1
+        assert constants.HF_HUB_DISABLE_XET == original
+        assert manager.cancel(MODEL).stage == "stopping"
+    finally:
+        hub.release.set()
+    assert manager.wait(MODEL, 3)
+    assert manager.status(MODEL).status == "cancelled"
+    assert not list(tmp_path.rglob("*.incomplete"))
+    assert not list(tmp_path.rglob("model.bin"))
+    manager.start(MODEL)
+    assert manager.wait(MODEL, 5)
+    assert manager.status(MODEL).progress == 1
+    assert next(tmp_path.rglob("model.bin")).read_bytes() == BLOCK*16
+
+
+def test_full_disk_during_transfer(tmp_path, hub, monkeypatch):
+    import errno
+    from app_backend.whisper_downloads import WhisperDownloadManager
+    task = transfer(tmp_path, hub.url)
+    manager = WhisperDownloadManager(task.download)
+    def fill_disk(client, url, output, size, report):
+        output.write(BLOCK)
+        raise OSError(errno.ENOSPC, "full")
+    with monkeypatch.context() as m:
+        m.setattr("app_backend.whisper_transfer._stream", fill_disk)
+        manager.start(MODEL)
+        assert manager.wait(MODEL, 5)
+    assert manager.status(MODEL).error.code == "storage_error"
+    assert not task.receipt.exists() and not list(tmp_path.rglob("*.incomplete"))
+    manager.start(MODEL)
+    assert manager.wait(MODEL, 5)
+    assert manager.status(MODEL).status == "completed"
+
+
+def test_space_checked_before_contacting_hub(tmp_path, hub, monkeypatch):
+    from assessment_runtime import asr
+    from types import SimpleNamespace
+    monkeypatch.setattr(asr.shutil, "disk_usage", lambda _: SimpleNamespace(free=100))
+    with pytest.raises(asr.InsufficientDiskSpaceError):
+        transfer(tmp_path, hub.url).download(MODEL, progress_callback=lambda event: None)
+    assert not hub.requests
+    space = asr.model_download_disk_space()
+    assert space["required_bytes"] - space["available_bytes"] == asr.MODEL_DOWNLOAD_BYTES + asr.MODEL_DOWNLOAD_RESERVE_BYTES - 100
