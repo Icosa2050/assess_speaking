@@ -522,6 +522,41 @@ class BackendJobsTests(unittest.TestCase):
                         manager.submit(request, cloud_runtime=runtime)
                         process.assert_called_once()
 
+    def test_resume_preserves_cached_only(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            upload = manager.register_upload(data=b"audio", filename="clip.wav")
+            request = AssessmentCreateRequest(audio_id=upload.audio_id, whisper="large-v3-turbo",
+                provider="chatgpt_handoff", llm_model="", expected_language="en", feedback_language="en",
+                speaker_id="test", task_family="generic", theme="test", target_duration_sec=90, cached_only=True)
+            with mock.patch.object(manager._ctx, "Process") as spawn:
+                created = manager.submit(request)
+                job, payload, audio = spawn.call_args.kwargs["args"][:3]
+                self.assertTrue(_read_json(Path(job))["request"]["cached_only"])
+                with (
+                    mock.patch("app_backend.jobs.validate_audio_duration", return_value=90),
+                    mock.patch("assess_speaking.load_audio_features", return_value={"duration_sec": 90}),
+                    mock.patch("assessment_runtime.asr._resolve_cached_model_path", return_value=None),
+                    mock.patch("assessment_runtime.asr.WhisperModel") as model,
+                ):
+                    _job_worker(job, payload, audio)
+                model.assert_not_called()
+                failed = _read_json(Path(job))
+                self.assertEqual(failed["status"], "failed")
+                self.assertEqual(failed["error"]["code"], "missing_whisper_model")
+                self.assertTrue(Path(audio).is_file())
+            restarted = JobManager(config)
+            resume = request.model_copy(update={"resume_assessment_id": created.assessment_id,
+                                                "request_id": "retry", "cached_only": False})
+            with mock.patch.object(restarted._ctx, "Process") as spawn:
+                retried = restarted.submit(resume)
+                job, payload, _ = spawn.call_args.kwargs["args"][:3]
+                self.assertTrue(payload["cached_only"])
+                self.assertTrue(_read_json(Path(job))["request"]["cached_only"])
+                self.assertEqual(restarted.submit(resume).assessment_id, retried.assessment_id)
+                spawn.assert_called_once()
+
     def test_completed_graded_resume_passes_saved_report_only_to_worker(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
             config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
@@ -845,7 +880,7 @@ class BackendJobsTests(unittest.TestCase):
             legacy_request = AssessmentCreateRequest(audio_id="same-audio", request_id="legacy-submit", whisper="tiny",
                 provider="ollama", llm_model="test", expected_language="en", feedback_language="en",
                 speaker_id="test", task_family="generic", theme="test", target_duration_sec=90).model_dump(
-                    exclude={"input_method"})
+                    exclude={"input_method", "cached_only"})
             _write_json(config.jobs_dir / "asmt_legacy.json", {
                 "assessment_id": "asmt_legacy", "status": "queued", "request": legacy_request,
             })

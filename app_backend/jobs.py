@@ -30,6 +30,7 @@ from app_backend.contracts import (
     UploadResponse,
 )
 from assessment_runtime.runner import AssessmentRunRequest, execute_assessment_run
+from assessment_runtime.asr import MissingLocalWhisperModelError
 from assessment_runtime.recording_policy import RecordingTooShortError
 from app_backend.uploads import COPY_CHUNK_BYTES, MAX_UPLOAD_BYTES, UploadRejected, ensure_copy_space, upload_limits, validate_audio_duration
 from app_core.cloud_policy import locked_file
@@ -476,6 +477,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         result = execute_assessment_run(
             AssessmentRunRequest(
                 audio=Path(audio_path),
+                cached_only=request_payload.get("cached_only", False),
                 whisper_model=request_payload.get("asr_model") if request_payload.get("asr_provider") == "groq" else request_payload["whisper"],
                 asr_provider="groq" if request_payload.get("asr_provider") == "groq" else None,
                 cloud_asr=(lambda: cloud_request({"operation": "asr", "language": request_payload.get("expected_language")})) if request_payload.get("asr_provider") == "groq" else None,
@@ -523,6 +525,12 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         )
     except Exception as exc:  # quality: allow[broad-except] worker boundary must persist a failed job
         detail = str(exc)
+        if isinstance(exc, MissingLocalWhisperModelError):
+            code = ErrorCode.MISSING_WHISPER_MODEL
+        elif isinstance(exc, RecordingTooShortError):
+            code = ErrorCode.RECORDING_TOO_SHORT
+        else:
+            code = _error_code_from_detail(detail, provider=str(request_payload.get("provider") or ""))
         retained = request_payload.get("coaching_resume_payload")
         retained_summary = _build_summary(retained) if isinstance(retained, dict) else None
         _update_job_file(
@@ -532,7 +540,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             progress=1.0,
             completed_at=_now_iso(),
             error=ErrorResponse(
-                code=ErrorCode.RECORDING_TOO_SHORT if isinstance(exc, RecordingTooShortError) else _error_code_from_detail(detail, provider=str(request_payload.get("provider") or "")),
+                code=code,
                 detail=detail,
             ).model_dump(),
             **({"payload": retained, "report_path": retained.get("report_path"),
@@ -775,6 +783,10 @@ class JobManager:
                 if saved.get("request_id") != request.request_id:
                     continue
                 comparable = {key: saved.get(key) for key in identity}
+                comparable["cached_only"] = saved.get("cached_only", False)
+                if request.resume_assessment_id and comparable["cached_only"]:
+                    # A resume can inherit a stricter policy than its caller sent.
+                    comparable["cached_only"] = request.cached_only
                 if "input_method" not in saved:
                     # Jobs accepted before input_method existed used the upload policy.
                     comparable["input_method"] = "upload"
@@ -888,6 +900,8 @@ class JobManager:
             prior = _read_json(_job_file(self._config.jobs_dir, request.resume_assessment_id))
             if not prior or prior.get("status") not in TERMINAL_JOB_STATUSES_NORMALIZED or prior.get("request", {}).get("audio_id") != request.audio_id:
                 raise ValueError("Choose a retained terminal assessment of the same recording to resume.")
+            if prior["request"].get("cached_only"):
+                worker_request["cached_only"] = payload["request"]["cached_only"] = True
             cache_root = Path(prior.get("stage_cache_dir") or (self._config.jobs_dir / (request.resume_assessment_id + "-stages")))
             retained = prior.get("payload") or {}
             retained_report = retained.get("report") if isinstance(retained, dict) else None

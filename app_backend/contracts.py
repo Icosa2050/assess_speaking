@@ -383,6 +383,7 @@ class AssessmentCreateRequest(BaseModel):
     audio_id: str
     input_method: Literal["record", "upload"] = "upload"
     whisper: str
+    cached_only: bool = False
     provider: str
     llm_model: str
     expected_language: str
