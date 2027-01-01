@@ -17,7 +17,8 @@ from app_backend.config import (
     SUPPORT_BUNDLE_DIRNAME,
 )
 from app_backend.contracts import CleanupTarget, MaintenanceCleanupResponse
-from app_backend.jobs import prunable_job_metadata_files, unreferenced_job_stage_directories
+from app_backend.jobs import (prunable_job_metadata_files, request_index_files_for_jobs,
+                              unreferenced_job_stage_directories)
 from app_core.cloud_policy import locked_file
 
 logger = logging.getLogger(__name__)
@@ -298,6 +299,15 @@ def execute_cleanup(
     with guard, (locked_file(runtime_config.app_data.uploads_dir / ".upload-requests.lock") if prune_jobs else nullcontext()):
         candidates = cleanup_candidates(runtime_config, target, now=now)
         deleted_file_count, freed_bytes, warnings = _delete_candidates(candidates, dry_run=dry_run)
+        if prune_jobs:
+            # A failed job deletion must retain its receipts for recovery.
+            removed_ids = {path.stem for path in candidates if path.parent == runtime_config.jobs_dir and
+                           re.fullmatch(r"asmt_[0-9a-f]{32}", path.stem) and (dry_run or not path.exists())}
+            receipts = request_index_files_for_jobs(runtime_config.jobs_dir, removed_ids)
+            count, size, failures = _delete_candidates(receipts, dry_run=dry_run)
+            deleted_file_count += count
+            freed_bytes += size
+            warnings.extend(failures)
         if target in {CleanupTarget.LOGS, CleanupTarget.ALL_SAFE}:
             limited_bytes, limit_warnings = _limit_active_startup_log(runtime_config, dry_run=dry_run)
             freed_bytes += limited_bytes

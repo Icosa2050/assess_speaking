@@ -112,6 +112,30 @@ def _request_index_file(jobs_dir: Path, request_id: str) -> Path:
     return jobs_dir / "request-index" / (hashlib.sha256(request_id.encode("utf-8")).hexdigest() + ".json")
 
 
+def _identity_digest(identity: dict[str, Any]) -> str:
+    canonical = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _joined_lookup_digest(audio_id: str, speaker_id: str, sharing_fingerprint: str) -> str:
+    return _identity_digest({"audio_id": audio_id, "speaker_id": speaker_id.strip().lower(),
+                             "sharing_fingerprint": sharing_fingerprint})
+
+
+def request_index_files_for_jobs(jobs_dir: Path, assessment_ids: set[str]) -> list[Path]:
+    """Find bounded receipt files belonging to jobs selected for deletion."""
+    if not assessment_ids:
+        return []
+    root = jobs_dir / "request-index"
+    found = []
+    for path in root.glob("*.json"):
+        if path.is_symlink() or not re.fullmatch(r"[0-9a-f]{64}\.json", path.name):
+            continue
+        if _read_json(path).get("assessment_id") in assessment_ids:
+            found.append(path)
+    return sorted(found)
+
+
 def _upload_request_index_file(uploads_dir: Path, request_id: str) -> Path:
     return uploads_dir / "request-index" / (hashlib.sha256(request_id.encode("utf-8")).hexdigest() + ".json")
 
@@ -586,7 +610,10 @@ class JobManager:
             return None
         index_path = _request_index_file(self._config.jobs_dir, request_id)
         index = {} if index_path.is_symlink() else _read_json(index_path)
-        indexed_id = str(index.get("assessment_id") or "") if index.get("request_id") == request_id else ""
+        joined_digest = index.get("joined_lookup_sha256")
+        joined = (isinstance(joined_digest, str) and bool(re.fullmatch(r"[0-9a-f]{64}", joined_digest)) and
+                  bool(re.fullmatch(r"asmt_[0-9a-f]{32}", str(index.get("assessment_id") or ""))))
+        indexed_id = str(index.get("assessment_id") or "") if index.get("request_id") == request_id or joined else ""
         candidates = ([_job_file(self._config.jobs_dir, indexed_id)] if re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", indexed_id)
                       else list(islice(self._config.jobs_dir.glob("*.json"), 256)))
         for path in candidates:
@@ -594,11 +621,14 @@ class JobManager:
                 continue
             saved = _read_json(path)
             request = saved.get("request")
-            if not isinstance(request, dict) or request.get("request_id") != request_id:
+            if not isinstance(request, dict) or (request.get("request_id") != request_id and not joined):
                 continue
-            if (request.get("audio_id") != audio_id or
-                str(request.get("speaker_id") or "").strip().lower() != speaker_id.strip().lower() or
-                request.get("sharing_fingerprint") != sharing_fingerprint):
+            if joined:
+                if joined_digest != _joined_lookup_digest(audio_id, speaker_id, sharing_fingerprint):
+                    return None
+            elif (request.get("audio_id") != audio_id or
+                  str(request.get("speaker_id") or "").strip().lower() != speaker_id.strip().lower() or
+                  request.get("sharing_fingerprint") != sharing_fingerprint):
                 return None
             assessment_id = str(saved.get("assessment_id") or "")
             status = str(saved.get("status") or "")
@@ -716,6 +746,17 @@ class JobManager:
         def existing_response() -> AssessmentCreateResponse | None:
             if identity is None:
                 return None
+            index_path = _request_index_file(self._config.jobs_dir, request.request_id)
+            index = {} if index_path.is_symlink() else _read_json(index_path)
+            if "joined_identity_sha256" in index:
+                if index.get("joined_identity_sha256") != _identity_digest(identity):
+                    raise AssessmentIdentityConflictError("This submission ID already belongs to a different request or sharing route.")
+                assessment_id = str(index.get("assessment_id") or "")
+                prior = (_read_json(_job_file(self._config.jobs_dir, assessment_id))
+                         if re.fullmatch(r"asmt_[0-9a-f]{32}", assessment_id) else {})
+                if prior.get("assessment_id") != assessment_id:
+                    raise AssessmentIdentityConflictError("The earlier feedback job is no longer available. Approve a new request.")
+                return AssessmentCreateResponse(assessment_id=assessment_id, status=JobStatus(prior["status"]))
             for path in self._config.jobs_dir.glob("*.json"):
                 prior = _read_json(path)
                 saved = prior.get("request", {})
@@ -744,7 +785,20 @@ class JobManager:
                 if any(prior.get(key) != getattr(request, key) for key in
                        ("audio_id", "speaker_id", "expected_language", "feedback_language")):
                     continue
-                if prior.get("sharing_fingerprint") != request.sharing_fingerprint:
+                if identity is not None and prior.get("request_id") != request.request_id:
+                    index_path = _request_index_file(self._config.jobs_dir, request.request_id)
+                    index = {} if index_path.is_symlink() else _read_json(index_path)
+                    if index and (index.get("joined_identity_sha256") != _identity_digest(identity) or
+                                  index.get("assessment_id") != assessment_id):
+                        raise AssessmentIdentityConflictError("This submission ID already belongs to a different request or sharing route.")
+                    _write_json(index_path, {"assessment_id": assessment_id,
+                                             "joined_identity_sha256": _identity_digest(identity),
+                                             "joined_lookup_sha256": _joined_lookup_digest(
+                                                 request.audio_id, request.speaker_id, request.sharing_fingerprint)})
+                same_input = identity is None or all(
+                    (prior.get(key, "upload") if key == "input_method" else prior.get(key)) == value
+                    for key, value in identity.items() if key != "request_id")
+                if not same_input:
                     raise AssessmentResumeRunningError(assessment_id, prior.get("provider") or "", prior.get("llm_model") or "")
                 return AssessmentCreateResponse(assessment_id=assessment_id, status=JobStatus(saved["status"]))
             return None

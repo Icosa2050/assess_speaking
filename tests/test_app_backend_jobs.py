@@ -15,7 +15,7 @@ from app_backend.contracts import AssessmentCreateRequest, AssessmentCreateRespo
 from app_backend.jobs import (
     AssessmentBusyError, AssessmentIdentityConflictError, JobManager,
     CLOUD_LLM_RESPONSE_TIMEOUT_SEC, LOCAL_ASR_TIMEOUT_SEC, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json,
-    _update_job_file, _write_json, prunable_job_metadata_files,
+    _request_index_file, _update_job_file, _write_json, prunable_job_metadata_files,
 )
 from app_core.cloud_policy import locked_file
 from assessment_runtime.runner import AssessmentRunResult
@@ -84,6 +84,61 @@ class BackendJobsTests(unittest.TestCase):
             self.assertTrue(all(not worker.is_alive() for worker in workers))
             self.assertEqual([result.assessment_id for result in results], ["asmt_running", "asmt_running"])
             self.assertEqual(len(dispatched), 1)
+
+    def test_joined_resume_receipt_replays_original_outcome_after_reply_is_lost(self):
+        for changed_input in (None, "route", "practice"):
+            for final_status in ("completed", "failed", "cancelled"):
+                with self.subTest(changed_input=changed_input, final_status=final_status), \
+                        tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+                    config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+                    manager = JobManager(config)
+                    original = AssessmentCreateRequest(audio_id="aud_" + "a" * 32, request_id="resume-one",
+                        resume_assessment_id="asmt_prior", sharing_fingerprint="a" * 64,
+                        whisper="tiny", provider="openrouter", llm_model="vendor/paid",
+                        expected_language="it", feedback_language="en", speaker_id="Private Learner Name",
+                        task_family="free_monologue", theme="Private Topic", target_duration_sec=90,
+                        prompt_text="Private Question", label="Private Label", notes="Private Notes",
+                        cloud_feedback_consent=True)
+                    joined = original.model_copy(update={"request_id": "resume-two", **(
+                        {"sharing_fingerprint": "b" * 64} if changed_input == "route" else {}), **(
+                        {"theme": "Different practice"} if changed_input == "practice" else {})})
+                    running_id = "asmt_" + "b" * 32
+                    path = config.jobs_dir / f"{running_id}.json"
+                    _write_json(path, {"assessment_id": running_id, "status": "running",
+                                       "request": original.model_dump()})
+                    process = mock.Mock()
+                    process.is_alive.return_value = True
+                    manager._processes[running_id] = process
+                    with mock.patch.object(manager, "_submit") as submit:
+                        if changed_input:
+                            with self.assertRaises(AssessmentBusyError):
+                                manager.submit(joined)
+                        else:
+                            self.assertEqual(manager.submit(joined).assessment_id, running_id)
+                        index_data = _read_json(_request_index_file(config.jobs_dir, joined.request_id))
+                        self.assertEqual(set(index_data), {
+                            "assessment_id", "joined_identity_sha256", "joined_lookup_sha256"})
+                        for key in ("joined_identity_sha256", "joined_lookup_sha256"):
+                            self.assertRegex(index_data[key], r"^[0-9a-f]{64}$")
+                        index_text = json.dumps(index_data)
+                        for private in ("Private Learner Name", "Private Topic", "Private Question",
+                                        "Private Label", "Private Notes"):
+                            self.assertNotIn(private, index_text)
+                        submit.assert_not_called()
+                        # The HTTP reply is lost. A has finished before request ID 2 is retried.
+                        manager._processes.pop(running_id)
+                        _write_json(path, {"assessment_id": running_id, "status": final_status,
+                                           "request": original.model_dump()})
+                        restarted = JobManager(config)
+                        with mock.patch.object(restarted, "_submit") as restarted_submit:
+                            replay = restarted.submit(joined)
+                            self.assertEqual((replay.assessment_id, replay.status.value),
+                                             (running_id, final_status))
+                            restarted_submit.assert_not_called()
+                        submit.assert_not_called()
+                    self.assertEqual(restarted.lookup_assessment_request(joined.request_id,
+                        audio_id=joined.audio_id, speaker_id=joined.speaker_id,
+                        sharing_fingerprint=joined.sharing_fingerprint)["assessment_id"], running_id)
 
     def test_live_resume_with_changed_route_returns_job_to_open_or_cancel(self):
         with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:

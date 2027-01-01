@@ -187,6 +187,33 @@ def test_old_unreferenced_upload_without_sidecar_and_sidecar_without_media_are_c
     assert not media.exists() and not missing.exists()
 
 
+@pytest.mark.parametrize('target', [CleanupTarget.JOBS, CleanupTarget.ALL_SAFE])
+def test_retention_removes_joined_index_only_after_its_job(tmp_path, monkeypatch, target):
+    config = build_backend_runtime_config(app_data_dir=tmp_path, port=8875)
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    job_id = 'asmt_' + 'b' * 32
+    job = config.jobs_dir / f'{job_id}.json'
+    job.write_text(json.dumps({'assessment_id': job_id, 'status': 'completed',
+                               'completed_at': (now - timedelta(days=60)).isoformat()}), encoding='utf-8')
+    index = _request_index_file(config.jobs_dir, 'joined-id')
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_text(json.dumps({'assessment_id': job_id,
+                                 'joined_identity_sha256': 'a' * 64,
+                                 'joined_lookup_sha256': 'b' * 64}), encoding='utf-8')
+    assert execute_cleanup(config, target, dry_run=True, now=now).deleted_file_count == 2
+    unlink = Path.unlink
+    def fail_job(path, *args, **kwargs):
+        if path == job:
+            raise PermissionError('job is locked')
+        return unlink(path, *args, **kwargs)
+    with patch.object(Path, 'unlink', fail_job):
+        failed = execute_cleanup(config, target, now=now)
+    assert failed.warnings and job.exists() and index.exists()
+    cleaned = execute_cleanup(config, target, now=now)
+    assert cleaned.deleted_file_count == 2
+    assert not job.exists() and not index.exists()
+
+
 def test_assessment_metadata_limits_match_replayable_receipt_capacity():
     request = {"audio_id": "aud_one", "whisper": "small", "provider": "ollama", "llm_model": "test",
                "expected_language": "en", "feedback_language": "en", "speaker_id": "Alex",
