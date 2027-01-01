@@ -378,7 +378,8 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             if paid_tutor and getattr(exc, 'format_unsupported', False) and not reported_cost:
                 from assessment_runtime.llm_client import PaidTutorFormatError
                 raise PaidTutorFormatError(str(exc)) from exc
-            if paid_tutor and ((reported_cost is not None and reported_cost > 0) or
+            if paid_tutor and ((reported_cost is not None and
+                                (reported_cost > 0 or not rejected_before_generation)) or
                                (reported_cost is None and not rejected_before_generation)):
                 from assessment_runtime.llm_client import PaidTutorRequestError
                 raise PaidTutorRequestError(reported_cost) from exc
@@ -408,8 +409,6 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 known_cost = float(money(reported_cost)) if reported_cost is not None else None
             except CloudPolicyError:
                 known_cost = None
-            if known_cost == 0:
-                raise OpenRouterError('OpenRouter returned no usable Tutor answer and reported no charge.') from exc
             if 'returned no assistant text' in str(exc).lower():
                 raise PaidTutorInvalidAnswerError(known_cost) from exc
             from assessment_runtime.llm_client import PaidTutorRequestError

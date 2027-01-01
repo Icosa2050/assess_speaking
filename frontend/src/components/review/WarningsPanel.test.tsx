@@ -29,6 +29,19 @@ describe("transcript uncertainty warnings", () => {
     expect(screen.getByTestId("review-warnings")).toHaveTextContent(translate("review.warning_codes.llm_unavailable"));
     expect(screen.getByTestId("review-warnings")).not.toHaveTextContent(translate("review.warning_codes.llm_unavailable_paid"));
   });
+  it.each(["en", "it"] as const)("states no charge for a reported zero-cost failed paid request in %s", locale => {
+    const translate = createTranslator(locale);
+    const noCharge = locale === "it" ? "non ha addebitato" : "reported no charge";
+    const { rerender } = render(<WarningsPanel warnings={["llm_unavailable"]}
+      report={{ input: { cloud_routes: [{ provider: "openrouter", model: "vendor/paid", failure: "llm_unavailable", cost_usd: 0 }] } }}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(noCharge);
+    expect(screen.getByTestId("review-warnings")).not.toHaveTextContent(locale === "it" ? "potrebbe" : "may have been charged");
+    rerender(<WarningsPanel warnings={["paid_tutor_invalid_answer"]}
+      report={{ input: { cloud_routes: [{ provider: "openrouter", model: "vendor/paid", failure: "paid_tutor_invalid_answer", cost_usd: 0 }] } }}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(noCharge);
+  });
   it.each(["en", "it"] as const)("shows an exact paid cutoff charge only when reported in %s", locale => {
     const translate = createTranslator(locale);
     const { rerender } = render(<WarningsPanel warnings={["paid_tutor_output_limit"]}

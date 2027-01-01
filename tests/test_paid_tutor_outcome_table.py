@@ -168,6 +168,7 @@ def worker_report(tmp_path, monkeypatch, reply, *, provider='openrouter', model=
     ('format_400', .014, 'llm_unavailable', True),
     ('format_404', .014, 'llm_unavailable', True),
     ('http_401', None, 'llm_unavailable', False),
+    ('http_400', 0, 'llm_unavailable', False),
     ('http_401', .014, 'llm_unavailable', True),
     ('http_402', None, 'llm_unavailable', False),
     ('http_403', None, 'llm_unavailable', False),
@@ -209,14 +210,42 @@ def test_paid_outcome_reaches_worker_once(tmp_path, monkeypatch, managed, outcom
         assert ('charge may be unknown' in errors) is not charged
 
 
+@pytest.mark.parametrize('managed', [True, False], ids=['managed', 'manual-broker'])
+@pytest.mark.parametrize('language', ['en', 'it'])
+@pytest.mark.parametrize(('outcome', 'warning'), [
+    ('empty', 'paid_tutor_invalid_answer'),
+    ('refusal', 'llm_unavailable'),
+    ('missing', 'llm_unavailable'),
+    ('http_500', 'llm_unavailable'),
+])
+def test_reported_zero_cost_reaches_worker_without_another_send(
+        tmp_path, monkeypatch, managed, language, outcome, warning):
+    with provider_server(outcome, 0) as (base, posts):
+        reply = broker_reply(tmp_path, monkeypatch, base, managed)
+        report = worker_report(tmp_path, monkeypatch, reply, language=language)
+    assert len(posts) == 1
+    assert reply['cost_usd'] == 0
+    assert reply['error_type'] == (
+        'paid_tutor_invalid_answer' if outcome == 'empty' else 'paid_tutor_request_failed')
+    assert warning in report['warnings']
+    assert 'reported no charge' in ' '.join(report['errors']).lower()
+    assert 'charge may be unknown' not in ' '.join(report['errors']).lower()
+    assert report['input']['cloud_routes'][-1]['cost_usd'] == 0
+    if managed:
+        assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == 0
+
+
 @pytest.mark.parametrize(('outcome', 'cost', 'error_type'), [
     ('empty', .014, 'PaidTutorInvalidAnswerError'),
+    ('empty', 0, 'PaidTutorInvalidAnswerError'),
     ('empty', None, 'PaidTutorInvalidAnswerError'),
     ('cutoff', .014, 'PaidTutorOutputLimitError'),
     ('cutoff', 0, 'PaidTutorOutputLimitError'),
     ('cutoff', None, 'PaidTutorOutputLimitError'),
     ('refusal', .014, 'PaidTutorRequestError'),
+    ('refusal', 0, 'PaidTutorRequestError'),
     ('missing', .014, 'PaidTutorRequestError'),
+    ('missing', 0, 'PaidTutorRequestError'),
     ('invalid', .014, 'PaidTutorInvalidAnswerError'),
     ('invalid', None, 'PaidTutorInvalidAnswerError'),
     ('not_json', None, 'PaidTutorRequestError'),
@@ -226,12 +255,14 @@ def test_paid_outcome_reaches_worker_once(tmp_path, monkeypatch, managed, outcom
     ('format_400', .014, 'PaidTutorRequestError'),
     ('format_404', .014, 'PaidTutorRequestError'),
     ('http_401', None, 'LLMClientError'),
+    ('http_400', 0, 'LLMClientError'),
     ('http_401', .014, 'PaidTutorRequestError'),
     ('http_402', None, 'LLMClientError'),
     ('http_403', None, 'LLMClientError'),
     ('http_403', .014, 'PaidTutorRequestError'),
     ('http_429', None, 'LLMClientError'),
     ('http_500', None, 'PaidTutorRequestError'),
+    ('http_500', 0, 'PaidTutorRequestError'),
     ('http_502', None, 'PaidTutorRequestError'),
 ])
 def test_direct_manual_paid_outcome_uses_one_post(outcome, cost, error_type):
@@ -248,6 +279,8 @@ def test_direct_manual_paid_outcome_uses_one_post(outcome, cost, error_type):
     assert type(failure.value).__name__ == error_type
     if error_type.startswith('PaidTutor'):
         assert getattr(failure.value, 'cost_usd', None) == cost
+        if cost == 0 and outcome != 'cutoff':
+            assert 'reported no charge' in str(failure.value)
     assert len(posts) == 1
 
 

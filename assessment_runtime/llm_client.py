@@ -74,7 +74,10 @@ class PaidTutorInvalidAnswerError(LLMSchemaError):
     """A paid Tutor reply could not be used; consent cannot fund a repair call."""
 
     def __init__(self, cost_usd: float | None = None) -> None:
-        super().__init__("Paid Tutor feedback could not be used. The recording and transcript are saved.")
+        detail = "Paid Tutor feedback could not be used. The recording and transcript are saved."
+        if cost_usd == 0:
+            detail += " The provider reported no charge."
+        super().__init__(detail)
         self.cost_usd = cost_usd
 
 
@@ -87,6 +90,7 @@ class PaidTutorRequestError(LLMClientError):
 
     def __init__(self, cost_usd: float | None = None) -> None:
         detail = ("Paid Tutor request failed; its charge may be unknown." if cost_usd is None else
+                  "Paid Tutor request failed; the provider reported no charge." if cost_usd == 0 else
                   f"Paid Tutor request failed; the provider reported a charge of ${cost_usd:g}.")
         super().__init__(detail)
         self.cost_usd = cost_usd
@@ -490,11 +494,12 @@ def _chat_completion(
             if normalized_provider != "openrouter":
                 raise
             rejected_before_generation = exc.not_sent or (exc.status is not None and 400 <= exc.status < 500 and exc.status != 408)
-            unknown_paid_outcome = paid_tutor and (exc.cost_usd is not None and exc.cost_usd > 0 or
+            paid_outcome = paid_tutor and (exc.cost_usd is not None and
+                (exc.cost_usd > 0 or not rejected_before_generation) or
                 sent['dispatched'] and exc.cost_usd is None and not rejected_before_generation)
             if payload.get("response_format", {}).get("type") == "json_schema":
                 # Generation must never silently downgrade endpoint/schema constraints.
-                if unknown_paid_outcome:
+                if paid_outcome:
                     raise PaidTutorRequestError(exc.cost_usd) from exc
                 raise
             message = str(exc).lower()
@@ -503,7 +508,7 @@ def _chat_completion(
             format_refusal = require_json_object and ("response_format" in message or "json_object" in message)
             if paid_tutor and format_refusal and rejected_before_generation and not exc.cost_usd:
                 raise PaidTutorFormatError("This model cannot return the format Tutor feedback needs. Choose another model or connection.") from exc
-            if unknown_paid_outcome:
+            if paid_outcome:
                 raise PaidTutorRequestError(exc.cost_usd) from exc
             if paid_tutor or not format_refusal:
                 raise
@@ -538,8 +543,6 @@ def _chat_completion(
                 reported_cost = None
             if 'truncated' in str(exc).lower():
                 raise PaidTutorOutputLimitError(reported_cost) from exc
-            if reported_cost == 0:
-                raise LLMClientError('The provider returned no usable Tutor answer and reported no charge.') from exc
             if 'returned no assistant text' in str(exc).lower():
                 raise PaidTutorInvalidAnswerError(reported_cost) from exc
             raise PaidTutorRequestError(reported_cost) from exc
