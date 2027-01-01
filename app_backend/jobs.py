@@ -743,19 +743,31 @@ class JobManager:
                llm_connection_id: str = "", direct_key_reader=None) -> AssessmentCreateResponse:
         identity = _sanitize_request_metadata(request.model_dump()) if request.request_id else None
 
+        def receipt_conflict(assessment_id: str, prior: dict[str, Any]) -> None:
+            process = self._processes.get(assessment_id)
+            if process is not None:
+                prior = self._reconcile_process(assessment_id, prior)
+            saved = prior.get("request") or {}
+            if (request.resume_assessment_id and saved.get("resume_assessment_id") == request.resume_assessment_id and
+                    all(saved.get(key) == getattr(request, key) for key in
+                        ("audio_id", "speaker_id", "expected_language", "feedback_language")) and
+                    prior.get("status") in INCOMPLETE_JOB_STATUSES and process is not None and process.is_alive()):
+                raise AssessmentResumeRunningError(assessment_id, saved.get("provider") or "", saved.get("llm_model") or "")
+            raise AssessmentIdentityConflictError("This submission ID already belongs to a different request or sharing route.")
+
         def existing_response() -> AssessmentCreateResponse | None:
             if identity is None:
                 return None
             index_path = _request_index_file(self._config.jobs_dir, request.request_id)
             index = {} if index_path.is_symlink() else _read_json(index_path)
             if "joined_identity_sha256" in index:
-                if index.get("joined_identity_sha256") != _identity_digest(identity):
-                    raise AssessmentIdentityConflictError("This submission ID already belongs to a different request or sharing route.")
                 assessment_id = str(index.get("assessment_id") or "")
                 prior = (_read_json(_job_file(self._config.jobs_dir, assessment_id))
                          if re.fullmatch(r"asmt_[0-9a-f]{32}", assessment_id) else {})
                 if prior.get("assessment_id") != assessment_id:
                     raise AssessmentIdentityConflictError("The earlier feedback job is no longer available. Approve a new request.")
+                if index.get("joined_identity_sha256") != _identity_digest(identity):
+                    receipt_conflict(assessment_id, prior)
                 return AssessmentCreateResponse(assessment_id=assessment_id, status=JobStatus(prior["status"]))
             for path in self._config.jobs_dir.glob("*.json"):
                 prior = _read_json(path)
@@ -767,7 +779,7 @@ class JobManager:
                     # Jobs accepted before input_method existed used the upload policy.
                     comparable["input_method"] = "upload"
                 if comparable != identity:
-                    raise AssessmentIdentityConflictError("This submission ID already belongs to a different request or sharing route.")
+                    receipt_conflict(str(prior.get("assessment_id") or ""), prior)
                 return AssessmentCreateResponse(assessment_id=prior["assessment_id"], status=JobStatus(prior["status"]))
             return None
 
@@ -785,6 +797,11 @@ class JobManager:
                 if any(prior.get(key) != getattr(request, key) for key in
                        ("audio_id", "speaker_id", "expected_language", "feedback_language")):
                     continue
+                same_input = identity is None or all(
+                    (prior.get(key, "upload") if key == "input_method" else prior.get(key)) == value
+                    for key, value in identity.items() if key != "request_id")
+                if not same_input:
+                    raise AssessmentResumeRunningError(assessment_id, prior.get("provider") or "", prior.get("llm_model") or "")
                 if identity is not None and prior.get("request_id") != request.request_id:
                     index_path = _request_index_file(self._config.jobs_dir, request.request_id)
                     index = {} if index_path.is_symlink() else _read_json(index_path)
@@ -795,13 +812,11 @@ class JobManager:
                                              "joined_identity_sha256": _identity_digest(identity),
                                              "joined_lookup_sha256": _joined_lookup_digest(
                                                  request.audio_id, request.speaker_id, request.sharing_fingerprint)})
-                same_input = identity is None or all(
-                    (prior.get(key, "upload") if key == "input_method" else prior.get(key)) == value
-                    for key, value in identity.items() if key != "request_id")
-                if not same_input:
-                    raise AssessmentResumeRunningError(assessment_id, prior.get("provider") or "", prior.get("llm_model") or "")
                 return AssessmentCreateResponse(assessment_id=assessment_id, status=JobStatus(saved["status"]))
             return None
+
+        def existing_receipt_or_live_resume() -> AssessmentCreateResponse | None:
+            return existing_response() or existing_live_resume()
 
         deadline: float | None = None
         first_pass = True
@@ -809,9 +824,7 @@ class JobManager:
             with self._submit_lock, locked_file(self._config.jobs_dir / "retention.lock"):
                 initial = first_pass
                 if initial:
-                    if prior := existing_live_resume():
-                        return prior
-                    if prior := existing_response():
+                    if prior := existing_receipt_or_live_resume():
                         return prior
                     self.wait_for_finished_workers()
                     first_pass = False
@@ -823,9 +836,7 @@ class JobManager:
                 else:
                     # A competing submit may have accepted this request while
                     # the cloud wait released both locks.
-                    if not initial and (prior := existing_live_resume()):
-                        return prior
-                    if not initial and (prior := existing_response()):
+                    if not initial and (prior := existing_receipt_or_live_resume()):
                         return prior
                     if any(process.is_alive() for process in list(self._processes.values())):
                         raise AssessmentBusyError("Another attempt is still being analysed. Wait for it to finish or cancel it, then retry.")

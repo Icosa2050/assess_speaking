@@ -13,7 +13,7 @@ from unittest import mock
 from app_backend.config import build_backend_runtime_config
 from app_backend.contracts import AssessmentCreateRequest, AssessmentCreateResponse, ErrorCode, JobStatus
 from app_backend.jobs import (
-    AssessmentBusyError, AssessmentIdentityConflictError, JobManager,
+    AssessmentBusyError, AssessmentIdentityConflictError, AssessmentResumeRunningError, JobManager,
     CLOUD_LLM_RESPONSE_TIMEOUT_SEC, LOCAL_ASR_TIMEOUT_SEC, QUIET_WARNING_MARGIN_SEC, _job_worker, _read_json,
     _request_index_file, _update_job_file, _write_json, prunable_job_metadata_files,
 )
@@ -23,6 +23,201 @@ from test_schemas import _report_data
 
 
 class BackendJobsTests(unittest.TestCase):
+    @staticmethod
+    def _receipt_order_request(request_id="first", fingerprint="a" * 64):
+        return AssessmentCreateRequest(audio_id="aud_" + "a" * 32, request_id=request_id,
+            resume_assessment_id="asmt_prior", sharing_fingerprint=fingerprint,
+            whisper="tiny", provider="openrouter", llm_model="vendor/paid",
+            expected_language="it", feedback_language="en", speaker_id="learner",
+            task_family="free_monologue", theme="Trip", target_duration_sec=90,
+            cloud_feedback_consent=True)
+
+    def test_existing_receipt_wins_over_another_live_resume(self):
+        for joined in (False, True):
+            for other_route in (False, True):
+                for final_status in ("completed", "failed", "cancelled"):
+                    with self.subTest(joined=joined, other_route=other_route, status=final_status), \
+                            tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+                        config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+                        manager = JobManager(config)
+                        first_id, second_id = "asmt_" + "a" * 32, "asmt_" + "b" * 32
+                        first = self._receipt_order_request()
+                        _write_json(config.jobs_dir / f"{first_id}.json", {
+                            "assessment_id": first_id, "status": "running", "request": first.model_dump()})
+                        receipt = first
+                        if joined:
+                            process = mock.Mock()
+                            process.is_alive.return_value = True
+                            manager._processes[first_id] = process
+                            receipt = first.model_copy(update={"request_id": "joined"})
+                            self.assertEqual(manager.submit(receipt).assessment_id, first_id)
+                            manager._processes.pop(first_id)
+                        else:
+                            _write_json(_request_index_file(config.jobs_dir, first.request_id), {
+                                "request_id": first.request_id, "assessment_id": first_id})
+                        _write_json(config.jobs_dir / f"{first_id}.json", {
+                            "assessment_id": first_id, "status": final_status, "request": first.model_dump()})
+                        second = first.model_copy(update={"request_id": "second", **(
+                            {"sharing_fingerprint": "b" * 64} if other_route else {})})
+                        _write_json(config.jobs_dir / f"{second_id}.json", {
+                            "assessment_id": second_id, "status": "running", "request": second.model_dump()})
+                        process = mock.Mock()
+                        process.is_alive.return_value = True
+                        manager._processes[second_id] = process
+                        with mock.patch.object(manager, "_submit") as submit:
+                            replay = manager.submit(receipt)
+                        self.assertEqual((replay.assessment_id, replay.status.value), (first_id, final_status))
+                        submit.assert_not_called()
+
+    def test_live_receipt_with_changed_route_names_its_running_job(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            request = self._receipt_order_request()
+            running_id = "asmt_" + "a" * 32
+            _write_json(config.jobs_dir / f"{running_id}.json", {
+                "assessment_id": running_id, "status": "running", "request": request.model_dump()})
+            _write_json(_request_index_file(config.jobs_dir, request.request_id), {
+                "request_id": request.request_id, "assessment_id": running_id})
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            manager._processes[running_id] = process
+            self.assertEqual(manager.submit(request).assessment_id, running_id)
+            with mock.patch.object(manager, "_submit") as submit, \
+                    self.assertRaises(AssessmentResumeRunningError) as caught:
+                manager.submit(request.model_copy(update={"sharing_fingerprint": "b" * 64}))
+            self.assertEqual((caught.exception.assessment_id, caught.exception.provider,
+                              caught.exception.model), (running_id, "openrouter", "vendor/paid"))
+            submit.assert_not_called()
+
+    def test_finished_receipt_with_changed_identity_stays_a_conflict(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            first = self._receipt_order_request()
+            first_id, second_id = "asmt_" + "a" * 32, "asmt_" + "b" * 32
+            _write_json(config.jobs_dir / f"{first_id}.json", {
+                "assessment_id": first_id, "status": "completed", "request": first.model_dump()})
+            _write_json(_request_index_file(config.jobs_dir, first.request_id), {
+                "request_id": first.request_id, "assessment_id": first_id})
+            second = first.model_copy(update={"request_id": "second"})
+            _write_json(config.jobs_dir / f"{second_id}.json", {
+                "assessment_id": second_id, "status": "running", "request": second.model_dump()})
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            manager._processes[second_id] = process
+            with mock.patch.object(manager, "_submit") as submit, \
+                    self.assertRaises(AssessmentIdentityConflictError):
+                manager.submit(first.model_copy(update={"sharing_fingerprint": "b" * 64}))
+            submit.assert_not_called()
+
+    def test_missing_joined_job_cannot_be_rebound_to_a_new_live_resume(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            first = self._receipt_order_request()
+            joined = first.model_copy(update={"request_id": "joined"})
+            first_id, second_id = "asmt_" + "a" * 32, "asmt_" + "b" * 32
+            first_path = config.jobs_dir / f"{first_id}.json"
+            _write_json(first_path, {"assessment_id": first_id, "status": "running",
+                                     "request": first.model_dump()})
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            manager._processes[first_id] = process
+            self.assertEqual(manager.submit(joined).assessment_id, first_id)
+            manager._processes.pop(first_id)
+            first_path.unlink()
+            second = first.model_copy(update={"request_id": "second"})
+            _write_json(config.jobs_dir / f"{second_id}.json", {
+                "assessment_id": second_id, "status": "running", "request": second.model_dump()})
+            manager._processes[second_id] = process
+            with mock.patch.object(manager, "_submit") as submit, \
+                    self.assertRaisesRegex(AssessmentIdentityConflictError, "no longer available"):
+                manager.submit(joined)
+            submit.assert_not_called()
+
+    def test_broken_or_symlinked_index_never_recovers_the_wrong_job(self):
+        for symlink in (False, True):
+            with self.subTest(symlink=symlink), tempfile.TemporaryDirectory() as app_dir, \
+                    tempfile.TemporaryDirectory() as cache_dir:
+                config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+                manager = JobManager(config)
+                running = self._receipt_order_request()
+                running_id = "asmt_" + "a" * 32
+                _write_json(config.jobs_dir / f"{running_id}.json", {
+                    "assessment_id": running_id, "status": "running", "request": running.model_dump()})
+                process = mock.Mock()
+                process.is_alive.return_value = True
+                manager._processes[running_id] = process
+                incoming = running.model_copy(update={"request_id": "incoming"})
+                index = _request_index_file(config.jobs_dir, incoming.request_id)
+                index.parent.mkdir(parents=True, exist_ok=True)
+                if symlink:
+                    target = Path(cache_dir) / "unrelated.json"
+                    _write_json(target, {"assessment_id": "asmt_" + "b" * 32})
+                    index.symlink_to(target)
+                else:
+                    _write_json(index, {"assessment_id": "asmt_" + "b" * 32})
+                with mock.patch.object(manager, "_submit") as submit:
+                    if symlink:
+                        self.assertEqual(manager.submit(incoming).assessment_id, running_id)
+                        self.assertEqual(_read_json(target)["assessment_id"], "asmt_" + "b" * 32)
+                        self.assertFalse(index.is_symlink())
+                    else:
+                        with self.assertRaises(AssessmentIdentityConflictError):
+                            manager.submit(incoming)
+                submit.assert_not_called()
+
+    def test_changed_route_never_writes_a_joined_receipt(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            running = self._receipt_order_request()
+            running_id = "asmt_" + "a" * 32
+            _write_json(config.jobs_dir / f"{running_id}.json", {
+                "assessment_id": running_id, "status": "running", "request": running.model_dump()})
+            process = mock.Mock()
+            process.is_alive.return_value = True
+            manager._processes[running_id] = process
+            changed = running.model_copy(update={"request_id": "changed", "sharing_fingerprint": "b" * 64})
+            with mock.patch.object(manager, "_submit") as submit, \
+                    self.assertRaises(AssessmentResumeRunningError):
+                manager.submit(changed)
+            self.assertFalse(_request_index_file(config.jobs_dir, changed.request_id).exists())
+            submit.assert_not_called()
+            matching = running.model_copy(update={"request_id": "matching"})
+            self.assertEqual(manager.submit(matching).assessment_id, running_id)
+            self.assertIn("joined_identity_sha256", _read_json(
+                _request_index_file(config.jobs_dir, matching.request_id)))
+
+    def test_receipt_appearing_during_submit_wait_wins_over_a_new_live_resume(self):
+        with tempfile.TemporaryDirectory() as app_dir, tempfile.TemporaryDirectory() as cache_dir:
+            config = build_backend_runtime_config(app_data_dir=app_dir, cache_dir=cache_dir, port=8767)
+            manager = JobManager(config)
+            first = self._receipt_order_request()
+            first_id, second_id = "asmt_" + "a" * 32, "asmt_" + "b" * 32
+            active = threading.Event()
+            active.set()
+            manager._active_cloud_requests["earlier"] = active
+
+            def finish_wait(_duration):
+                _write_json(config.jobs_dir / f"{first_id}.json", {
+                    "assessment_id": first_id, "status": "completed", "request": first.model_dump()})
+                _write_json(_request_index_file(config.jobs_dir, first.request_id), {
+                    "request_id": first.request_id, "assessment_id": first_id})
+                second = first.model_copy(update={"request_id": "second"})
+                _write_json(config.jobs_dir / f"{second_id}.json", {
+                    "assessment_id": second_id, "status": "running", "request": second.model_dump()})
+                process = mock.Mock()
+                process.is_alive.return_value = True
+                manager._processes[second_id] = process
+                active.clear()
+
+            with mock.patch("app_backend.jobs.time.sleep", side_effect=finish_wait), \
+                    mock.patch.object(manager, "_submit") as submit:
+                self.assertEqual(manager.submit(first).assessment_id, first_id)
+            submit.assert_not_called()
+
     def test_billable_fallback_is_saved_in_worker_job_snapshot(self):
         from app_backend.cloud_runtime import CloudRuntime
         from app_core.cloud_policy import CloudSettings
@@ -116,6 +311,10 @@ class BackendJobsTests(unittest.TestCase):
                         else:
                             self.assertEqual(manager.submit(joined).assessment_id, running_id)
                         index_data = _read_json(_request_index_file(config.jobs_dir, joined.request_id))
+                        if changed_input:
+                            self.assertEqual(index_data, {})
+                            submit.assert_not_called()
+                            continue
                         self.assertEqual(set(index_data), {
                             "assessment_id", "joined_identity_sha256", "joined_lookup_sha256"})
                         for key in ("joined_identity_sha256", "joined_lookup_sha256"):
