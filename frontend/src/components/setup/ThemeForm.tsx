@@ -105,6 +105,7 @@ export const ThemeForm = ({
   availableLanguages,
   availableThemes,
   customTheme,
+  promptTooLong,
   customThemeEnabled,
   customThemeSaveEnabled,
   errors,
@@ -137,6 +138,7 @@ export const ThemeForm = ({
   availableLanguages: string[];
   availableThemes: ThemeOption[];
   customTheme: string;
+  promptTooLong: boolean;
   customThemeEnabled: boolean;
   customThemeSaveEnabled: boolean;
   errors: string[];
@@ -378,6 +380,7 @@ export const ThemeForm = ({
             </select>
           </label>
 
+          {promptTooLong && !customThemeEnabled && <p role="alert">{translate("task.question_too_long")}</p>}
           <details
             open={advancedTopicOpen}
             onToggle={(event) => onAdvancedTopicOpenChange(event.currentTarget.open)}
@@ -412,10 +415,11 @@ export const ThemeForm = ({
                     value={customTheme}
                     onChange={(event) => onCustomThemeChange(event.currentTarget.value)}
                     aria-describedby={themeDescribedBy}
-                    aria-invalid={hasThemeError && selectedThemeMode === "custom"}
+                    aria-invalid={promptTooLong || (hasThemeError && selectedThemeMode === "custom")}
                     style={controlStyle}
                     {...semanticAttributes("setup.custom_theme")}
                   />
+                  {promptTooLong && <span role="alert">{translate("task.question_too_long")}</span>}
                 </label>
 
                 <label style={checkboxRowStyle}>
@@ -474,6 +478,7 @@ export const ThemeForm = ({
           variant="primary"
           size="large"
           style={{ position: "sticky", bottom: "1rem", zIndex: 2, boxShadow: "0 4px 18px var(--color-shadow-ambient)" }}
+          disabled={promptTooLong}
           onClick={onSubmit}
           {...semanticAttributes("setup.continue")}
         >

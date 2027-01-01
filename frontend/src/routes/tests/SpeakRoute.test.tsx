@@ -5,6 +5,8 @@ import { createTranslator } from "@/lib/i18n";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Route, Routes } from "react-router-dom";
+import TaskRoute from "@/routes/TaskRoute";
 import { AppFrame } from "@/App";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
@@ -14,7 +16,7 @@ import { desktopBridge, type SavedDraft } from "@/lib/runtime/desktopBridge";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { DraftStoreError } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
-import { persistRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
+import { persistRetryDraft, readRetryDraft, RETRY_DRAFT_STORAGE_KEY } from "@/lib/state/retryBriefStorage";
 import { rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 import * as capabilities from "@/lib/setup/tutorCapabilities";
 import { useTutorChoice } from "@/lib/setup/useTutorStatus";
@@ -57,6 +59,7 @@ vi.mock("@/lib/api/client", () => ({
     createAssessment: vi.fn(),
     getAssessmentStatus: vi.fn(),
     getAssessmentByRequest: vi.fn(),
+    getHistory: vi.fn().mockResolvedValue({ items: [] }),
     getHistoryDetail: vi.fn().mockResolvedValue({ payload: {} }),
     getUploadByRequest: vi.fn(),
     getRuntime: vi.fn(),
@@ -931,6 +934,24 @@ describe("Speak route", () => {
     expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "attempt.wav");
   });
 
+  it("drops the completed retry parent on reload and on the next Practice submission", async () => {
+    const { store } = renderWithProviders(<Routes>
+      <Route path="/" element={<TaskRoute />} /><Route path="*" element={<AppFrame />} />
+    </Routes>, { appState: validDraftState });
+    act(() => store.getState().applySetup({ ...store.getState().draft, retryOfSessionId: "A", retryGoalEligible: true }));
+    expect(readRetryDraft()?.retryOfSessionId).toBe("A");
+    act(() => store.getState().setRecordingJob({ assessmentId: "B", status: "completed" }));
+    expect(readRetryDraft()).toBeNull();
+    fireEvent.click(await screen.findByTestId("task.start"));
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["audio"], "attempt.wav")] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledOnce());
+    expect(mockedCreateAssessment.mock.calls[0][0].retry_of_session_id).toBe("");
+    expect(readRetryDraft()).toBeNull();
+  });
+
   it("reuses a saved upload after a busy assessment response", async () => {
     mockedCreateAssessment.mockRejectedValueOnce(new ApiClientError(409, { code: "runtime_error", detail: "Another attempt is still being analysed." }));
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
@@ -1086,6 +1107,29 @@ describe("Speak route", () => {
     act(() => releaseRetry());
     await waitFor(() => expect(screen.getByTestId("speak.cancel_assessment")).toBeVisible());
     expect(mockedCreateAssessment.mock.calls[1][0]).toMatchObject({ resume_assessment_id: "asmt-1" });
+  });
+
+  it("starts fresh after leaving an uncertain browser submission without its file", async () => {
+    mockedCreateAssessment.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { store } = renderWithProviders(<Routes>
+      <Route path="/" element={<TaskRoute />} /><Route path="*" element={<AppFrame />} />
+    </Routes>, { initialEntries: ["/speak"], locale: "en", appState: validDraftState });
+    const original = store.getState().draft;
+    act(() => store.getState().applySetup({ ...original, retryOfSessionId: "A", retryGoalEligible: true }));
+    fireEvent.click(await screen.findByTestId("speak.input_mode_upload"));
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+    await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("speak.submit"));
+    await waitFor(() => expect(mockedCreateAssessment).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId("speak.status_panel")).toHaveTextContent("Could not confirm submission"));
+    fireEvent.click(screen.getByRole("link", { name: "Practice" }));
+    await acceptDraftConfirmation();
+    expect(store.getState().recording.assessmentState).toBe("uncertain");
+    fireEvent.click(await screen.findByTestId("task.start"));
+    expect(await screen.findByTestId("speak.input_mode_upload")).toBeEnabled();
+    expect(store.getState().draft.sessionId).not.toBe(original.sessionId);
+    expect(store.getState().draft).toMatchObject({ promptText: original.promptText, retryOfSessionId: "" });
+    expect(mockedCreateAssessment).toHaveBeenCalledOnce();
   });
 
   it("waits for a second explicit Submit after a lost response and reuses the submission ID", async () => {

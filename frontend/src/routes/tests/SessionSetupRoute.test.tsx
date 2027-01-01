@@ -1,9 +1,13 @@
 import "@testing-library/jest-dom/vitest";
 
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Link, Route, Routes, useNavigate } from "react-router-dom";
 import { AppFrame } from "@/App";
+import { ReviewRoute } from "@/routes/ReviewRoute";
+import TaskRoute from "@/routes/TaskRoute";
+import { buildPracticeBrief, draftThemeLabel, draftThemeTitle, themeEntryId } from "@/lib/setup/sessionSetupContent";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
 import type { DesktopDraftStoreBridge, SavedDraft } from "@/lib/runtime/desktopBridge";
@@ -727,6 +731,239 @@ describe("Session Setup route", () => {
     fireEvent.click(button);
     fireEvent.click(await screen.findByTestId("local-confirm-accept"));
     expect(await screen.findByTestId("runtime_setup.screen")).toBeVisible();
+  });
+
+  it.each(["topic", "idle report", "custom", "language", "time", "level", "name", "unchanged", "cancel", "back", "continue"])(
+    "keeps the task and finished report together on %s", async action => {
+      const topics = ["topic", "custom", "back"].includes(action);
+      const draft = { ...savedDraftFixture("Bea").setup, durationSec: 90 as const, cefrLevel: "B1" as const,
+        learningLanguage: action === "language" ? "de" : "it", retryOfSessionId: "parent",
+        coachingGoal: "Previous goal", retryGoalEligible: true };
+      function Exercise() {
+        const navigate = useNavigate();
+        return <><button onClick={() => navigate(-1)}>Back to Review</button><TaskRoute /></>;
+      }
+      const { store } = renderWithProviders(<Routes>
+        <Route path="/review" element={<ReviewRoute />} /><Route path="/speak" element={<p>Speak</p>} />
+        <Route path="*" element={<Exercise />} />
+      </Routes>, { locale: "en", initialEntries: ["/review", topics ? "/library" : "/"], appState: {
+        draft, ...(action === "continue" ? {} : {
+          recording: { assessmentState: action === "idle report" ? "idle" : "completed" },
+          review: { reportId: "trip", payload: { metrics: { duration_sec: 60 }, report: { session_id: "trip",
+            checks: { language_pass: true, min_words_pass: true, content_validity_pass: true },
+            rubric: { overall: 4 }, coaching: { next_focus: "Finish clearly" } } } } }),
+      } });
+      const before = store.getState();
+      if (topics) {
+        const meal = await screen.findByText("A meal to remember");
+        if (action === "topic") fireEvent.click(meal);
+        if (action === "custom") {
+          fireEvent.click(screen.getByText("Write a prompt"));
+          fireEvent.change(screen.getByRole("textbox"), { target: { value: "A new question?" } });
+          fireEvent.click(screen.getByText("Use this prompt"));
+        }
+      } else if (action === "language") fireEvent.click(await screen.findByTestId("task.en"));
+      else {
+        fireEvent.click(await screen.findByTestId("task.options"));
+        const name = await screen.findByTestId("setup.speaker_id");
+        if (action === "name" || action === "idle report" || action === "cancel") fireEvent.change(name, { target: { value: "Jo" } });
+        if (action === "level") fireEvent.change(screen.getByTestId("setup.cefr"), { target: { value: "C1" } });
+        if (action === "time" || action === "continue")
+          fireEvent.change(screen.getByTestId("setup.duration"), { target: { value: "120" } });
+        fireEvent.click(screen.getByText(action === "cancel" ? "Cancel" : "Apply"));
+      }
+      const after = store.getState();
+      if (action === "continue") {
+        expect(after.draft).toMatchObject({ sessionId: draft.sessionId, durationSec: 120,
+          retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false });
+      } else if (["unchanged", "cancel", "back"].includes(action)) {
+        expect(after.draft).toBe(before.draft);
+        expect(after.recording).toBe(before.recording);
+        expect(after.review).toBe(before.review);
+        fireEvent.click(screen.getByText("Back to Review"));
+        fireEvent.click(await screen.findByTestId("review-action-try-again"));
+        await screen.findByText("Speak");
+        expect(store.getState().draft).toMatchObject({ promptText: draft.promptText,
+          retryOfSessionId: "trip", coachingGoal: "Finish clearly" });
+      } else {
+        expect(after.recording.assessmentState).toBe("idle");
+        expect(after.review.reportId).toBe("");
+        expect(after.draft.sessionId).not.toBe(draft.sessionId);
+        expect(after.draft).toMatchObject({ retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false });
+      }
+    });
+
+  describe.each(["en", "it"] as const)("Task entry (%s)", locale => {
+    const italian = locale === "it";
+    const proceed = italian ? "Continua senza riprendere" : "Continue without resuming";
+    const resume = italian ? "Riprendi" : "Resume";
+
+    it.each(["empty", "saved", "retry", "finished", "finished retry", "failed", "cancelled", "uncertain", "busy"] as const)(
+      "starts the right attempt from %s", async state => {
+        const saved: SavedDraft = { ...savedDraftFixture("Bea"), status: "setup", take: null };
+        const assessmentState = state === "failed" || state === "cancelled" || state === "uncertain"
+          ? state : state.startsWith("finished") ? "completed" : "idle";
+        const draft = { ...saved.setup, labelInput: "Old label", ...(state === "retry" || assessmentState !== "idle" && state !== "finished"
+          ? { retryOfSessionId: "parent", coachingGoal: "Finish clearly", retryGoalEligible: true } : {}) };
+        saved.setup = draft;
+        const adapter = draftAdapterFixture(state === "empty" ? [] : [saved]);
+        if (state === "busy") adapter.saveSetup.mockReturnValue(new Promise(() => {}));
+        const { store } = renderWithProviders(<Routes>
+          <Route path="/" element={<TaskRoute />} /><Route path="/speak" element={<p>Speak</p>} />
+        </Routes>, { locale, draftAdapter: state === "uncertain" ? undefined : adapter, appState: {
+          draft: state === "empty" ? undefined : draft, recording: { assessmentState },
+        } });
+        if (state === "empty") fireEvent.click(await screen.findByTestId("task.it"));
+        else if (state !== "uncertain") fireEvent.click(await screen.findByText(proceed));
+        fireEvent.click(await screen.findByTestId("task.start"));
+        if (state === "busy") {
+          await waitFor(() => expect(adapter.saveSetup).toHaveBeenCalledOnce());
+          expect(screen.getByTestId("task.start")).toBeDisabled();
+          expect(screen.getByTestId("task.options").closest("details")).toHaveAttribute("inert");
+          return;
+        }
+        expect(await screen.findByText("Speak")).toBeVisible();
+        const started = store.getState().draft;
+        if (assessmentState !== "idle") {
+          expect(started.sessionId).not.toBe(draft.sessionId);
+          expect(started).toMatchObject({ ...draft, sessionId: started.sessionId, retryOfSessionId: "",
+            coachingGoal: "", retryGoalEligible: false, labelInput: "" });
+        } else if (state === "empty") expect(started.learningLanguage).toBe("it");
+        else expect(started).toEqual(draft);
+      });
+
+    it.each(["queued", "running", "uncertain"] as const)("returns to the %s submission", async assessmentState => {
+      const { store } = renderWithProviders(<Routes>
+        <Route path="/" element={<TaskRoute />} /><Route path="/speak" element={<p>Speak</p>} />
+      </Routes>, { locale, draftAdapter: assessmentState === "uncertain" ? draftAdapterFixture([]) : undefined,
+        appState: { draft: savedDraftFixture().setup, recording: { assessmentState } } });
+      expect(await screen.findByRole("heading", { level: 2, name: italian
+        ? "Continuare una pratica incompleta?" : "Continue an unfinished practice?" })).toBeVisible();
+      expect(screen.queryByTestId("task.start")).toBeNull();
+      fireEvent.click(screen.getByTestId("task.resume"));
+      expect(await screen.findByText("Speak")).toBeVisible();
+      expect(store.getState().recording.assessmentState).toBe(assessmentState);
+    });
+
+    it.each(["en", "it"])("resumes the saved Italian task from %s on the same setup page", async language => {
+      const saved: SavedDraft = { ...savedDraftFixture("Bea"), status: "setup", take: null };
+      saved.setup.promptText = "Parla di Roma.";
+      const { store } = renderWithProviders(<TaskRoute />, { locale, draftAdapter: draftAdapterFixture([saved]),
+        initialEntries: ["/session-setup"], appState: { draft: { speakerId: "Alex", learningLanguage: language } } });
+      fireEvent.click(await screen.findByText(proceed));
+      fireEvent.click(await screen.findByTestId("task.options"));
+      expect(await screen.findByTestId("setup.speaker_id")).toHaveValue("Alex");
+      fireEvent.click(screen.getByText(italian ? "Gestisci bozze salvate" : "Manage saved drafts"));
+      fireEvent.click(await screen.findByRole("button", { name: resume }));
+      await waitFor(() => expect(store.getState().draft.speakerId).toBe("Bea"));
+      expect(screen.getByTestId("task.prompt")).toHaveTextContent("Parla di Roma.");
+      expect(screen.getByTestId("task.prompt")).toHaveAttribute("lang", "it");
+      expect(screen.queryByTestId("setup.speaker_id")).toBeNull();
+      fireEvent.click(screen.getByTestId("task.options"));
+      expect(await screen.findByTestId("setup.speaker_id")).toHaveValue("Bea");
+    });
+
+    it.each(["/", "/session-setup", "/library"])("can switch learners on %s without losing a held take", async path => {
+      const alex = savedDraftFixture("Alex");
+      const adapter = draftAdapterFixture([alex, { ...savedDraftFixture("Bea", "other"), status: "setup", take: null }]);
+      const { store } = renderWithProviders(<Routes>
+        <Route path="/speak" element={<Link to={path}>Back</Link>} />
+        <Route path="*" element={<TaskRoute />} />
+      </Routes>, { locale, draftAdapter: adapter });
+      const open = async (learner: string) => {
+        const entry = (await screen.findAllByTestId("draft.entry")).find(row => row.textContent?.includes(learner))!;
+        fireEvent.click(within(entry).getByRole("button", { name: resume }));
+      };
+      const manage = italian ? "Gestisci bozze salvate" : "Manage saved drafts";
+      await open("Alex");
+      fireEvent.click(await screen.findByText("Back"));
+      expect(await screen.findByTestId("task.resume")).toBe(screen.getAllByRole("button")[0]);
+      fireEvent.click(screen.getByText(manage));
+      await open("Bea");
+      await screen.findByTestId("task.prompt");
+      expect(store.getState().draft.speakerId).toBe("Bea");
+      fireEvent.click(screen.getByText(manage));
+      await open("Alex");
+      await screen.findByText("Back");
+      expect(adapter.loadTake).toHaveBeenCalledTimes(2);
+      expect(adapter.loadTake).toHaveBeenLastCalledWith(alex);
+      expect(adapter.discard).not.toHaveBeenCalled();
+    });
+
+    it.each(["/", "/session-setup", "/library"])("protects a pending retry on %s", async path => {
+      const { store } = renderWithProviders(<Routes>
+        <Route path={path} element={<TaskRoute />} /><Route path="/speak" element={<p>Speak</p>} />
+      </Routes>, { locale, initialEntries: [path], appState: {
+        retryRestorePending: true, draft: { ...savedDraftFixture().setup, retryOfSessionId: "parent", retryGoalEligible: true },
+      } });
+      fireEvent.click(await screen.findByTestId("task.resume"));
+      expect(await screen.findByText("Speak")).toBeVisible();
+      expect(store.getState().retryRestorePending).toBe(true);
+    });
+
+    it.each([["de", "idle"], ["it", "idle"], ["it", "failed"], ["it", "cancelled"]] as const)(
+      "offers Resume for a held %s take (%s)", async (language, assessmentState) => {
+      const saved = savedDraftFixture();
+      saved.setup.learningLanguage = language;
+      const { store } = renderWithProviders(<Routes>
+        <Route path="/session-setup" element={<TaskRoute />} />
+        <Route path="/speak" element={<Link to="/session-setup">Back</Link>} />
+      </Routes>, { locale, initialEntries: ["/session-setup"], draftAdapter: draftAdapterFixture([saved]) });
+      fireEvent.click(await screen.findByRole("button", { name: resume }));
+      const back = await screen.findByText("Back");
+      act(() => store.getState().updateRecording({ assessmentState }));
+      fireEvent.click(back);
+      expect(await screen.findByRole("heading", { level: 2 })).toBeVisible();
+      fireEvent.click(await screen.findByTestId("task.resume"));
+      expect(await screen.findByText("Back")).toBeVisible();
+    });
+  });
+
+  it("restores a long repeated topic even when the generated prompt has the same short label", () => {
+    const title = "Speak in English about '".repeat(60);
+    const promptText = buildPracticeBrief({ theme: title, languageCode: "en", taskFamily: "free_monologue",
+      targetDurationSec: 90 }).prompt;
+    const draft = buildSessionDraft({ learningLanguage: "en", themeLabel: draftThemeLabel(title), promptText });
+    expect(draftThemeTitle(draft)).toBe(title);
+    expect(draftThemeTitle({ ...draft, promptId: "task-custom-en" })).toBe(promptText);
+  });
+
+  it("limits new learner input without cutting an existing name in Task", async () => {
+    const speakerId = "A".repeat(75);
+    renderWithProviders(<TaskRoute />, { appState: { draft: { speakerId, learningLanguage: "en" } } });
+    fireEvent.click(await screen.findByTestId("task.options"));
+    expect(await screen.findByTestId("setup.speaker_id")).toHaveAttribute("maxlength", "64");
+    expect(screen.getByTestId("setup.speaker_id")).toHaveValue(speakerId);
+  });
+
+  it("keeps existing topic IDs up to the Session Setup prompt suffix", () => {
+    expect(themeEntryId({ title: "Climate transitions", level: "B1" })).toBe("b1-climate-transitions");
+    expect(themeEntryId({ title: "La città!", level: "C1" })).toBe("c1-la-citt");
+    expect(themeEntryId({ title: "a".repeat(250), level: "B2" })).toBe("b2-" + "a".repeat(250));
+  });
+
+  it("checks the entire generated prompt, keeping the full topic when reopening a short label", async () => {
+    const first = renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en" });
+    fireEvent.change(await screen.findByTestId("setup.speaker_id"), { target: { value: "Jo" } });
+    fireEvent.click(screen.getByTestId("setup.customize_details"));
+    choosePracticeLanguage("en");
+    fireEvent.click(screen.getByTestId("setup.advanced_topic"));
+    const field = screen.getByTestId("setup.custom_theme");
+    const topic = "a".repeat(300) + "è".repeat(5850);
+    fireEvent.change(field, { target: { value: topic } });
+    fireEvent.click(screen.getByTestId("setup.continue"));
+    expect(await screen.findByText(/This question is too long/)).toBeVisible();
+    expect(field).toHaveValue(topic);
+    const shorter = topic.slice(0, -100);
+    fireEvent.change(field, { target: { value: shorter } });
+    fireEvent.click(screen.getByTestId("setup.continue"));
+    await waitFor(() => expect(first.store.getState().draft.promptText).toContain(shorter));
+    const draft = first.store.getState().draft;
+    expect(draft.promptId).toBe("b1-" + "a".repeat(250) + "-b1");
+    expect(new TextEncoder().encode(draft.themeLabel).length).toBeLessThanOrEqual(1000);
+    first.unmount();
+    renderWithProviders(<AppFrame />, { initialEntries: ["/session-setup"], locale: "en", appState: { draft } });
+    expect(await screen.findByTestId("setup.custom_theme")).toHaveValue(shorter);
   });
 
   it("saves a custom theme for reuse and routes to speak when runtime is ready", async () => {

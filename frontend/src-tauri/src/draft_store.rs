@@ -2100,6 +2100,24 @@ mod tests {
             label_input: "".into(),
         }
     }
+    #[test]
+    fn custom_question_limits_count_utf8_bytes() {
+        let mut draft = setup("Alex");
+        draft.theme_id = "a".repeat(248);
+        draft.prompt_id = format!("task-{}-it", draft.theme_id);
+        draft.theme_label = "è".repeat(500);
+        draft.prompt_text = "è".repeat(6000);
+        assert!(draft.validate().is_ok());
+        draft.prompt_id.push('a');
+        assert!(draft.validate().is_err());
+        draft.prompt_id.pop();
+        draft.theme_label.push('a');
+        assert!(draft.validate().is_err());
+        draft.theme_label.pop();
+        draft.prompt_text.push('a');
+        assert!(draft.validate().is_err());
+    }
+
     fn take(bytes: &[u8]) -> Take {
         Take {
             media_id: "".into(),

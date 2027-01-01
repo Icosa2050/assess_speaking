@@ -160,6 +160,11 @@ export const buildSessionDraft = (
   labelInput: String(overrides.labelInput ?? "").slice(0, 500),
 });
 
+export const freshAttempt = (source: SessionDraft): SessionDraft => buildSessionDraft({
+  ...source, sessionId: createDraftSessionId(), labelInput: "",
+  retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false,
+});
+
 export const buildAssessmentJobState = (
   overrides: Partial<AssessmentJobState> = {},
 ): AssessmentJobState => ({

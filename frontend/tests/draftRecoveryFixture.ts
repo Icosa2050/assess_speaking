@@ -22,6 +22,7 @@ export const injectDraftBridge = async (page: Page) => page.addInitScript(({ api
       const entries = read();
       const index = entries.findIndex(entry => entry.manifest.draftId === draftId);
       const old = entries[index]?.manifest;
+      if (!old && entries.length >= 3) throw Error("Three learner drafts are already saved");
       if (old && old.revision !== expectedRevision) throw Error("Draft changed in another window");
       if (!old && entries.some(entry => entry.manifest.speakerId === setup.speakerId.trim().toLowerCase())) throw Error("A draft already exists for this learner");
       const now = Date.now();
