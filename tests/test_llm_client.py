@@ -554,20 +554,29 @@ class LlmClientTests(unittest.TestCase):
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
+        listener.settimeout(1)
         accepted = threading.Event()
         finish = threading.Event()
 
         def read_without_reply():
-            connection, _ = listener.accept()
+            try:
+                connection, _ = listener.accept()
+            except socket.timeout:
+                return
             with connection:
-                connection.recv(65536)
+                connection.settimeout(1)
+                try:
+                    connection.recv(65536)
+                except socket.timeout:
+                    return
                 accepted.set()
                 finish.wait(2)
 
         worker = threading.Thread(target=read_without_reply)
         worker.start()
         try:
-            with self.assertRaisesRegex(LLMClientError, "timed out") as caught:
+            with mock.patch("urllib.request.proxy_bypass", return_value=True), \
+                 self.assertRaisesRegex(LLMClientError, "timed out") as caught:
                 llm_client._post_json(f"http://127.0.0.1:{listener.getsockname()[1]}/chat/completions",
                                       {"model": "vendor/paid"}, {"Content-Type": "application/json"}, 0.05)
             self.assertTrue(accepted.wait(1))
@@ -576,6 +585,7 @@ class LlmClientTests(unittest.TestCase):
             finish.set()
             listener.close()
             worker.join(2)
+            self.assertFalse(worker.is_alive())
 
     @mock.patch("assessment_runtime.llm_client._get_json")
     def test_list_models_supports_lmstudio_with_optional_bearer_token(self, mock_get):
