@@ -61,6 +61,24 @@ def test_real_cloud_pipeline(tmp_path, mode):
             assert len(app.request('GET', '/v1/history')['items']) == 1
 
 
+@pytest.mark.parametrize('language', ['en', 'it'])
+def test_paid_cutoff_keeps_reported_charge_with_retained_take(tmp_path, language):
+    from app_core.cloud_policy import SpendingLedger
+    with backend(tmp_path, 'cutoff-paid', language) as app:
+        _, paid = app.configure()
+        app.request('POST', f'/v1/runtime/settings/connections/{paid}/default')
+        status = app.wait(app.submit(language=language, paid=True))
+        assert status['status'] == 'completed'
+        assert status['payload']['transcript_full']
+        report = status['payload']['report']
+        assert 'paid_tutor_output_limit' in report['warnings'] and report['tutor'] is None
+        assert report['input']['cloud_routes'][-1]['cost_usd'] == .063
+        assert report['input']['cloud_routes'][-1]['failure'] == 'paid_tutor_output_limit'
+        assert SpendingLedger(tmp_path / 'app').summary()['spent_usd'] == .063
+        assert len([item for item in app.dispatches() if item['phase'] == 'tutor']) == 1
+        assert app.api.get(f"/v1/history/{report['session_id']}/audio").is_success
+
+
 def test_legacy_cloud_resume_requires_consent_in_current_request(tmp_path):
     with backend(tmp_path, 'resume') as app:
         app.configure()

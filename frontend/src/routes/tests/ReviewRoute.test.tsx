@@ -519,7 +519,9 @@ describe("Review route", () => {
     vi.mocked(apiClient.getResumeSharingRoute).mockResolvedValue(cloudRoute);
     window.localStorage.setItem(`vostavo.tutor.cloud-consent.v4:${cloudRoute.fingerprint}`, "yes");
     const payload = { ...reviewPayload, report: { ...reviewPayload.report,
-      input: { ...reviewPayload.report.input, provider: "openrouter" }, rubric: null,
+      input: { ...reviewPayload.report.input, provider: "openrouter", cloud_routes: [{
+        provider: "openrouter", model: "google/gemini-4-hydrogen", cost_usd: 0.063,
+        failure: "paid_tutor_output_limit" }] }, rubric: null,
       scores: { ...reviewPayload.report.scores, final: null }, warnings: ["paid_tutor_output_limit"] } };
     renderWithProviders(<AppFrame />, { initialEntries: ["/review"], locale, appState: {
       ...validDraftState,
@@ -527,7 +529,9 @@ describe("Review route", () => {
         band: "", summary: "", payload },
     } });
     expect(await screen.findByTestId("review-warnings")).toHaveTextContent(
-      createTranslator(locale)("review.warning_codes.paid_tutor_output_limit"));
+      createTranslator(locale)("review.warning_codes.paid_tutor_output_limit_charged", {
+        amount: new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2,
+          maximumFractionDigits: 4 }).format(0.063).replaceAll("\u00a0", " ") }));
     expect(screen.getByText("Full transcript text")).toBeInTheDocument();
     const resume = await screen.findByRole("button", { name: locale === "en" ? "Resume unfinished analysis" : "Riprendi l’analisi incompleta" });
     fireEvent.click(resume);

@@ -47,8 +47,9 @@ class LLMClientError(RuntimeError):
 class PaidTutorOutputLimitError(LLMClientError):
     """A paid Tutor reply ended before feedback was available."""
 
-    def __init__(self) -> None:
+    def __init__(self, cost_usd: float | None = None) -> None:
         super().__init__("Paid Tutor feedback stopped at the output limit.")
+        self.cost_usd = cost_usd
 
 
 class OllamaContextTooLongError(LLMClientError):

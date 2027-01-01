@@ -5,7 +5,7 @@ import type { SharingDestination, SharingRoute, SharingSelection } from "@/lib/a
 import { routeUsesCloud } from "@/lib/setup/assessmentAgePolicy";
 import { createTranslator } from "@/lib/i18n";
 import type { UiLocale } from "@/lib/state/sessionDraft";
-import { HYDROGEN_ESTIMATED_COST_CENTS, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
+import { HYDROGEN_ESTIMATED_COST_CENTS, HYDROGEN_UPPER_COST_CENTS, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
 
 export function useSharingRoute(selection?: SharingSelection, enabled = true) {
   return useQuery({ queryKey: ["runtime", "sharing", selection ?? null], queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
@@ -55,7 +55,7 @@ export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; l
     {openrouterModes.has("paid") && <p style={{ margin: 0 }}>{t("tutor.consent_openrouter_paid")}</p>}
     {route.analysis.provider === "openrouter" && route.analysis.model === PAID_TUTOR_MODEL &&
       route.analysis.host === "openrouter.ai" && openrouterDisclosureMode(route.analysis) === "paid" &&
-      <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor_access.estimated_price", { cents: HYDROGEN_ESTIMATED_COST_CENTS })}</p>}
+      <p style={{ margin: 0, fontWeight: 600 }}>{t("tutor_access.estimated_price", { cents: HYDROGEN_ESTIMATED_COST_CENTS, maximum: HYDROGEN_UPPER_COST_CENTS })}</p>}
   </>;
 }
 function ReviewLimit({ locale, kept }: { locale: UiLocale; kept: boolean }) {

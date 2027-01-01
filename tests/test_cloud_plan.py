@@ -902,6 +902,7 @@ def test_global_hydrogen_tutor_request_matches_quality_gate_fields(tmp_path, mon
                            settings=CloudSettings(openrouter_modes={'source': 'paid'}))
     sent = []
     timeouts = []
+    reservations = []
     def handler(request):
         if request.url.path.endswith('/models'):
             data = catalog(primary.default_model, '.0000015', '.0000075')
@@ -911,6 +912,8 @@ def test_global_hydrogen_tutor_request_matches_quality_gate_fields(tmp_path, mon
             return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
         sent.append(json.loads(request.content))
         timeouts.append(request.extensions['timeout']['read'])
+        rows = json.loads((tmp_path / 'cloud-spending.json').read_text())['requests']
+        reservations.append(Decimal(list(rows.values())[-1]['amount']))
         return httpx.Response(200, json={'usage': {'cost': .04}, 'choices': [{'message': {'content': '{}'}}]})
     transport(monkeypatch, handler)
     runtime.handle({'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
@@ -918,6 +921,7 @@ def test_global_hydrogen_tutor_request_matches_quality_gate_fields(tmp_path, mon
                     'schema': None, 'json_object': True, 'tutor_request': True})
     assert len(sent) == 1
     assert timeouts == [240]
+    assert reservations[0] == Decimal('0.13749120')  # exact fixture reservation
     body = sent[0]
     assert body['model'] == 'google/gemini-4-hydrogen'
     assert body['max_tokens'] == 16384
@@ -971,8 +975,9 @@ def test_paid_tutor_cutoff_settles_charge_without_caching_a_reply(tmp_path, monk
     message = {'operation': 'completion', 'provider': 'openrouter', 'model': primary.default_model,
                'prompt': 'Tutor response', 'timeout': 30, 'max_output_tokens': 16384,
                'json_object': True, 'tutor_request': True}
-    with pytest.raises(PaidTutorOutputLimitError):
+    with pytest.raises(PaidTutorOutputLimitError) as failure:
         runtime.handle(message)
+    assert failure.value.cost_usd == .063
     assert len(sends) == 1 and sends[0]['max_tokens'] == 16384
     assert SpendingLedger(tmp_path).summary()['spent_usd'] == .063
     assert not (cache_root / 'cloud-replies' / 'manifest.json').exists()

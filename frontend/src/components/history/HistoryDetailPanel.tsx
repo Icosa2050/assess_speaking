@@ -222,6 +222,8 @@ export const HistoryDetailPanel = ({
         </p>
       )}
       <WarningsPanel
+        locale={locale}
+        report={payload?.report}
         failedGates={summary.failedGates}
         requiresHumanReview={summary.requiresHumanReview}
         translate={translate}

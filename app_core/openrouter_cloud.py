@@ -332,7 +332,12 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
         choices = result.get('choices')
         if (tutor_request and mode == 'paid' and isinstance(choices, list) and choices
                 and isinstance(choices[0], dict) and choices[0].get('finish_reason') == 'length'):
-            raise PaidTutorOutputLimitError()
+            try:
+                reported_cost = (result.get('usage') or {}).get('cost')
+                known_cost = float(money(reported_cost)) if reported_cost is not None else None
+            except CloudPolicyError:
+                known_cost = None
+            raise PaidTutorOutputLimitError(known_cost)
         return {'text': _extract_assistant_message_text(result), 'provider': 'openrouter', 'model': model,
                 'route': result.get('provider'), 'cost_usd': (result.get('usage') or {}).get('cost'), 'reservation_id': reservation}
 

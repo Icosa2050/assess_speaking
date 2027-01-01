@@ -587,6 +587,8 @@ export const ReviewRoute = () => {
         translate={translate}
         warningsSlot={
           <WarningsPanel
+            locale={locale}
+            report={retainedReport}
             requiresHumanReview={summary.requiresHumanReview}
             translate={translate}
             warnings={summary.warnings}

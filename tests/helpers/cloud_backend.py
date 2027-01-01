@@ -104,6 +104,10 @@ def install_transport(root):
                 raise httpx.ReadTimeout('Fixture ambiguous outcome')
             if mode == 'resume' and phase == 'tutor':
                 return httpx.Response(503, json={'error': 'fixture interruption'})
+            if mode == 'cutoff-paid' and phase == 'tutor':
+                assert route == 'paid'
+                return httpx.Response(200, json={'usage': {'cost': .063}, 'choices': [
+                    {'message': {'content': None}, 'finish_reason': 'length'}]})
             from tests.test_generation_validation import rubric_payload
             value = rubric_payload()
             if phase == 'tutor':

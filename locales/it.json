@@ -34,7 +34,7 @@
     "missing_choice": "Hai effettuato l’accesso, ma devi ancora scegliere l’accesso al Tutor per questa connessione.",
     "missing_model": "A questa connessione manca ancora un modello Tutor. Scegli il feedback del Tutor a pagamento qui sotto per completare la configurazione.",
     "paid_explain": "Usa Gemini 4 Hydrogen per il feedback del Tutor. Ogni feedback può avere un costo. Vostavo limita questa connessione a {budget} USD al mese; anche la chiave dell’account deve avere un limite di spesa.",
-    "estimated_price": "Circa {cents} centesimi per feedback nelle prove misurate in inglese e italiano. Il costo effettivo può variare.",
+    "estimated_price": "Di solito circa {cents} centesimi nelle prove misurate in inglese e italiano. Con la risposta completa, prevedi fino a circa {maximum} centesimi per una richiesta simile. Trascrizioni più lunghe o variazioni di prezzo possono costare di più.",
     "use_paid": "Usa il feedback del Tutor a pagamento",
     "resting_backup": "{label} è il tuo account principale al momento, quindi non viene usato come riserva.",
     "free_unavailable": "Nessun modello Tutor gratuito ha ancora superato il controllo di qualità.",
@@ -999,6 +999,7 @@
       "llm_skipped_low_word_count": "La valutazione IA è stata saltata perché la risposta era troppo breve.",
       "llm_invalid_schema": "La valutazione IA di questa registrazione non è stata verificata. Qui sotto trovi consigli generali; ripeti l'analisi o registra di nuovo.",
       "paid_tutor_output_limit": "Il feedback del Tutor si è interrotto prima di essere completato. Questo tentativo potrebbe essere stato addebitato. La registrazione e la trascrizione sono salvate. Per riprovare, autorizza una nuova richiesta a pagamento qui sotto.",
+      "paid_tutor_output_limit_charged": "Il feedback del Tutor si è interrotto prima di essere completato. Per questo tentativo sono stati addebitati {amount}. La registrazione e la trascrizione sono salvate. Per riprovare, autorizza una nuova richiesta a pagamento qui sotto.",
       "asr_pause_mismatch": "La misurazione delle pause sembra incoerente nell'analisi della trascrizione, quindi le metriche temporali possono essere meno affidabili.",
       "language_detection_uncertain": "Il rilevamento della lingua era incerto, quindi la valutazione IA ha controllato il contenuto della risposta."
     },

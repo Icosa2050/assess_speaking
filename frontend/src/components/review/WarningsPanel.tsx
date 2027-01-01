@@ -21,12 +21,27 @@ const listStyle = {
   lineHeight: 1.55,
 } as const;
 
-const warningMessage = (value: string, translate: Translate): string => {
+const paidTutorCost = (report: unknown): number | null => {
+  if (!report || typeof report !== "object") return null;
+  const input = (report as Record<string, unknown>).input;
+  if (!input || typeof input !== "object") return null;
+  const routes = (input as Record<string, unknown>).cloud_routes;
+  if (!Array.isArray(routes)) return null;
+  const failure = [...routes].reverse().find(item => item && typeof item === "object" &&
+    (item as Record<string, unknown>).failure === "paid_tutor_output_limit");
+  const value = failure && (failure as Record<string, unknown>).cost_usd;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+};
+
+const warningMessage = (value: string, translate: Translate, cost: number | null, locale: string): string => {
   const normalized = String(value || "").trim();
   if (!normalized) {
     return "";
   }
   if (normalized === "llm_skipped_manual_handoff") return "";
+  if (normalized === "paid_tutor_output_limit" && cost !== null) return translate(
+    "review.warning_codes.paid_tutor_output_limit_charged", { amount: new Intl.NumberFormat(locale,
+      { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(cost) });
 
   const mapping: Record<string, string> = {
     transcript_uncertain: "review.transcript_uncertain",
@@ -60,18 +75,23 @@ const gateLabel = (gateKey: string, translate: Translate): string => {
 
 export const WarningsPanel = ({
   failedGates = [],
+  locale = "en",
+  report,
   requiresHumanReview,
   translate,
   warnings,
 }: {
   /** Omit where a quality-check list on the same page already names the failed checks. */
   failedGates?: string[];
+  locale?: string;
+  report?: unknown;
   requiresHumanReview: boolean;
   translate: Translate;
   warnings: string[];
 }) => {
+  const cost = paidTutorCost(report);
   const warningItems = [...new Set(warnings
-    .map((item) => warningMessage(item, translate))
+    .map((item) => warningMessage(item, translate, cost, locale))
     .filter((item) => item.trim().length > 0))];
   const hasContent = requiresHumanReview || warningItems.length > 0 || failedGates.length > 0;
 

@@ -348,7 +348,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 raise SpendingLimitError(ErrorCode.REVIEW_LIMIT.value)
             if result.get("error_type") == "paid_tutor_output_limit":
                 from assessment_runtime.llm_client import PaidTutorOutputLimitError
-                raise PaidTutorOutputLimitError()
+                cloud_records.append({"cost_usd": result.get("cost_usd"), "failure": "paid_tutor_output_limit"})
+                raise PaidTutorOutputLimitError(result.get("cost_usd"))
             if result.get("error_type") == "ollama_context_too_long":
                 raise OllamaContextTooLongError()
             raise LLMClientError(result["error"])
@@ -832,6 +833,7 @@ class JobManager:
                         result["error_type"] = "ollama_context_too_long"
                     if isinstance(exc, PaidTutorOutputLimitError):
                         result["error_type"] = "paid_tutor_output_limit"
+                        result["cost_usd"] = exc.cost_usd
                 finally:
                     active.clear()
                 channel.send(result)

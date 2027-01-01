@@ -6,6 +6,22 @@ import { MemoryRouter } from "react-router-dom";
 import { WarningsPanel } from "./WarningsPanel";
 
 describe("transcript uncertainty warnings", () => {
+  it.each(["en", "it"] as const)("shows an exact paid cutoff charge only when reported in %s", locale => {
+    const translate = createTranslator(locale);
+    const { rerender } = render(<WarningsPanel warnings={["paid_tutor_output_limit"]}
+      report={{ input: { cloud_routes: [{ failure: "paid_tutor_output_limit", cost_usd: 0.063 }] } }}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.paid_tutor_output_limit_charged", {
+        amount: new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2,
+          maximumFractionDigits: 4 }).format(0.063).replaceAll("\u00a0", " "),
+      }));
+    rerender(<WarningsPanel warnings={["paid_tutor_output_limit"]}
+      report={{ input: { cloud_routes: [{ failure: "paid_tutor_output_limit", cost_usd: null }] } }}
+      locale={locale} translate={translate} requiresHumanReview={false} />);
+    expect(screen.getByTestId("review-warnings")).toHaveTextContent(
+      translate("review.warning_codes.paid_tutor_output_limit"));
+  });
   it.each(["en", "it"] as const)("shows the context-limit warning and recording link in %s", locale => {
     render(<MemoryRouter><WarningsPanel warnings={["llm_context_too_long"]}
       translate={createTranslator(locale)} requiresHumanReview={false} /></MemoryRouter>);

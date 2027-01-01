@@ -8,7 +8,7 @@ import { refreshTutor, useAcceptTutorChoice } from "@/lib/setup/useTutorStatus";
 import type { RuntimeSettingsConnection, RuntimeSettingsResponse } from "@/lib/api/types";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 import { createTranslator } from "@/lib/i18n";
-import { FREE_TUTOR_MODELS, GATED_FREE_TUTOR_MODEL, HAS_GATED_FREE_TUTOR, HYDROGEN_ESTIMATED_COST_CENTS, HYDROGEN_GLOBAL_BASE_URL, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
+import { FREE_TUTOR_MODELS, GATED_FREE_TUTOR_MODEL, HAS_GATED_FREE_TUTOR, HYDROGEN_ESTIMATED_COST_CENTS, HYDROGEN_UPPER_COST_CENTS, HYDROGEN_GLOBAL_BASE_URL, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 
@@ -207,7 +207,7 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
               !c.model && query.data?.settings.openrouter_modes[c.connection_id] ? "tutor_access.missing_model" : "tutor_access.missing_choice")}</p>
             <p>{translate("tutor_access.paid_explain", {budget:settings.monthly_budget_usd.toFixed(2)})}</p>
             {!validBudget && <p role="alert">{translate("tutor_access.invalid_budget")}</p>}
-            {c.base_url === HYDROGEN_GLOBAL_BASE_URL ? <p>{translate("tutor_access.estimated_price", {cents:HYDROGEN_ESTIMATED_COST_CENTS})}</p> : null}
+            {c.base_url === HYDROGEN_GLOBAL_BASE_URL ? <p>{translate("tutor_access.estimated_price", {cents:HYDROGEN_ESTIMATED_COST_CENTS, maximum:HYDROGEN_UPPER_COST_CENTS})}</p> : null}
             <Button type="button" disabled={busy || !c.has_api_key || !validBudget} onClick={() => chooseAccess(c.connection_id, "paid", PAID_TUTOR_MODEL)}>
               {translate("tutor_access.use_paid")}</Button>
             {accessError?.id === c.connection_id && <div role="status">
