@@ -495,11 +495,29 @@ test("a saved recording survives an interrupted setup cleanup and remains deleta
   await page.getByTestId("task.it").click();
   await page.getByTestId("task.start").click();
   const original = await saved(page);
+  await page.evaluate(() => {
+    const bridge = (window as any).__VOSTAVO_DESKTOP__.draftStore;
+    const discard = bridge.discard;
+    bridge.discard = async () => {
+      bridge.discard = discard;
+      throw Error("Cleanup interrupted before removing the manifest");
+    };
+  });
   await page.getByTestId("mic.file").click();
   await page.getByTestId("speak.upload_input").setInputFiles(`${info.config.metadata.fixtureRoot}/tone.wav`);
   await expect(page.getByTestId("take.saved")).toBeVisible();
   const route = page.url();
   expect(route).toContain(original.draftId);
+  expect((await saved(page)).draftId).toBe(original.draftId);
+  await page.locator('nav a[href="/"]').click();
+  await page.getByTestId("task.start").click();
+  await page.getByTestId("mic.file").click();
+  const second = await saved(page);
+  expect(second.speakerId).toBe(original.speakerId);
+  expect(second.draftId).not.toBe(original.draftId);
+  await page.getByTestId("speak.upload_input").setInputFiles({ name: "sample.wave", mimeType: "audio/wav", buffer: testWav(2) });
+  await expect(page.getByTestId("take.saved")).toBeVisible();
+  expect(page.url()).toContain(second.draftId);
   await page.locator('nav a[href="/library"]').click();
   await page.getByTestId("task.en").click();
   await expect(page.getByText(/Describe a special dinner/)).toBeVisible();
@@ -763,9 +781,16 @@ for (const language of ["en", "it"]) {
     await page.getByTestId("task.start").click();
     await page.getByTestId("mic.file").click();
     await page.getByTestId("speak.upload_input").setInputFiles(`${info.config.metadata.fixtureRoot}/tone.wav`);
+    // The first successful PUT after reload loses its reply. Discard must remove the published audio.
+    await retry.click();
+    await expect(page.getByRole("dialog")).toContainText(language === "it"
+      ? "Lascia aperta la finestra e riprova." : "Keep this window open and try again.");
+    const stored = () => page.request.get(ids[0], { headers: { "X-Vostavo-Client": "desktop" } });
+    expect((await stored()).status()).toBe(200);
     await page.getByTestId("take.discard").click();
     await page.getByTestId("local-confirm-accept").click();
     await expect(page.getByTestId("task.start")).toBeVisible();
+    expect((await stored()).status()).toBe(404);
 
     ids.length = 0;
     rejection = 400;
@@ -782,7 +807,7 @@ for (const language of ["en", "it"]) {
     });
     await page.getByTestId("task.start").click();
     await page.getByTestId("mic.file").click();
-    await page.getByTestId("speak.upload_input").setInputFiles(`${info.config.metadata.fixtureRoot}/tone.wav`);
+    await page.getByTestId("speak.upload_input").setInputFiles({ name: "sample.wave", mimeType: "audio/wav", buffer: testWav(2) });
     const copy = page.getByTestId("take.copy"), leave = page.getByTestId("take.leave");
     await expect(copy).toHaveText(language === "it" ? "Salva una copia" : "Save a copy");
     await expect(retry).toHaveCount(0);

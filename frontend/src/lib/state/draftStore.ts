@@ -29,6 +29,14 @@ export const normalizeTakeMime = (type: string, filename = ""): string => {
   return TAKE_MIMES.has(normalized) ? normalized : MIME_BY_EXTENSION[extension] || "";
 };
 
+/** Both the local take store and the native copy dialog require a supported suffix. */
+export function withTakeExtension(file: File): File {
+  const mime = normalizeTakeMime(file.type, file.name);
+  const ext = Object.keys(MIME_BY_EXTENSION).find(key => MIME_BY_EXTENSION[key] === mime);
+  if (!ext || file.name.toLowerCase().endsWith("." + ext)) return file;
+  return new File([file], "recording." + ext, { type: mime, lastModified: file.lastModified });
+}
+
 export type DraftStoreFailure = "unsupported" | "keychain" | "device_only_unavailable" | "lost_key" | "storage" | "disk_full" | "conflict" | "unreadable" | "uncertain" | "limit" | "format" | "format_caf" | "history";
 
 export const draftStoreErrorKey = (kind: DraftStoreFailure): string => ({

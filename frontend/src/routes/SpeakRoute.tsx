@@ -32,7 +32,7 @@ import { readAgeBand } from "@/lib/setup/ageGate";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
-import { DraftStoreError, draftStoreErrorKey, normalizeTakeMime, sameDraftAttempt } from "@/lib/state/draftStore";
+import { DraftStoreError, draftStoreErrorKey, normalizeTakeMime, sameDraftAttempt, withTakeExtension } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
 import { clearPendingSubmission, digestText, pendingSubmissionKey, readPendingSubmission, writePendingSubmission, type PendingSubmission } from "@/lib/state/pendingSubmission";
 import { hasFirstTakeMilestone, recordFirstTakeMilestone } from "@/lib/history/firstTakeMilestone";
@@ -541,7 +541,7 @@ export const SpeakRoute = () => {
   function finishCapture(take: PendingTake) {
     // SaveTake replaces the recorder before its final idle notification can run.
     setRecordingActive(false);
-    setPendingTake(take);
+    setPendingTake({ ...take, file: withTakeExtension(take.file) });
   }
 
   const handleFileSelected = async (file: File | null, durationSec?: number, stopReason = "") => {
@@ -701,7 +701,7 @@ export const SpeakRoute = () => {
     runtimeQuery.isPending, runtimeSettingsQuery.isPending, speakingChecksPending, guardTarget, lifecycleState]);
 
   if (pendingTake) return <SaveTake take={pendingTake} onCopied={() => setPendingTake({ ...pendingTake, copied: true })} release={async () => {
-    if (draftRecovery.active?.draftId === pendingTake.id) await draftRecovery.discardActive();
+    if (draftRecovery.active?.draftId === pendingTake.id) await draftRecovery.discardActive(pendingTake.id);
     clearRecording({ preserveInputs: true });
   }} />;
 

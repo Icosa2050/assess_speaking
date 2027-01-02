@@ -43,13 +43,17 @@ export function SaveTake({ take, release, onCopied }: {
   const navigate = useNavigate();
   const modal = useRef<HTMLDialogElement>(null);
   const started = useRef(false);
+  const mayBeStored = useRef(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardFailed, setDiscardFailed] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const [failure, setFailure] = useState("");
   const [copy, setCopy] = useState<"idle" | "saving" | "error">("idle");
   const saveCopy = readDesktopRuntimeBridge().saveTakeCopy;
   const copying = copy === "saving";
-  const canRetry = failure === "take.full" || failure === "take.retry_help";
+  const canRetry = !discardFailed && (failure === "take.full" || failure === "take.retry_help");
   const heading = !failure ? "rehearsal.saving" : take.copied ? "take.copy_done"
+    : discardFailed ? "take.discard_unconfirmed"
     : failure === "take.retry_help" ? failure : "take.keep";
   const [retriedCopy, setRetriedCopy] = useState(false);
   const help = !take.copied ? failure : retriedCopy ? "take.retry_failed" : canRetry ? "take.copied" : "";
@@ -81,8 +85,25 @@ export function SaveTake({ take, release, onCopied }: {
   }, []);
 
   async function leave(path: string) {
-    await release().catch(() => undefined); // A committed take wins over a leftover setup at restart.
+    await release();
     navigate(path, { replace: true, state: take.copied && path === "/" ? { focusTask: true } : null });
+  }
+  async function discard() {
+    if (!await confirmLocalDraft(t("take.discard_confirm"), undefined, {
+      title: t("task.confirm"), cancel: t("common.cancel"), accept: t("task.discard"),
+    })) return;
+    setDiscarding(true);
+    if (mayBeStored.current) {
+      try { await apiClient.deleteTake(take.id); }
+      catch (error) {
+        if (!(error instanceof ApiClientError && error.responseStatus === 404)) {
+          setDiscardFailed(true);
+          setDiscarding(false);
+          return;
+        }
+      }
+    }
+    await leave("/");
   }
   async function save() {
     if (!take.context) { setFailure("take.untrimmed"); return; }
@@ -92,38 +113,41 @@ export function SaveTake({ take, release, onCopied }: {
     setCopy("idle");
     try {
       await apiClient.saveTake(take.id, take.context, take.file);
-      await leave(`/history?take=${take.id}`);
     } catch (e) {
       started.current = false;
       setRetriedCopy(!!take.copied);
       const error = e instanceof ApiClientError ? e : null;
-      setFailure(error?.responseStatus === 400 ? "take.invalid"
-        : error?.responseStatus === 507 || error?.code === "storage_error" ? "take.full" : "take.retry_help");
+      const status = error?.responseStatus;
+      // Even a 507 can follow publication. A conflict belongs to a different take.
+      if (status === 409) mayBeStored.current = false;
+      else if (status !== 400) mayBeStored.current = true;
+      setFailure(status === 400 || (status === 409 && error?.code !== "storage_error") ? "take.invalid"
+        : status === 413 || status === 507 || error?.code === "storage_error" ? "take.full" : "take.retry_help");
+      return;
     }
+    await leave(`/history?take=${take.id}`);
   }
   useEffect(() => { void save(); }, []);
 
   return <dialog ref={modal} className="pendingTake" aria-labelledby="saving" onCancel={e => e.preventDefault()}>
     <header className={shell.top}><h1><span><Icon name="microphone" size={21} /></span>{t("home.title")}</h1></header>
     <section className="reading">
-      {failure && !take.copied && <strong>{t("take.failed")}</strong>}
+      {failure && !take.copied && !discardFailed && <strong>{t("take.failed")}</strong>}
       <h2 ref={title} tabIndex={-1} id="saving" aria-live="polite" aria-atomic="true">{t(heading)}</h2>
-      {help && help !== heading && <p>{t(help)}</p>}
+      {discardFailed ? <p role="alert">{t("take.discard_uncertain")}</p> : help && help !== heading && <p>{t(help)}</p>}
       {failure && retriedCopy && <p role="alert">{t(failure === "take.full" ? "take.free_space" : failure)}</p>}
       {copy === "error" && <p role="alert" data-testid="take.copy_error">{t("take.copy_error")}</p>}
       {/* Browsers cannot verify download completion. Only a native save releases the guard. */}
       <Player audio={take.file} download={!saveCopy && failure ? t("take.copy") : undefined} />
       {failure && <div className="micActions">
-        {canRetry && <Button data-testid="take.retry" disabled={copying} variant="primary" onClick={save}>{t("take.retry")}</Button>}
-        {take.copied ? <Button data-testid="take.leave" onClick={() => leave("/")}>{t("take.leave")}</Button> :
-          saveCopy && <Button data-testid="take.copy" variant={canRetry ? "secondary" : "primary"} disabled={copying} onClick={exportAudio}>
+        {canRetry && <Button data-testid="take.retry" disabled={copying || discarding} variant="primary" onClick={save}>{t("take.retry")}</Button>}
+        {(take.copied || discardFailed) && <Button data-testid="take.leave" disabled={copying || discarding} onClick={() => leave("/")}>
+          {t(take.copied ? "take.leave" : "take.leave_anyway")}</Button>}
+        {!take.copied && saveCopy && <Button data-testid="take.copy" variant={canRetry ? "secondary" : "primary"} disabled={copying || discarding} onClick={exportAudio}>
             {t(copying ? "rehearsal.saving" : "take.copy")}
           </Button>}
-        {!take.copied && <Button data-testid="take.discard" disabled={copying} variant="quiet" className="discardTake" onClick={async () => {
-          if (await confirmLocalDraft(t("take.discard_confirm"), undefined, {
-            title: t("task.confirm"), cancel: t("common.cancel"), accept: t("task.discard"),
-          })) await leave("/");
-        }}>{t("task.discard")}</Button>}
+        {!take.copied && <Button data-testid="take.discard" disabled={copying || discarding} variant="quiet" className="discardTake" onClick={discard}>
+          {t("task.discard")}</Button>}
       </div>}
     </section>
   </dialog>;
