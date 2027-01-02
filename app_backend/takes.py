@@ -20,7 +20,7 @@ from app_core.journal_lock import JournalMaintenanceError, journal_guard
 
 ID = re.compile('[a-f0-9]{32}')
 FORMATS = {'wav', 'flac', 'mp3', 'mp4', 'm4a', 'aac', 'aiff', 'aif', 'webm', 'ogg', 'opus'}
-FILES = {'audio.' + ext for ext in FORMATS} | {'take.json', 'transcript.json', '.maintenance.lock', '.DS_Store'}
+FILES = {'audio.' + ext for ext in FORMATS} | {'take.json', 'transcript.json', 'feedback.json', '.maintenance.lock', '.DS_Store'}
 
 
 def sync(directory):
@@ -34,7 +34,7 @@ def sync(directory):
 
 def managed(directory):
     return not directory.is_symlink() and directory.is_dir() and all(
-        not p.is_symlink() and p.is_file() and (p.name in FILES or re.fullmatch(r'\.(take|transcript)\.json[a-z0-9_]{8}', p.name))
+        not p.is_symlink() and p.is_file() and (p.name in FILES or re.fullmatch(r'\.(take|transcript|feedback)\.json[a-z0-9_]{8}', p.name))
         for p in directory.iterdir())
 
 
@@ -178,6 +178,51 @@ class Takes:
                 shutil.rmtree(trash)
             sync(self.root)
             return {'id': key}
+
+
+def link_feedback(audio, job_id, request, *, previous, outcome=None):
+    # The report can outlive job metadata. No extra copy of the recording or text.
+    prior_ids = previous.get('prior_ids', [])
+    if previous.get('request_id') and previous['assessment_id'] != job_id:
+        prior_ids = [*prior_ids, previous['request_id']]
+    atomic_json(audio.parent / 'feedback.json', dict(take_id=request['audio_id'], assessment_id=job_id,
+        prior_ids=prior_ids, earlier_unknown=previous.get('earlier_unknown', False),
+        request_id=request['request_id'], fingerprint=request['sharing_fingerprint'], outcome=outcome))
+
+
+def feedback_outcome(status, payload, error):
+    if status == 'cancelled':
+        return dict(status='cancelled')
+    if error == 'feedback_interrupted':
+        return dict(status='interrupted')
+    report = (payload or {}).get('report') or {}
+    if status == 'completed' and report.get('rubric'):
+        return dict(status='completed', report_id=report['session_id'])
+    reasons = {'llm_unavailable', 'llm_invalid_schema', 'llm_context_too_long', 'paid_tutor_output_limit',
+               'paid_tutor_format_unsupported', 'paid_tutor_invalid_answer', 'llm_skipped_language_mismatch',
+               'llm_skipped_low_word_count'}
+    reason = error or next((w for w in report.get('warnings', []) if w in reasons), 'runtime_error')
+    outcome = dict(status='failed', error=reason, cost_usd=None)
+    for route in report.get('input', {}).get('cloud_routes', []):
+        if route.get('failure') == reason and route.get('cost_usd') is not None:
+            outcome['cost_usd'] = route['cost_usd']
+    return outcome
+
+
+def remember_outcome(audio, job_id, outcome):
+    # A worker can finish after cancellation or a retry. Only update its own link.
+    try:
+        path = audio.parent / 'feedback.json'
+        if path.is_symlink() or not path.is_file():
+            return
+        link = read_json(path)
+        if (link.get('assessment_id') == job_id and link.get('take_id') == audio.parent.name
+                and link.get('outcome') != outcome):
+            link_feedback(audio, job_id, dict(audio_id=link['take_id'], request_id=link['request_id'],
+                          sharing_fingerprint=link['fingerprint']), previous=link, outcome=outcome)
+    except (OSError, ValueError, KeyError, AttributeError, RecursionError):
+        import logging
+        logging.getLogger(__name__).warning("Could not update the saved feedback link.")
 
 
 def local(request: Request):

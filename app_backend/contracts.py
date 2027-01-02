@@ -17,6 +17,8 @@ class ErrorCode(str, Enum):
     RECORDING_TOO_SHORT = "recording_too_short"
     SHARING_CHANGED = "sharing_changed"
     RESUME_RUNNING = "resume_running"
+    TRANSCRIBE_FIRST = "transcribe_first"
+    FEEDBACK_INTERRUPTED = "feedback_interrupted"
     REVIEW_LIMIT = "review_limit"
     MISSING_WHISPER_MODEL = "missing_whisper_model"
     MODEL_INTEGRITY = "model_integrity"

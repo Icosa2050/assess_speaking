@@ -177,5 +177,7 @@ def ensure_app_data_dirs(paths: AppDataPaths) -> AppDataPaths:
         paths.whisper_cache_dir,
     ):
         directory.mkdir(parents=True, exist_ok=True)
-    _root_marker(paths.root).touch(exist_ok=True)
+    marker = _root_marker(paths.root)
+    if not marker.is_file():
+        marker.touch(exist_ok=True)
     return paths
