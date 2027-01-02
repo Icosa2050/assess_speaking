@@ -4,7 +4,7 @@ import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { mutationKey, shortage, TranscriptionChoice, useTransfer } from "@/components/task/TranscriptionChoice";
 import { PhaseHeading, TakePhases } from "./TakePhase";
-import { OtherTake, RecordAgain, TakeAlert, TakeAnalysis, missingTake, previewOptions, takeStorageMessage } from "./TakeAnalysis";
+import { OtherTake, ReadWarning, RecordAgain, TakeAlert, TakeAnalysis, missingTake, previewOptions, takeStorageMessage, type TakeRead } from "./TakeAnalysis";
 import { apiClient, type ApiClientError, type TakePreview, type TakeTranscript } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
 import { pollingIntervals } from "@/lib/query/queryClient";
@@ -168,14 +168,14 @@ function useFlow() {
     enabled: !!workerId, refetchInterval: pollingIntervals.liveMs, gcTime: 0 });
   useEffect(() => {
     if (!workerId || current.current !== attempt) return;
-    if (worker.isError) return move({ id: workerId, step: "failed" });
+    if (worker.isError && (missingTake(worker.error) || !working(worker.data))) return move({ id: workerId, step: "failed" });
     if (attempt?.step === "running" && hasCapturePriority()) return void submit(workerId, "cancel", true);
     if (!worker.data || working(worker.data)) return;
     if (attempt?.step === "running" && worker.data.status === "ready") return void analyse(workerId);
     if (attempt?.step === "paused" && worker.data.status === "cancelled" && !practice && choice() === "local") {
       move({ id: workerId, step: "waiting" });
     } else move();
-  }, [attempt, workerId, captureActive, practice, worker.data, worker.isError]);
+  }, [attempt, workerId, captureActive, practice, worker.data, worker.isError, worker.error]);
 
   function cancel(id: string) {
     if (current.current?.id === id && current.current.step === "waiting") {
@@ -234,21 +234,24 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 }
 export const useFeedbackFlow = () => useContext(Feedback)!;
 
-type FeedbackProps = { id: string; setup: SessionDraft };
+type FeedbackProps = { id: string; setup: SessionDraft; sources?: TakeRead[] };
 export function TakeFeedback(props: FeedbackProps) {
   return <TakePhases key={props.id}><FeedbackSteps {...props} /></TakePhases>;
 }
 
-function FeedbackSteps({ id, setup }: FeedbackProps) {
+function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
   const { active: request, attempt, begin, cancel, practice, pending, retried, busy, analyse, checked, watch } = useFeedbackFlow();
   const other = request && request !== id ? request : busy && attempt?.id !== id ? attempt?.id : undefined;
   const step = attempt?.id === id ? attempt.step : undefined;
   const storage = step === "failed" ? attempt?.message : undefined;
-  const { data, error, isError, isPending, refetch } = useQuery({
+  const transcriptRead = useQuery({
     queryKey: key(id), queryFn: () => apiClient.takeTranscript(id), gcTime: 0,
     refetchInterval: q => working(q.state.data) ? pollingIntervals.liveMs : false,
   });
+  const { data, error, isError, isPending } = transcriptRead;
+  const reads = [...sources, transcriptRead];
+  const warning = <ReadWarning reads={reads} />;
   // Observe priority without mounting a second reader when the order changes.
   const preview = useQuery({ ...previewOptions(id), enabled: false });
   const status = missingTake(preview.error) ? undefined : preview.data?.status;
@@ -265,20 +268,21 @@ function FeedbackSteps({ id, setup }: FeedbackProps) {
   if (step === "starting" || step === "stopping" || working(data)) return <div>
     <PhaseHeading active loading={step === "starting"} testId="take.transcribing">{t(step === "stopping" || data?.status === "stopping"
       ? "take.stopping" : "take.transcribing")}</PhaseHeading>
-    {isError && <p role="alert">{t("take.load_error")}</p>}
+    {warning}
     {storage && <TakeAlert message={storage} />}
     {cancelButton}
   </div>;
-  if (isError) return <Button onClick={() => void refetch()}>{t("task.recheck")}</Button>;
+  if (isError && !data) return warning;
   if (isPending) return <p role="status">{t("shell.loading")}</p>;
   if (data?.status === "ready" && step !== "waiting") {
     const collapse = status === "running" || status === "completed" || step === "sending";
-    const priority = status !== "ready" || preview.isError || preview.data?.earlier_unknown || step || other;
+    const priority = status !== "ready" || preview.data?.earlier_unknown || step || other;
     const transcript = <>
       <p data-testid="take.transcript" lang={setup.learningLanguage}>{data.text}</p>
       {data.uncertain && <p>{t("review.transcript_uncertain")}</p>}
     </>;
     const analysis = <TakeAnalysis uncertain={data.uncertain} id={id} setup={setup} practice={practice} busy={busy} other={other} step={step}
+      sources={reads}
       notice={step === "notice" ? attempt?.message : undefined} onChecked={() => checked(id)}
       onStart={data => data.status === "transcribe_first" ? begin(id) : void analyse(id, data)} />;
     const analysisNode = <Fragment key="analysis">
@@ -293,16 +297,17 @@ function FeedbackSteps({ id, setup }: FeedbackProps) {
       {priority ? [analysisNode, transcriptNode] : [transcriptNode, analysisNode]}
     </section>;
   }
-  if (practice) return <p data-testid="take.practice">{t("task.practice_audio")}</p>;
-  if (data?.status === "no_speech") return <RecordAgain setup={setup} reason="no_speech" />;
+  if (practice) return <><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
+  if (data?.status === "no_speech") return <><RecordAgain setup={setup} reason="no_speech" />{warning}</>;
   const active = !download.data?.cached && ["running", "queued"].includes(download.data?.download?.status ?? "");
-  if (step === "waiting") return active
+  if (step === "waiting") return <>{active
     ? <TranscriptionChoice saved onCancel={() => cancel(id)} />
-    : <div><p role="status">{t(isRecording() ? "take.after_recording" : "shell.loading")}</p>{cancelButton}</div>;
+    : <div><p role="status">{t(isRecording() ? "take.after_recording" : "shell.loading")}</p>{cancelButton}</div>}{warning}</>;
   const transferFailed = !download.data?.cached && download.data?.download?.status === "failed";
   const failed = (step === "failed" || data?.status === "failed") && !transferFailed && !download.isError;
   const recheck = (shortage(download.data) > 0 || download.isError) && !download.data?.cached;
   return <div className="accentPanel">
+    {warning}
     {(step === "cancelled" || data?.status === "cancelled") &&
       <p role="status" data-testid="take.cancelled">{t("take.cancelled")}</p>}
     {online && <p data-testid="take.online">{t("task.online_unavailable")}</p>}

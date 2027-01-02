@@ -60,6 +60,26 @@ it("waits for the bounded close even past the output deadline, then allows playb
   expect(document.querySelector("audio[controls]")).toBeVisible();
 });
 
+it.each(["list", "audio", "both"])("keeps the selected take and playback on a failed %s refresh", async source => {
+  const list = vi.spyOn(apiClient, "takes").mockResolvedValue([{ id, duration: 90 }]);
+  const audio = vi.spyOn(apiClient, "takeAudio").mockResolvedValue(new File(["audio"], "take.wav"));
+  const view = renderWithProviders(<FeedbackProvider><Recordings>{() => null}</Recordings></FeedbackProvider>,
+    { initialEntries: ["/history?take=" + id] });
+  const title = await screen.findByTestId("take.saved");
+  await waitFor(() => expect(document.querySelector("audio")).toBeVisible());
+  const player = document.querySelector("audio");
+  const original = title.textContent;
+  if (source !== "audio") list.mockRejectedValueOnce(error(503)).mockRejectedValueOnce(error(503));
+  if (source !== "list") audio.mockRejectedValueOnce(error(503)).mockRejectedValueOnce(error(503));
+  await act(() => view.queryClient.invalidateQueries());
+  await screen.findByRole("alert");
+  expect(screen.getByTestId("take.saved")).toHaveTextContent(original!);
+  expect(player).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(document.querySelector("audio")).toBe(player);
+});
+
 for (const locale of ["en", "it"] as const) {
   it(locale + " carries only the remaining playback delay through a quick save without moving focus", async () => {
     vi.useFakeTimers({ now: 0 });

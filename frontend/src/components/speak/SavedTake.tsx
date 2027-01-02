@@ -1,4 +1,4 @@
-import { previewOptions } from "./TakeAnalysis";
+import { missingTake, previewOptions, ReadWarning, type TakeRead } from "./TakeAnalysis";
 import { TakeFeedback, useFeedbackFlow } from "./TakeFeedback";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -198,7 +198,7 @@ function ShortTake({ duration, setup }: { duration: number; setup: SessionDraft 
   </div>;
 }
 
-function SavedTake({ item }: { item: RetainedTake }) {
+function SavedTake({ item, list }: { item: RetainedTake; list: TakeRead }) {
   const t = useText();
   const navigate = useNavigate();
   const [error, setError] = useState("");
@@ -227,7 +227,9 @@ function SavedTake({ item }: { item: RetainedTake }) {
       setDeleting(false);
     }
   }
-  const unavailable = item.unavailable || audio.isError;
+  const missing = item.unavailable || missingTake(audio.error);
+  const unavailable = missing || (audio.isError && !audio.data);
+  const reads = missing ? [list] : [list, audio];
   const short = !unavailable && context && !isReviewableTake(item.duration);
   const controls = <>
     <p>{t("take.retention")}</p>
@@ -248,8 +250,10 @@ function SavedTake({ item }: { item: RetainedTake }) {
       <ShortTake duration={item.duration} setup={context.setup} />
     </>}
     {!short && context && <p data-testid="take.prompt" lang={context.setup.learningLanguage}>{context.setup.promptText}</p>}
-    {audio.data && <Player audio={audio.data} />}
-    {!short && audio.data && context && <TakeFeedback id={id} setup={context.setup} />}
+    {!unavailable && audio.data && <Player audio={audio.data} />}
+    {!unavailable && !short && audio.data && context
+      ? <TakeFeedback id={id} setup={context.setup} sources={reads} />
+      : <ReadWarning reads={reads} />}
     {audio.isPending && !unavailable && <p role="status">{t("shell.loading")}</p>}
     {error && <p role="alert">{t(error)}</p>}
     {short ? <details>
@@ -265,12 +269,12 @@ export function Recordings({ children }: { children: (hasTakes: boolean) => Reac
   const [params] = useSearchParams();
   const id = params.get("take");
   const list = useQuery({ queryKey: ["retainedTakes", id], queryFn: () => apiClient.takes(), gcTime: 0 });
-  if (list.isError) return <><p role="alert">{t("take.load_error")}</p>
-    <Button onClick={() => list.refetch()}>{t("first_run.check_again")}</Button>{children(false)}</>;
+  if (list.isError && (!list.data || missingTake(list.error))) return <><ReadWarning reads={[list]} />{children(false)}</>;
   if (list.isPending) return <p role="status">{t("shell.loading")}</p>;
   const selected = list.data.find(item => item.id === id);
-  if (selected) return <SavedTake key={id} item={selected} />;
+  if (selected) return <SavedTake key={id} item={selected} list={list} />;
   return <>
+    <ReadWarning reads={[list]} />
     {id && <p role="alert">{t("take.unavailable")}</p>}
     {list.data.length > 0 && <section className="reading">
       <h2>{t("nav.recordings")}</h2>
