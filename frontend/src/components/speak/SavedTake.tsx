@@ -206,6 +206,9 @@ function SavedTake({ item }: { item: RetainedTake }) {
   const [deleting, setDeleting] = useState(false);
   const { id, context } = item;
   const flow = useFeedbackFlow();
+  useEffect(() => {
+    if (flow.active !== id && error === "take.in_use") setError("");
+  }, [flow.active, id]);
   const audio = useQuery({ queryKey: ["retainedAudio", id], queryFn: () => apiClient.takeAudio(id),
     enabled: !item.unavailable, gcTime: 0, staleTime: Infinity });
   async function remove() {

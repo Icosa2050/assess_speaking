@@ -254,3 +254,369 @@ it("cancels the waiting request once from a live recording without touching capt
   expect(control).toHaveBeenCalledTimes(1);
   expect(calls).not.toHaveBeenCalledWith("test", "start");
 });
+
+const ready = { status: "ready", text: "A trip to Rome" } as const;
+const preview = { status: "ready", fingerprint: "a".repeat(64), route: {
+  available: true, analysis: { local: true }, audio: { local: true }, fallback: null,
+} } as Extract<import("@/lib/api/client").TakePreview, {fingerprint: string}>;
+
+it.each(["en", "it"] as const)("keeps two takes separate and reopens the right feedback (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const old = vi.spyOn(apiClient, "createAssessment");
+  const read = vi.spyOn(apiClient, "previewTake").mockImplementation(async id => id === "test"
+    ? { status: "running", assessment_id: "first" } : { ...preview, status: "interrupted" });
+  const start = vi.spyOn(apiClient, "analyseTake").mockResolvedValue({ assessment_id: "second", status: "queued" });
+  const view = renderWithProviders(page(), { locale });
+  await screen.findByTestId("take.analysis");
+  view.rerender(<FeedbackProvider><TakeFeedback id="two" setup={question} /></FeedbackProvider>);
+  await screen.findByText(locale === "it" ? /feedback è stato interrotto/i : /feedback was interrupted/i);
+  const button = screen.getByTestId("take.feedback");
+  expect(button).toBeDisabled();
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/history?take=test");
+  read.mockImplementation(async id => id === "test" ? { status: "completed", report_id: "report-one" }
+    : { ...preview, status: "interrupted" });
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] }));
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+  expect(start.mock.calls[0][0]).toBe("two");
+  expect(old).not.toHaveBeenCalled();
+  read.mockResolvedValue({ status: "completed", report_id: "report-one" });
+  const detail = vi.spyOn(apiClient, "getHistoryDetail").mockResolvedValue({ payload: {} });
+  view.rerender(page());
+  fireEvent.click(await screen.findByTestId("take.open"));
+  await waitFor(() => expect(detail).toHaveBeenCalledWith("report-one"));
+  expect(start).toHaveBeenCalledTimes(1);
+});
+
+it.each(["too_few_words", "wrong_language", "approval_required", "blocked"] as const)(
+  "does not submit %s", async status => {
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...preview, status });
+    const send = vi.spyOn(apiClient, "analyseTake");
+    renderWithProviders(page());
+    await screen.findByTestId("take." + status);
+    expect(screen.queryByTestId("take.feedback")).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+it("continues once from transcription and cancels the existing analysis", async () => {
+  vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(true));
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValueOnce({ status: "idle" }).mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const start = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+    read.mockResolvedValue({ status: "running", assessment_id: "started" });
+    return { status: "queued", assessment_id: "started" };
+  });
+  const cancel = vi.spyOn(apiClient, "cancelAssessment").mockImplementation(async () => {
+    read.mockResolvedValue({ ...preview, status: "cancelled" });
+    return { status: "cancelled", assessment_id: "started", phase: "cancelled", progress: 1 };
+  });
+  renderWithProviders(page());
+  await press();
+  fireEvent.click(await screen.findByTestId("take.cancelAnalysis"));
+  await screen.findByTestId("take.feedback");
+  expect(cancel).toHaveBeenCalledWith("started");
+  expect(start).toHaveBeenCalledTimes(1);
+});
+
+it("checks effective practice only again immediately before POST", async () => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  const post = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network"));
+  let practice = false;
+  const sending = apiClient.analyseTake("test", preview, () => practice ? "chatgpt_handoff" : "openrouter", "pending");
+  practice = true;
+  await expect(sending).resolves.toBeUndefined();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("distinguishes missing audio from missing words", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "transcribe_first" });
+  const view = renderWithProviders(page());
+  await screen.findByTestId("take.transcribe_first");
+  read.mockRejectedValue(Object.assign(new Error("gone"), { responseStatus: 404 }));
+  await act(() => view.queryClient.invalidateQueries());
+  await screen.findByTestId("take.missing");
+  expect(screen.getByRole("button", { name: "Record again" })).toBeEnabled();
+  expect(screen.queryByTestId("take.feedback")).toBeNull();
+});
+
+it.each(["llm_context_too_long", "llm_unavailable", "llm_invalid_schema", "storage_error"])(
+  "keeps the transcript and retries feedback after %s", async error => {
+    const words = vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+    const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...preview, status: "failed", error });
+    const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+      read.mockResolvedValue({ status: "running", assessment_id: "retry" });
+      return { status: "queued", assessment_id: "retry" };
+    });
+    renderWithProviders(page());
+    expect(await screen.findByTestId("take.failed")).toHaveTextContent({
+      llm_context_too_long: /too long/, llm_unavailable: /didn’t respond/, llm_invalid_schema: /couldn’t be read/,
+      storage_error: /Free up space/,
+    }[error]!);
+    await press();
+    await screen.findByTestId("take.analysis");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(words).not.toHaveBeenCalledWith("test", "start");
+  });
+
+it.each([
+  ["busy", 409, /working on other feedback/i],
+  ["storage_error", 507, /free up space/i],
+] as const)("distinguishes %s from a changed preview", async (code, status, message) => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ detail: { code } }, { status }));
+  renderWithProviders(page());
+  await press();
+  await screen.findByText(message);
+  if (code === "busy") {
+    expect(screen.getByRole("link", { name: "Recordings" })).toHaveAttribute("href", "/history");
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  }
+  await waitFor(() => expect(screen.getByTestId("take.feedback")).toBeEnabled());
+});
+
+it("asks again after a preview changed and never replays automatically", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const next = { ...preview, fingerprint: "b".repeat(64) };
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementationOnce(async () => {
+    read.mockResolvedValue(next);
+    throw Object.assign(new Error("conflict"), { responseStatus: 409 });
+  }).mockResolvedValue({ assessment_id: "retry", status: "queued" });
+  renderWithProviders(page());
+  await press();
+  await screen.findByText(/Tutor settings changed/);
+  expect(send).toHaveBeenCalledTimes(1);
+  await press();
+  expect(send.mock.calls[1][1]).toEqual(next);
+});
+
+it("shows missing recording when the first transcript read returns 404", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockRejectedValue(Object.assign(new Error("gone"), { responseStatus: 404 }));
+  renderWithProviders(page());
+  await screen.findByTestId("take.missing");
+  expect(screen.getByRole("button", { name: "Record again" })).toBeEnabled();
+  expect(screen.queryByTestId("take.feedback")).toBeNull();
+});
+
+it.each(["offline", "timeout", "503", "changed"])("checks a lost reply before retrying (%s)", async failure => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const post = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () => {
+    if (failure === "503") return new Response(null, { status: 503 });
+    if (failure === "timeout") throw new DOMException("timeout", "AbortError");
+    throw new TypeError("network");
+  }).mockResolvedValue(Response.json({ assessment_id: "ok", status: "queued" }));
+  renderWithProviders(page());
+  await press();
+  const check = await screen.findByRole("button", { name: "Check status" });
+  expect(screen.queryByTestId("take.feedback")).toBeNull();
+  const before = read.mock.calls.length;
+  if (failure === "changed") read.mockResolvedValue({ ...preview, fingerprint: "b".repeat(64) });
+  fireEvent.click(check);
+  await screen.findByTestId("take.feedback");
+  expect(read.mock.calls.length).toBeGreaterThan(before);
+  expect(post).toHaveBeenCalledTimes(1);
+  await press();
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  const [first, retry] = post.mock.calls.map(([, options]) => JSON.parse(String(options?.body)));
+  expect(first.request_id).toBeTruthy();
+  expect(first.request_id === retry.request_id).toBe(failure !== "changed");
+});
+
+it("finds the completed job after a lost reply without submitting again", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const post = vi.spyOn(apiClient, "analyseTake").mockRejectedValue(new TypeError("network"));
+  renderWithProviders(page());
+  await press();
+  const check = await screen.findByRole("button", { name: "Check status" });
+  read.mockResolvedValue({ status: "completed", report_id: "done" });
+  fireEvent.click(check);
+  await screen.findByTestId("take.open");
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it("shows the age restriction without suggesting the request was sent", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const post = vi.spyOn(globalThis, "fetch");
+  renderWithProviders(page());
+  localStorage.setItem("vostavo.setup.age-band.v1", "under_18");
+  await press();
+  await screen.findByText(/Vostavo is for adults/);
+  expect(screen.queryByText(/confirm the request/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["en", "credential_missing", "sign_in", "needs sign-in", "Set up Tutor feedback", ""],
+  ["it", "credential_missing", "sign_in", "richiede l’accesso", "Configura il feedback del Tutor", ""],
+  ["en", "spending_limit", "review_limit", "spending limit", "Review limit", "cloud"],
+  ["en", undefined, "review_limit", "spending limit", "Review limit", "cloud"],
+  ["it", "spending_limit", "review_limit", "limite di spesa", "Controlla il limite", "cloud"],
+  ["en", "test_failed", "test_connection", "Last test failed", "Test connection", "connection"],
+  ["en", "access_missing", "choose_access", "needs a Tutor access choice", "Set up Tutor feedback", "cloud"],
+  ["en", "credential_missing", "edit_connection", "saved account key", "Enter a key in Connection details", "connection"],
+  ["en", "model_not_selected", "edit_connection", "model", "Check Tutor setup", "connection"],
+] as const)("uses the shared repair for %s %s %s", async (locale, reason, action, detail, name, section) => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "blocked", route: {
+    ...preview.route, available: false, tutor: { reason, action },
+  } });
+  renderWithProviders(page(), { locale });
+  expect(await screen.findByTestId("take.blocked")).toHaveTextContent(detail);
+  expect(screen.getByRole("link", { name })).toHaveAttribute("href",
+    "/runtime-setup" + (section && "#runtime-setup-" + section));
+});
+
+it.each(["ready", "blocked"] as const)("reads one preview when checking moves to %s", async status => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...preview, status });
+  renderWithProviders(page());
+  const action = await screen.findByTestId(status === "ready" ? "take.feedback" : "take.blocked");
+  expect(!!(action.compareDocumentPosition(screen.getByTestId("take.transcript")) &
+    Node.DOCUMENT_POSITION_FOLLOWING)).toBe(status === "blocked");
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it.each(["check", "record"])("keeps feedback running during %s and announces only afterwards", async stage => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "running", assessment_id: "job" });
+  const cancel = vi.spyOn(apiClient, "cancelAssessment");
+  const view = renderWithProviders(page());
+  await screen.findByTestId("take.analysis");
+  view.rerender(<FeedbackProvider><Capture on={stage === "record"} preparing={stage === "check"} /></FeedbackProvider>);
+  expect(isRecording()).toBe(stage === "record");
+  read.mockResolvedValue({ status: "completed", report_id: "result" });
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] }));
+  expect(screen.queryByText("Feedback ready")).toBeNull();
+  expect(isRecording()).toBe(stage === "record");
+  view.rerender(<FeedbackProvider><Capture on={false} /></FeedbackProvider>);
+  expect(await screen.findByRole("link", { name: "Feedback ready" })).toHaveAttribute("href", "/history?take=test");
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it.each(["stale_request", "sharing_changed", "completed"])("checks %s without resending", async code => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+    if (code === "completed") read.mockResolvedValue({ status: "completed", report_id: "report" });
+    throw Object.assign(new Error("conflict"), { responseStatus: 409, code });
+  });
+  renderWithProviders(page());
+  await press();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(send).toHaveBeenCalledOnce();
+  if (code === "completed") return void await screen.findByTestId("take.open");
+  await screen.findByText(/settings changed/);
+  await press();
+  expect(send.mock.calls[1][3]).not.toBe(send.mock.calls[0][3]);
+});
+
+it.each(["cancelled", "failed"] as const)("never replays a lost receipt already %s", async status => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const send = vi.spyOn(apiClient, "analyseTake").mockRejectedValue(new TypeError("lost"));
+  renderWithProviders(page());
+  await press();
+  const check = await screen.findByText("Check status");
+  read.mockResolvedValue({ ...preview, status, request_id: send.mock.calls[0][3] });
+  fireEvent.click(check);
+  await press();
+  expect(send.mock.calls[1][3]).not.toBe(send.mock.calls[0][3]);
+});
+
+it("only checks after restart, with an unknown outcome ahead of the transcript", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const send = vi.spyOn(apiClient, "analyseTake").mockRejectedValue(new TypeError("lost"));
+  const view = renderWithProviders(page());
+  await press();
+  await screen.findByText("Check status");
+  view.unmount();
+  read.mockResolvedValue({ ...preview, earlier_unknown: true });
+  renderWithProviders(page());
+  const notice = await screen.findByText(/previous request ended/);
+  expect(notice.compareDocumentPosition(screen.getByTestId("take.transcript")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+const job = { status: "running", assessment_id: "live" } as const;
+it.each(["entry", "start", "scroll", "focus", "failure"])("moves to the active phase once unless the learner moved away (%s)", async action => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(action === "entry" ? job : preview);
+  let finish!: () => void;
+  vi.spyOn(apiClient, "analyseTake").mockImplementation(() => new Promise(resolve => {
+    finish = () => { read.mockResolvedValue(job); resolve({ assessment_id: "live", status: "queued" }); };
+  }));
+  const view = renderWithProviders(<>{page()}<button>Elsewhere</button></>);
+  const away = screen.getByText("Elsewhere");
+  if (action !== "entry") {
+    await press();
+    await waitFor(() => expect(finish).toBeDefined());
+    expect(document.activeElement).not.toBe(document.body);
+    if (action === "focus") away.focus();
+    if (action === "scroll") {
+      const initial = window.scrollY;
+      window.scrollY = initial + 120;
+      fireEvent.scroll(window);
+      window.scrollY = initial;
+    }
+    await act(async () => finish());
+  }
+  const heading = await screen.findByTestId("take.analysis");
+  if (action === "focus" || action === "scroll") expect(heading).not.toHaveFocus();
+  else expect(heading).toHaveFocus();
+  if (action === "focus") expect(away).toHaveFocus();
+  away.focus();
+  read.mockResolvedValue(action === "failure" ? { ...preview, status: "failed", error: "llm_unavailable" }
+    : { status: "completed", report_id: "one" });
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] }));
+  await screen.findByTestId(action === "failure" ? "take.failed" : "take.open");
+  expect(away).toHaveFocus();
+});
+
+it("holds the second take during a poll outage and releases it on a confirmed 404", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const post = vi.spyOn(apiClient, "analyseTake");
+  let failure = 0;
+  vi.spyOn(apiClient, "previewTake").mockImplementation(async id => {
+    if (id !== "test") return preview;
+    if (failure) throw Object.assign(new Error(), { responseStatus: failure });
+    return job;
+  });
+  const view = renderWithProviders(page());
+  await screen.findByTestId("take.analysis");
+  view.rerender(<FeedbackProvider><TakeFeedback id="two" setup={question} /></FeedbackProvider>);
+  const button = await screen.findByTestId("take.feedback");
+  const check = () => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] });
+  failure = 503;
+  await act(check);
+  expect(button).toBeDisabled();
+  failure = 404;
+  await act(check);
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("can open an answer already requested before switching to practice only", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const post = vi.spyOn(apiClient, "analyseTake");
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+  const detail = vi.spyOn(apiClient, "getHistoryDetail").mockResolvedValue({ payload: {} });
+  const view = renderWithProviders(page());
+  await screen.findByTestId("take.analysis");
+  act(() => view.store.getState().setFeedbackMode("chatgpt_handoff"));
+  read.mockResolvedValue({ status: "completed", report_id: "original" });
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] }));
+  fireEvent.click(await screen.findByTestId("take.open"));
+  await waitFor(() => expect(detail).toHaveBeenCalledWith("original"));
+  expect(post).not.toHaveBeenCalled();
+});

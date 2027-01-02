@@ -167,6 +167,23 @@ describe("api client", () => {
     theme: "Practice", target_duration_sec: 60, cloud_feedback_consent: true,
   };
 
+  it.each(["local", "defer", "online"])("sends saved words on the local route with %s stored", async choice => {
+    localStorage.setItem("vostavo.transcription.v1", choice);
+    const build = vi.spyOn(navigation, "INTERNAL_V5", "get").mockReturnValue(true);
+    try {
+      const client = createApiClient("http://localhost:8771");
+      const route = { ...cloudRoute, available: true as const, analysis: { ...cloudRoute.analysis!, local: true },
+        audio: cloudRoute.audio! };
+      await client.analyseTake("saved", { status: "ready", route, fingerprint: route.fingerprint }, () => "openrouter", "one");
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe("http://localhost:8771/v1/takes/saved/feedback");
+      expect(init.headers["X-Vostavo-Audio-Route"]).toBe("local");
+      expect(JSON.parse(init.body)).toEqual({ request_id: "one", fingerprint: route.fingerprint });
+      expect(localStorage.getItem("vostavo.transcription.v1")).toBe(choice);
+    } finally { build.mockRestore(); localStorage.removeItem("vostavo.transcription.v1"); }
+  });
+
   it.each(["legacy", "local", "defer", "online"])("binds lookups, create and both resumes to %s", async choice => {
     const internal = choice !== "legacy";
     localStorage.setItem("vostavo.transcription.v1", choice);

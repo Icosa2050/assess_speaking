@@ -69,6 +69,9 @@ const isErrorCode = (value: string): value is ErrorCode =>
     "configuration_error",
     "runtime_error",
     "storage_error",
+    "busy",
+    "completed",
+    "stale_request",
     "download_busy",
     "model_integrity",
     "cancellation_error",
@@ -195,6 +198,14 @@ const requestBlob = async (
   return response.blob();
 };
 
+export type TakePreview = (
+  | { status: "running"; assessment_id: string }
+  | { status: "completed"; report_id: string }
+  | { status: "transcribe_first" | "too_short" | "no_speech" | "too_few_words" | "wrong_language" }
+  | { status: "blocked" | "approval_required"; route: SharingRoute }
+  | { status: "ready" | "failed" | "interrupted" | "cancelled"; route: SharingRoute; fingerprint: string; error?: string; cost_usd?: number | null }
+) & { request_id?: string; earlier_unknown?: boolean };
+
 export type TakeTranscript = {
   status: "idle" | "transcribing" | "stopping" | "cancelled" | "failed" | "model" | "load" | "storage" | "ready" | "no_speech";
   text?: string;
@@ -211,6 +222,16 @@ export interface RetainedTake {
 
 const takeHeaders = { "X-Vostavo-Client": "desktop" };
 export const createApiClient = (baseUrl?: string) => ({
+  previewTake: (id: string) => requestJson<TakePreview>(`/v1/takes/${pathSegment(id)}/feedback`, {},
+    { baseUrl, headers: takeHeaders }),
+  analyseTake: async (id: string, preview: TakePreview, mode: ReadAssessmentMode, requestId: string) => {
+    if (!("fingerprint" in preview)) return;
+    await assertAssessmentAgeBeforeMutation(async () => preview.route, mode);
+    if (mode() === "chatgpt_handoff") return;
+    return requestJson<AssessmentCreateResponse>(`/v1/takes/${pathSegment(id)}/feedback`, {
+      method: "POST", body: JSON.stringify({ request_id: requestId, fingerprint: preview.fingerprint }),
+    }, { baseUrl, headers: { ...takeHeaders, "Content-Type": "application/json", "X-Vostavo-Audio-Route": "local" } });
+  },
   takeTranscript: (id: string, action?: "start" | "cancel") =>
     requestJson<TakeTranscript>(`/v1/takes/${pathSegment(id)}/transcript${action === "cancel" ? "/cancel" : ""}`,
       { method: action ? "POST" : "GET" },

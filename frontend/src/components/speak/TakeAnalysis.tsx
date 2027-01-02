@@ -1,0 +1,106 @@
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { HistoryDetailPanel } from "@/components/history/HistoryDetailPanel";
+import { Button } from "@/components/ui/Button";
+import { apiClient, type TakePreview } from "@/lib/api/client";
+import { createTranslator } from "@/lib/i18n";
+import { queryKeys } from "@/lib/query/queryClient";
+import { tutorDetailKey, tutorRepairTarget } from "@/lib/setup/readiness";
+import { PhaseHeading } from "./TakePhase";
+import { useStartTask } from "@/lib/setup/useStartTask";
+import { useAppStore } from "@/lib/state/appStore";
+import type { SessionDraft } from "@/lib/state/sessionDraft";
+
+export const previewOptions = (id: string) => ({
+  queryKey: ["runtime", "takeFeedback", id], queryFn: () => apiClient.previewTake(id), gcTime: 0,
+});
+
+export function RecordAgain({ setup, reason }: { setup: SessionDraft; reason?: string }) {
+  const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
+  const { startAgain, busy, error } = useStartTask();
+  return <>
+    {reason && <PhaseHeading testId={"take." + reason}>{t("take." + reason)}</PhaseHeading>}
+    {error && <p role="alert">{t(error)}</p>}
+    <Button variant={reason ? "primary" : "secondary"} disabled={busy} onClick={() => startAgain(setup)}>{t("review.record_again")}</Button>
+  </>;
+}
+
+function Report({ sessionId, setup }: { sessionId: string; setup: SessionDraft }) {
+  const locale = useAppStore(s => s.preferences.uiLocale);
+  const t = createTranslator(locale);
+  const [open, setOpen] = useState(false);
+  const detail = useQuery({ queryKey: queryKeys.historyDetail(sessionId), enabled: open,
+    queryFn: () => apiClient.getHistoryDetail(sessionId) });
+  return open && !detail.isError
+    ? <HistoryDetailPanel locale={locale} translate={t} error={null} isLoading={detail.isPending}
+      payload={detail.data?.payload ?? null} record={{ sessionId, theme: setup.themeLabel,
+        languageLabel: setup.learningLanguageLabel, scoreValue: null, bandLabel: "" }} />
+    : <>{detail.isError && <p role="alert">{t("history.details_error")}</p>}
+      <Button data-testid="take.open" variant="primary" onClick={() => open ? void detail.refetch() : setOpen(true)}>
+        {t("take.open")}
+      </Button></>;
+}
+
+const reasons: Record<string, string> = {
+  llm_invalid_schema: "take.invalid_feedback", llm_context_too_long: "review.warning_codes.llm_context_too_long",
+  llm_unavailable: "take.tutor_unavailable", storage_error: "take.free_space", sharing_changed: "take.changed",
+};
+
+export function OtherTake({ id }: { id: string }) {
+  const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
+  return <p role="status">{t("take.other_busy")}{" "}
+    <Link to={"/history?take=" + encodeURIComponent(id)}>{t("take.return")}</Link>
+  </p>;
+}
+
+export function TakeAnalysis({ id, setup, onStart, busy, other, practice, step, notice, onChecked }: {
+  practice: boolean; other?: string; notice?: string; onChecked: () => void;
+  id: string; setup: SessionDraft; onStart: (preview: TakePreview) => void; busy: boolean; step?: string;
+}) {
+  const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
+  const preview = useQuery({ ...previewOptions(id), refetchOnMount: false });
+  const cancel = useMutation({ mutationFn: (job: string) => apiClient.cancelAssessment(job),
+    onSettled: () => preview.refetch() });
+  const { data } = preview;
+  if (preview.isError && (preview.error as { responseStatus?: number }).responseStatus === 404)
+    return <RecordAgain setup={setup} reason="missing" />;
+  if ((step === "unconfirmed" || notice === "take.another") && data?.status !== "running" && data?.status !== "completed") return <>
+    <PhaseHeading>{t(notice ?? "take.unconfirmed")}</PhaseHeading>
+    {notice && <Link to="/history">{t("nav.recordings")}</Link>}
+    {preview.isError && <p role="alert">{t("take.load_error")}</p>}
+    <Button disabled={preview.isFetching} onClick={async () => {
+      if ((await preview.refetch()).isSuccess) onChecked();
+    }}>{t(notice ? "task.recheck" : "take.check_status")}</Button>
+  </>;
+  if (preview.isError) return <><p role="alert">{t("take.load_error")}</p>
+    <Button onClick={() => void preview.refetch()}>{t("task.recheck")}</Button></>;
+  if (!data || step === "sending") return <PhaseHeading loading>{t("shell.loading")}</PhaseHeading>;
+  if (data.status === "completed") return <><PhaseHeading>{t("take.ready")}</PhaseHeading><Report sessionId={data.report_id} setup={setup} /></>;
+  if (data.status === "running") return <>
+    <PhaseHeading key="running" active testId="take.analysis">{t("take.analysis")}</PhaseHeading>
+    {cancel.isError && <p role="alert">{t("take.cancel_error")}</p>}
+    <Button data-testid="take.cancelAnalysis" disabled={cancel.isPending}
+      onClick={() => cancel.mutate(data.assessment_id)}>{t("common.cancel")}</Button>
+  </>;
+  if (practice) return <p data-testid="take.practice">{t("task.practice_audio")}</p>;
+  if (data.status === "approval_required") return <p data-testid="take.approval_required">{t("take.next")}</p>;
+  if (data.status === "blocked") {
+    const repair = tutorRepairTarget(data.route.tutor);
+    return <div data-testid="take.blocked">
+      <p>{t(tutorDetailKey(data.route.tutor) || "first_run.readiness_not_configured")}</p>
+      <Link to={repair?.to ?? "/runtime-setup"}>{t(repair?.label ?? "first_run.open_local_setup")}</Link>
+    </div>;
+  }
+  if (["no_speech", "wrong_language", "too_few_words", "too_short"].includes(data.status))
+    return <RecordAgain setup={setup} reason={data.status === "too_short" ? "short" : data.status} />;
+  const message = notice ?? (data.status === "failed" ? reasons[data.error ?? ""] ?? "take.feedback_failed"
+    : data.status === "ready" ? "" : "take." + data.status);
+  return <>
+    {message ? <PhaseHeading testId={"take." + data.status}>{t(message)}</PhaseHeading>
+      : <PhaseHeading actionOnly>{t("take.saved")}</PhaseHeading>}
+    {other && <OtherTake id={other} />}
+    <Button size="large" data-testid="take.feedback" disabled={busy || !!other || preview.isFetching} variant="primary"
+      onClick={() => onStart(data)}>{t("take.feedback")}</Button>
+  </>;
+}
