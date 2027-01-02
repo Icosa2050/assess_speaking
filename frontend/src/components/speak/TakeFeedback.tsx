@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { mutationKey, shortage, TranscriptionChoice, useTransfer } from "@/components/task/TranscriptionChoice";
 import { PhaseHeading, TakePhases } from "./TakePhase";
 import { OtherTake, ReadWarning, RecordAgain, TakeAlert, TakeAnalysis, missingTake, previewOptions, takeStorageMessage, type TakeRead } from "./TakeAnalysis";
-import { apiClient, type ApiClientError, type TakePreview, type TakeTranscript } from "@/lib/api/client";
+import { apiClient, type ApiClientError, type TakeApprovalPreview, type TakePreview, type TakeTranscript } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
 import { pollingIntervals } from "@/lib/query/queryClient";
 import { choice, remember } from "@/lib/setup/transcriptionChoice";
@@ -19,6 +19,14 @@ import type { SessionDraft } from "@/lib/state/sessionDraft";
 const model = whisperStatusQueryOptions(LOCAL_WHISPER_MODEL);
 const key = (id: string) => ["takeTranscript", id];
 const working = (data?: TakeTranscript) => data?.status === "transcribing" || data?.status === "stopping";
+const approvalReceiptKey = (id: string) => `vostavo.take-feedback.approved.v1:${id}`;
+function savedApproval(id: string): { request_id: string; fingerprint: string } | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem(approvalReceiptKey(id)) ?? "null");
+    return typeof value?.request_id === "string" && typeof value?.fingerprint === "string" ? value : undefined;
+  } catch { return undefined; }
+}
+function clearApproval(id: string) { localStorage.removeItem(approvalReceiptKey(id)); }
 type Attempt = { timing?: ReturnType<typeof newTiming>; id: string; step: "waiting" | "starting" | "running" | "paused" | "stopping" | "cancelled" | "failed" | "sending" | "unconfirmed" | "notice"; message?: string };
 
 type Notice = Pick<SessionDraft, "promptText" | "learningLanguage"> & {
@@ -53,6 +61,21 @@ function useFlow() {
   const download = useQuery({ ...model, enabled: waiting });
 
   const receipts = useRef(new Map<string, { request_id: string; fingerprint: string }>());
+  const recovering = useRef(new Set<string>());
+  const approving = useRef(new Map<string, string>());
+  const [approvalPending, setApprovalPending] = useState<string>();
+  function approvalEnded(id: string, requestId?: string) {
+    if (requestId && approving.current.get(id) !== requestId) return;
+    approving.current.delete(id);
+    setApprovalPending(current => current === id ? undefined : current);
+  }
+  function decline(id: string) {
+    approvalEnded(id);
+    clearApproval(id);
+    receipts.current.delete(id);
+    recovering.current.delete(id);
+    finish(id, "transcript");
+  }
   const [active, setActive] = useState<string>();
   // A different job may be discovered while a start or preview reply is in flight.
   const activeJob = useRef<string | undefined>(undefined);
@@ -77,7 +100,7 @@ function useFlow() {
     if (status === "cancelled") return;
     const report = typeof result === "object" && result.status === "completed" ? result.report_id : undefined;
     const message = report ? "take.ready" : status === "unconfirmed" ? "take.unconfirmed"
-      : status === "approval_required" || status === "blocked" || status === "transcript" ? "take.next_step"
+      : status === "approval_required" || status === "price_unavailable" || status === "blocked" || status === "transcript" ? "take.next_step"
       : "take.not_prepared";
     setNotices(old => old.map(n => n.id === id && !n.message ? { ...n, report, message } : n));
   }, []);
@@ -102,11 +125,13 @@ function useFlow() {
       watch(undefined);
     }
   }, [active, job.data?.status, runningId, cancelledWait, job.error, finish, stopWait]);
-  const busy = !!attempt && !["failed", "cancelled", "notice", "unconfirmed"].includes(attempt.step);
+  const busy = !!active || !!approvalPending || !!attempt && !["failed", "cancelled", "notice", "unconfirmed"].includes(attempt.step);
 
-  async function analyse(id: string, accepted?: TakePreview) {
+  async function analyse(id: string, accepted?: TakePreview, approvedId?: string) {
     if (current.current?.step === "sending") return;
     const defer = () => {
+      if (approvedId && savedApproval(id)?.request_id === approvedId) clearApproval(id);
+      if (approvedId) recovering.current.delete(id);
       finish(id, "transcript");
       move({ id, step: "notice", message: "take.another" });
     };
@@ -116,27 +141,36 @@ function useFlow() {
     const options = previewOptions(id);
     const mode = () => store.getState().preferences.feedbackMode;
     let submitting = false;
+    let receiptId = approvedId;
+    const discard = () => {
+      if (receipts.current.get(id)?.request_id === receiptId) receipts.current.delete(id);
+      if (approvedId && savedApproval(id)?.request_id === approvedId) clearApproval(id);
+      if (approvedId) recovering.current.delete(id);
+    };
     try {
       const preview = accepted ?? await client.fetchQuery(options);
-      if (!preview || current.current !== pending || mode() === "chatgpt_handoff") return;
+      if (!preview || current.current !== pending || mode() === "chatgpt_handoff") { discard(); return; }
       if (!accepted && preview.status !== "ready") {
         if (preview.status === "running") watch(id);
         else finish(id, preview);
+        discard();
         return;
       }
-      if (!("fingerprint" in preview)) return;
+      if (!("fingerprint" in preview)) { discard(); return; }
       if (activeJob.current) return defer();
       const previous = receipts.current.get(id);
       // Running or completed jobs never reach this button. A matching ID here
       // means the previous attempt ended and this press starts a new one.
-      const receipt = previous?.fingerprint === preview.fingerprint && previous.request_id !== preview.request_id
+      const receipt = approvedId ? { request_id: approvedId, fingerprint: preview.fingerprint }
+        : previous?.fingerprint === preview.fingerprint && previous.request_id !== preview.request_id
         ? previous
         : { request_id: crypto.randomUUID(), fingerprint: preview.fingerprint };
+      receiptId = receipt.request_id;
       receipts.current.set(id, receipt);
       submitting = true;
       const job = await apiClient.analyseTake(id, preview, mode, receipt.request_id);
-      if (!job) return;
-      receipts.current.delete(id);
+      if (!job) { discard(); return; }
+      discard();
       await client.cancelQueries(options);
       client.setQueryData<TakePreview>(options.queryKey, { status: "running", assessment_id: job.assessment_id });
       watch(id);
@@ -150,7 +184,7 @@ function useFlow() {
       const failure = error as ApiClientError;
       const status = failure?.responseStatus;
       const storage = takeStorageMessage(error);
-      if (status && status < 500) receipts.current.delete(id);
+      if (status && (status < 500 || status === 507) || failure?.code === "storage_error") discard();
       if (status === 409 && failure.code === "completed") {
         // The take may have no mounted reader. Recover the report with one GET, never another POST.
         try {
@@ -173,12 +207,49 @@ function useFlow() {
       } else {
         if (!missingTake(error)) finish(id, failure?.code === "busy" ? "transcript" : undefined);
         move({ id, step: "notice", message: failure?.code === "busy" ? "take.another"
-          : status === 409 ? "take.changed" : "take.feedback_failed" });
+          : failure?.code === "price_changed" ? "take.approval_price_changed"
+            : failure?.code === "price_unavailable" ? "take.approval_price_unavailable"
+            : failure?.code === "approval_required" ? "take.approval_confirm_again"
+              : status === 409 ? "take.changed" : "take.feedback_failed" });
         void client.invalidateQueries(options);
       }
     } finally {
       if (current.current === pending) move();
     }
+  }
+
+  function approvalStarted(id: string, requestId: string) {
+    approving.current.set(id, requestId);
+    setApprovalPending(id);
+  }
+
+  async function approved(id: string, preview: TakeApprovalPreview, requestId: string, setup: SessionDraft) {
+    // Not now can win while the approval reply is still pending.
+    if (approving.current.get(id) !== requestId) return;
+    approvalEnded(id, requestId);
+    if (current.current?.step === "sending" || activeJob.current) {
+      clearApproval(id);
+      recovering.current.delete(id);
+      finish(id, "transcript");
+      return "busy" as const;
+    }
+    localStorage.setItem(approvalReceiptKey(id), JSON.stringify({ request_id: requestId,
+      fingerprint: preview.fingerprint }));
+    recovering.current.add(id);
+    follow(id, setup);
+    await analyse(id, preview, requestId);
+  }
+
+  function recover(id: string, preview: TakePreview, setup: SessionDraft) {
+    const receipt = savedApproval(id);
+    if (!receipt || recovering.current.has(id)) return;
+    if (preview.request_id === receipt.request_id) { clearApproval(id); return; }
+    if (!("fingerprint" in preview) || preview.fingerprint !== receipt.fingerprint ||
+        preview.status === "price_unavailable") { clearApproval(id); return; }
+    if (busy || activeJob.current || store.getState().preferences.feedbackMode === "chatgpt_handoff") return;
+    recovering.current.add(id);
+    follow(id, setup);
+    void analyse(id, preview, receipt.request_id);
   }
 
   function begin(id: string) {
@@ -271,6 +342,9 @@ function useFlow() {
 
   function forget(id: string) {
     if (current.current?.id === id) move();
+    approvalEnded(id);
+    recovering.current.delete(id);
+    clearApproval(id);
     receipts.current.delete(id);
     if (active === id) watch(undefined);
     dismiss(id);
@@ -278,10 +352,13 @@ function useFlow() {
     client.removeQueries({ queryKey: key(id) });
   }
   function checked(id: string) {
-    if (current.current?.id === id && !busy) move();
+    recovering.current.delete(id);
+    if (current.current?.id === id && ["notice", "unconfirmed"].includes(current.current.step)) move();
   }
   return { attempt, begin, cancel, forget, practice, pending, retried, busy, analyse, checked,
-    active, runningId, follow, notices, dismiss, liveRead: active ? job : workerId ? worker : undefined, stopped, stopWait };
+    active, runningId, follow, notices, dismiss, liveRead: active ? job : workerId ? worker : undefined,
+    stopped, stopWait, approvalStarted, approvalEnded,
+    approvalPending, approved, recover, decline };
 }
 
 const Feedback = createContext<ReturnType<typeof useFlow> | null>(null);
@@ -334,8 +411,10 @@ export function TakeFeedback(props: FeedbackProps) {
 
 function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackProps) {
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
-  const { active: request, attempt, begin, cancel, practice, pending, retried, busy, analyse, checked, follow, stopped, stopWait } = useFeedbackFlow();
-  const other = request && request !== id ? request : busy && attempt?.id !== id ? attempt?.id : undefined;
+  const { active: request, attempt, begin, cancel, practice, pending, retried, busy, analyse, checked, follow,
+    stopped, stopWait, approvalStarted, approvalEnded, approvalPending, approved, recover, decline } = useFeedbackFlow();
+  const owner = request ?? approvalPending ?? attempt?.id;
+  const other = busy && owner !== id ? owner : undefined;
   const step = attempt?.id === id ? attempt.step : undefined;
   const storage = step === "failed" ? attempt?.message : undefined;
   const transcriptRead = useQuery({
@@ -376,10 +455,11 @@ function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackP
   </div>;
   // A known job or report can be read independently of a fresh transcript.
   const ready = data?.status === "ready";
-  const known = status === "running" || status === "completed";
+  const known = status === "running" || status === "completed" || status === "approval_required" ||
+    status === "price_unavailable" || status === "storage_error";
   if (known || (!data && openingReport) || (ready && step !== "waiting")) {
     const collapse = known || step === "sending";
-    const priority = status !== "ready" || preview.data?.earlier_unknown || step || other;
+    const priority = status !== "ready" || preview.isError || preview.data?.earlier_unknown || step || other;
     const transcript = ready && <>
       <p data-testid="take.transcript" lang={setup.learningLanguage}>{data.text}</p>
       {data.uncertain && <p>{t("review.transcript_uncertain")}</p>}
@@ -389,9 +469,16 @@ function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackP
       sources={reads}
       stopped={stopped} stopWait={stopWait}
       notice={step === "notice" ? attempt?.message : undefined} onChecked={() => checked(id)}
+      onApproved={(preview, requestId) => approved(id, preview, requestId, setup)}
+      onApprovalStart={requestId => approvalStarted(id, requestId)}
+      onApprovalEnd={requestId => approvalEnded(id, requestId)}
+      onDecline={() => decline(id)} onRecover={preview => recover(id, preview, setup)}
       onStart={data => { follow(id, setup); if (data.status === "transcribe_first") begin(id); else void analyse(id, data); }} />;
+    const approvalShowsCharge = ["approval_required", "price_unavailable"].includes(preview.data?.status ?? "") &&
+      ((preview.data?.cost_usd ?? 0) > 0 || preview.data?.may_have_charged);
     const analysisNode = <Fragment key="analysis">
-      {preview.data?.earlier_unknown && preview.data.can_retry !== false && <p role="status">{t("take.unknown")}</p>}
+      {preview.data?.earlier_unknown && preview.data.can_retry !== false && !approvalShowsCharge &&
+        <p role="status">{t("take.unknown")}</p>}
       {analysis}
     </Fragment>;
     const transcriptNode = !ready ? null : !collapse ? <Fragment key="transcript">{transcript}</Fragment> : <details key="transcript">

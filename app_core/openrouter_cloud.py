@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 import httpx
 
-from assessment_runtime.cloud_transport import DispatchBlocked, mark_deadline_dispatched
+from assessment_runtime.cloud_transport import DispatchBlocked, mark_deadline_dispatched, take_dispatch
 
 from app_core.cloud_policy import CloudPolicyError, SpendingLedger, SpendingLimitError, money
 
@@ -273,6 +273,79 @@ def paid_key_limit_status(api_key: str) -> str:
     return 'ready'
 
 
+def completion_payload(model, prompt, settings, rates, item, mode, schema, json_object, tutor_temperature):
+    payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': settings.max_output_tokens,
+               'provider': {'allow_fallbacks': False, 'require_parameters': True}, 'usage': {'include': True}}
+    if model == PAID_TUTOR_MODEL and tutor_temperature is not None and 'temperature' in item.get('supported_parameters', []):
+        payload['temperature'] = tutor_temperature
+    if mode == 'paid' and not model.endswith(':free'):
+        payload['provider'].update(PRIVATE_PROVIDER_POLICY)
+    payload['provider']['max_price'] = rates.max_price()
+    if schema:
+        payload['response_format'] = {'type': 'json_schema', 'json_schema': schema}
+    elif json_object:
+        payload['response_format'] = {'type': 'json_object'}
+    return payload
+
+
+def reservation_amount(payload, rates, max_output_tokens):
+    # UTF-8 bytes conservatively bound token count without a provider-specific tokenizer.
+    inputs = len(json.dumps(payload, ensure_ascii=False).encode('utf-8')) + 1024
+    return (rates.prompt * inputs + rates.completion * max_output_tokens + rates.request) * Decimal('1.1')
+
+
+def _paid_key_limit(client, api_key, read_key, timeout, refusal=OpenRouterLimitError):
+    for _ in range(2):
+        limit = request_json(client, 'GET', BASE + '/key', headers={'Authorization': 'Bearer ' + api_key},
+                             timeout=min(timeout, OPENROUTER_PREFLIGHT_TIMEOUT_SEC)).get('data')
+        current = read_key() if read_key else api_key
+        if current == api_key:
+            break
+        api_key = current
+    else:
+        raise OpenRouterError('The account key keeps changing. Check the account and try again.')
+    if not isinstance(limit, dict) or 'limit' not in limit:
+        raise OpenRouterError('OpenRouter key limit could not be verified.')
+    if limit['limit'] is None or money(limit['limit']) <= 0:
+        raise refusal('Set a provider-side spending limit on this key before enabling managed paid requests.')
+    if limit.get('limit_remaining') is None:
+        raise OpenRouterError('OpenRouter key limit could not be verified.')
+    return limit, api_key
+
+
+def quote_paid_tutor(*, root: Path, connection, api_key: str, read_key, settings, prompt: str) -> Decimal:
+    """Fetch only public prices and the key limit; never submit learner text."""
+    model = connection.default_model
+    if not model or model.endswith(':free') or not api_key:
+        raise OpenRouterError('The selected model price could not be verified.')
+    with httpx.Client(timeout=OPENROUTER_PREFLIGHT_TIMEOUT_SEC, follow_redirects=False) as client:
+        catalog = request_json(client, 'GET', BASE + '/models', timeout=OPENROUTER_PREFLIGHT_TIMEOUT_SEC)
+        entries = catalog.get('data')
+        if not isinstance(entries, list) or not all(isinstance(row, dict) for row in entries):
+            raise OpenRouterError('The model catalog could not be verified.')
+        item = next((row for row in entries if row.get('id') == model), {})
+        try:
+            rates = text_prices(item.get('pricing'))
+        except CloudPolicyError as exc:
+            raise OpenRouterError('The selected model price could not be verified.') from exc
+        if 'response_format' not in item.get('supported_parameters', []):
+            raise OpenRouterError('The selected model does not advertise structured-output support.')
+        effective = settings.model_copy(update={'max_output_tokens': max(settings.max_output_tokens, 16384)})
+        payload = completion_payload(model, prompt, effective, rates, item, 'paid', None, True,
+                                     HYDROGEN_TUTOR_TEMPERATURE if model == PAID_TUTOR_MODEL else None)
+        estimate = reservation_amount(payload, rates, effective.max_output_tokens)
+        try:
+            limit, _ = _paid_key_limit(client, api_key, read_key, OPENROUTER_PREFLIGHT_TIMEOUT_SEC)
+        except OpenRouterError as exc:
+            if 'key limit could not be verified' in str(exc).lower():
+                raise OpenRouterLimitError(str(exc)) from exc
+            raise
+        if money(limit['limit_remaining']) < estimate:
+            raise OpenRouterLimitError('Provider-side remaining key budget is insufficient.')
+        SpendingLedger(root).check_reservation(estimate, settings.monthly_budget_usd)
+        return estimate
+
+
 def complete(*, root: Path, connection, api_key: str, mode: str, settings, prompt: str, schema: dict | None, timeout: float,
              json_object: bool = False, tutor_temperature: float | None = None, tutor_request: bool = False, read_key=None) -> dict:
     model = connection.default_model
@@ -303,51 +376,31 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             raise refusal('The selected model price could not be verified.') from exc
         if 'response_format' not in item.get('supported_parameters', []) and (schema or json_object):
             raise OpenRouterError('The selected model does not advertise structured-output support.')
-        payload = {'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': settings.max_output_tokens,
-                   'provider': {'allow_fallbacks': False, 'require_parameters': True}, 'usage': {'include': True}}
-        if model == PAID_TUTOR_MODEL and tutor_temperature is not None and 'temperature' in item.get('supported_parameters', []):
-            payload['temperature'] = tutor_temperature
-        if mode == 'paid' and not free_model:
-            payload['provider'].update(PRIVATE_PROVIDER_POLICY)
-        payload['provider']['max_price'] = rates.max_price()
-        if schema:
-            payload['response_format'] = {'type': 'json_schema', 'json_schema': schema}
-        elif json_object:
-            payload['response_format'] = {'type': 'json_object'}
+        payload = completion_payload(model, prompt, settings, rates, item, mode, schema, json_object, tutor_temperature)
         reservation = None
+        guard = None
         ledger = SpendingLedger(root)
         # Bind the provider limit to the key used for this send, even if it
         # rotates during the catalog lookup or the first limit check.
         if mode == 'free' and read_key:
             api_key = read_key()
         if mode == 'paid':
-            for _ in range(2):
-                limit = request_json(client, 'GET', BASE + '/key', headers={'Authorization': 'Bearer ' + api_key}, timeout=min(timeout, OPENROUTER_PREFLIGHT_TIMEOUT_SEC)).get('data')
-                current = read_key() if read_key else api_key
-                if current == api_key:
-                    break
-                api_key = current
-            else:
-                raise OpenRouterError('The account key keeps changing. Check the account and try again.')
-            if not isinstance(limit, dict) or 'limit' not in limit:
-                raise OpenRouterError('OpenRouter key limit could not be verified.')
-            if limit['limit'] is None or money(limit['limit']) <= 0:
-                raise refusal('Set a provider-side spending limit on this key before enabling managed paid requests.')
-            if limit.get('limit_remaining') is None:
-                raise OpenRouterError('OpenRouter key limit could not be verified.')
-            # UTF-8 bytes conservatively bound token count without a provider-specific tokenizer.
-            inputs = len(json.dumps(payload, ensure_ascii=False).encode('utf-8')) + 1024
-            estimate = (rates.prompt * inputs + rates.completion * settings.max_output_tokens + rates.request) * Decimal('1.1')
+            limit, api_key = _paid_key_limit(client, api_key, read_key, timeout, refusal)
+            estimate = reservation_amount(payload, rates, settings.max_output_tokens)
             if money(limit['limit_remaining']) < estimate:
                 raise refusal('Provider-side remaining key budget is insufficient.')
-            try:
-                reservation, original = ledger.reserve_for_send(estimate, settings.monthly_budget_usd, connection.connection_id)
-            except SpendingLimitError as exc:
-                # A paid account can select a :free model. Keep the existing
-                # dispatch guard, but a spending change cannot fix a free route.
-                if free_model:
-                    raise OpenRouterError(str(exc)) from None
-                raise
+            guard = take_dispatch.get() if not free_model else None
+            if guard:
+                guard.price_for_send(ledger, estimate, settings.monthly_budget_usd, connection.connection_id)
+            else:
+                try:
+                    reservation, original = ledger.reserve_for_send(estimate, settings.monthly_budget_usd, connection.connection_id)
+                except SpendingLimitError as exc:
+                    # A paid account can select a :free model. Keep the existing
+                    # dispatch guard, but a spending change cannot fix a free route.
+                    if free_model:
+                        raise OpenRouterError(str(exc)) from None
+                    raise
         try:
             def send():
                 return request_json(client, 'POST', BASE + '/chat/completions',
@@ -364,6 +417,12 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 ledger.record_reply(reservation, original, 0, source='not_sent')
             raise
         except (OpenRouterError, TimeoutError) as exc:
+            if guard and getattr(exc, 'not_sent', False):
+                guard.failed(exc)
+            if guard:
+                reservation_row = guard.reservation
+                if reservation_row:
+                    reservation, original = reservation_row
             if isinstance(exc, TimeoutError):
                 # The deadline returns while its POST thread may still run.
                 mark_deadline_dispatched()
@@ -391,6 +450,10 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
             if isinstance(exc, TimeoutError):
                 raise OpenRouterError('OpenRouter Tutor response timed out; its remote outcome may be unknown.') from exc
             raise
+        if guard:
+            reservation_row = guard.reservation
+            if reservation_row:
+                reservation, original = reservation_row
         if reservation:
             ledger.record_reply(reservation, original, (result.get('usage') or {}).get('cost'))
         from assessment_runtime.llm_client import (LLMClientError, PaidTutorInvalidAnswerError,

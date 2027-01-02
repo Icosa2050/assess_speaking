@@ -174,6 +174,8 @@ class Takes:
                 except JournalMaintenanceError:
                     raise HTTPException(409, 'Wait for analysis to finish before deleting this recording.') from None
             self.retired.add(key)
+            if on_deleted := getattr(self, 'on_deleted', None):
+                on_deleted(key)
             if trash.exists():
                 if not managed(trash):
                     raise HTTPException(409, 'Recording cleanup incomplete. Check your saved copy.')
@@ -182,7 +184,7 @@ class Takes:
             return {'id': key}
 
 
-def link_feedback(audio, job_id, request, *, previous, accepted_at=None, outcome=None):
+def link_feedback(audio, job_id, request, *, previous, accepted_at=None, outcome=None, accepted_max_usd=None):
     # The report can outlive job metadata. No extra copy of the recording or text.
     if outcome is not None:
         from app_backend.take_dispatch import receipt
@@ -200,7 +202,7 @@ def link_feedback(audio, job_id, request, *, previous, accepted_at=None, outcome
             accepted_at=accepted_at, dispatched_at=None, last_dispatched_at=None,
             cancel_requested=False, billable_sent=False,
             route=dict(provider=request['provider'], model=request['llm_model'], connection_id=request['llm_connection_id']),
-            accepted_max_usd=None, reservation_id=None))
+            accepted_max_usd=accepted_max_usd, reservation_id=None))
 
 
 def feedback_outcome(status, payload, error):

@@ -1,5 +1,6 @@
 """Saved text only, synthetic audio and a loopback fixture. No live Tutor."""
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 from multiprocessing import Pipe
 from pathlib import Path
@@ -106,7 +107,7 @@ def test_no_cloud_or_untrusted_worker_fields(api):
     configure(api, provider='openai_compatible', base_url='https://cloud.example.test/v1')
     with patch.object(api.app.state.job_manager, 'submit') as submit:
         data = api.get(FEEDBACK).json()
-        assert data['status'] == 'approval_required'
+        assert data['status'] == 'price_unavailable'
         assert data['route']['audio']['provider'] == 'local'
         assert api.post(FEEDBACK, json=dict(body, fingerprint=data['fingerprint'])).status_code == 409
         submit.assert_not_called()
@@ -115,15 +116,30 @@ def test_no_cloud_or_untrusted_worker_fields(api):
 @pytest.fixture
 def ctx(api, monkeypatch):
     manager = api.app.state.job_manager
+    before = set(threading.enumerate())
     ctx = Mock()
     ctx.Pipe.return_value = (Mock(), Mock())
+    idle = threading.Event()
+    def no_message(timeout):
+        idle.wait(min(timeout, .05))
+        return False
+    ctx.Pipe.return_value[0].poll.side_effect = no_message
     monkeypatch.setattr(manager, '_ctx', ctx)
     monkeypatch.setattr(manager, '_serve_credentials', Mock())
     reader, writer = Pipe(duplex=False)
     with reader, writer:
         ctx.Process.return_value.sentinel = reader.fileno()
         ctx.finish = writer.close
-        yield ctx
+        try:
+            yield ctx
+        finally:
+            ctx.Process.return_value.is_alive.return_value = False
+            idle.set()
+            writer.close()
+            started = set(threading.enumerate()) - before
+            for thread in started:
+                thread.join(1)
+            assert not [thread.name for thread in started if thread.is_alive()], 'mock worker thread survived'
 
 
 def test_worker_lease_replay_and_dispatch_recheck(api, ctx):
@@ -152,7 +168,7 @@ def test_worker_lease_replay_and_dispatch_recheck(api, ctx):
         with pytest.raises(CloudPolicyError):
             check()
         assert api.get(FEEDBACK).json()['status'] == 'running'
-        assert api.post(FEEDBACK, json=body).status_code == 409
+        assert api.post(FEEDBACK, json=body).json() == job.json()
         ctx.Process.return_value.start.assert_called_once()
     ctx.finish()
     until = monotonic() + 2
@@ -307,6 +323,28 @@ def finish(api, ctx, request_id, failure=None, link_failure=False):
     return Path(job), _read_json(Path(job))
 
 
+@pytest.mark.parametrize('block,expected', [
+    ('price_changed', 'price_changed'), ('approval_required', 'approval_required'),
+    ('price_unavailable', 'price_unavailable'), ('review_limit', 'review_limit'),
+    ('storage_error', 'storage_error'), ('cancelled', 'feedback_interrupted'),
+])
+def test_blocked_send_preserves_the_reason_in_saved_take(api, ctx, block, expected):
+    from app_backend.jobs import _job_worker, _read_json
+    from assessment_runtime.cloud_transport import DispatchBlocked
+    assert api.post(FEEDBACK, json=request(api)).is_success
+    job, worker, audio, _ = ctx.Process.call_args.kwargs['args']
+    with patch('app_backend.jobs.execute_assessment_run', side_effect=DispatchBlocked(block)):
+        _job_worker(job, worker, audio)
+    ctx.Process.return_value.is_alive.return_value = False
+    assert _read_json(Path(job))['error']['code'] == expected
+    shown = api.get(FEEDBACK).json()
+    if block == 'cancelled':
+        assert shown['status'] == 'interrupted'
+    else:
+        assert shown['error'] == expected
+    ctx.finish()
+
+
 @pytest.mark.parametrize('stop', ['storage', 'cancel'])
 def test_committed_history_wins_over_late_failure_or_cancel(api, ctx, stop):
     body = request(api)
@@ -355,14 +393,65 @@ def test_link_error_cannot_lose_finished_feedback(api, ctx):
 
 
 @pytest.mark.parametrize('pruned', [False, True])
-def test_report_must_still_exist(api, ctx, pruned):
+@pytest.mark.parametrize('paid_route', [False, True])
+@pytest.mark.parametrize('damage', ['invalid', 'invalid_utf8', 'missing'])
+def test_unreadable_report_blocks_a_second_request_until_readable(api, ctx, pruned, paid_route, damage):
     path, job = finish(api, ctx, 'first')
     if pruned:
         path.unlink()
     assert api.get(FEEDBACK).json()['status'] == 'completed'
-    Path(job['report_path']).unlink()
-    body = request(api)
-    assert api.post(FEEDBACK, json=body).is_success
+    report = Path(job['report_path'])
+    saved = report.read_bytes()
+    receipt = api.app.state.takes.path(IDENTITY) / 'feedback.json'
+    link = json.loads(receipt.read_text())
+    link['outcome']['cost_usd'] = .031
+    link['billable_sent'] = True
+    receipt.write_text(json.dumps(link))
+    if paid_route:
+        configure(api, provider='openai_compatible', default_model='fixture:cloud')
+    if damage == 'invalid':
+        report.write_text('{not readable')
+    elif damage == 'invalid_utf8':
+        report.write_bytes(b'\xff')
+    else:
+        report.unlink()
+    with patch.object(api.app.state.job_manager, 'submit') as submit:
+        blocked = api.get(FEEDBACK).json()
+        if not pruned and not paid_route and damage == 'invalid':
+            fixture = Path(__file__).parent / 'fixtures/take_feedback_storage_error.json'
+            assert blocked == json.loads(fixture.read_text())
+        assert blocked['status'] == 'storage_error' and blocked['cost_usd'] == .031
+        assert blocked['may_have_charged'] is True
+        next_request = dict(request_id='second', fingerprint=link['fingerprint'])
+        assert api.post(FEEDBACK, json=next_request).status_code == 409
+        assert api.post(FEEDBACK + '/approve', json=dict(next_request, accepted_max_usd=None)).status_code == 409
+        submit.assert_not_called()
+    report.write_bytes(saved)
+    assert api.get(FEEDBACK).json()['status'] == 'completed'
+
+
+def test_deleted_report_keeps_known_cost_in_a_new_priced_preview(api, ctx):
+    from decimal import Decimal
+    from app_core.tutor_billing import TutorPriceBound
+    _, job = finish(api, ctx, 'first')
+    session = job['payload']['report']['session_id']
+    receipt = api.app.state.takes.path(IDENTITY) / 'feedback.json'
+    link = json.loads(receipt.read_text())
+    link['outcome']['cost_usd'] = .031
+    link['billable_sent'] = True
+    receipt.write_text(json.dumps(link))
+    journal = api.app.state.journal
+    journal.archive_attempt(session)
+    journal.purge_attempt(session, journal.purge_preview(session)['fingerprint'])
+    configure(api, provider='openai_compatible', base_url='https://cloud.example.test/v1')
+    reopened = client(api.app.state.runtime_config)
+    reopened.headers.update(LOCAL)
+    with patch('app_backend.take_request.tutor_price_bound', return_value=TutorPriceBound('verified', Decimal('.014'))):
+        view = reopened.get(FEEDBACK).json()
+    assert view['status'] == 'approval_required'
+    assert view['earlier'] == {'status': 'failed', 'error': 'report_deleted'}
+    assert view['cost_usd'] == .031 and view['may_have_charged'] is True
+    assert view['quote']['max_usd'] == '0.014'
 
 
 @pytest.mark.parametrize('reason', ['llm_unavailable', 'llm_invalid_schema', 'llm_context_too_long'])
@@ -405,6 +494,11 @@ def test_purging_feedback_keeps_the_saved_take(api, ctx):
     session = job['payload']['report']['session_id']
     journal = api.app.state.journal
     directory = api.app.state.takes.path(IDENTITY)
+    receipt = directory / 'feedback.json'
+    link = json.loads(receipt.read_text())
+    link['outcome']['cost_usd'] = .031
+    link['billable_sent'] = True
+    receipt.write_text(json.dumps(link))
     original = {name: (directory / name).read_bytes() for name in ('take.json', 'transcript.json', 'feedback.json')}
     journal.archive_attempt(session)
     preview = journal.purge_preview(session)
@@ -417,8 +511,11 @@ def test_purging_feedback_keeps_the_saved_take(api, ctx):
     entry, = api.get('/v1/takes').json()
     assert entry['id'] == IDENTITY and not entry.get('unavailable')
     data = api.get(FEEDBACK).json()
-    assert data['status'] == 'ready' and not data.get('report_id')
-    assert not data.get('earlier_unknown') and not data.get('may_have_charged') and not data.get('cost_usd')
+    assert data['status'] == 'failed' and data['error'] == 'report_deleted' and not data.get('report_id')
+    assert data['cost_usd'] == .031 and data['may_have_charged'] is True
+    reopened = client(api.app.state.runtime_config)
+    reopened.headers.update(LOCAL)
+    assert reopened.get(FEEDBACK).json()['cost_usd'] == .031
     assert api.post(FEEDBACK, json=dict(request_id='second', fingerprint=data['fingerprint'])).is_success
 
 
@@ -444,7 +541,7 @@ def test_unavailable_audio_blocks_preview_and_send(api, ctx, missing):
     ctx.Process.return_value.start.assert_not_called()
 
 
-def test_paid_fallback_blocks_local_submission(api, ctx, monkeypatch):
+def test_unusable_paid_fallback_does_not_block_local_submission(api, ctx, monkeypatch):
     cfg = api.app.state.runtime_config
     monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture')
     backup = connection('openrouter', connection_id='backup', base_url='', secret_ref='fixture')
@@ -453,9 +550,128 @@ def test_paid_fallback_blocks_local_submission(api, ctx, monkeypatch):
     write_settings(cfg.app_data.root, CloudSettings(openrouter_modes={'backup': 'paid'},
         paid_fallback_enabled=True, fallback_connection_id='backup'))
     data = api.get(FEEDBACK).json()
-    assert data['status'] == 'approval_required' and data['route']['fallback']['connection_id'] == 'backup'
-    assert api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint'])).status_code == 409
-    ctx.Process.return_value.start.assert_not_called()
+    assert data['status'] == 'ready' and data['route']['fallback'] is None
+    assert data['route']['fingerprint'] == api.get('/v1/runtime/sharing').json()['fingerprint']
+    with patch.object(api.app.state.job_manager, '_serve_cloud'):
+        assert api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint'])).is_success
+    assert not ctx.Process.call_args.kwargs['args'][1].get('billable_fallback_authorized')
+    ctx.Process.return_value.start.assert_called_once()
+    ctx.finish()
+
+
+@pytest.mark.parametrize('provider,model,mode,expected_backup,expected_status', [
+    ('openrouter', 'vendor/paid', 'paid', False, 'approval_required'),
+    ('openrouter', 'vendor/free:free', 'free', True, 'approval_required'),
+    ('ollama', 'example-cloud', '', False, 'approval_required'),
+    ('groq', 'openai/gpt-oss-120b', '', True, 'approval_required'),
+    ('chatgpt', 'gpt-test', '', True, 'approval_required'),
+])
+def test_take_preview_prices_only_reachable_backup(api, ctx, monkeypatch, provider, model, mode,
+                                                   expected_backup, expected_status):
+    from decimal import Decimal
+    from app_backend.take_request import possible_charge
+    from app_core.openrouter_cloud import OpenRouterError
+    from app_core.tutor_billing import TutorPriceBound
+
+    cfg = api.app.state.runtime_config
+    monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture')
+    monkeypatch.setattr('app_core.chatgpt_auth.cached_access_token', lambda _: 'fixture')
+    primary = connection(provider, default_model=model, secret_ref='fixture',
+                         base_url='' if provider in {'openrouter', 'groq', 'chatgpt'} else 'http://localhost:11434/v1')
+    backup = connection('openrouter', connection_id='backup', default_model='vendor/backup',
+                        base_url='', secret_ref='fixture')
+    save_workspace_prefs(cfg.app_data.reports_dir, dict(provider=provider, active_connection_id='primary',
+        connections=serialize_connections([primary, backup])))
+    write_settings(cfg.app_data.root, CloudSettings(openrouter_modes={
+        **({'primary': mode} if mode else {}), 'backup': 'paid'},
+        paid_fallback_enabled=True, fallback_connection_id='backup'))
+    seen = []
+
+    def price(provider, model, _endpoint, _mode, _quote):
+        seen.append(model)
+        if model == 'vendor/backup':
+            if not expected_backup:
+                raise OpenRouterError('Backup price unavailable')
+            return TutorPriceBound('verified', Decimal('.040'))
+        return TutorPriceBound('no_charge' if model.endswith(':free') or provider in {'ollama', 'chatgpt'}
+                               else 'verified', None if model.endswith(':free') or provider in {'ollama', 'chatgpt'}
+                               else Decimal('.010'))
+
+    with patch('app_backend.take_request.tutor_price_bound', side_effect=price):
+        data = api.get(FEEDBACK).json()
+        if provider == 'openrouter' and mode == 'paid':
+            approved = api.post(FEEDBACK + '/approve', json=dict(
+                request_id='once', fingerprint=data['fingerprint'], accepted_max_usd=data['quote']['max_usd']))
+            assert approved.is_success, approved.text
+            with patch.object(api.app.state.job_manager, '_serve_cloud'):
+                sent = api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint']))
+            assert sent.is_success, sent.text
+            assert ctx.Process.call_args.kwargs['args'][1]['billable_fallback_authorized'] is False
+            ctx.finish()
+    assert data['status'] == expected_status, data
+    assert bool(data['route']['fallback']) is expected_backup
+    assert ('vendor/backup' in seen) is expected_backup
+    assert data['quote']['max_usd'] == ('0.040' if expected_backup else
+                                        '0.010' if provider == 'openrouter' else None)
+    assert possible_charge(data['route']) is (provider == 'openrouter' and mode == 'paid' or
+                                              expected_backup or provider == 'groq')
+    assert data['route']['fingerprint'] == api.get('/v1/runtime/sharing').json()['fingerprint']
+
+
+def test_approval_is_void_if_paid_primary_changes_to_free(api, ctx, monkeypatch):
+    from decimal import Decimal
+    from app_core.tutor_billing import TutorPriceBound
+
+    cfg = api.app.state.runtime_config
+    monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture')
+    primary = connection('openrouter', default_model='vendor/paid', base_url='', secret_ref='fixture')
+    backup = connection('openrouter', connection_id='backup', default_model='vendor/backup',
+                        base_url='', secret_ref='fixture')
+    save_workspace_prefs(cfg.app_data.reports_dir, dict(provider='openrouter', active_connection_id='primary',
+        connections=serialize_connections([primary, backup])))
+    paid = CloudSettings(openrouter_modes={'primary': 'paid', 'backup': 'paid'},
+                         paid_fallback_enabled=True, fallback_connection_id='backup')
+    write_settings(cfg.app_data.root, paid)
+    with patch('app_backend.take_request.tutor_price_bound', return_value=TutorPriceBound('verified', Decimal('.014'))):
+        preview = api.get(FEEDBACK).json()
+        assert preview['status'] == 'approval_required'
+        body = dict(request_id='once', fingerprint=preview['fingerprint'], accepted_max_usd=preview['quote']['max_usd'])
+        assert api.post(FEEDBACK + '/approve', json=body).is_success
+    write_settings(cfg.app_data.root, paid.model_copy(update={'openrouter_modes': {'primary': 'free', 'backup': 'paid'}}))
+    with patch.object(api.app.state.job_manager, 'submit') as submit:
+        response = api.post(FEEDBACK, json=dict(request_id='once', fingerprint=preview['fingerprint']))
+    assert response.status_code == 409 and 'blocked' in response.text
+    submit.assert_not_called()
+
+
+def test_mode_change_alone_voids_saved_approval(api, monkeypatch):
+    from decimal import Decimal
+    from app_core.tutor_billing import TutorPriceBound
+
+    cfg = api.app.state.runtime_config
+    monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture')
+    primary = connection('openrouter', default_model='vendor/model:free', base_url='', secret_ref='fixture')
+    backup = connection('openrouter', connection_id='backup', default_model='vendor/backup',
+                        base_url='', secret_ref='fixture')
+    save_workspace_prefs(cfg.app_data.reports_dir, dict(provider='openrouter', active_connection_id='primary',
+        connections=serialize_connections([primary, backup])))
+    paid = CloudSettings(openrouter_modes={'primary': 'paid', 'backup': 'paid'},
+                         paid_fallback_enabled=True, fallback_connection_id='backup')
+    write_settings(cfg.app_data.root, paid)
+    before = api.get(FEEDBACK).json()
+    assert before['status'] == 'approval_required' and before['route']['fallback'] is None
+    body = dict(request_id='once', fingerprint=before['fingerprint'], accepted_max_usd=None)
+    assert api.post(FEEDBACK + '/approve', json=body).is_success
+    write_settings(cfg.app_data.root, paid.model_copy(update={'openrouter_modes':
+        {'primary': 'free', 'backup': 'paid'}}))
+    with patch('app_backend.take_request.tutor_price_bound', return_value=TutorPriceBound('verified', Decimal('.01'))):
+        after = api.get(FEEDBACK).json()
+        assert after['status'] == 'approval_required' and after['route']['fallback'] is not None
+        assert after['fingerprint'] != before['fingerprint']
+        with patch.object(api.app.state.job_manager, 'submit') as submit:
+            response = api.post(FEEDBACK, json=dict(request_id='once', fingerprint=before['fingerprint']))
+    assert response.status_code == 409 and 'sharing_changed' in response.text
+    submit.assert_not_called()
 
 
 def test_saved_take_cannot_resume_as_an_external_upload(api, ctx):
@@ -592,7 +808,7 @@ def test_preview_is_read_only(api, ctx, stage, monkeypatch):
     with patch('assess_speaking.transcribe') as load:
         for _ in range(2):
             assert api.get(FEEDBACK).json()['status'] == {
-                'exhausted': 'blocked', 'paid': 'approval_required', 'idle': 'ready', 'dead': 'interrupted', 'finished': 'completed'}[stage]
+                'exhausted': 'blocked', 'paid': 'price_unavailable', 'idle': 'ready', 'dead': 'interrupted', 'finished': 'completed'}[stage]
         load.assert_not_called()
     assert files() == before
     if stage == 'idle':
@@ -689,10 +905,21 @@ def test_cancel_and_real_post_have_one_winner(api, ctx, order):
 
 
 def start_dispatch(api, ctx, runtime=None):
+    from decimal import Decimal
     from app_backend.take_dispatch import TakeDispatch
+    from app_core.cloud_policy import SpendingLedger
     job_id = api.post(FEEDBACK, json=request(api)).json()['assessment_id']
     _, worker, audio, _ = ctx.Process.call_args.kwargs['args']
-    return TakeDispatch(Path(audio), job_id, worker, runtime), Path(audio).parent / 'feedback.json'
+    path = Path(audio).parent / 'feedback.json'
+    link = json.loads(path.read_text())
+    # These synthetic broker calls represent a job with a reviewed price.
+    link['accepted_max_usd'] = '1'
+    path.write_text(json.dumps(link))
+    guard = TakeDispatch(Path(audio), job_id, worker, runtime)
+    root = api.app.state.runtime_config.app_data.root
+    if runtime is None:
+        guard.price_for_send(SpendingLedger(root), Decimal('.01'), 5, 'test-paid')
+    return guard, path
 
 
 @pytest.mark.parametrize('first,second,billable,expected', [
@@ -776,7 +1003,7 @@ def test_worker_broker_charge_across_completions(api, ctx, first, second, billab
     status = 'interrupted' if second == 'blocked' and first else 'failed'
     assert outcome['status'] == ('completed' if second == 'success' else status)
     assert outcome.get('cost_usd') == expected
-    charge(None, link, outcome)
+    charge(api.app.state.runtime_config.app_data.root, link, outcome)
     assert outcome['may_have_charged'] is (billable and expected != 0)
     ctx.Process.return_value.is_alive.return_value = False
     api.get(FEEDBACK).raise_for_status()
@@ -1033,6 +1260,12 @@ def test_broker_cancel_and_charge(api, ctx, monkeypatch, case, possible):
         process.terminate.assert_not_called()
     else:
         serve(process, channel, runtime, Event(), guard)
+        if case == 'groq_429':
+            # An unknown-price Tutor cannot reach this synthetic provider call.
+            assert sends == []
+            assert channel.send.call_args.args[0]['blocked_send'] == 'price_unavailable'
+            assert not SpendingLedger(root).summary()['reserved_usd']
+            return
         assert sends == ([] if full else [primary.default_model])
     result = channel.send.call_args.args[0]
     if case == 'format':
@@ -1045,7 +1278,7 @@ def test_broker_cancel_and_charge(api, ctx, monkeypatch, case, possible):
     receipt = json.loads(path.read_text())
     assert receipt['billable_sent'] == ((not free or case == 'fallback_after') and not full)
     assert bool(receipt['dispatched_at']) == (not full)
-    assert api.get(FEEDBACK).json()['may_have_charged'] == receipt['billable_sent']
+    assert api.get(FEEDBACK).json()['may_have_charged'] is (possible or case == 'groq_429')
     # As in the worker, finish without a usable answer.
     from app_backend.jobs import _update_job_file
     job = Path(ctx.Process.call_args.kwargs['args'][0])
@@ -1182,7 +1415,7 @@ def test_lost_receipt_on_paid_route_never_means_free_or_resend(api):
         for content in [b'\xff', b'{"outcome":42}', b'{']:
             path.write_bytes(content)
             data = api.get(FEEDBACK).json()
-            assert data['status'] == 'approval_required' and data['may_have_charged']
+            assert data['status'] == 'price_unavailable' and data['may_have_charged']
         submit.assert_not_called()
 
 

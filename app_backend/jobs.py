@@ -579,6 +579,14 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 return
             if str(exc) == "cancelled":
                 code, detail = ErrorCode.FEEDBACK_INTERRUPTED, "Feedback was interrupted."
+            elif str(exc) == "review_limit":
+                code, detail = ErrorCode.REVIEW_LIMIT, ErrorCode.REVIEW_LIMIT.value
+            elif str(exc) == "price_changed":
+                code, detail = ErrorCode.PRICE_CHANGED, ErrorCode.PRICE_CHANGED.value
+            elif str(exc) == "approval_required":
+                code, detail = ErrorCode.APPROVAL_REQUIRED, ErrorCode.APPROVAL_REQUIRED.value
+            elif str(exc) == "price_unavailable":
+                code, detail = ErrorCode.PRICE_UNAVAILABLE, ErrorCode.PRICE_UNAVAILABLE.value
             else:
                 code, detail = ErrorCode.STORAGE, "Check storage space and try again."
         elif isinstance(exc, OutdatedTranscript):
@@ -932,12 +940,14 @@ class JobManager:
             "direct_account": direct_key_reader is not None,
         }
         if cloud_runtime is not None and cloud_runtime.primary is not None:
-            from app_core.cloud_policy import usable_fallback_id
+            from app_core.cloud_policy import tutor_fallback_possible, usable_fallback_id
             from app_core.tutor_billing import tutor_request_may_bill
             fallback_id = (usable_fallback_id(cloud_runtime.settings, cloud_runtime.primary.connection_id)
                            if getattr(cloud_runtime.settings, "paid_fallback_enabled", False) else None)
             fallback = cloud_runtime.connections.get(fallback_id) if fallback_id else None
             worker_request["billable_fallback_authorized"] = bool(fallback is not None and
+                tutor_fallback_possible(cloud_runtime.primary.provider_kind,
+                                        cloud_runtime.settings.openrouter_modes.get(cloud_runtime.primary.connection_id, '')) and
                 tutor_request_may_bill(fallback.provider_kind, fallback.default_model, fallback.base_url))
         if take:
             worker_request.update(use_take_transcript=True, take_checks=take.checks, recorded_at=take.recorded_at)
@@ -1031,7 +1041,8 @@ class JobManager:
                 _write_json(index_file, {"request_id": request.request_id, "assessment_id": assessment_id})
             if take:
                 from app_backend.takes import link_feedback
-                link_feedback(audio_path, assessment_id, worker_request, previous=take.previous, accepted_at=created_at)
+                link_feedback(audio_path, assessment_id, worker_request, previous=take.previous, accepted_at=created_at,
+                              accepted_max_usd=take.accepted_max_usd)
             process.start()
         except BaseException:  # quality: allow[broad-except] discard unaccepted jobs and close IPC on failed spawn, then re-raise
             try:

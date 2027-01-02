@@ -60,6 +60,9 @@ const isErrorCode = (value: string): value is ErrorCode =>
     "backend_unavailable",
     "sharing_changed",
     "resume_running",
+    "approval_required",
+    "price_changed",
+    "price_unavailable",
     "recording_too_short",
     "local_provider_not_installed",
     "local_provider_not_running",
@@ -198,14 +201,30 @@ const requestBlob = async (
   return response.blob();
 };
 
+export type TakeSharedText = {
+  transcript: string; language: string; feedback_language: string; target_cefr: string;
+  theme: string; target_duration_sec: number; recent_errors: string[];
+};
+export type TakeApprovalPreview = {
+  status: "approval_required"; route: SharingRoute; fingerprint: string; shared_text: TakeSharedText;
+  quote: { max_usd: string | null; recipient: string; status: "verified" | "no_charge" };
+};
+export type TakePriceUnavailable = {
+  status: "price_unavailable"; route: SharingRoute; fingerprint: string; shared_text: TakeSharedText;
+  reason: "connect_openrouter" | "review_limit" | "price_unavailable" | "choose_tutor";
+};
 export type TakePreview = (
   | { status: "running"; assessment_id: string; accepted_at?: string | null; checkedAt?: number; cancel_requested?: boolean }
   | { status: "completed"; report_id: string }
   | { status: "transcribe_first" | "too_short" | "no_speech" | "too_few_words" | "wrong_language" }
-  | { status: "blocked" | "approval_required"; route: SharingRoute }
+  | { status: "blocked"; route: SharingRoute }
+  | TakeApprovalPreview
+  | TakePriceUnavailable
   | { status: "ready" | "failed" | "interrupted" | "cancelled"; route: SharingRoute; fingerprint: string; error?: string }
+  | { status: "storage_error"; error: "storage_error" }
 ) & { request_id?: string; earlier_unknown?: boolean; can_retry?: boolean; cost_usd?: number | null;
-  may_have_charged?: boolean; dispatched_at?: string | null; last_dispatched_at?: string | null };
+  may_have_charged?: boolean; dispatched_at?: string | null; last_dispatched_at?: string | null;
+  earlier?: { status?: "failed" | "cancelled" | "interrupted"; error?: string } };
 
 export type TakeTranscript = {
   started_at?: string;
@@ -225,14 +244,22 @@ export interface RetainedTake {
 const takeHeaders = { "X-Vostavo-Client": "desktop" };
 export const createApiClient = (baseUrl?: string) => ({
   previewTake: (id: string) => requestJson<TakePreview>(`/v1/takes/${pathSegment(id)}/feedback`, {},
-    { baseUrl, headers: takeHeaders }),
+    { baseUrl, headers: takeHeaders, timeoutMs: 150_000 }),
+  approveTake: async (id: string, preview: TakeApprovalPreview, requestId: string) => {
+    await assertAssessmentAgeBeforeMutation(async () => preview.route);
+    return requestJson<{ request_id: string; expires_in_sec: number }>(`/v1/takes/${pathSegment(id)}/feedback/approve`, {
+      method: "POST", body: JSON.stringify({ request_id: requestId, fingerprint: preview.fingerprint,
+        accepted_max_usd: preview.quote.max_usd }),
+    }, { baseUrl, headers: { ...takeHeaders, "Content-Type": "application/json" }, timeoutMs: 150_000 });
+  },
   analyseTake: async (id: string, preview: TakePreview, mode: ReadAssessmentMode, requestId: string) => {
     if (!("fingerprint" in preview)) return;
     await assertAssessmentAgeBeforeMutation(async () => preview.route, mode);
     if (mode() === "chatgpt_handoff") return;
     return requestJson<AssessmentCreateResponse>(`/v1/takes/${pathSegment(id)}/feedback`, {
       method: "POST", body: JSON.stringify({ request_id: requestId, fingerprint: preview.fingerprint }),
-    }, { baseUrl, headers: { ...takeHeaders, "Content-Type": "application/json", "X-Vostavo-Audio-Route": "local" } });
+    }, { baseUrl, headers: { ...takeHeaders, "Content-Type": "application/json", "X-Vostavo-Audio-Route": "local" },
+      timeoutMs: 150_000 });
   },
   takeTranscript: (id: string, action?: "start" | "cancel") =>
     requestJson<TakeTranscript>(`/v1/takes/${pathSegment(id)}/transcript${action === "cancel" ? "/cancel" : ""}`,

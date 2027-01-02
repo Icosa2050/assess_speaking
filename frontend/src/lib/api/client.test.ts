@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as navigation from "@/lib/navigation";
-import { createApiClient } from "./client";
+import { createApiClient, type TakeApprovalPreview } from "./client";
 import { AssessmentAgeError } from "@/lib/setup/assessmentAgePolicy";
 import type { AssessmentCreateRequest, SharingRoute } from "./types";
 
@@ -91,6 +91,67 @@ describe("api client", () => {
       "http://localhost:8771/v1/history/session%2Fone%20two",
       expect.any(Object),
     );
+  });
+
+  it("keeps learner text out of preview and binds approval to the exact quoted maximum", async () => {
+    const client = createApiClient("http://localhost:8771");
+    const quote = { status: "approval_required", fingerprint: "a".repeat(64),
+      route: { available: true, version: 1, fingerprint: "route", audio: { local: true },
+        analysis: { local: false, provider: "openrouter" }, fallback: null },
+      shared_text: { transcript: "Private learner text", language: "en", feedback_language: "it",
+        target_cefr: "B2", theme: "Private topic", target_duration_sec: 90, recent_errors: [] },
+      quote: { max_usd: "0.014", recipient: "OpenRouter", status: "verified" },
+    } as unknown as TakeApprovalPreview;
+    fetchMock.mockResolvedValueOnce(jsonResponse(quote)).mockResolvedValueOnce(
+      jsonResponse({ request_id: "one", expires_in_sec: 600 }));
+    await client.previewTake("take/one");
+    await client.approveTake("take/one", quote, "one");
+    const [previewUrl, previewInit] = fetchMock.mock.calls[0];
+    const [approveUrl, approveInit] = fetchMock.mock.calls[1];
+    expect(previewUrl).toBe("http://localhost:8771/v1/takes/take%2Fone/feedback");
+    expect(previewInit.body).toBeUndefined();
+    expect(approveUrl).toBe("http://localhost:8771/v1/takes/take%2Fone/feedback/approve");
+    expect(JSON.parse(approveInit.body)).toEqual({ request_id: "one", fingerprint: quote.fingerprint,
+      accepted_max_usd: "0.014" });
+    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain("Private learner text");
+  });
+
+  it.each([
+    ["online", "approval_required"], ["defer", "approval_required"],
+    ["online", "ready"], ["defer", "ready"],
+  ] as const)("sends an already ready transcript once with %s saved for future audio (%s)", async (stored, status) => {
+    window.localStorage.setItem("vostavo.transcription.v1", stored);
+    const client = createApiClient("http://localhost:8771");
+    const preview = { status, fingerprint: "a".repeat(64), route: { available: true,
+      analysis: { provider: "openrouter", local: status === "ready" }, audio: { local: true }, fallback: null },
+    } as unknown as TakeApprovalPreview;
+    fetchMock.mockResolvedValueOnce(jsonResponse({ assessment_id: "one", status: "queued" }));
+    const result = await client.analyseTake("saved", preview, () => "openrouter", "request-one");
+    expect(result).toMatchObject({ assessment_id: "one" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://localhost:8771/v1/takes/saved/feedback");
+    expect(options.method).toBe("POST");
+    expect(options.headers["X-Vostavo-Audio-Route"]).toBe("local");
+    expect(JSON.parse(options.body)).toEqual({ request_id: "request-one", fingerprint: preview.fingerprint });
+    window.localStorage.removeItem("vostavo.transcription.v1");
+  });
+
+  it("keeps one saved-text POST waiting past the default ten seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      const preview = { status: "ready", fingerprint: "a".repeat(64), route: cloudRoute } as const;
+      fetchMock.mockImplementationOnce(async (_url, init: RequestInit) => new Promise<Response>((resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        setTimeout(() => resolve(jsonResponse({ assessment_id: "one", status: "queued" })), 11_000);
+      }));
+      const result = createApiClient("http://localhost:8771")
+        .analyseTake("saved", preview, () => "openrouter", "request-one")
+        .then(value => ({ value }), error => ({ error }));
+      await vi.advanceTimersByTimeAsync(11_000);
+      await expect(result).resolves.toMatchObject({ value: { assessment_id: "one" } });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
   });
 
   it("distinguishes explicit Tutor and practice previews from the saved choice", async () => {

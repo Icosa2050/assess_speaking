@@ -59,6 +59,11 @@ def usable_fallback_id(settings: CloudSettings, primary_id: str = '') -> str:
     return chosen if settings.paid_fallback_enabled and chosen and chosen != primary_id else ''
 
 
+def tutor_fallback_possible(provider: str, mode: str = '') -> bool:
+    """Whether the first Tutor can reach the authorized backup at all."""
+    return (provider == 'openrouter' and mode == 'free') or provider in {'groq', 'chatgpt'}
+
+
 def atomic_json(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name)
@@ -188,6 +193,11 @@ class SpendingLedger:
         with locked_file(self.lock):
             self._checked_spending(datetime.now(UTC).strftime('%Y-%m'), budget)
 
+    def check_reservation(self, amount: Decimal, budget: float) -> None:
+        """Apply the send-time monthly limit without writing a reservation."""
+        with locked_file(self.lock):
+            self._checked_spending(datetime.now(UTC).strftime('%Y-%m'), budget, money(amount))
+
     def reserve(self, amount: Decimal, budget: float, connection_id: str) -> str:
         return self.reserve_for_send(amount, budget, connection_id)[0]
 
@@ -198,7 +208,18 @@ class SpendingLedger:
             value = self._checked_spending(month, budget, amount)
             request_id = uuid4().hex
             value['requests'][request_id] = {'month': month, 'amount': str(amount), 'status': 'pending', 'connection_id': connection_id}
-            atomic_json(self.path, value)
+            try:
+                atomic_json(self.path, value)
+            except OSError:
+                # A failed directory sync can happen after replacement. No send was authorised.
+                try:
+                    persisted = self._read()
+                    if persisted['requests'].get(request_id) == value['requests'][request_id]:
+                        del persisted['requests'][request_id]
+                        atomic_json(self.path, persisted)
+                except (OSError, CloudPolicyError):
+                    pass  # Keep the original write error; unresolved rows remain conservative.
+                raise
             return request_id, value['requests'][request_id]
 
     def reconcile(self, request_id: str, cost, *, source: str = 'provider') -> None:

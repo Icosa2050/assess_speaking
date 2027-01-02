@@ -1,17 +1,29 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
+import * as cloudSettings from "@/components/setup/CloudSettingsPanel";
 import { TranscriptionChoice } from "@/components/task/TranscriptionChoice";
-import { apiClient, type TakePreview, type TakeTranscript } from "@/lib/api/client";
+import { apiClient, ApiClientError, type TakeApprovalPreview, type TakePreview, type TakeTranscript } from "@/lib/api/client";
 import running from "../../../../tests/fixtures/take_feedback_running.json" with { type: "json" };
+import approvalRequired from "../../../../tests/fixtures/take_feedback_approval_required.json" with { type: "json" };
+import storageError from "../../../../tests/fixtures/take_feedback_storage_error.json" with { type: "json" };
 import type { WhisperModelStatusResponse } from "@/lib/api/types";
+import { createTranslator } from "@/lib/i18n";
+import { createQueryClient } from "@/lib/query/queryClient";
 import { isRecording, useCapturePriority, useHideMenu } from "@/lib/setup/useTakeGuard";
 import { LOCAL_WHISPER_MODEL, whisperModelQueryKey, resetTrackedWhisperDownloads } from "@/lib/setup/useWhisperModelDownload";
 import type { SessionDraft } from "@/lib/state/sessionDraft";
 import { renderWithProviders } from "@/test/renderWithProviders";
-import { FeedbackProvider, FeedbackStrip, TakeFeedback } from "./TakeFeedback";
+import { TakeApproval } from "./TakeApproval";
+import { FeedbackProvider, FeedbackStrip, TakeFeedback, useFeedbackFlow } from "./TakeFeedback";
 
-afterEach(() => { cleanup(); resetTrackedWhisperDownloads(); vi.restoreAllMocks(); });
+afterEach(() => {
+  cleanup(); resetTrackedWhisperDownloads(); vi.restoreAllMocks();
+  focusManager.setFocused(undefined);
+  localStorage.removeItem("vostavo.take-feedback.approved.v1:test");
+  localStorage.removeItem("vostavo.transcription.v1");
+});
 const key = whisperModelQueryKey(LOCAL_WHISPER_MODEL);
 const model = (cached: boolean) => ({ cached, download: cached ? null : { status: "running" } }) as WhisperModelStatusResponse;
 const question = { promptText: "A day in Rome", learningLanguage: "en" } as SessionDraft;
@@ -261,7 +273,1041 @@ it("cancels the waiting request once from a live recording without touching capt
 const ready = { status: "ready", text: "A trip to Rome" } as const;
 const preview = { status: "ready", fingerprint: "a".repeat(64), route: {
   available: true, analysis: { local: true }, audio: { local: true }, fallback: null,
-} } as Extract<import("@/lib/api/client").TakePreview, {fingerprint: string}>;
+} } as { status: "ready"; fingerprint: string; route: import("@/lib/api/types").SharingRoute };
+
+const pricedPreview = { ...preview, status: "approval_required", quote: {
+  max_usd: "0.014", recipient: "OpenRouter", status: "verified",
+}, shared_text: {
+  language: "en", feedback_language: "it", target_cefr: "B2", theme: "Trip",
+  target_duration_sec: 90, recent_errors: [], transcript: "I travelled to Rome.",
+}, route: { available: true, version: 1, fingerprint: "route", tutor: { action: "ready" },
+  audio: { provider: "local", model: "tiny", connection_id: "", host: "", local: true, mode: "" },
+  analysis: { provider: "openrouter", model: "vendor/primary", connection_id: "first", host: "openrouter.ai", local: false, mode: "paid" },
+  fallback: { provider: "openrouter", model: "vendor/backup", connection_id: "second", host: "openrouter.ai", local: false, mode: "paid" },
+} } as unknown as TakeApprovalPreview;
+
+it.each(["approval_required", "storage_error"] as const)(
+  "keeps a known %s visible before the recording and transcript load", async status => {
+  vi.spyOn(apiClient, "takeTranscript").mockImplementation(async () => new Promise(() => undefined));
+  const saved = status === "approval_required" ? approvalRequired as unknown as TakeApprovalPreview
+    : storageError as unknown as TakePreview;
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(saved);
+  const send = vi.spyOn(apiClient, "analyseTake");
+  const approve = vi.spyOn(apiClient, "approveTake");
+  const queryClient = createQueryClient();
+  queryClient.setQueryData(["runtime", "takeFeedback", "test"], saved);
+  renderWithProviders(<FeedbackProvider><TakeFeedback id="test" setup={question} audioReady={false} /></FeedbackProvider>,
+    { queryClient });
+  if (status === "approval_required") {
+    const card = await screen.findByTestId("take.approval");
+    expect(card).toHaveTextContent(approvalRequired.shared_text.transcript);
+    expect(within(card).getByTestId("take.approval_confirm")).toBeDisabled();
+  } else {
+    expect(await screen.findByText(createTranslator("en")("take.report_unreadable"))).toBeVisible();
+    expect(screen.getByText(/3\.1 US cents/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Record again" })).toBeVisible();
+  }
+  expect(screen.queryByTestId("take.transcript")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  expect(approve).not.toHaveBeenCalled();
+});
+
+function ForgetTake() {
+  const flow = useFeedbackFlow();
+  return <button onClick={() => flow.forget("test")}>Delete saved take</button>;
+}
+
+it("keeps one preview request while the free ready view becomes a running job", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const view = renderWithProviders(page());
+  await screen.findByTestId("take.feedback");
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  act(() => view.queryClient.setQueryData(["runtime", "takeFeedback", "test"],
+    { status: "running", assessment_id: "one" }));
+  await screen.findByTestId("take.analysis");
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+function StartOther() {
+  const flow = useFeedbackFlow();
+  return <button onClick={() => void flow.analyse("two", preview)}>Start another take</button>;
+}
+function TrackApproval() {
+  const flow = useFeedbackFlow();
+  return <button onClick={() => flow.follow("test", question)}>Track approval</button>;
+}
+
+it.each(["en", "it"] as const)("shows a busy approval when another take is sending (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockImplementation(async id => id === "test" ? pricedPreview
+    : { status: "running", assessment_id: "second" });
+  let approveReply!: (value: { request_id: string; expires_in_sec: number }) => void;
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async () =>
+    new Promise(resolve => { approveReply = resolve; }));
+  let sendReply!: (value: { assessment_id: string; status: "queued" }) => void;
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async id => id === "two"
+    ? new Promise(resolve => { sendReply = resolve; }) : { assessment_id: "first", status: "queued" });
+  renderWithProviders(<FeedbackProvider><StartOther /><TrackApproval /><TakeFeedback id="test" setup={question} />
+    <FeedbackStrip /></FeedbackProvider>, { locale });
+  fireEvent.click(screen.getByRole("button", { name: "Track approval" }));
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Start another take" }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  await act(async () => approveReply({ request_id: approve.mock.calls[0][2], expires_in_sec: 600 }));
+  expect(screen.getByTestId("take.approval")).toHaveTextContent(locale === "it"
+    ? "Vostavo sta ancora preparando un altro feedback." : "Vostavo is still working on other feedback.");
+  expect(within(screen.getByTestId("take.approval")).getByRole("button", { name: locale === "it"
+    ? "Controlla di nuovo" : "Check again" })).toBeVisible();
+  expect(screen.getByTestId("take.strip")).toHaveTextContent(createTranslator(locale)("take.next_step"));
+  expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+  expect(send).toHaveBeenCalledTimes(1);
+  await act(async () => sendReply({ assessment_id: "second", status: "queued" }));
+});
+
+it.each(["en", "it"] as const)("does not spend an approval when another take is active (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockImplementation(async id => id === "test" ? pricedPreview
+    : { status: "running", assessment_id: "second" });
+  let approveReply!: (value: { request_id: string; expires_in_sec: number }) => void;
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementationOnce(async () =>
+    new Promise(resolve => { approveReply = resolve; }))
+    .mockImplementation(async (_, __, request_id) => ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async id =>
+    ({ assessment_id: id === "two" ? "second" : "first", status: "queued" }));
+  const view = renderWithProviders(<FeedbackProvider><StartOther /><TakeFeedback id="test" setup={question} /></FeedbackProvider>,
+    { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Start another take" }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  await act(async () => approveReply({ request_id: approve.mock.calls[0][2], expires_in_sec: 600 }));
+  expect(screen.getByTestId("take.approval")).toHaveTextContent(locale === "it"
+    ? "Vostavo sta ancora preparando un altro feedback." : "Vostavo is still working on other feedback.");
+  expect(within(screen.getByTestId("take.approval")).getByRole("button", { name: locale === "it"
+    ? "Controlla di nuovo" : "Check again" })).toBeVisible();
+  expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+  expect(send).toHaveBeenCalledTimes(1);
+  act(() => view.queryClient.setQueryData(["runtime", "takeFeedback", "two"],
+    { status: "completed", report_id: "second" }));
+  await waitFor(() => expect(screen.getByTestId("take.approval_confirm")).toBeEnabled());
+  fireEvent.click(within(screen.getByTestId("take.approval")).getByRole("button", { name: locale === "it"
+    ? "Controlla di nuovo" : "Check again" }));
+  fireEvent.click(screen.getByTestId("take.approval_confirm"));
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[1][0]).toBe("test");
+  expect(approve.mock.calls[1][2]).not.toBe(approve.mock.calls[0][2]);
+});
+
+it("waits for another send before recovering the original approved request", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockImplementation(async id => id === "two"
+    ? { status: "completed", report_id: "second" } : pricedPreview);
+  let release!: (value: { assessment_id: string; status: "queued" }) => void;
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async id => id === "two"
+    ? new Promise(resolve => { release = resolve; }) : { assessment_id: "first", status: "queued" });
+  const view = renderWithProviders(<FeedbackProvider><StartOther /><TakeFeedback id="two" setup={question} /></FeedbackProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Start another take" }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  const requestId = "saved-approval-id";
+  localStorage.setItem("vostavo.take-feedback.approved.v1:test", JSON.stringify({
+    request_id: requestId, fingerprint: pricedPreview.fingerprint,
+  }));
+  view.rerender(<FeedbackProvider><StartOther /><TakeFeedback id="two" setup={question} />
+    <TakeFeedback id="test" setup={question} /></FeedbackProvider>);
+  await screen.findByTestId("take.approval");
+  expect(send).toHaveBeenCalledTimes(1);
+  await act(async () => release({ assessment_id: "second", status: "queued" }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[1][0]).toBe("test");
+  expect(send.mock.calls[1][3]).toBe(requestId);
+  expect(read).toHaveBeenCalledWith("test");
+});
+
+it.each(["en", "it"] as const)("Not now discards a lost approval while another take runs (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockImplementation(async id => id === "two"
+    ? { status: "completed", report_id: "second" } : pricedPreview);
+  let release!: (value: { assessment_id: string; status: "queued" }) => void;
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async id => id === "two"
+    ? new Promise(resolve => { release = resolve; }) : { assessment_id: "first", status: "queued" });
+  const view = renderWithProviders(<FeedbackProvider><StartOther /><TakeFeedback id="two" setup={question} /></FeedbackProvider>,
+    { locale });
+  fireEvent.click(screen.getByRole("button", { name: "Start another take" }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  localStorage.setItem("vostavo.take-feedback.approved.v1:test", JSON.stringify({
+    request_id: "lost-approval", fingerprint: pricedPreview.fingerprint,
+  }));
+  view.rerender(<FeedbackProvider><StartOther /><TakeFeedback id="two" setup={question} />
+    <TakeFeedback id="test" setup={question} /></FeedbackProvider>);
+  const approval = await screen.findByTestId("take.approval");
+  fireEvent.click(within(approval).getByRole("link", { name: locale === "it" ? "Non ora" : "Not now" }));
+  expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+  await act(async () => release({ assessment_id: "second", status: "queued" }));
+  await screen.findByTestId("take.open");
+  view.rerender(<FeedbackProvider><StartOther /><TakeFeedback id="two" setup={question} /></FeedbackProvider>);
+  view.rerender(<FeedbackProvider><StartOther /><TakeFeedback id="two" setup={question} />
+    <TakeFeedback id="test" setup={question} /></FeedbackProvider>);
+  await screen.findByTestId("take.approval");
+  await act(async () => { await Promise.resolve(); });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledWith("test");
+});
+
+it.each(["en", "it"] as const)("offers another Tutor before paying after format refusal (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview,
+    earlier: { status: "failed", error: "paid_tutor_format_unsupported" } });
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page(), { locale });
+  const approval = await screen.findByTestId("take.approval");
+  const choose = within(approval).getByRole("link", { name: locale === "it" ? "Scegli un altro Tutor" : "Choose another Tutor" });
+  const pay = within(approval).getByTestId("take.approval_confirm");
+  expect(choose.compareDocumentPosition(pay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(pay).toHaveClass(/secondary/);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["en", "decline"], ["en", "delete"], ["en", "failed"],
+  ["it", "decline"], ["it", "delete"], ["it", "failed"],
+] as const)("pending approval keeps another take busy until %s / %s", async (locale, outcome) => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockImplementation(async id => id === "test" ? pricedPreview : preview);
+  let accept!: (value: { request_id: string; expires_in_sec: number }) => void;
+  let reject!: (error: Error) => void;
+  const gate = new Promise<{ request_id: string; expires_in_sec: number }>((resolve, fail) => {
+    accept = resolve; reject = fail;
+  });
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async () => gate);
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(<FeedbackProvider>
+    <TakeFeedback id="test" setup={question} /><TakeFeedback id="two" setup={question} /><ForgetTake />
+  </FeedbackProvider>, { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+  const second = await screen.findByTestId("take.feedback");
+  expect(second).toBeDisabled();
+  expect(screen.getByText(locale === "it" ? /sta elaborando un’altra registrazione/ : /working on another recording/))
+    .toBeVisible();
+  expect(screen.getByRole("link", { name: locale === "it" ? "Torna alla registrazione" : "Return to take" }))
+    .toHaveAttribute("href", "/history?take=test");
+  if (outcome === "decline") fireEvent.click(screen.getByRole("link", { name: locale === "it" ? "Non ora" : "Not now" }));
+  else if (outcome === "delete") fireEvent.click(screen.getByRole("button", { name: "Delete saved take" }));
+  else await act(async () => reject(new TypeError("approval check failed")));
+  await waitFor(() => expect(second).toBeEnabled());
+  if (outcome !== "failed") await act(async () => accept({ request_id: approve.mock.calls[0][2], expires_in_sec: 600 }));
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each(["en", "it"] as const)("opening and unavailable price stay before a long transcript (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  let release!: (value: TakePreview) => void;
+  vi.spyOn(apiClient, "previewTake").mockImplementation(async () => new Promise(resolve => { release = resolve; }));
+  renderWithProviders(page(), { locale });
+  const opening = await screen.findByTestId("take.approval_checking");
+  const transcript = screen.getByTestId("take.transcript");
+  expect(opening.compareDocumentPosition(transcript) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await act(async () => release({ ...pricedPreview, status: "price_unavailable", reason: "price_unavailable",
+    cost_usd: 0.014 }));
+  const unavailable = await screen.findByTestId("take.price_unavailable");
+  const summary = screen.getByTestId("take.transcriptSummary");
+  expect(unavailable.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(transcript).not.toBeVisible();
+});
+
+it.each(["en", "it"] as const)("Not now wins over a late approval reply (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  let release!: (value: { request_id: string; expires_in_sec: number }) => void;
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async () =>
+    new Promise(resolve => { release = resolve; }));
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(<FeedbackProvider><TrackApproval /><TakeFeedback id="test" setup={question} />
+    <FeedbackStrip /></FeedbackProvider>, { locale });
+  fireEvent.click(screen.getByRole("button", { name: "Track approval" }));
+  const confirm = await screen.findByTestId("take.approval_confirm");
+  fireEvent.click(confirm);
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+  expect(confirm).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent(locale === "it" ? /Controllo di nuovo il prezzo/ : /Checking the price once more/);
+  fireEvent.click(screen.getByRole("link", { name: locale === "it" ? "Non ora" : "Not now" }));
+  await act(async () => release({ request_id: approve.mock.calls[0][2], expires_in_sec: 600 }));
+  expect(send).not.toHaveBeenCalled();
+  expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+  expect(screen.getByTestId("take.strip")).toHaveTextContent(createTranslator(locale)("take.next_step"));
+});
+
+it.each(["en", "it"] as const)("deleting a take wins over a late approval reply (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  let release!: (value: { request_id: string; expires_in_sec: number }) => void;
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async () =>
+    new Promise(resolve => { release = resolve; }));
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(<FeedbackProvider><TakeFeedback id="test" setup={question} /><ForgetTake /></FeedbackProvider>, { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Delete saved take" }));
+  await act(async () => release({ request_id: approve.mock.calls[0][2], expires_in_sec: 600 }));
+  expect(send).not.toHaveBeenCalled();
+  expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+});
+
+it.each([
+  ["online", "free", "en"], ["defer", "free", "it"],
+  ["online", "paid", "it"], ["defer", "paid", "en"],
+] as const)("a ready transcript sends despite the saved %s choice on %s (%s)", async (stored, route, locale) => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(route === "paid" ? pricedPreview : preview);
+  vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+    read.mockResolvedValue({ status: "running", assessment_id: "one" });
+    return { status: "queued", assessment_id: "one" };
+  });
+  renderWithProviders(page(), { locale });
+  const action = await screen.findByTestId(route === "paid" ? "take.approval_confirm" : "take.feedback");
+  if (route === "free") await waitFor(() => expect(screen.getByTestId("take.transcript")
+    .compareDocumentPosition(screen.getByTestId("take.feedback")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+  localStorage.setItem("vostavo.transcription.v1", stored);
+  fireEvent.click(route === "paid" ? action : screen.getByTestId("take.feedback"));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(localStorage.getItem("vostavo.transcription.v1")).toBe(stored);
+});
+
+it.each(["en", "it"] as const)("Cancel download does not block feedback for a saved transcript (%s)", async locale => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(false));
+  const stop = vi.spyOn(apiClient, "controlWhisperDownload").mockResolvedValue({ cached: false,
+    download: { status: "cancelled" } } as WhisperModelStatusResponse);
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+    read.mockResolvedValue({ status: "running", assessment_id: "one" });
+    return { status: "queued", assessment_id: "one" };
+  });
+  const view = renderWithProviders(<FeedbackProvider><TranscriptionChoice saved /></FeedbackProvider>, { locale });
+  fireEvent.click(await screen.findByTestId("transcription.cancel"));
+  await waitFor(() => expect(stop).toHaveBeenCalledWith(LOCAL_WHISPER_MODEL, "cancel"));
+  expect(localStorage.getItem("vostavo.transcription.v1")).toBe("defer");
+  view.rerender(page());
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(localStorage.getItem("vostavo.transcription.v1")).toBe("defer");
+});
+
+it("keeps the approval text and focus on window focus", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  focusManager.setFocused(false);
+  renderWithProviders(page());
+  const approval = await screen.findByTestId("take.approval");
+  const confirm = screen.getByTestId("take.approval_confirm");
+  confirm.focus();
+  act(() => focusManager.setFocused(true));
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(approval).toBeVisible();
+  expect(confirm).toHaveFocus();
+});
+
+it.each(["en", "it"] as const)("shows the priced text approval before any send (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page(), { locale });
+  expect(await screen.findByTestId("take.approval")).toHaveTextContent("I travelled to Rome.");
+  expect(screen.getByTestId("take.approval")).toHaveTextContent(locale === "it" ? /1,4 centesimi/ : /1\.4 US cents/);
+  expect(screen.getByTestId("take.approval")).toHaveTextContent("vendor/primary");
+  expect(screen.getByTestId("take.approval")).toHaveTextContent("vendor/backup");
+  expect(screen.getByTestId("take.approval")).toHaveTextContent(locale === "it" ? /inglese/ : /English/);
+  expect(screen.getByTestId("take.approval")).toHaveTextContent(locale === "it"
+    ? "Al massimo 1,4 centesimi di dollaro USA" : "At most 1.4 US cents");
+  expect(screen.getByTestId("take.approval_confirm")).toHaveTextContent(locale === "it"
+    ? "Invia il testo e paga" : "Send text and pay");
+  expect(screen.getByTestId("take.approval")).toHaveTextContent(locale === "it"
+    ? /Anche se non riesce, potrebbe avere un costo/ : /If it fails, it may still cost something/);
+  expect(screen.getByTestId("take.approval")).toHaveTextContent(locale === "it"
+    ? /normalmente non conservano il testo/ : /not routinely storing your text/);
+  expect(within(screen.getByTestId("take.approval")).getByText(locale === "it" ? "Dettagli" : "Details")
+    .closest("details")).not.toHaveAttribute("open");
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each(["en", "it"] as const)("shows only a reachable backup in the priced approval (%s)", locale => {
+  const data = { ...pricedPreview, quote: { ...pricedPreview.quote, max_usd: "0.010" },
+    route: { ...pricedPreview.route, fallback: null } } as TakeApprovalPreview;
+  renderWithProviders(<TakeApproval id="test" data={data} checking={false} readError={false} busy={false}
+    onApproved={async () => undefined} onApprovalStart={() => undefined} onApprovalEnd={() => undefined}
+    onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />, { locale });
+  const card = screen.getByTestId("take.approval");
+  expect(card).toHaveTextContent("vendor/primary");
+  expect(card).not.toHaveTextContent("vendor/backup");
+  expect(card).toHaveTextContent(locale === "it" ? "1,0 centesimi" : "1.0 US cents");
+});
+
+it.each(["en", "it"] as const)("puts an earlier failure before one exact new cap (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview, cost_usd: 0.014,
+    may_have_charged: true, earlier: { status: "failed", error: "paid_tutor_format_unsupported" } });
+  renderWithProviders(page(), { locale });
+  const approval = await screen.findByTestId("take.approval");
+  const reason = within(approval).getByText(locale === "it" ? /ultimo Tutor.*formato/i : /last Tutor.*format/i);
+  const charge = within(approval).getByText(locale === "it" ? /tentativo precedente.*1,4 centesimi/ : /earlier attempt.*1\.4 US cents/);
+  const newRequest = within(approval).getByText(locale === "it" ? /Questa sarebbe una nuova richiesta/ : /This would be a new request/);
+  const choose = within(approval).getByRole("link", { name: locale === "it" ? "Scegli un altro Tutor" : "Choose another Tutor" });
+  const cap = within(approval).getByTestId("take.approval_action_price");
+  for (const [first, second] of [[reason, charge], [charge, newRequest], [newRequest, choose], [choose, cap]]) {
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+  expect(cap).toHaveTextContent(locale === "it" ? "Al massimo 1,4 centesimi di dollaro USA" : "At most 1.4 US cents");
+  expect(approval.textContent?.match(locale === "it" ? /Al massimo 1,4 centesimi/g : /At most 1.4 US cents/g)).toHaveLength(1);
+  expect(approval).not.toHaveTextContent(locale === "it" ? "0,014 $" : "$0.014");
+});
+
+it.each(([
+  ["storage_error", "approval_previous_storage"], ["sharing_changed", "approval_previous_sharing"],
+  ["price_changed", "approval_price_changed"], ["price_unavailable", "approval_price_unavailable"],
+  ["approval_required", "approval_confirm_again"],
+  ["llm_unavailable", "approval_previous_unavailable"], ["review_limit", "approval_previous_limit"],
+  ["paid_tutor_output_limit", "approval_previous_output_limit"],
+  ["paid_tutor_format_unsupported", "approval_format"], ["unexpected", "feedback_failed"],
+] as const).flatMap(([reason, key]) => (["en", "it"] as const).map(locale => [reason, key, locale] as const)))(
+  "names an earlier %s with %s before paying again (%s)", async (reason, key, locale) => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview,
+    earlier: { status: "failed", error: reason } });
+  renderWithProviders(page(), { locale });
+  const card = await screen.findByTestId("take.approval");
+  expect(card).toHaveTextContent(createTranslator(locale)(`take.${key}`));
+  if (reason === "review_limit") expect(within(card).getByRole("link", { name: createTranslator(locale)("take.approval_limit") }))
+    .toHaveAttribute("href", "/runtime-setup#runtime-setup-cloud");
+});
+
+it.each(([
+  ["storage_error", "approval_previous_storage"], ["sharing_changed", "approval_previous_sharing"],
+  ["price_changed", "approval_price_changed"], ["price_unavailable", "approval_price_unavailable"],
+  ["approval_required", "approval_confirm_again"],
+  ["llm_unavailable", "approval_previous_unavailable"], ["review_limit", "approval_previous_limit"],
+  ["paid_tutor_output_limit", "approval_previous_output_limit"],
+  ["paid_tutor_format_unsupported", "approval_format"], ["unexpected", "feedback_failed"],
+] as const).flatMap(([reason, key]) => (["en", "it"] as const).map(locale => [reason, key, locale] as const)))(
+  "keeps an earlier %s reason in a price-unavailable view (%s, %s)", async (reason, key, locale) => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview, status: "price_unavailable",
+    reason: "price_unavailable", earlier: { status: "failed", error: reason } });
+  renderWithProviders(page(), { locale });
+  const panel = await screen.findByTestId("take.price_unavailable");
+  if (["price_changed", "price_unavailable"].includes(reason))
+    expect(panel).not.toHaveTextContent(createTranslator(locale)(`take.${key}`));
+  else expect(panel).toHaveTextContent(createTranslator(locale)(`take.${key}`));
+  expect(screen.queryByTestId("take.approval_confirm")).toBeNull();
+});
+
+it.each(["en", "it"] as const)("shows the actual recipient hosts without repeating standard hosts (%s)", async locale => {
+  const data = { ...pricedPreview, quote: { max_usd: null, recipient: "OpenRouter", status: "no_charge" },
+    route: { ...pricedPreview.route,
+      analysis: { ...pricedPreview.route.analysis!, host: "my-router.example", mode: "free" },
+      fallback: { ...pricedPreview.route.fallback!, provider: "openai_compatible", host: "my-server.example" } } } as TakeApprovalPreview;
+  const card = <TakeApproval id="test" data={data} checking={false} readError={false} busy={false}
+    onApproved={async () => undefined} onApprovalStart={() => undefined} onApprovalEnd={() => undefined}
+    onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />;
+  const view = renderWithProviders(card, { locale });
+  expect(screen.getByTestId("take.approval")).toHaveTextContent("my-router.example");
+  expect(screen.getByTestId("take.approval")).toHaveTextContent("my-server.example");
+  const standard = { ...data, route: { ...data.route,
+    analysis: { ...data.route.analysis!, host: "openrouter.ai" }, fallback: null } } as TakeApprovalPreview;
+  view.rerender(<TakeApproval id="test" data={standard} checking={false} readError={false} busy={false}
+    onApproved={async () => undefined} onApprovalStart={() => undefined} onApprovalEnd={() => undefined}
+    onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />);
+  expect(screen.getByTestId("take.approval")).not.toHaveTextContent("openrouter.ai");
+  view.rerender(<TakeApproval id="test" data={{ ...data, route: { ...data.route,
+    analysis: { ...data.route.analysis!, host: "2001:db8::1" }, fallback: null } }} checking={false}
+    readError={false} busy={false} onApproved={async () => undefined} onApprovalStart={() => undefined}
+    onApprovalEnd={() => undefined} onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />);
+  expect(screen.getByTestId("take.approval")).toHaveTextContent("[2001:db8::1]");
+});
+
+it.each(["en", "it"] as const)("names Ollama Cloud without a misleading local host (%s)", locale => {
+  const renderCard = (analysis: TakeApprovalPreview["route"]["analysis"]) => <TakeApproval id="test"
+    data={{ ...pricedPreview, quote: { max_usd: null, recipient: "Ollama Cloud", status: "no_charge" },
+      route: { ...pricedPreview.route, analysis, fallback: null } } as TakeApprovalPreview}
+    checking={false} readError={false} busy={false} onApproved={async () => undefined}
+    onApprovalStart={() => undefined} onApprovalEnd={() => undefined} onDecline={() => undefined}
+    refresh={async () => ({ isSuccess: true })} />;
+  const local = { ...pricedPreview.route.analysis!, provider: "ollama", model: "tutor-cloud",
+    host: "localhost", local: true, mode: "" };
+  const view = renderWithProviders(renderCard(local), { locale });
+  const card = screen.getByTestId("take.approval");
+  expect(card).toHaveTextContent("Ollama Cloud");
+  expect(card).not.toHaveTextContent("localhost");
+  expect(card).not.toHaveTextContent("127.0.0.1");
+  view.rerender(renderCard({ ...local, provider: "openai_compatible", host: "127.0.0.1", model: "tutor:cloud" }));
+  expect(card).not.toHaveTextContent("127.0.0.1");
+  view.rerender(renderCard({ ...local, host: "tutor.lan", local: false }));
+  expect(card).toHaveTextContent("tutor.lan");
+});
+
+it.each(["en", "it"] as const)("shows a no-charge text action without managed-route retention claims (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview,
+    quote: { max_usd: null, recipient: "OpenRouter", status: "no_charge" },
+    route: { ...pricedPreview.route, analysis: { ...pricedPreview.route.analysis!, mode: "free" }, fallback: null } });
+  renderWithProviders(page(), { locale });
+  const approval = await screen.findByTestId("take.approval");
+  expect(within(approval).getByTestId("take.approval_confirm")).toHaveTextContent(locale === "it"
+    ? "Invia il testo" : "Send text");
+  expect(approval).not.toHaveTextContent(/not routinely storing|normalmente non conservano/);
+  expect(approval).not.toHaveTextContent(/will not send another|non ne invierà un'altra/);
+});
+
+it("shows the existing monthly spending calculation for a managed paid route", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  vi.spyOn(cloudSettings, "cloudRequest").mockResolvedValue({
+    settings: { monthly_budget_usd: 5 }, spending: { spent_usd: 1.02, reserved_usd: 0.014, month: "2027-01" },
+  });
+  renderWithProviders(page());
+  const approval = await screen.findByTestId("take.approval");
+  await waitFor(() => expect(approval).toHaveTextContent(/Monthly app limit/));
+  expect(within(approval).getByText(/Monthly app limit/)).toBeVisible();
+  const details = within(approval).getByText("Details").closest("details")!;
+  expect(details).not.toHaveAttribute("open");
+  expect(approval).toHaveTextContent(/Spent 1.02 USD.*Reserved 0.02 USD/);
+  fireEvent.click(within(details).getByText("Details"));
+  expect(details).toHaveAttribute("open");
+});
+
+it.each(["en", "it"] as const)("one yes sends one approved request despite two presses (%s)", async locale => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+    read.mockResolvedValue({ status: "running", assessment_id: "one" });
+    return { status: "queued", assessment_id: "one" };
+  });
+  renderWithProviders(page(), { locale });
+  const confirm = await screen.findByTestId("take.approval_confirm");
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(approve).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][3]).toBe(approve.mock.calls[0][2]);
+  expect(await screen.findByTestId("take.analysis")).toBeVisible();
+});
+
+it.each(["en", "it"] as const)("asks again when the approval reply is lost (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  const approve = vi.spyOn(apiClient, "approveTake").mockRejectedValue(new TypeError("reply lost"));
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page(), { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(approve).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert")).toHaveTextContent(locale === "it" ? /confermare il consenso/i : /confirm your approval/i);
+});
+
+it.each(["en", "it"] as const)("keeps approval ready through unfinished recovery (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  const approve = vi.spyOn(apiClient, "approveTake")
+    .mockRejectedValueOnce(new ApiClientError(409, { code: "storage_error", detail: "maintenance" }))
+    .mockImplementation(async (_, __, request_id) => ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+    read.mockResolvedValue({ status: "running", assessment_id: "one" });
+    return { status: "queued", assessment_id: "one" };
+  });
+  renderWithProviders(page(), { locale });
+  const approval = await screen.findByTestId("take.approval");
+  fireEvent.click(within(approval).getByTestId("take.approval_confirm"));
+  const alert = await within(approval).findByRole("alert");
+  expect(alert).toHaveTextContent(createTranslator(locale)("take.maintenance_saved"));
+  expect(within(alert).getByRole("link", { name: createTranslator(locale)("journal.check_recovery") }))
+    .toHaveAttribute("href", "/settings#your-data");
+  expect(alert).not.toHaveTextContent(createTranslator(locale)("take.free_space"));
+  expect(send).not.toHaveBeenCalled();
+  expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+  fireEvent.click(within(approval).getByTestId("take.approval_confirm"));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(approve).toHaveBeenCalledTimes(2);
+  expect(approve.mock.calls[1][2]).not.toBe(approve.mock.calls[0][2]);
+});
+
+it.each(["en", "it"] as const)("keeps disk-full approval distinct from recovery (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  vi.spyOn(apiClient, "approveTake").mockRejectedValue(new ApiClientError(507,
+    { code: "storage_error", detail: "disk full" }));
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page(), { locale });
+  const approval = await screen.findByTestId("take.approval");
+  fireEvent.click(within(approval).getByTestId("take.approval_confirm"));
+  const alert = await within(approval).findByRole("alert");
+  expect(alert).toHaveTextContent(createTranslator(locale)("take.free_space"));
+  expect(alert).not.toHaveTextContent(createTranslator(locale)("take.maintenance_saved"));
+  expect(within(alert).queryByRole("link")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each([["en", "online"], ["it", "defer"]] as const)(
+  "checks a lost send before retrying its same request ID with %s / %s", async (locale, stored) => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockRejectedValueOnce(new TypeError("reply lost"))
+    .mockImplementation(async () => {
+      read.mockResolvedValue({ status: "running", assessment_id: "one" });
+      return { status: "queued", assessment_id: "one" };
+    });
+  renderWithProviders(page(), { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  const check = await screen.findByRole("button", { name: locale === "it" ? "Controlla lo stato" : "Check status" });
+  expect(send).toHaveBeenCalledTimes(1);
+  localStorage.setItem("vostavo.transcription.v1", stored);
+  fireEvent.click(check);
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[1][3]).toBe(send.mock.calls[0][3]);
+  expect(approve).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem("vostavo.transcription.v1")).toBe(stored);
+});
+
+it.each([
+  ["running", "en"], ["completed", "en"], ["running", "it"], ["completed", "it"],
+] as const)("follows an accepted %s job after a lost reply (%s)", async (status, locale) => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async (_, __, ___, requestId) => {
+    read.mockResolvedValue(status === "running"
+      ? { status, assessment_id: "one", request_id: requestId }
+      : { status, report_id: "report", request_id: requestId });
+    throw new TypeError("reply lost");
+  });
+  renderWithProviders(page(), { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  const check = await screen.findByRole("button", { name: locale === "it" ? "Controlla lo stato" : "Check status" });
+  fireEvent.click(check);
+  await screen.findByText(status === "running" ? locale === "it" ? "In attesa del feedback" : "Waiting for feedback"
+    : locale === "it" ? "Feedback pronto" : "Feedback ready");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(approve).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+});
+
+it.each(["en", "it"] as const)("restores an uncertain approved request after reopening (%s)", async locale => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockRejectedValueOnce(new TypeError("reply lost"))
+    .mockImplementation(async () => {
+      read.mockResolvedValue({ status: "running", assessment_id: "one" });
+      return { status: "queued", assessment_id: "one" };
+    });
+  const first = renderWithProviders(page(), { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await screen.findByRole("button", { name: locale === "it" ? "Controlla lo stato" : "Check status" });
+  const requestId = send.mock.calls[0][3];
+  const stored = localStorage.getItem("vostavo.take-feedback.approved.v1:test")!;
+  first.unmount();
+  const reopened = renderWithProviders(page(), { locale });
+  // The test renderer clears browser storage; restore the persisted receipt to model an app restart.
+  localStorage.setItem("vostavo.take-feedback.approved.v1:test", stored);
+  await act(() => reopened.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[1][3]).toBe(requestId);
+  expect(approve).toHaveBeenCalledTimes(1);
+});
+
+it.each(["en", "it"] as const)("names prior charge without rounding it down (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview, cost_usd: 0.014,
+    may_have_charged: true, earlier_unknown: true });
+  renderWithProviders(page(), { locale });
+  const approval = await screen.findByTestId("take.approval");
+  expect(approval).toHaveTextContent(locale === "it" ? /tentativo precedente.*1,4 centesimi/s : /earlier attempt.*1\.4 US cents/s);
+  expect(screen.queryByText(createTranslator(locale)("take.unknown"))).toBeNull();
+});
+
+it.each(["en", "it"] as const)("distinguishes unknown from zero prior charge (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview,
+    cost_usd: null, may_have_charged: true });
+  const view = renderWithProviders(page(), { locale });
+  expect(await screen.findByTestId("take.approval")).toHaveTextContent(
+    locale === "it" ? /potrebbe già essere stato addebitato/ : /may already have been charged/);
+  read.mockResolvedValue({ ...pricedPreview, cost_usd: 0, may_have_charged: false });
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] }));
+  await waitFor(() => expect(screen.getByTestId("take.approval")).not.toHaveTextContent(
+    /may already have been charged|potrebbe già essere stato addebitato/));
+});
+
+it.each((["en", "it"] as const).flatMap(locale =>
+  (["approval_required", "price_unavailable"] as const).flatMap(status =>
+    [false, true].map(possible => [locale, status, possible] as const))))(
+  "keeps one earlier uncertainty warning in %s %s with possible charge %s",
+  async (locale, status, possible) => {
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+    const data = status === "approval_required"
+      ? { ...pricedPreview, earlier_unknown: true, cost_usd: null, may_have_charged: possible }
+      : { ...pricedPreview, status: "price_unavailable" as const, reason: "price_unavailable" as const,
+        earlier_unknown: true, cost_usd: null, may_have_charged: possible };
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue(data);
+    renderWithProviders(page(), { locale });
+    await screen.findByTestId(status === "approval_required" ? "take.approval" : "take.price_unavailable");
+    const t = createTranslator(locale);
+    if (possible) {
+      expect(screen.queryByText(t("take.unknown"))).toBeNull();
+      expect(screen.getByText(t("take.approval_earlier_unknown"))).toBeVisible();
+    } else {
+      expect(screen.getAllByText(t("take.unknown"))).toHaveLength(1);
+      expect(screen.queryByText(t("take.approval_earlier_unknown"))).toBeNull();
+    }
+  });
+
+it.each(["en", "it"] as const)("unavailable price still shows an earlier charge (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview, status: "price_unavailable",
+    reason: "price_unavailable", cost_usd: 0.014, may_have_charged: true,
+    earlier: { status: "failed", error: "llm_unavailable" } });
+  renderWithProviders(page(), { locale });
+  const panel = await screen.findByTestId("take.price_unavailable");
+  expect(panel).toHaveTextContent(locale === "it"
+    ? /tentativo precedente.*1,4 centesimi/s : /earlier attempt.*1\.4 US cents/s);
+  const [reason, charge, next] = panel.querySelectorAll(":scope > p");
+  expect(reason).toHaveTextContent(createTranslator(locale)("take.approval_previous_unavailable"));
+  expect(charge).toHaveTextContent(locale === "it" ? /1,4 centesimi/ : /1\.4 US cents/);
+  expect(next).toHaveTextContent(createTranslator(locale)("take.approval_new_request"));
+  expect(screen.queryByTestId("take.approval_confirm")).toBeNull();
+});
+
+it.each(( ["en", "it"] as const).flatMap(locale => (["tutor", "practice"] as const).map(mode => [locale, mode] as const)))(
+  "an unreadable report keeps its charge and blocks another send (%s, %s)", async (locale, mode) => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "storage_error", error: "storage_error",
+    cost_usd: 0.014, may_have_charged: true });
+  const send = vi.spyOn(apiClient, "analyseTake");
+  const approve = vi.spyOn(apiClient, "approveTake");
+  const view = renderWithProviders(page(), { locale });
+  if (mode === "practice") act(() => view.store.getState().setFeedbackMode("chatgpt_handoff"));
+  const guidance = await screen.findByText(createTranslator(locale)("take.report_unreadable"));
+  expect(guidance).toBeVisible();
+  expect(guidance).toHaveTextContent(locale === "it" ? /Controlla di nuovo oppure registra una nuova risposta/
+    : /Check again, or record a new answer/);
+  expect(guidance).not.toHaveTextContent(locale === "it" ? /Impostazioni/ : /Settings/);
+  expect(screen.getByText(locale === "it" ? /1,4 centesimi/ : /1\.4 US cents/)).toBeVisible();
+  expect(screen.getByRole("link", { name: createTranslator(locale)("journal.check_recovery") })).toBeVisible();
+  expect(screen.getByRole("button", { name: createTranslator(locale)("review.record_again") })).toBeEnabled();
+  expect(screen.queryByTestId("take.feedback")).toBeNull();
+  expect(screen.queryByTestId("take.approval")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  expect(approve).not.toHaveBeenCalled();
+  read.mockResolvedValue({ status: "completed", report_id: "old" });
+  fireEvent.click(screen.getByRole("button", { name: createTranslator(locale)("task.recheck") }));
+  expect(await screen.findByTestId("take.open")).toBeVisible();
+});
+
+it.each(["en", "it"] as const)("a deleted earlier report keeps its price before a new approval (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview, cost_usd: 0.014,
+    may_have_charged: true, earlier: { status: "failed", error: "report_deleted" } });
+  renderWithProviders(page(), { locale });
+  const card = await screen.findByTestId("take.approval");
+  expect(card).toHaveTextContent(createTranslator(locale)("take.approval_report_deleted"));
+  expect(card).toHaveTextContent(locale === "it" ? /1,4 centesimi/ : /1\.4 US cents/);
+});
+
+it.each(["en", "it"] as const)("a failed re-read keeps the approval text and blocks pay until a good read (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  vi.spyOn(apiClient, "approveTake").mockRejectedValue(new ApiClientError(409,
+    { code: "storage_error", detail: "maintenance" }));
+  const send = vi.spyOn(apiClient, "analyseTake");
+  const view = renderWithProviders(page(), { locale });
+  const card = await screen.findByTestId("take.approval");
+  fireEvent.click(within(card).getByTestId("take.approval_confirm"));
+  await within(card).findByRole("alert");
+  read.mockRejectedValue(new TypeError("offline"));
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] }));
+  await within(card).findByText(createTranslator(locale)("take.load_error"));
+  expect(screen.getByTestId("take.approval")).toBe(card);
+  expect(card).toHaveTextContent(pricedPreview.shared_text.transcript);
+  expect(card).toHaveTextContent(createTranslator(locale)("take.maintenance_saved"));
+  expect(within(card).getByTestId("take.approval_confirm")).toBeDisabled();
+  expect(send).not.toHaveBeenCalled();
+  read.mockResolvedValue(pricedPreview);
+  fireEvent.click(within(card).getByRole("button", { name: createTranslator(locale)("task.recheck") }));
+  await waitFor(() => expect(within(card).getByTestId("take.approval_confirm")).toBeEnabled());
+});
+
+it("does not send when a pending approval returns after its preview read failed", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  let release!: (value: { request_id: string; expires_in_sec: number }) => void;
+  vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    new Promise(resolve => { release = value => resolve({ ...value, request_id }); }));
+  const send = vi.spyOn(apiClient, "analyseTake");
+  const view = renderWithProviders(page());
+  const card = await screen.findByTestId("take.approval");
+  fireEvent.click(within(card).getByTestId("take.approval_confirm"));
+  read.mockRejectedValue(new TypeError("offline"));
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] }));
+  await within(card).findByText(createTranslator("en")("take.load_error"));
+  await act(async () => release({ request_id: "ignored", expires_in_sec: 600 }));
+  expect(send).not.toHaveBeenCalled();
+  expect(within(card).getByTestId("take.approval_confirm")).toBeDisabled();
+  read.mockResolvedValue(pricedPreview);
+  fireEvent.click(within(card).getByRole("button", { name: "Check again" }));
+  await waitFor(() => expect(within(card).getByTestId("take.approval_confirm")).toBeEnabled());
+});
+
+it.each(([
+  ["fingerprint", "approval_sharing_changed"], ["maximum", "approval_price_changed"],
+] as const).flatMap(([change, message]) => (["en", "it"] as const).map(locale => [change, message, locale] as const)))(
+  "explains a changed %s after the approval reply (%s)", async (change, message, locale) => {
+  let release!: (value: { request_id: string; expires_in_sec: number }) => void;
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async () =>
+    new Promise(resolve => { release = resolve; }));
+  const onApproved = vi.fn(async () => undefined);
+  const renderCard = (data: TakeApprovalPreview) => <TakeApproval id="test" data={data} checking={false}
+    readError={false} busy={false} onApproved={onApproved} onApprovalStart={() => undefined}
+    onApprovalEnd={() => undefined} onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />;
+  const view = renderWithProviders(renderCard(pricedPreview), { locale });
+  const card = await screen.findByTestId("take.approval");
+  fireEvent.click(within(card).getByTestId("take.approval_confirm"));
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+  const changed = change === "fingerprint"
+    ? { ...pricedPreview, fingerprint: "b".repeat(64), shared_text: { ...pricedPreview.shared_text, theme: "Different topic" } }
+    : { ...pricedPreview, quote: { ...pricedPreview.quote, max_usd: "0.016" } };
+  view.rerender(renderCard(changed));
+  expect(card).toBeInTheDocument();
+  if (change === "fingerprint") expect(card).toHaveTextContent("Different topic");
+  else expect(within(card).getByTestId("take.approval_action_price")).toHaveTextContent(locale === "it" ? "1,6" : "1.6");
+  await act(async () => release({ request_id: approve.mock.calls[0][2], expires_in_sec: 600 }));
+  expect(within(card).getByRole("alert")).toHaveTextContent(createTranslator(locale)(`take.${message}`));
+  expect(within(card).getByTestId("take.approval_confirm")).toBeEnabled();
+  expect(onApproved).not.toHaveBeenCalled();
+});
+
+it.each(["en", "it"] as const)("keeps a price-unavailable explanation through a failed re-read (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const unavailable = { ...pricedPreview, status: "price_unavailable", reason: "choose_tutor",
+    earlier: { status: "failed", error: "review_limit" } } as const;
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(unavailable);
+  const send = vi.spyOn(apiClient, "analyseTake");
+  const view = renderWithProviders(page(), { locale });
+  const panel = await screen.findByTestId("take.price_unavailable");
+  read.mockRejectedValue(new TypeError("offline"));
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] }));
+  await within(panel).findByText(createTranslator(locale)("take.load_error"));
+  expect(screen.getByTestId("take.price_unavailable")).toBe(panel);
+  expect(panel).toHaveTextContent(createTranslator(locale)("take.approval_previous_limit"));
+  expect(within(panel).getByRole("link", { name: createTranslator(locale)("take.approval_limit") })).toBeVisible();
+  expect(within(panel).getByRole("button", { name: createTranslator(locale)("task.recheck") })).toBeVisible();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["connect_openrouter", "en"], ["review_limit", "en"], ["price_unavailable", "en"], ["choose_tutor", "en"],
+  ["connect_openrouter", "it"], ["review_limit", "it"], ["price_unavailable", "it"], ["choose_tutor", "it"],
+] as const)("offers an action for unavailable price: %s (%s)", async (reason, locale) => {
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview, status: "price_unavailable", reason });
+    const approve = vi.spyOn(apiClient, "approveTake");
+    const send = vi.spyOn(apiClient, "analyseTake");
+    renderWithProviders(page(), { locale });
+    const panel = await screen.findByTestId("take.price_unavailable");
+    if (reason === "price_unavailable") {
+      expect(panel).not.toHaveTextContent(createTranslator(locale)(`take.approval_${reason}`));
+      expect(within(panel).getByRole("heading")).toHaveAttribute("aria-live", "polite");
+    } else expect(panel).toHaveTextContent(createTranslator(locale)(`take.approval_${reason}`));
+    expect(screen.queryByTestId("take.approval_confirm")).toBeNull();
+    expect(approve).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+it("keeps Confirm unavailable while opening the recording", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockImplementation(() => new Promise(() => undefined));
+  const approve = vi.spyOn(apiClient, "approveTake");
+  renderWithProviders(page());
+  expect(await screen.findByTestId("take.approval_checking")).toHaveTextContent("Checking this recording");
+  expect(screen.queryByTestId("take.approval_confirm")).toBeNull();
+  expect(approve).not.toHaveBeenCalled();
+});
+
+it.each(["en", "it"] as const)("clears a receipt when practice is selected before approval returns (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  let release!: (value: { request_id: string; expires_in_sec: number }) => void;
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async () =>
+    new Promise(resolve => { release = resolve; }));
+  const send = vi.spyOn(apiClient, "analyseTake");
+  const view = renderWithProviders(page(), { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+  act(() => view.store.getState().setFeedbackMode("chatgpt_handoff"));
+  await act(async () => release({ request_id: approve.mock.calls[0][2], expires_in_sec: 600 }));
+  expect(send).not.toHaveBeenCalled();
+  expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+});
+
+it.each(["undefined", "storage_error"] as const)("clears a receipt after no send: %s", async outcome => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+    if (outcome === "storage_error") throw new ApiClientError(507, { code: "storage_error", detail: "" });
+    return undefined as never;
+  });
+  renderWithProviders(page());
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull());
+});
+
+it("drops a maximum-changed notice when the fresh answer has no price", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  vi.spyOn(apiClient, "approveTake").mockImplementation(async () => {
+    read.mockResolvedValue({ ...pricedPreview, status: "price_unavailable", reason: "price_unavailable" });
+    throw new ApiClientError(409, { code: "price_changed", detail: "" });
+  });
+  renderWithProviders(page());
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  const panel = await screen.findByTestId("take.price_unavailable");
+  expect(panel).toHaveTextContent("A price cannot be confirmed yet");
+  expect(panel).not.toHaveTextContent("The maximum price changed");
+});
+
+it.each(["en", "it"] as const)("Not now keeps the saved transcript and sends nothing (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  const approve = vi.spyOn(apiClient, "approveTake");
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page(), { locale });
+  const link = await screen.findByRole("link", { name: locale === "it" ? "Non ora" : "Not now" });
+  expect(link).toHaveAttribute("href", "/history");
+  expect(screen.getByTestId("take.transcript")).toHaveTextContent("A trip to Rome");
+  expect(approve).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["price_unavailable", "en"], ["approval_required", "en"],
+  ["price_unavailable", "it"], ["approval_required", "it"],
+] as const)("returns to a safe preview after send-time %s (%s)", async (code, locale) => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  const approve = vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+    if (code === "price_unavailable") read.mockResolvedValue({ ...pricedPreview, status: code,
+      reason: "price_unavailable" });
+    throw new ApiClientError(409, { code, detail: "" });
+  });
+  renderWithProviders(page(), { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await screen.findByTestId(code === "price_unavailable" ? "take.price_unavailable" : "take.approval");
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(approve).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+});
+
+it.each(["en", "it"] as const)("names a send-time unavailable price (%s)", async locale => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  vi.spyOn(apiClient, "analyseTake").mockRejectedValue(new ApiClientError(409,
+    { code: "price_unavailable", detail: "" }));
+  renderWithProviders(page(), { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    createTranslator(locale)("take.approval_price_unavailable"));
+});
+
+it.each([
+  ["price_changed", "0.017"], ["price_changed", "0.011"], ["sharing_changed", "0.017"],
+] as const)("shows a fresh preview after %s to %s at approval", async (code, maximum) => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const updated = { ...pricedPreview, fingerprint: code === "sharing_changed" ? "b".repeat(64)
+    : pricedPreview.fingerprint, quote: { ...pricedPreview.quote, max_usd: maximum } };
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  vi.spyOn(apiClient, "approveTake").mockImplementation(async () => {
+    read.mockResolvedValue(updated);
+    throw new ApiClientError(409, { code, detail: "" });
+  });
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page());
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  await waitFor(() => expect(screen.getByTestId("take.approval_action_price")).toHaveTextContent(
+    new Intl.NumberFormat("en", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Number(maximum) * 100) + " US cents"));
+  expect(screen.getByRole("alert")).toHaveTextContent(code === "price_changed" ? /maximum price changed/
+    : /text or Tutor changed/);
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("stops a free preview when the Tutor becomes paid before submission", async () => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const send = vi.spyOn(apiClient, "analyseTake").mockImplementation(async () => {
+    read.mockResolvedValue(pricedPreview);
+    throw new ApiClientError(409, { code: "approval_required", detail: "" });
+  });
+  const approve = vi.spyOn(apiClient, "approveTake");
+  renderWithProviders(page());
+  await press();
+  expect(await screen.findByTestId("take.approval")).toHaveTextContent("1.4 US cents");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(approve).not.toHaveBeenCalled();
+});
+
+it.each(["en", "it"] as const)("a format refusal on the same paid Tutor needs a new approval (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview,
+    earlier: { status: "failed", error: "paid_tutor_format_unsupported" } });
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page(), { locale });
+  const card = await screen.findByTestId("take.approval");
+  expect(card).toHaveTextContent(createTranslator(locale)("take.approval_format"));
+  expect(within(card).getByRole("link", { name: createTranslator(locale)("take.approval_choose") })).toBeVisible();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each(["en", "it"] as const)("a format refusal can use a newly ready Tutor (%s)", async locale => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...preview, status: "failed",
+    error: "paid_tutor_format_unsupported" });
+  const send = vi.spyOn(apiClient, "analyseTake").mockResolvedValue({ status: "queued", assessment_id: "new" });
+  renderWithProviders(page(), { locale });
+  expect(await screen.findByTestId("take.failed")).toHaveTextContent(locale === "it"
+    ? /ultimo Tutor/i : /last Tutor/i);
+  expect(screen.getByRole("link", { name: locale === "it" ? "Scegli un altro Tutor" : "Choose another Tutor" }))
+    .toHaveAttribute("href", "/runtime-setup");
+  fireEvent.click(screen.getByTestId("take.feedback"));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+});
 
 it.each(["en", "it"] as const)("keeps two takes separate and reopens the right feedback (%s)", async locale => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
@@ -296,10 +1342,11 @@ it.each(["en", "it"] as const)("keeps two takes separate and reopens the right f
 it.each(["too_few_words", "wrong_language", "approval_required", "blocked"] as const)(
   "does not submit %s", async status => {
     vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
-    vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...preview, status });
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue(status === "approval_required"
+      ? pricedPreview : { ...preview, status });
     const send = vi.spyOn(apiClient, "analyseTake");
     renderWithProviders(page());
-    await screen.findByTestId("take." + status);
+    await screen.findByTestId(status === "approval_required" ? "take.approval" : "take." + status);
     expect(screen.queryByTestId("take.feedback")).toBeNull();
     expect(send).not.toHaveBeenCalled();
   });
@@ -356,8 +1403,8 @@ it.each(["llm_context_too_long", "llm_unavailable", "llm_invalid_schema", "stora
     });
     renderWithProviders(page());
     expect(await screen.findByTestId("take.failed")).toHaveTextContent({
-      llm_context_too_long: /too long/, llm_unavailable: /didn’t respond/, llm_invalid_schema: /couldn’t be read/,
-      storage_error: /Free up space/,
+      llm_context_too_long: /too long/, llm_unavailable: /didn't answer/, llm_invalid_schema: /couldn’t be read/,
+      storage_error: /Check storage in Settings/,
     }[error]!);
     await press();
     await screen.findByTestId("take.analysis");
@@ -888,11 +1935,11 @@ it("can open an answer already requested before switching to practice only", asy
 it.each(["blocked", "approval_required"] as const)("focuses %s after the explicit transcription action", async status => {
   vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(true));
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValueOnce({ status: "idle" }).mockResolvedValue(ready);
-  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...preview, status });
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(status === "approval_required" ? pricedPreview : { ...preview, status });
   const send = vi.spyOn(apiClient, "analyseTake");
   renderWithProviders(page());
   await press();
-  const result = await screen.findByTestId("take." + status);
+  const result = await screen.findByTestId(status === "approval_required" ? "take.approval" : "take." + status);
   expect(result.contains(document.activeElement)).toBe(true);
   expect(send).not.toHaveBeenCalled();
 });
@@ -937,7 +1984,11 @@ it("uses acceptance for elapsed, first dispatch for a single notice, latest disp
   expect(screen.queryByTestId("take.slow")).toBeNull();
   now.mockReturnValue(epoch + 75000);
   await check();
-  fireEvent.click((await screen.findByTestId("take.slow")).querySelector("button")!);
+  const slow = await screen.findByTestId("take.slow");
+  expect(screen.getByText(createTranslator("en")("take.usual"))).toBeVisible();
+  expect(screen.getByTestId("take.cancelAnalysis").compareDocumentPosition(slow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(slow).getAllByRole("status")).toHaveLength(1);
+  fireEvent.click(slow.querySelector("button")!);
   view.rerender(<FeedbackProvider>{null}</FeedbackProvider>);
   now.mockReturnValue(epoch + 250000);
   read.mockResolvedValue(fallback);
@@ -1164,7 +2215,7 @@ it.each(["wrong_language", "approval_required", "blocked", "pause", "stopping"] 
       view.rerender(elsewhere());
       expect(check).not.toHaveBeenCalled();
     } else {
-      check.mockResolvedValue({ ...preview, status });
+      check.mockResolvedValue(status === "approval_required" ? pricedPreview : { ...preview, status });
       read.mockResolvedValue(ready);
       await act(() => view.queryClient.invalidateQueries({ queryKey: ["takeTranscript", "test"] }));
     }
@@ -1327,10 +2378,10 @@ it("keeps a sent request recoverable when maintenance blocks Cancel", async () =
 it("does not describe a sent but uncharged request as unsent", async () => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
   vi.spyOn(apiClient, "previewTake").mockResolvedValue({
-    ...preview, status: "approval_required", dispatched_at: at(250), cost_usd: 0, may_have_charged: false,
+    ...pricedPreview, status: "approval_required", dispatched_at: at(250), cost_usd: 0, may_have_charged: false,
   });
   renderWithProviders(page());
-  expect(await screen.findByTestId("take.approval_required")).toHaveTextContent("Feedback interrupted");
+  expect(await screen.findByTestId("take.approval")).toHaveTextContent("Review before sending this text");
   expect(screen.queryByText(/nothing was sent|may have been charged/i)).toBeNull();
 });
 

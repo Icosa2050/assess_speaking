@@ -297,6 +297,7 @@ def test_local_transcript_reopens_and_reuses_original_model(config, monkeypatch)
     monkeypatch.setattr(tx, 'DEFAULT_WHISPER_MODEL', 'new-default')
     restarted = client(config)
     assert restarted.get(TRANSCRIPT).json() == restarted.post(TRANSCRIPT, headers=LOCAL).json() == result
+    assert restarted.get(TRANSCRIPT, headers={'X-Vostavo-Audio-Route': 'online'}).json() == result
     assert read_transcript(audio, record['sha256'], 'en') == (original, _sample_result())
     import shutil
     import assess_speaking

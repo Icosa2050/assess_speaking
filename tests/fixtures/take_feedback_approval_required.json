@@ -1,0 +1,48 @@
+{
+  "fingerprint": "40ff1d36f382cb5670f3193f9c38ca685b8868666cfcc8f2767c9d0372b7aca1",
+  "model": "original-model",
+  "quote": {
+    "max_usd": "0.043",
+    "recipient": "OpenRouter",
+    "status": "verified"
+  },
+  "route": {
+    "analysis": {
+      "connection_id": "primary",
+      "host": "openrouter.ai",
+      "local": false,
+      "mode": "paid",
+      "model": "google/gemini-4-hydrogen",
+      "provider": "openrouter"
+    },
+    "audio": {
+      "connection_id": "",
+      "host": "",
+      "local": true,
+      "mode": "",
+      "model": "large-v3-turbo",
+      "provider": "local"
+    },
+    "available": true,
+    "destination_fingerprint": "e63757896d9f05441690d7c773227b29b0ceea5d751010873294fd0f610a26e7",
+    "fallback": null,
+    "fingerprint": "c894fb36c011ec4060e95a857e665ed60310e7f2867d329479b0b5b3723c4f2b",
+    "tutor": {
+      "action": "review_send",
+      "can_request": true,
+      "reason": "ready",
+      "revision": 0
+    },
+    "version": 1
+  },
+  "shared_text": {
+    "feedback_language": "it",
+    "language": "en",
+    "recent_errors": [],
+    "target_cefr": "B2",
+    "target_duration_sec": 90,
+    "theme": "Trip",
+    "transcript": "I travelled to a new country with my friends and had a wonderful time. I travelled to a new country with my friends and had a wonderful time. I travelled to a new country with my friends and had a wonderful time. I travelled to a new country with my friends and had a wonderful time. I travelled to a new country with my friends and had a wonderful time. I travelled to a new country with my friends and had a wonderful time. I travelled to a new country with my friends and had a wonderful time. I travelled to a new country with my friends and had a wonderful time. I travelled to a new country with my friends and had a wonderful time. I travelled to a new country with my friends and had a wonderful time."
+  },
+  "status": "approval_required"
+}

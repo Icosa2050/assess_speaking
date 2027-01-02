@@ -1,0 +1,7 @@
+{
+  "status": "storage_error",
+  "error": "storage_error",
+  "cost_usd": 0.031,
+  "may_have_charged": true,
+  "request_id": "first"
+}

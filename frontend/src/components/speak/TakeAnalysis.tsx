@@ -1,5 +1,5 @@
 import { Charge, FeedbackWait } from "./TakeWait";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { TakeReport } from "./TakeReport";
@@ -9,6 +9,7 @@ import { createTranslator } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { tutorDetailKey, tutorRepairTarget } from "@/lib/setup/readiness";
 import { PhaseHeading } from "./TakePhase";
+import { TakeApproval } from "./TakeApproval";
 import { useStartTask } from "@/lib/setup/useStartTask";
 import { useAppStore } from "@/lib/state/appStore";
 import type { SessionDraft } from "@/lib/state/sessionDraft";
@@ -37,7 +38,8 @@ export function takeStorageMessage(error: unknown) {
 export function TakeAlert({ message }: { message: string }) {
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
   return <p role="alert">{t(message)}{" "}
-    {message === "take.maintenance_saved" && <Link to="/settings#your-data">{t("journal.check_recovery")}</Link>}
+    {(message === "take.maintenance_saved" || message === "take.report_unreadable") &&
+      <Link to="/settings#your-data">{t("journal.check_recovery")}</Link>}
   </p>;
 }
 
@@ -86,8 +88,15 @@ function Report({ sessionId, setup, uncertain, reads }: {
 
 const reasons: Record<string, string> = {
   llm_invalid_schema: "take.invalid_feedback", llm_context_too_long: "review.warning_codes.llm_context_too_long",
-  llm_unavailable: "take.tutor_unavailable", storage_error: "take.free_space", sharing_changed: "take.changed",
+  llm_unavailable: "take.approval_previous_unavailable", storage_error: "take.approval_previous_storage",
+  sharing_changed: "take.approval_previous_sharing", review_limit: "take.approval_previous_limit",
+  price_changed: "take.approval_price_changed", price_unavailable: "take.approval_price_unavailable",
+  approval_required: "take.approval_confirm_again",
+  paid_tutor_output_limit: "take.approval_previous_output_limit", report_deleted: "take.approval_report_deleted",
+  paid_tutor_format_unsupported: "take.approval_format",
 };
+
+export const takeFailureReason = (error?: string) => reasons[error ?? ""] ?? "take.feedback_failed";
 
 export function OtherTake({ id }: { id: string }) {
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
@@ -96,14 +105,25 @@ export function OtherTake({ id }: { id: string }) {
   </p>;
 }
 
-export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncertain, step, notice, onChecked, sources, stopped, stopWait }: {
+export function TakeAnalysis({ id, setup, onStart, onApproved, onApprovalStart, onApprovalEnd, onDecline,
+  onRecover, busy, other, practice, uncertain, step, notice, onChecked, sources, stopped, stopWait }: {
   stopped: ReadonlySet<string>; stopWait: (id: string) => void;
   sources: TakeRead[];
   uncertain?: boolean; practice: boolean; other?: string; notice?: string; onChecked: () => void;
   id: string; setup: SessionDraft; onStart: (preview: TakePreview) => void; busy: boolean; step?: string;
+  onApproved: (preview: import("@/lib/api/client").TakeApprovalPreview, requestId: string) => Promise<"busy" | void>;
+  onApprovalStart: (requestId: string) => void;
+  onApprovalEnd: (requestId: string) => void;
+  onDecline: () => void;
+  onRecover: (preview: TakePreview) => void;
 }) {
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
-  const preview = useQuery({ ...previewOptions(id), refetchOnMount: false });
+  const preview = useQuery({ ...previewOptions(id), refetchOnMount: false,
+    refetchOnWindowFocus: query => query.state.data?.status === "running" });
+  useEffect(() => {
+    if (preview.data && !preview.isError && !preview.isFetching && step !== "sending" && step !== "unconfirmed")
+      onRecover(preview.data);
+  }, [preview.data, preview.isError, preview.isFetching, step, onRecover]);
   const cancel = useMutation({ mutationFn: (job: string) => apiClient.cancelAssessment(job),
     onSuccess: (response, job) => {
       if (response.phase === "already_sent") stopWait(job);
@@ -128,7 +148,8 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   </>;
   const warning = <ReadWarning reads={reads} />;
   if (preview.isError && !data) return warning;
-  if (!data || step === "sending") return <><PhaseHeading loading>{t("shell.loading")}</PhaseHeading>{warning}</>;
+  if (!data || step === "sending") return <><PhaseHeading loading testId="take.approval_checking">
+    {t(!data ? "take.approval_opening" : "shell.loading")}</PhaseHeading>{warning}</>;
   if (data.status === "completed") return <><Charge job={data} /><Report key={data.report_id}
     sessionId={data.report_id} setup={setup} uncertain={uncertain} reads={reads} /></>;
   const currentCancel = data.status === "running" && cancel.variables === data.assessment_id;
@@ -144,11 +165,20 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
     <Button data-testid="take.checkOriginal" disabled={preview.isFetching}
       onClick={() => void check()}>{t("take.check_original")}</Button>
   </>;
-  if (practice) return <><Charge job={data} /><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
-  if (data.status === "approval_required") return <>
-    <PhaseHeading testId="take.approval_required">{t(data.dispatched_at ? "take.wait_ended" : "take.next")}</PhaseHeading>
+  if (data.status === "storage_error") return <>
+    <PhaseHeading>{t("take.not_prepared")}</PhaseHeading>
     <Charge job={data} />
-    {warning}
+    <TakeAlert message="take.report_unreadable" />
+    {offline ? warning : <Button disabled={preview.isFetching} onClick={() => void check()}>{t("task.recheck")}</Button>}
+    <RecordAgain setup={setup} />
+  </>;
+  if (practice) return <><Charge job={data} /><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
+  if (data.status === "approval_required" || data.status === "price_unavailable") return <>
+    {other && <OtherTake id={other} />}
+    <TakeApproval id={id} data={data} checking={reads.some(read => read.isFetching)} readError={offline} warning={warning}
+      busy={busy || !!other}
+      uncertain={uncertain} notice={notice} onApproved={onApproved} onApprovalStart={onApprovalStart}
+      onApprovalEnd={onApprovalEnd} onDecline={onDecline} refresh={async () => ({ isSuccess: await check() })} />
   </>;
   if (data.status === "blocked") {
     const repair = tutorRepairTarget(data.route.tutor);
@@ -161,7 +191,7 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   }
   if (["no_speech", "wrong_language", "too_few_words", "too_short"].includes(data.status))
     return <><RecordAgain setup={setup} reason={data.status === "too_short" ? "short" : data.status} />{warning}</>;
-  const message = notice ?? (data.status === "failed" ? reasons[data.error ?? ""] ?? "take.feedback_failed"
+  const message = notice ?? (data.status === "failed" ? takeFailureReason(data.error)
     : data.status === "ready" ? "" : "take." + data.status);
   return <>
     {message === "take.maintenance_saved" ? <TakeAlert message={message} />
@@ -172,5 +202,9 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
     {warning}
     <Button size="large" data-testid="take.feedback" disabled={busy || !!other || preview.isFetching || preview.isError} variant="primary"
       onClick={() => onStart(data)}>{t("take.feedback")}</Button>
+    {data.status === "failed" && data.error === "review_limit" &&
+      <Link to="/runtime-setup#runtime-setup-cloud">{t("take.approval_limit")}</Link>}
+    {data.status === "failed" && data.error === "paid_tutor_format_unsupported" &&
+      <Link to="/runtime-setup">{t("take.approval_choose")}</Link>}
   </>;
 }

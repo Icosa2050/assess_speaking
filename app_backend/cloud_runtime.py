@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 
-from app_core.cloud_policy import CloudPolicyError, locked_file, read_settings, usable_fallback_id
+from app_core.cloud_policy import CloudPolicyError, locked_file, read_settings, tutor_fallback_possible, usable_fallback_id
 from app_core.runtime_resolver import active_connection
 
 
@@ -76,7 +76,9 @@ class CloudRuntime:
             from assessment_runtime.responses_client import ResponsesError
             # Do not replay ambiguous paid requests, auth failures, schema failures or unknown timeouts.
             status = getattr(exc, 'status', None)
-            eligible = (isinstance(exc, OpenRouterError) and status in {429, 503} and self.settings.openrouter_modes.get(primary.connection_id) == 'free') or (isinstance(exc, ResponsesError) and status == 429 and primary.provider_kind in {'groq', 'chatgpt'})
+            eligible = tutor_fallback_possible(primary.provider_kind, self.settings.openrouter_modes.get(primary.connection_id, '')) and (
+                isinstance(exc, OpenRouterError) and status in {429, 503} and primary.provider_kind == 'openrouter' or
+                isinstance(exc, ResponsesError) and status == 429 and primary.provider_kind in {'groq', 'chatgpt'})
             if not eligible or not fallback_id or self.fallback or self.cancelled():
                 raise
             alternate = self.connections.get(fallback_id)
