@@ -1047,21 +1047,66 @@ it("allows only one strip and dismisses each finished report independently", asy
   expect(screen.queryByTestId("take.strip")).toBeNull();
 });
 
-it("reports a wrong language found after leaving transcription without sending", async () => {
-  vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(true));
-  const read = vi.spyOn(apiClient, "takeTranscript").mockResolvedValueOnce({ status: "idle" })
-    .mockResolvedValue({ status: "transcribing" });
-  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "wrong_language" });
-  const post = vi.spyOn(apiClient, "analyseTake");
+const nextStep = "Transcript ready. Return to the recording for the next step.";
+const notConfirmed = /couldn’t confirm the request/;
+it.each(["wrong_language", "approval_required", "blocked", "pause", "stopping"] as const)(
+  "reports %s after leaving transcription without sending", async status => {
+    vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(true));
+    const read = vi.spyOn(apiClient, "takeTranscript").mockResolvedValueOnce({ status: "idle" })
+      .mockResolvedValue({ status: "transcribing" });
+    const check = vi.spyOn(apiClient, "previewTake");
+    const post = vi.spyOn(apiClient, "analyseTake");
+    const view = renderWithProviders(page());
+    await press();
+    await screen.findByTestId("take.transcribing");
+    view.rerender(elsewhere());
+    expect(await screen.findByTestId("take.strip")).toHaveTextContent("Transcribing");
+    if (status === "pause" || status === "stopping") {
+      read.mockResolvedValue(status === "pause" ? ready : { status: "stopping" });
+      view.rerender(<FeedbackProvider><FeedbackStrip /><Capture on /></FeedbackProvider>);
+      await waitFor(() => expect(read).toHaveBeenCalledWith("test", "cancel"));
+      read.mockResolvedValue(ready);
+      await act(() => view.queryClient.invalidateQueries({ queryKey: ["takeTranscript", "test"] }));
+      expect(screen.queryByTestId("take.strip")).toBeNull();
+      view.rerender(elsewhere());
+      expect(check).not.toHaveBeenCalled();
+    } else {
+      check.mockResolvedValue({ ...preview, status });
+      read.mockResolvedValue(ready);
+      await act(() => view.queryClient.invalidateQueries({ queryKey: ["takeTranscript", "test"] }));
+    }
+    expect(await screen.findByText(status === "wrong_language" ? "Feedback could not be prepared" : nextStep))
+      .toHaveAttribute("role", "status");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+it.each([
+  ["busy", 409, nextStep], ["completed", 409, "Feedback ready"], ["lookup-failed", 409, notConfirmed],
+  ["network", 0, notConfirmed], ["timeout", 0, notConfirmed], ["server", 503, notConfirmed],
+  ["stale_request", 409, "Feedback could not be prepared"], ["storage_error", 507, "Feedback could not be prepared"],
+] as const)("shows the off-page POST outcome for %s without resending", async (code, responseStatus, expected) => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  let reject!: (error: Error) => void;
+  const post = vi.spyOn(apiClient, "analyseTake").mockImplementation(() => new Promise((_, fail) => { reject = fail; }));
   const view = renderWithProviders(page());
   await press();
-  await screen.findByTestId("take.transcribing");
   view.rerender(elsewhere());
-  expect(await screen.findByTestId("take.strip")).toHaveTextContent("Transcribing");
-  read.mockResolvedValue(ready);
-  await act(() => view.queryClient.invalidateQueries({ queryKey: ["takeTranscript", "test"] }));
-  expect(await screen.findByText("Feedback could not be prepared")).toBeVisible();
-  expect(post).not.toHaveBeenCalled();
+  if (code === "lookup-failed") read.mockRejectedValue(new TypeError());
+  else read.mockResolvedValue({ status: "completed", report_id: "result" });
+  await act(async () => reject(code === "network" ? new TypeError() : code === "timeout" ? new DOMException("", "TimeoutError")
+    : Object.assign(new Error(), { responseStatus, code: code === "lookup-failed" ? "completed" : code })));
+  expect(await screen.findByText(expected)).toHaveAttribute("role", "status");
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/history?take=test");
+  if (code === "completed" || code === "lookup-failed") expect(read).toHaveBeenCalledTimes(2);
+  if (code === "network") {
+    read.mockResolvedValue(job);
+    view.rerender(page());
+    expect(await screen.findByTestId("take.analysis")).toBeVisible();
+    view.rerender(elsewhere());
+    expect(await screen.findByText("Waiting for feedback")).toBeVisible();
+  }
+  expect(post).toHaveBeenCalledOnce();
 });
 
 it("keeps a failed transcription notice through approval and clears it on a normal visit", async () => {

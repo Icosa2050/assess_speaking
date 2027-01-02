@@ -22,7 +22,7 @@ const working = (data?: TakeTranscript) => data?.status === "transcribing" || da
 type Attempt = { timing?: ReturnType<typeof newTiming>; id: string; step: "waiting" | "starting" | "running" | "paused" | "stopping" | "cancelled" | "failed" | "sending" | "unconfirmed" | "notice"; message?: string };
 
 type Notice = Pick<SessionDraft, "promptText" | "learningLanguage"> & {
-  id: string; assessment?: string; report?: string; done?: boolean;
+  id: string; assessment?: string; report?: string; message?: string;
 };
 
 // Only this window's explicit press can advance from download to transcription.
@@ -63,14 +63,20 @@ function useFlow() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const follow = useCallback((id: string, setup: SessionDraft, assessment?: string) => {
     const item = { id, promptText: setup.promptText, learningLanguage: setup.learningLanguage, assessment };
-    setNotices(old => [...old.filter(n => n.done && n.id !== id), item]);
+    setNotices(old => [...old.filter(n => n.message && n.id !== id), item]);
     if (assessment) watch(id);
   }, []);
-  const finish = useCallback((id: string, report?: string) => {
-    setNotices(old => old.map(n => n.id === id && !n.done ? { ...n, report, done: true } : n));
+  const finish = useCallback((id: string, result?: TakePreview | "transcript" | "unconfirmed") => {
+    const status = typeof result === "string" ? result : result?.status;
+    if (status === "cancelled") return;
+    const report = typeof result === "object" && result.status === "completed" ? result.report_id : undefined;
+    const message = report ? "take.ready" : status === "unconfirmed" ? "take.unconfirmed"
+      : status === "approval_required" || status === "blocked" || status === "transcript" ? "take.next_step"
+      : "take.not_prepared";
+    setNotices(old => old.map(n => n.id === id && !n.message ? { ...n, report, message } : n));
   }, []);
   const dismiss = useCallback((id: string, assessment?: string) => {
-    const matches = (n: Notice) => n.done && n.id === id && (!assessment || n.assessment === assessment);
+    const matches = (n: Notice) => n.message && n.id === id && (!assessment || n.assessment === assessment);
     setNotices(old => old.some(matches) ? old.filter(n => !matches(n)) : old);
   }, []);
   // Keep the worker observable on leaving the take, independently of live capture.
@@ -84,7 +90,7 @@ function useFlow() {
     else if (runningId) {
       setNotices(old => old.map(n => n.id === active && n.assessment !== runningId ? { ...n, assessment: runningId } : n));
     } else if (job.data) {
-      if (job.data.status !== "cancelled") finish(active, job.data.status === "completed" ? job.data.report_id : undefined);
+      finish(active, job.data);
       watch(undefined);
     }
   }, [active, job.data?.status, runningId, job.error, finish]);
@@ -104,7 +110,7 @@ function useFlow() {
       if (!preview || current.current !== pending || mode() === "chatgpt_handoff") return;
       if (!accepted && preview.status !== "ready") {
         if (preview.status === "running") watch(id);
-        else if (preview.status !== "cancelled") finish(id, preview.status === "completed" ? preview.report_id : undefined);
+        else finish(id, preview);
         return;
       }
       if (!("fingerprint" in preview)) return;
@@ -126,20 +132,36 @@ function useFlow() {
       void client.invalidateQueries(options);
     } catch (error) {
       if (current.current !== pending) return;
-      if (!missingTake(error)) finish(id);
-      if (!submitting) return;
+      if (!submitting) {
+        if (!missingTake(error)) finish(id);
+        return;
+      }
       const failure = error as ApiClientError;
       const status = failure?.responseStatus;
       const storage = takeStorageMessage(error);
       if (status && status < 500) receipts.current.delete(id);
-      if (error instanceof AssessmentAgeError) {
+      if (status === 409 && failure.code === "completed") {
+        // The take may have no mounted reader. Recover the report with one GET, never another POST.
+        try {
+          const result = await client.fetchQuery({ ...options, retry: false });
+          if (result?.status === "completed") return finish(id, result);
+        } catch (lookup) {
+          if (missingTake(lookup)) return;
+        }
+        finish(id, "unconfirmed");
+        move({ id, step: "unconfirmed" });
+      } else if (error instanceof AssessmentAgeError) {
+        finish(id);
         move({ id, step: "notice", message: error.messageKey });
       } else if (storage) {
+        finish(id);
         move({ id, step: "notice", message: storage });
       } else if (status >= 500 || error instanceof TypeError || ["AbortError", "TimeoutError"].includes(failure?.name)) {
+        finish(id, "unconfirmed");
         move({ id, step: "unconfirmed" });
       } else {
-        if (failure?.code !== "completed") move({ id, step: "notice", message: failure?.code === "busy" ? "take.another"
+        if (!missingTake(error)) finish(id, failure?.code === "busy" ? "transcript" : undefined);
+        move({ id, step: "notice", message: failure?.code === "busy" ? "take.another"
           : status === 409 ? "take.changed" : "take.feedback_failed" });
         void client.invalidateQueries(options);
       }
@@ -179,7 +201,8 @@ function useFlow() {
       if (pause && (working(result) || result.status === "cancelled")) move({ id, step: "paused" });
       else if (action === "start" && working(result)) move({ id, step: "running", timing: newTiming() });
       else {
-        if (action === "start" && result.status !== "cancelled") finish(id);
+        if (pause && result.status === "ready") finish(id, "transcript");
+        else if (action === "start" && result.status !== "cancelled") finish(id);
         move();
       }
     } catch (error) {
@@ -206,7 +229,7 @@ function useFlow() {
     if (attempt?.step === "paused" && worker.data.status === "cancelled" && !practice && choice() === "local") {
       move({ id: workerId, step: "waiting" });
     } else {
-      if (worker.data.status !== "cancelled") finish(workerId);
+      if (worker.data.status !== "cancelled") finish(workerId, worker.data.status === "ready" ? "transcript" : undefined);
       move();
     }
   }, [attempt, workerId, captureActive, practice, worker.data, worker.error, worker.isError, finish]);
@@ -273,12 +296,11 @@ export function FeedbackStrip() {
   const capture = useCaptureActive();
   const here = useCurrentTake();
   const running = active ?? (busy ? attempt?.id : undefined);
-  const live = running !== here && notices.find(n => n.id === running && !n.done);
-  const item = live || notices.find(n => n.done && n.id !== here);
+  const live = running !== here && notices.find(n => n.id === running && !n.message);
+  const item = live || notices.find(n => n.message && n.id !== here);
   if (!item || hidden || capture) return null;
-  const text = !live ? item.report ? "take.ready" : "take.not_prepared"
-    : active || attempt?.step === "sending" ? "take.waiting"
-    : attempt?.step === "waiting" ? "task.downloading" : "take.transcribing";
+  const text = item.message ?? (active || attempt?.step === "sending" ? "take.waiting"
+    : attempt?.step === "waiting" ? "task.downloading" : "take.transcribing");
   return <aside key={item.assessment ?? item.id} className="feedbackStrip" data-testid="take.strip">
     <strong role="status">{t(text)}</strong>
     <span lang={item.learningLanguage}>{item.promptText}</span>

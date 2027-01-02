@@ -661,6 +661,7 @@
     "microphone_pick_unavailable": "Il microfono scelto non è disponibile. In uso al suo posto: {device}"
   },
   "take": {
+    "next_step": "Trascrizione pronta. Torna alla registrazione per continuare.",
     "not_prepared": "Non è stato possibile preparare il feedback",
     "check_status": "Controlla lo stato",
     "another": "Vostavo sta ancora preparando un altro feedback.",

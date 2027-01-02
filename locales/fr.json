@@ -661,6 +661,7 @@
     "microphone_pick_unavailable": "Le micro choisi n’est pas disponible. Utilisé à la place : {device}"
   },
   "take": {
+    "next_step": "Transcription prête. Reviens à ton enregistrement pour continuer.",
     "not_prepared": "Le retour n’a pas pu être préparé",
     "check_status": "Vérifier l’état",
     "another": "Vostavo prépare encore un autre retour.",

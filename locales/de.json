@@ -661,6 +661,7 @@
     "microphone_pick_unavailable": "Das gewählte Mikrofon ist nicht verfügbar. Stattdessen verwendet: {device}"
   },
   "take": {
+    "next_step": "Transkript fertig. Kehre zur Aufnahme zurück, um fortzufahren.",
     "not_prepared": "Das Feedback konnte nicht erstellt werden",
     "check_status": "Status prüfen",
     "another": "Vostavo arbeitet noch an einem anderen Feedback.",

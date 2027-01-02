@@ -1177,8 +1177,15 @@ for (const language of ["en", "it"]) {
       await get.click();
     }
     await expect(page.getByTestId("take.transcribing")).toBeVisible();
+    await page.locator('nav a[href="/library"]').click();
+    const next = page.getByTestId("take.strip");
+    await expect(next).toBeVisible();
     status = "ready";
     await wake();
+    await expect(next).toContainText(it ? "Trascrizione pronta" : "Transcript ready");
+    expect(analysis).toEqual([]);
+    await next.getByRole("link").click();
+    await expect(next).toHaveCount(0);
     await expect(page.getByTestId("take.transcript")).toHaveText("Roma!");
     await expect(page.getByTestId("take.approval_required")).toBeVisible();
     await expect(get).toHaveCount(0);
