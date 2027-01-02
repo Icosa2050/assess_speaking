@@ -59,6 +59,17 @@ fn valid_audio_copy(extension: &str, size: usize) -> bool {
         && matches!(extension, "wav" | "flac" | "mp3" | "mp4" | "m4a" | "aac" | "aiff" | "aif" | "webm" | "ogg" | "opus")
 }
 
+fn take_copy_audio(body: &tauri::ipc::InvokeBody, extension: &str, length: usize) -> Result<Vec<u8>, String> {
+    if !valid_audio_copy(extension, length) {
+        return Err("Invalid recording".into());
+    }
+    let audio = crate::draft_store::bounded_audio_body(body, length)?;
+    if audio.len() != length {
+        return Err("Invalid recording".into());
+    }
+    Ok(audio)
+}
+
 fn take_copy_name(extension: &str, timestamp: libc::time_t) -> Result<String, String> {
     let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
     // SAFETY: localtime_r writes into our own buffer and returns null on failure.
@@ -82,15 +93,11 @@ fn finish_take_copy(destination: Option<&Path>, audio: &[u8]) -> Result<&'static
 pub async fn save_take_copy(window: tauri::WebviewWindow, request: tauri::ipc::Request<'_>) -> Result<&'static str, String> {
     if window.label() != "main" { return Err("Use the main window".into()); }
     let extension = request.headers().get("x-audio-format").and_then(|v| v.to_str().ok()).unwrap_or("");
-    let tauri::ipc::InvokeBody::Raw(audio) = request.body() else { return Err("Missing audio".into()); };
     let length = request.headers().get("x-audio-size").and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
-    if !valid_audio_copy(extension, audio.len()) || length != Some(audio.len()) {
-        return Err("Invalid recording".into());
-    }
+    let audio = take_copy_audio(request.body(), extension, length.unwrap_or_default())?;
     let timestamp = std::time::UNIX_EPOCH.elapsed().map_err(|_| "Could not read the clock")?;
     let name = take_copy_name(extension, timestamp.as_secs() as libc::time_t)?;
     let extension = extension.to_owned();
-    let audio = audio.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     window.run_on_main_thread(move || {
         let selected = rfd::FileDialog::new()
@@ -208,6 +215,19 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), b"prior");
         assert_eq!(fs::read_dir(&root).unwrap().count(), 2); // original plus fixture directory
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn take_copy_accepts_the_same_bytes_over_raw_and_json_ipc() {
+        use tauri::ipc::InvokeBody::{Json, Raw};
+        for body in [Raw(vec![0, 10, 255]), Json(serde_json::json!([0, 10, 255]))] {
+            assert_eq!(take_copy_audio(&body, "wav", 3).unwrap(), [0, 10, 255]);
+            for size in [0, 2, 4, 100 * 1024 * 1024 + 1] {
+                assert!(take_copy_audio(&body, "wav", size).is_err());
+            }
+        }
+        assert!(take_copy_audio(&Json(serde_json::json!([256])), "wav", 1).is_err());
+        assert!(take_copy_audio(&Json(serde_json::json!({"bytes":[1]})), "wav", 1).is_err());
     }
 
     #[test]

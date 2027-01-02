@@ -1861,15 +1861,18 @@ fn main_window_only(label: &str) -> StoreResult<()> {
     }
 }
 fn bounded_chunk_body(body: &tauri::ipc::InvokeBody) -> StoreResult<Vec<u8>> {
+    bounded_audio_body(body, CHUNK)
+}
+pub(crate) fn bounded_audio_body(body: &tauri::ipc::InvokeBody, limit: usize) -> StoreResult<Vec<u8>> {
     // Tauri has already received either body before this command runs. The
     // injected bridge limits normal callers; this check bounds the copy into
     // the store, including Tauri's postMessage JSON fallback.
     match body {
-        tauri::ipc::InvokeBody::Raw(bytes) if !bytes.is_empty() && bytes.len() <= CHUNK => {
+        tauri::ipc::InvokeBody::Raw(bytes) if !bytes.is_empty() && bytes.len() <= limit => {
             Ok(bytes.clone())
         }
         tauri::ipc::InvokeBody::Json(serde_json::Value::Array(bytes))
-            if !bytes.is_empty() && bytes.len() <= CHUNK =>
+            if !bytes.is_empty() && bytes.len() <= limit =>
         {
             bytes
                 .iter()

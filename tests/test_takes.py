@@ -153,6 +153,29 @@ def test_storage_failure_and_interrupted_publication(config):
     assert api.delete(PATH).status_code == 200
 
 
+@pytest.mark.parametrize("extra", ["finder", "symlink", "directory", "other"])
+def test_delete_allows_only_regular_finder_metadata(config, tmp_path, extra):
+    api = client(config)
+    assert save(api).is_success
+    folder = api.app.state.takes.path(IDENTITY)
+    metadata = folder / (".DS_Store.bak" if extra == "other" else ".DS_Store")
+    target = tmp_path / "outside"
+    target.write_bytes(b"keep")
+    if extra == "symlink":
+        metadata.symlink_to(target)
+    elif extra == "directory":
+        metadata.mkdir()
+    else:
+        metadata.write_bytes(b"finder")
+    response = api.delete(PATH)
+    if extra == "finder":
+        assert response.is_success and not folder.exists()
+    else:
+        assert response.status_code == 409 and metadata.exists()
+        assert (folder / "audio.wav").read_bytes() == sample()
+    assert target.read_bytes() == b"keep"
+
+
 def test_unreported_take_excluded_from_backup_cleanup_and_reports(config):
     api = client(config)
     assert save(api).status_code == 200

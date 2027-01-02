@@ -261,6 +261,48 @@ it.each(["cancel", "empty", "large", "bad", "unreadable"])("retains the earlier 
   if (kind !== "cancel") expect(screen.getByRole("alert")).toHaveTextContent(/upload_size_error|format_error|upload_duration_unknown/);
 });
 
+it.each(["replace", "unreadable", "mode", "newer"])("rechecks the current selection after measuring an import (%s)", async path => {
+  build.v5 = true;
+  const first = new File(["frames"], "first.wav"), next = new File(["frames"], "next.wav");
+  let finish!: (duration?: number) => void;
+  vi.spyOn(capture, "capturedAudioSeconds").mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(8);
+  const stale = vi.fn(), confirm = vi.fn(() => true), selected = vi.fn();
+  const panel = <RecorderPanel {...props} task={exercise} inputMode="upload" onBeforeReplace={stale} onFileSelected={stale} />;
+  const { rerender } = render(panel);
+  const choose = (file: File) => fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [file] } });
+  choose(first);
+  expect(screen.getByText("speak.upload_duration_checking")).toBeVisible();
+  rerender(<RecorderPanel {...props} task={exercise} inputMode={path === "mode" ? "record" : "upload"}
+    previewUrl="blob:current" onBeforeReplace={confirm} onFileSelected={selected} />);
+  if (path === "mode") rerender(panel);
+  if (path === "newer") await act(async () => { choose(next); });
+  await act(async () => finish(path === "unreadable" ? undefined : 12));
+  expect(stale).not.toHaveBeenCalled();
+  if (path === "replace" || path === "newer") {
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
+    expect(selected.mock.calls[0]).toEqual(path === "replace" ? [first, 12] : [next, 8]);
+  } else {
+    expect(confirm).not.toHaveBeenCalled();
+    expect(selected).not.toHaveBeenCalled();
+    if (path === "unreadable") expect(screen.getByRole("alert")).toHaveTextContent("speak.upload_duration_unknown");
+  }
+  expect(screen.queryByText("speak.upload_duration_checking")).toBeNull();
+});
+
+it("clears the import error when switching to Record and back", () => {
+  build.v5 = true;
+  const panel = <RecorderPanel {...props} task={exercise} inputMode="upload" onFileSelected={vi.fn()} />;
+  const { rerender } = render(panel);
+  fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["bad"], "bad.txt")] } });
+  expect(screen.getByRole("alert")).toHaveTextContent("draft.format_error");
+  rerender(<RecorderPanel {...props} task={exercise} onFileSelected={vi.fn()} />);
+  rerender(panel);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("speak.upload_choose")).toBeVisible();
+});
+
 it("lets local storage decode a new take when the webview cannot measure it", async () => {
   build.v5 = true;
   const file = new File(["frames"], "fragment.wav");

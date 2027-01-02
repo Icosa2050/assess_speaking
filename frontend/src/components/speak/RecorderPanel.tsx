@@ -219,6 +219,9 @@ export const RecorderPanel = ({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [levels, setLevels] = useState(idleLevels);
   const [fileError, setFileError] = useState("");
+  const [checkingFile, setCheckingFile] = useState(false);
+  const upload = useRef({ onBeforeReplace, onFileSelected, previewUrl, canRemove });
+  upload.current = { onBeforeReplace, onFileSelected, previewUrl, canRemove };
   const [signalWarning, setSignalWarning] = useState("");
   const [paused, setPaused] = useState(false);
   const pausedAt = useRef(0);
@@ -472,7 +475,7 @@ export const RecorderPanel = ({
         return;
       }
       if (!mountedRef.current || requestIdRef.current !== finalizationId) return;
-      // An audible fragment can be shorter than the speech check used for analysis.
+      // For task recordings under one second, any non-zero sample counts as signal.
       if (!trimmed.hasSpeech && !(task && trimmed.hasSignal && trimmed.duration < 1)) {
         setRecorderPhase("error");
         if (INTERNAL_V5) forgetInlineCheck();
@@ -569,8 +572,10 @@ export const RecorderPanel = ({
   }, [cleanupRecorder]);
 
   useEffect(() => {
-    if (previousInputModeRef.current !== inputMode && inputMode !== "record") {
-      stopRecording({ discard: true });
+    if (previousInputModeRef.current !== inputMode) {
+      setFileError("");
+      setCheckingFile(false);
+      if (inputMode !== "record") stopRecording({ discard: true });
     }
     previousInputModeRef.current = inputMode;
   }, [inputMode, stopRecording]);
@@ -1407,6 +1412,7 @@ export const RecorderPanel = ({
           className={styles.uploadControl}
         >
           <span>{translate("speak.upload")}</span>
+          {checkingFile && <span role="status">{translate("speak.upload_duration_checking")}</span>}
           {fileError && <span role="alert">{translate(fileError)}</span>}
           <span className={styles.uploadChoose}>
             <Icon className={styles.controlIcon} name="upload" size={18} />
@@ -1430,13 +1436,22 @@ export const RecorderPanel = ({
               const error = !file.size || file.size > 100 * 1024 * 1024 ? "speak.upload_size_error"
                 : !mime ? "draft.format_error" : mime === "audio/x-caf" ? "draft.format_caf_error" : "";
               const selection = ++requestIdRef.current;
+              setFileError("");
+              setCheckingFile(!error);
               const duration = error ? undefined : await capturedAudioSeconds(file, true);
-              if (!mountedRef.current || selection !== requestIdRef.current || takeChangesDisabledRef.current) return;
+              const current = () => input.isConnected && selection === requestIdRef.current;
+              if (!current()) return;
+              setCheckingFile(false);
+              if (takeChangesDisabledRef.current) return;
               // A new file can still be decoded locally from its frames. Never
               // replace an existing take until the webview has verified the import.
-              const problem = error || (!duration && (previewUrl || canRemove) ? "speak.upload_duration_unknown" : "");
+              const latest = upload.current;
+              const problem = error || (!duration && (latest.previewUrl || latest.canRemove) ? "speak.upload_duration_unknown" : "");
               setFileError(problem);
-              if (!problem) afterConfirmation(onBeforeReplace, () => { void onFileSelected(file, duration); });
+              if (!problem) afterConfirmation(latest.onBeforeReplace, () => {
+                if (current() && upload.current.previewUrl === latest.previewUrl && upload.current.canRemove === latest.canRemove)
+                  void upload.current.onFileSelected(file, duration);
+              });
             }}
             style={hiddenFileInputStyle}
             data-testid="speak.upload_input"

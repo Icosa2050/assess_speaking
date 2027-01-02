@@ -20,7 +20,7 @@ from app_core.journal_lock import JournalMaintenanceError, journal_guard
 
 ID = re.compile('[a-f0-9]{32}')
 FORMATS = {'wav', 'flac', 'mp3', 'mp4', 'm4a', 'aac', 'aiff', 'aif', 'webm', 'ogg', 'opus'}
-FILES = {'audio.' + ext for ext in FORMATS} | {'take.json', '.maintenance.lock'}
+FILES = {'audio.' + ext for ext in FORMATS} | {'take.json', '.maintenance.lock', '.DS_Store'}
 
 
 def sync(directory):
