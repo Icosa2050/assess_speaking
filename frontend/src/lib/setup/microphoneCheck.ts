@@ -42,13 +42,23 @@ interface InlineCheck extends MicrophoneCheck {
   groupId: string;
 }
 
+// Group IDs identify hardware only within this document, even for the same device.
+let inlineGroup: Pick<InlineCheck, "deviceId" | "passedAt" | "groupId"> | undefined;
+
+export function bindInlineGroup(deviceId: string, passedAt: number, groupId: string) {
+  inlineGroup = { deviceId, passedAt, groupId };
+}
+
 export function forgetInlineCheck() {
+  inlineGroup = undefined;
   try { localStorage.removeItem(inlineKey); } catch { /* Storage is optional. */ }
 }
 
 export function rememberInlineCheck(check: InlineCheck) {
   if (!check.deviceId) return forgetInlineCheck();
-  try { localStorage.setItem(inlineKey, JSON.stringify({ version: 1, ...check })); } catch { /* Recheck next time. */ }
+  const { groupId, ...pass } = check;
+  bindInlineGroup(pass.deviceId, pass.passedAt, groupId);
+  try { localStorage.setItem(inlineKey, JSON.stringify({ version: 1, ...pass })); } catch { forgetInlineCheck(); }
 }
 
 export function readInlineCheck(selectedId: string, voiceProcessing: boolean): InlineCheck | undefined {
@@ -58,8 +68,12 @@ export function readInlineCheck(selectedId: string, voiceProcessing: boolean): I
     const value = JSON.parse(raw);
     if (value?.version === 1 && validTime(value.passedAt, Date.now()) &&
         value.selectedId === selectedId && value.voiceProcessing === voiceProcessing &&
-        typeof value.deviceId === "string" && value.deviceId && value.deviceId.length <= 512 &&
-        typeof value.groupId === "string" && value.groupId.length <= 512) return value;
+        typeof value.deviceId === "string" && value.deviceId && value.deviceId.length <= 512) {
+      const { deviceId, passedAt } = value;
+      const groupId = inlineGroup && inlineGroup.deviceId === deviceId && inlineGroup.passedAt === passedAt
+        ? inlineGroup.groupId : "";
+      if (deviceId !== "default" || groupId) return { deviceId, passedAt, selectedId, voiceProcessing, groupId };
+    }
   } catch { /* A missing or unreadable pass requires a check. */ }
   forgetInlineCheck();
 }

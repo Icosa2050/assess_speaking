@@ -488,7 +488,7 @@ const inlinePass = () => ({ version: 1, deviceId: "tested-mic", groupId: "usb-gr
 it.each(["fr", "es"])("uses a %s example and remembers only the automatic check", async language => {
   build.v5 = true;
   amplitude = 0.04;
-  const { store } = renderWithProviders(<TaskMicrophone initial="check" onReady={vi.fn()} onFile={vi.fn()} />,
+  const { store } = renderWithProviders(<TaskMicrophone initial="check" onReady={vi.fn()} onExit={vi.fn()} />,
     { appState: { draft: { learningLanguage: language }, microphoneSetupPassed: true } });
   const old = JSON.stringify({ version: 1, deviceId: "", voiceProcessing: true, passedAt: Date.now() });
   localStorage.setItem("vostavo.microphone-check.v1", old);
@@ -510,7 +510,7 @@ it.each(["prompt", "unsupported", "missing", "denied", "expired", "future", "dev
     };
     vi.stubGlobal("navigator", { permissions, mediaDevices: { getUserMedia, enumerateDevices: async () =>
       [{ kind: "audioinput", deviceId: condition === "missing" ? "another" : "tested-mic" }] } });
-    renderWithProviders(<TaskMicrophone initial={condition === "recheck" ? "recheck" : "check"} onReady={ready} onFile={vi.fn()} />);
+    renderWithProviders(<TaskMicrophone initial={condition === "recheck" ? "recheck" : "check"} onReady={ready} onExit={vi.fn()} />);
     const saved = inlinePass();
     if (condition === "expired") saved.passedAt -= 31 * 86400000;
     if (condition === "future") saved.passedAt += 2 * 86400000;
@@ -519,7 +519,7 @@ it.each(["prompt", "unsupported", "missing", "denied", "expired", "future", "dev
     localStorage.setItem(inlineKey, JSON.stringify(saved));
     await tick(10);
     if (["prompt", "unsupported"].includes(condition)) {
-      expect(ready).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "tested-mic", groupId: "usb-group", remembered: true }));
+      expect(ready).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "tested-mic", groupId: "", remembered: true }));
       expect(getUserMedia).not.toHaveBeenCalled();
     } else {
       expect(ready).not.toHaveBeenCalled();
@@ -536,7 +536,7 @@ it("accepts a good anonymous input for this exercise only", async () => {
   amplitude = 0.04;
   vi.spyOn(track, "getSettings").mockReturnValue({ deviceId: "" });
   const ready = vi.fn();
-  renderWithProviders(<TaskMicrophone initial="check" onReady={ready} onFile={vi.fn()} />);
+  renderWithProviders(<TaskMicrophone initial="check" onReady={ready} onExit={vi.fn()} />);
   await tick(0); await tick(7000);
   expect(ready).toHaveBeenCalledOnce();
   expect(localStorage.getItem(inlineKey)).toBeNull();
@@ -544,7 +544,7 @@ it("accepts a good anonymous input for this exercise only", async () => {
 
 it("checks the default without an error when the saved selected microphone is missing", async () => {
   build.v5 = true;
-  const { store } = renderWithProviders(<TaskMicrophone initial="check" onReady={vi.fn()} onFile={vi.fn()} />);
+  const { store } = renderWithProviders(<TaskMicrophone initial="check" onReady={vi.fn()} onExit={vi.fn()} />);
   act(() => store.getState().setMicrophoneDeviceId("tested-mic"));
   Object.assign(navigator.mediaDevices, { enumerateDevices: async () => [{ kind: "audioinput", deviceId: "another" }] });
   localStorage.setItem(inlineKey, JSON.stringify({ ...inlinePass(), selectedId: "tested-mic" }));
@@ -574,7 +574,7 @@ it.each(["hide", "sleep", "denied", "quiet"])("inline check stops safely and can
   desktop({ openMicrophonePrivacy: open });
   if (reason === "denied") getUserMedia.mockRejectedValueOnce(new DOMException("blocked", "NotAllowedError"));
   amplitude = reason === "quiet" ? 0.003 : 0.04;
-  const { store } = renderWithProviders(<TaskMicrophone initial="check" onReady={ready} onFile={vi.fn()} />);
+  const { store } = renderWithProviders(<TaskMicrophone initial="check" onReady={ready} onExit={vi.fn()} />);
   await tick(500);
   if (reason === "hide") {
     Object.assign(window, { __VOSTAVO_OCCLUDED__: true });
@@ -619,7 +619,7 @@ for (const language of ["en", "it"] as const) {
     const permission = Object.assign(new EventTarget(), { state: "denied" });
     vi.stubGlobal("navigator", { permissions: { query: async () => permission }, mediaDevices: { getUserMedia } });
     desktop({ openMicrophonePrivacy: vi.fn() });
-    renderWithProviders(<TaskMicrophone initial="check" onReady={vi.fn()} onFile={vi.fn()} />, { locale: language });
+    renderWithProviders(<TaskMicrophone initial="check" onReady={vi.fn()} onExit={vi.fn()} />, { locale: language });
     localStorage.setItem(inlineKey, JSON.stringify(inlinePass()));
     await tick(1);
     expect(screen.getByText(steps)).toBeVisible();

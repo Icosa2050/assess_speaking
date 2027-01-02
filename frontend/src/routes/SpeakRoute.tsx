@@ -274,8 +274,11 @@ export const SpeakRoute = () => {
     setCurrentPage("speak");
   }, [setCurrentPage]);
 
-  const [inputMode, setInputMode] = useState<RecordingInputMethod>(recording.inputMethod || "record");
+  const [selectedMode, setSelectedMode] = useState<RecordingInputMethod>(recording.inputMethod || "record");
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
+  // Opening the file picker from a check does not convert the existing recording into an upload.
+  const choosingReplacement = INTERNAL_V5 && attachedFile && recording.inputMethod === "record" && selectedMode === "upload";
+  const inputMode = choosingReplacement ? "record" : selectedMode;
   const [recordedDurationSec, setRecordedDurationSec] = useState<number | null>(null);
   const [durationChecking, setDurationChecking] = useState(false);
   const [firstTakeJustRecorded, setFirstTakeJustRecorded] = useState(false);
@@ -329,7 +332,18 @@ export const SpeakRoute = () => {
     INTERNAL_V5 && navigationType === "PUSH" && state?.startTask && !ownsTake && !draftRecovery.active?.take
       ? Date.now() - state.startTask < 2000 ? "check" : "interrupted" : null);
   const [count, setCount] = useState(0);
+  const [recorderKey, setRecorderKey] = useState(0);
   const automatic = micStep && typeof micStep === "object" ? micStep : undefined;
+  const exitMicrophone = (action: "cancel" | "file") => {
+    // Unmounting the preparing recorder stops its tracks, timers and late permission replies.
+    if (automatic) setRecorderKey(key => key + 1);
+    setMicStep(null);
+    setCount(0);
+    setRecordingActive(false);
+    setCaptureFeedbackMode(null);
+    if (action === "file") setSelectedMode("upload");
+    else if (!attachedFile) navigate(-1);
+  };
   const cue = useMicCue(automatic ? count ? "countdown" : "preparing" : undefined);
   const guardTarget = !hasSetupDraft(draft) ? "/session-setup"
     : !INTERNAL_V5 && readinessBlocked && !ownsTake ? "/runtime-setup" : null;
@@ -391,7 +405,7 @@ export const SpeakRoute = () => {
       setRetryResponseUnknown(Boolean(receipt.assessmentRequestId && !receipt.assessmentId));
       if (receipt.assessmentRequestId && !receipt.assessmentId) setRetryError(translate("speak.job_status_unknown"));
     }
-    setInputMode(draftRecovery.active?.take?.inputMethod || "record");
+    setSelectedMode(draftRecovery.active?.take?.inputMethod || "record");
     setRecordedDurationSec(draftRecovery.active?.take?.durationSec ?? null);
     setLocalSaveState("saved");
     setLocalSaveUncertain(false);
@@ -408,9 +422,10 @@ export const SpeakRoute = () => {
     }
   }, [draftRecovery.active?.draftId, activeMatches]);
 
-  const confirmReplace = () => {
+  const confirmReplace = (switchingMode = false) => {
     if (assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return false;
-    if (!draftRecovery.supported || (!attachedFile && !draftRecovery.active?.take)) return true;
+    if (choosingReplacement && switchingMode) return true;
+    if ((!draftRecovery.supported && !choosingReplacement) || (!attachedFile && !draftRecovery.active?.take)) return true;
     const message = activeMatches && draftRecovery.active?.take
       ? "draft.replace_confirm"
       : inputMode === "record" ? "draft.replace_unsaved_recording_confirm"
@@ -499,9 +514,9 @@ export const SpeakRoute = () => {
   }, [attachedFile, localSaveState, recording.job.assessmentId, navigate, translate]);
 
   const handleInputModeChange = (nextMode: RecordingInputMethod) => {
-    if (nextMode === inputMode || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
-    if (!draftRecovery.active?.take) clearAttachment();
-    setInputMode(nextMode);
+    if (nextMode === selectedMode || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
+    if (!draftRecovery.active?.take && !choosingReplacement) clearAttachment();
+    setSelectedMode(nextMode);
   };
   const saveSelectedTake = async (file: File, durationSec: number, method: "record" | "upload") => {
     if (!draftRecovery.supported || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current ||
@@ -538,7 +553,7 @@ export const SpeakRoute = () => {
     setAttachedFile(file);
     setRecordedDurationSec(null);
     setDurationChecking(durationSec === undefined);
-    if (inputMode === "record" && durationSec !== undefined && isReviewableTake(durationSec) && !hasFirstTakeMilestone()) {
+    if (selectedMode === "record" && durationSec !== undefined && isReviewableTake(durationSec) && !hasFirstTakeMilestone()) {
       recordFirstTakeMilestone();
       setFirstTakeJustRecorded(hasFirstTakeMilestone());
     }
@@ -548,7 +563,7 @@ export const SpeakRoute = () => {
       audioPath: nextPreviewUrl,
       durationSec: 0,
       inputDigest: `${file.name}:${file.size}:${file.lastModified}`,
-      inputMethod: inputMode,
+      inputMethod: selectedMode,
       error: "",
       job: {
         assessmentId: "",
@@ -566,10 +581,10 @@ export const SpeakRoute = () => {
     updateRecording({ durationSec: measuredDuration ?? 0,
       status: normalizeTakeMime(file.type, file.name) !== "audio/x-caf" &&
         isReviewableTake(measuredDuration ?? 0) ? "ready" : "idle" });
-    if (inputMode === "record" && draftRecovery.supported && measuredDuration !== undefined && isReviewableTake(measuredDuration)) {
+    if (selectedMode === "record" && draftRecovery.supported && measuredDuration !== undefined && isReviewableTake(measuredDuration)) {
       await saveRecordedTake(file, measuredDuration);
     }
-    if (inputMode === "upload" && draftRecovery.supported && !unsupportedCaf) {
+    if (selectedMode === "upload" && draftRecovery.supported && !unsupportedCaf) {
       if (measuredDuration && measuredDuration > 0) await saveSelectedTake(file, measuredDuration, "upload");
       else setLocalSaveState("failed");
     }
@@ -685,8 +700,7 @@ export const SpeakRoute = () => {
 
   // Keep the take and its controls mounted while readiness reloads for a different route.
   if (!guardTarget && typeof micStep === "string") {
-    return <TaskMicrophone initial={micStep} onReady={setMicStep}
-      onFile={() => { setInputMode("upload"); setMicStep(null); }} />;
+    return <TaskMicrophone initial={micStep} onReady={setMicStep} onExit={exitMicrophone} />;
   }
   if (!INTERNAL_V5 && (runtimeQuery.isPending || runtimeSettingsQuery.isPending || (speakingChecksPending && !holdsTake))) {
     return draft.retryOfSessionId ? <Card as="section" role="status" data-testid="speak-retry-runtime-check">
@@ -1314,12 +1328,7 @@ export const SpeakRoute = () => {
         <h2 role="status" aria-live="polite" aria-atomic="true" data-testid={count ? "mic.countdown" : "mic.preparing"}>
           {count ? translate(automatic.remembered ? "task.starting" : "task.countdown", { count }) : translate("speak.recording_warming")}
         </h2>
-        <Button data-testid="mic.cancel" onClick={() => {
-          setMicStep("interrupted");
-          setRecordingActive(false);
-          setCaptureFeedbackMode(null);
-          navigate(-1);
-        }}>{translate("common.cancel")}</Button>
+        <Button data-testid="mic.cancel" onClick={() => exitMicrophone("cancel")}>{translate("common.cancel")}</Button>
       </div>
       <p lang={draft.learningLanguage}>{draft.promptText}</p>
     </section>}
@@ -1436,7 +1445,7 @@ export const SpeakRoute = () => {
         </div>
         <div style={{ display: "grid", gap: "1rem", minWidth: 0 }} data-testid="speak.recorder_column">
           <fieldset disabled={isSubmitting || localSaveState === "saving" || assessmentLocksTake} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          <RecorderPanel onMicrophoneStatusChange={setMicrophoneStatus}
+          <RecorderPanel key={recorderKey} onMicrophoneStatusChange={setMicrophoneStatus}
             onRecordingActiveChange={(active) => {
               setRecordingActive(active);
               setCaptureFeedbackMode(active ? (captureFeedbackMode ?? currentFeedbackMode) : null);
@@ -1457,7 +1466,7 @@ export const SpeakRoute = () => {
           takeSeconds={inputMode === "record" && attachedFile ? recordedDurationSec : null}
             hint={translate("speak.recording_hint", { minimum: MIN_REVIEW_SECONDS })}
             downloadName={attachedFile?.name}
-            inputMode={inputMode}
+            inputMode={selectedMode}
             onFileSelected={handleFileSelected}
             onBeforeReplace={confirmReplace}
             onPrepareRecording={draftRecovery.supported ? prepareRecording : undefined}

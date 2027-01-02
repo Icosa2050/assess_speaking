@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
 import { preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
 import { INTERNAL_V5 } from "@/lib/navigation";
-import { forgetInlineCheck, listAudioInputs, rememberedInputMissing } from "@/lib/setup/microphoneCheck";
+import { bindInlineGroup, forgetInlineCheck, listAudioInputs, rememberedInputMissing } from "@/lib/setup/microphoneCheck";
 import { addSettledRead, emptyLevels, settledVerdict, SETTLE_MIN_MS } from "@/lib/setup/inputSettle";
 import { normalizeTakeMime } from "@/lib/state/draftStore";
 import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
@@ -192,7 +192,7 @@ export const RecorderPanel = ({
   inputMode: RecordingInputMethod;
   onFileSelected: (file: File | null, durationSec?: number) => void | Promise<void>;
   onInputModeChange: (mode: RecordingInputMethod) => void;
-  onBeforeReplace?: () => boolean | Promise<boolean>;
+  onBeforeReplace?: (switchingMode?: boolean) => boolean | Promise<boolean>;
   onPrepareRecording?: () => boolean | Promise<boolean>;
   onBeforeRemove?: () => boolean | Promise<boolean>;
   onRemove: () => void;
@@ -564,7 +564,7 @@ export const RecorderPanel = ({
 
   const handleModeChange = (mode: RecordingInputMethod) => {
     if (takeChangesDisabledRef.current) return;
-    afterConfirmation(mode !== inputMode ? onBeforeReplace : undefined, () => {
+    afterConfirmation(mode !== inputMode && onBeforeReplace ? () => onBeforeReplace(true) : undefined, () => {
       if (mode !== inputMode) {
         stopRecording({ discard: true });
         setRecorderMessage("");
@@ -716,8 +716,10 @@ export const RecorderPanel = ({
       rememberInputSettings(stream);
       const track = stream.getAudioTracks?.()[0] ?? stream.getTracks()[0];
       if (!track || track.readyState === "ended") throw new DOMException("Microphone input ended", "NotFoundError");
+      // After a reload, bind this document's group only after matching the specific input.
+      const group = automatic?.groupId || (automatic?.passedAt ? track.getSettings?.().groupId : undefined);
       const inputChanged = () => automatic && ((automatic.deviceId && track.getSettings?.().deviceId !== automatic.deviceId) ||
-        (automatic.groupId && track.getSettings?.().groupId !== automatic.groupId));
+        (group && track.getSettings?.().groupId !== group));
       if (automatic && inputChanged()) {
         // The default can move without the selected setting changing. Recheck once.
         if (automatic.remembered) {
@@ -727,6 +729,7 @@ export const RecorderPanel = ({
         }
         throw new DOMException("Microphone changed", "NotFoundError");
       }
+      if (automatic?.passedAt && group) bindInlineGroup(automatic.deviceId, automatic.passedAt, group);
       // WebKit's VPIO recorder can receive no bytes when it starts before the
       // graph has resumed. Keep the same startup barrier as the mic test.
       if (resumedMeter) {
@@ -1306,6 +1309,7 @@ export const RecorderPanel = ({
               const input = event.currentTarget;
               if (takeChangesDisabledRef.current) { input.value = ""; return; }
               const file = input.files?.[0] ?? null;
+              if (INTERNAL_V5 && !file) return;
               afterConfirmation(onBeforeReplace, () => { void onFileSelected(file); }, () => { input.value = ""; });
             }}
             style={hiddenFileInputStyle}
