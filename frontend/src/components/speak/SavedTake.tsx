@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { apiClient, ApiClientError, type RetainedTake } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
 import { isReviewableTake } from "@/lib/recordingPolicy";
+import { usePlaybackReady } from "@/lib/recording/playbackGate";
 import { readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { recordingBack } from "@/lib/setup/useTakeGuard";
@@ -24,6 +25,8 @@ export interface PendingTake {
 }
 
 function Player({ audio, download }: { audio: Blob; download?: string }) {
+  const t = useText();
+  const ready = usePlaybackReady();
   const [url, setUrl] = useState("");
   useEffect(() => {
     const source = URL.createObjectURL(audio);
@@ -31,7 +34,10 @@ function Player({ audio, download }: { audio: Blob; download?: string }) {
     return () => URL.revokeObjectURL(source);
   }, [audio]);
   return url ? <>
-    <audio controls style={{ width: "100%" }} src={url} />
+    {ready ? <audio controls style={{ width: "100%" }} src={url} /> : <>
+      <Button type="button" disabled data-testid="speak.playback_waiting">{t("speak.playback_play")}</Button>
+      <p role="status">{t("speak.playback_preparing")}</p>
+    </>}
     {download && audio instanceof File && <a href={url} download={audio.name}>{download}</a>}
   </> : null;
 }

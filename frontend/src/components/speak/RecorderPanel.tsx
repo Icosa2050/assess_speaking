@@ -8,6 +8,7 @@ import { bindInlineGroup, forgetInlineCheck, listAudioInputs, rememberedInputMis
 import { addSettledRead, emptyLevels, settledVerdict, SETTLE_MIN_MS } from "@/lib/setup/inputSettle";
 import { normalizeTakeMime } from "@/lib/state/draftStore";
 import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
+import { reportPlaybackGate } from "@/lib/recording/playbackGate";
 import { createPortal } from "react-dom";
 import { RecordingStage, stopOnSilence, type LiveTask } from "./RecordingStage";
 import { useHideMenu } from "@/lib/setup/useTakeGuard";
@@ -347,6 +348,7 @@ export const RecorderPanel = ({
     stopStream();
     if (mountedRef.current) setSignalWarning("");
     if (hadStream) playbackNotBefore.current = Date.now() + 3_500;
+    if (INTERNAL_V5 && hadStream) reportPlaybackGate(closed, playbackNotBefore.current);
     if (playbackTimer.current !== null) window.clearTimeout(playbackTimer.current);
     const generation = ++playbackGeneration.current;
     // WebKit can reconfigure voice-processing output after capture stops. A

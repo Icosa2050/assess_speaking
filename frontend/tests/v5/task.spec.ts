@@ -95,9 +95,15 @@ test("a native copy releases the quit warning until the next recording", async (
   await expect(page.getByRole("timer")).not.toHaveText("0:00");
   await page.getByTestId("speak.record_stop").click();
   await expect(quit).toHaveAttribute("data-quit-prompt", prompt);
+  const saving = page.locator("dialog.pendingTake");
+  await expect(saving.getByTestId("speak.playback_waiting")).toBeDisabled();
+  await expect(saving).toContainText("Getting your take ready…");
+  await expect(saving.locator("audio[controls]")).toHaveCount(0);
   await page.getByTestId("take.copy").click();
   await expect(page.getByTestId("take.leave")).toBeVisible();
   await expect(quit).toHaveAttribute("data-quit-prompt", "");
+  await expect(page.locator("#saving")).toBeFocused();
+  await expect(saving.locator("audio[controls]")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("#saving")).toBeFocused();
   await page.getByTestId("take.retry").click();
   await expect(page.getByRole("dialog")).toContainText("Your copy is safe");
