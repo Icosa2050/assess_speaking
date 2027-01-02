@@ -984,6 +984,90 @@ it("uses the transcription start without a slow notice and hides elapsed while s
 });
 
 const elsewhere = () => <FeedbackProvider><FeedbackStrip /></FeedbackProvider>;
+it.each(["missing", "ready"])("does not offer a fresh request without a transcript when a known job becomes %s", async outcome => {
+  vi.spyOn(apiClient, "takeTranscript").mockReturnValue(new Promise(() => {}));
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+  const send = vi.spyOn(apiClient, "analyseTake");
+  const view = renderWithProviders(elsewhere());
+  view.queryClient.setQueryData(feedbackKey, job);
+  view.rerender(page());
+  await screen.findByTestId("take.cancelAnalysis");
+  if (outcome === "missing") read.mockRejectedValue(Object.assign(new Error("gone"), { responseStatus: 404 }));
+  else read.mockResolvedValue(preview);
+  await act(() => view.queryClient.invalidateQueries({ queryKey: feedbackKey }));
+  if (outcome === "missing") await screen.findByTestId("take.missing");
+  await waitFor(() => expect(screen.queryByTestId("take.cancelAnalysis")).toBeNull());
+  expect(screen.queryByTestId("take.feedback")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+});
+
+for (const locale of ["en", "it"] as const) {
+  const italian = locale === "it";
+  it.each(["pending", "failed"])(locale + " scopes a %s cancellation to the original assessment", async state => {
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+    const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const cancel = vi.spyOn(apiClient, "cancelAssessment").mockImplementation(async () => {
+      if (state === "failed") throw offline;
+      await pending;
+      return { ...job, phase: "already_sent", progress: 0 };
+    });
+    const view = renderWithProviders(page(), { locale });
+    const refresh = () => act(() => view.queryClient.invalidateQueries({ queryKey: feedbackKey }));
+    fireEvent.click(await screen.findByTestId("take.cancelAnalysis"));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith("live"));
+    await refresh();
+    if (state === "failed") expect(await screen.findByRole("alert")).toHaveTextContent(
+      italian ? /confermare l’annullamento/ : /confirm cancellation/);
+    else expect(screen.getByTestId("take.cancelAnalysis")).toBeDisabled();
+    read.mockResolvedValue({ ...job, assessment_id: "second" });
+    await refresh();
+    await waitFor(() => expect(screen.getByTestId("take.cancelAnalysis")).toBeEnabled());
+    expect(screen.queryByRole("alert")).toBeNull();
+    await act(async () => { finish(); await pending; });
+    expect(screen.getByTestId("take.cancelAnalysis")).toBeEnabled();
+    expect(screen.queryByTestId("take.checkOriginal")).toBeNull();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it(locale + " reopens known feedback through a pending and failed first transcript read", async () => {
+    const transcript = vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+    const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+    const send = vi.spyOn(apiClient, "analyseTake");
+    const view = renderWithProviders(page(), { locale });
+    await screen.findByTestId("take.cancelAnalysis");
+    view.rerender(elsewhere());
+    await screen.findByTestId("take.strip");
+    view.queryClient.removeQueries({ queryKey: ["takeTranscript", "test"] });
+    let fail!: (error: Error) => void;
+    transcript.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; })).mockRejectedValueOnce(offline);
+    view.rerender(page());
+    expect(screen.getByTestId("take.cancelAnalysis")).toBeEnabled();
+    fail(offline);
+    expect(await screen.findByRole("alert", {}, { timeout: 2500 })).toHaveTextContent(
+      italian ? /Impossibile aprire/ : /open your recordings/);
+    expect(screen.getByTestId("take.cancelAnalysis")).toBeEnabled();
+    read.mockResolvedValue({ status: "completed", report_id: "original" });
+    await act(() => view.queryClient.invalidateQueries({ queryKey: feedbackKey }));
+    expect(await screen.findByTestId("take.open")).toBeEnabled();
+    expect(screen.queryByTestId("take.feedback")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: italian ? "Controlla di nuovo" : "Check again" }));
+    await screen.findByTestId("take.transcript");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it(locale + " opens a known report from the strip before the transcript loads", async () => {
+    vi.spyOn(apiClient, "takeTranscript").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "completed", report_id: "one" });
+    vi.spyOn(apiClient, "getHistoryDetail").mockResolvedValue({ payload: { report: {} } });
+    renderWithProviders(page(), { locale, initialEntries: [{ pathname: "/history", search: "?take=test", state: { openFeedback: "one" } }] });
+    expect(await screen.findByTestId("take.report")).toBeVisible();
+    expect(screen.queryByTestId("take.feedback")).toBeNull();
+  });
+}
+
 it("keeps the return link and rechecks the running strip after a failed poll", async () => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
   const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);

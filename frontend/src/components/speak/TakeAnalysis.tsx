@@ -127,9 +127,10 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   if (!data || step === "sending") return <><PhaseHeading loading>{t("shell.loading")}</PhaseHeading>{warning}</>;
   if (data.status === "completed") return <Report key={data.report_id}
     sessionId={data.report_id} setup={setup} uncertain={uncertain} reads={reads} />;
+  const currentCancel = data.status === "running" && cancel.variables === data.assessment_id;
   if (data.status === "running") return <FeedbackWait key={data.assessment_id} job={data}
-    offline={offline} warning={warning} pending={cancel.isPending}
-    error={cancel.isError && <TakeAlert message={takeStorageMessage(cancel.error) ?? "take.cancel_error"} />}
+    offline={offline} warning={warning} pending={currentCancel && cancel.isPending}
+    error={currentCancel && cancel.isError && <TakeAlert message={takeStorageMessage(cancel.error) ?? "take.cancel_error"} />}
     cancel={() => cancel.mutate(data.assessment_id)} check={check} />;
   if (practice) return <><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
   if (data.status === "approval_required") return <><PhaseHeading testId="take.approval_required">{t("take.next")}</PhaseHeading>{warning}</>;

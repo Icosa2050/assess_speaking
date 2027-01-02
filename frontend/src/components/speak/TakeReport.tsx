@@ -33,8 +33,9 @@ export function TakeReport({ sessionId, payload, uncertain, retry }: {
     requiresHumanReview={summary.requiresHumanReview} translate={t} warnings={summary.warnings.filter(item =>
       !(unreliable && (item === "transcript_uncertain" || item === "llm_skipped_transcript_uncertain")) &&
       !(general && item === "coaching_unavailable"))} />;
-  const next = compact?.nextStepFull || summary.legacyFullText?.nextFocus || summary.nextFocus ||
-    summary.nextAttemptInstruction || tutor?.retryTask || summary.nextExercise || (general && unavailableStep(summary, t));
+  const savedNext = compact?.nextStepFull || summary.legacyFullText?.nextFocus || summary.nextFocus ||
+    summary.nextAttemptInstruction || tutor?.retryTask || summary.nextExercise;
+  const next = savedNext || (general && unavailableStep(summary, t));
   const text = compact?.summaryFull || summary.legacyFullText?.coachSummary || summary.coachSummary || tutor?.summary;
   const correction = (fix: typeof fixes[number], index: number) => <div key={index} data-testid="take.fix">
     <p><strong>{t("review.compact_you_said")}</strong> <span lang={language}>{fix.youSaid}</span></p>
@@ -52,7 +53,7 @@ export function TakeReport({ sessionId, payload, uncertain, retry }: {
         {!failed && tutor && !fixes.length && !tutor.checkQuotes.length && <p>{t("tutor.no_errors")}</p>}
         {general && <p role="status"><strong>{practiceTipLabel(summary, t)}</strong></p>}
         {next && <div data-testid="take.nextStep">
-          <strong>{t("review.compact_next_step")}</strong><p lang={compact?.feedbackLanguage}>{next}</p>
+          <strong>{t("review.compact_next_step")}</strong><p lang={savedNext ? compact?.feedbackLanguage : undefined}>{next}</p>
         </div>}
         {fixes.slice(1).map((fix, index) => correction(fix, index + 1))}
         {!!tutor?.priorities.length && <details>

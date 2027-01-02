@@ -198,12 +198,20 @@ function ShortTake({ duration, setup }: { duration: number; setup: SessionDraft 
   </div>;
 }
 
-function SavedTake({ item, list }: { item: RetainedTake; list: TakeRead }) {
+function SavedTake({ item: entry, list }: { item: RetainedTake; list: TakeRead }) {
+  // A list refresh can return just the ID when this entry is temporarily unreadable.
+  const [lastReadable, setLastReadable] = useState(entry);
+  useEffect(() => { if (!entry.unavailable) setLastReadable(entry); }, [entry]);
+  const item = entry.unavailable ? lastReadable : entry;
+  const stale = entry.unavailable && !item.unavailable;
   const t = useText();
   const navigate = useNavigate();
   const [error, setError] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { title.current?.focus(); }, []);
+  useEffect(() => {
+    // A cached job can focus its waiting heading on the very first render.
+    if (!title.current?.parentElement?.contains(document.activeElement)) title.current?.focus();
+  }, []);
   const [deleting, setDeleting] = useState(false);
   const { id, context } = item;
   const flow = useFeedbackFlow();
@@ -228,7 +236,7 @@ function SavedTake({ item, list }: { item: RetainedTake; list: TakeRead }) {
     }
   }
   const unavailable = item.unavailable || missingTake(audio.error);
-  const reads = unavailable ? [list] : [list, audio];
+  const reads = unavailable ? [list] : [stale ? { isError: true, isFetching: list.isFetching, refetch: list.refetch } : list, audio];
   const short = !unavailable && context && !isReviewableTake(item.duration);
   const controls = <>
     <p>{t("take.retention")}</p>
@@ -251,7 +259,7 @@ function SavedTake({ item, list }: { item: RetainedTake; list: TakeRead }) {
     {!short && context && <p data-testid="take.prompt" lang={context.setup.learningLanguage}>{context.setup.promptText}</p>}
     {!unavailable && audio.data && <Player audio={audio.data} />}
     {!unavailable && !short && context
-      ? <TakeFeedback id={id} setup={context.setup} sources={reads} audioReady={!!audio.data} />
+      ? <TakeFeedback id={id} setup={context.setup} sources={reads} audioReady={!!audio.data && !stale} />
       : <ReadWarning reads={reads} />}
     {audio.isPending && !unavailable && <p role="status">{t("shell.loading")}</p>}
     {error && <p role="alert">{t(error)}</p>}

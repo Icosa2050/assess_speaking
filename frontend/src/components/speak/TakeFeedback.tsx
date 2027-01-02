@@ -339,6 +339,7 @@ function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackP
   const warning = <ReadWarning reads={reads} />;
   // Observe priority without mounting a second reader when the order changes.
   const preview = useQuery({ ...previewOptions(id), enabled: false });
+  const openingReport = useLocation().state?.openFeedback;
   const status = missingTake(preview.error) ? undefined : preview.data?.status;
   const assessment = !missingTake(preview.error) && preview.data?.status === "running" ? preview.data.assessment_id : undefined;
   useEffect(() => {
@@ -353,7 +354,7 @@ function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackP
     refetchInterval: false });
   const cancelButton = <Button data-testid="take.cancel" disabled={step === "stopping" || data?.status === "stopping"}
     onClick={() => cancel(id)}>{t(step === "waiting" && !download.data?.cached ? "task.cancel_download" : "common.cancel")}</Button>;
-  if (missingTake(error)) return <RecordAgain setup={setup} reason="missing" />;
+  if (missingTake(error) || missingTake(preview.error)) return <RecordAgain setup={setup} reason="missing" />;
   if (step === "starting" || step === "stopping" || working(data)) return <div>
     <PhaseHeading active loading={step === "starting"} testId="take.transcribing">{t(step === "stopping" || data?.status === "stopping"
       ? "take.stopping" : "take.transcribing")}</PhaseHeading>
@@ -365,16 +366,18 @@ function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackP
     {storage && <TakeAlert message={storage} />}
     {cancelButton}
   </div>;
-  if (isError && !data) return warning;
-  if (isPending) return <><p role="status">{t("shell.loading")}</p>{warning}</>;
-  if (data?.status === "ready" && step !== "waiting") {
-    const collapse = status === "running" || status === "completed" || step === "sending";
+  // A known job or report can be read independently of a fresh transcript.
+  const ready = data?.status === "ready";
+  const known = status === "running" || status === "completed";
+  if (known || (!data && openingReport) || (ready && step !== "waiting")) {
+    const collapse = known || step === "sending";
     const priority = status !== "ready" || preview.data?.earlier_unknown || step || other;
-    const transcript = <>
+    const transcript = ready && <>
       <p data-testid="take.transcript" lang={setup.learningLanguage}>{data.text}</p>
       {data.uncertain && <p>{t("review.transcript_uncertain")}</p>}
     </>;
-    const analysis = <TakeAnalysis uncertain={data.uncertain} id={id} setup={setup} practice={practice} busy={busy || !audioReady} other={other} step={step}
+    const analysis = <TakeAnalysis uncertain={data?.uncertain} id={id} setup={setup} practice={practice}
+      busy={busy || !audioReady || !ready} other={other} step={step}
       sources={reads}
       notice={step === "notice" ? attempt?.message : undefined} onChecked={() => checked(id)}
       onStart={data => { follow(id, setup); if (data.status === "transcribe_first") begin(id); else void analyse(id, data); }} />;
@@ -382,7 +385,7 @@ function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackP
       {preview.data?.earlier_unknown && <p role="status">{t("take.unknown")}</p>}
       {analysis}
     </Fragment>;
-    const transcriptNode = !collapse ? <Fragment key="transcript">{transcript}</Fragment> : <details key="transcript">
+    const transcriptNode = !ready ? null : !collapse ? <Fragment key="transcript">{transcript}</Fragment> : <details key="transcript">
         <summary data-testid="take.transcriptSummary">{t("review.transcript_title")}</summary>
         {transcript}
       </details>;
@@ -390,6 +393,8 @@ function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackP
       {priority ? [analysisNode, transcriptNode] : [transcriptNode, analysisNode]}
     </section>;
   }
+  if (isError && !data) return warning;
+  if (isPending) return <><p role="status">{t("shell.loading")}</p>{warning}</>;
   if (practice) return <><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
   if (data?.status === "no_speech") return <><RecordAgain setup={setup} reason="no_speech" />{warning}</>;
   const active = !download.data?.cached && ["running", "queued"].includes(download.data?.download?.status ?? "");

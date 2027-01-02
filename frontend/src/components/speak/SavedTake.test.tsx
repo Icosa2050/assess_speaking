@@ -60,6 +60,55 @@ function openRecording(locale: "en" | "it", duration = 90) {
 
 for (const locale of ["en", "it"] as const) {
   const italian = locale === "it";
+  it(locale + " leaves focus on the known waiting phase when reopening before the transcript loads", async () => {
+    vi.spyOn(apiClient, "takeAudio").mockResolvedValue(new File(["audio"], "take.wav"));
+    vi.spyOn(apiClient, "takeTranscript").mockReturnValue(new Promise(() => {}));
+    const job = { status: "running", assessment_id: "one", checkedAt: Date.now() } as const;
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+    const view = openRecording(locale);
+    view.queryClient.setQueryData(["runtime", "takeFeedback", id], job);
+    expect(await screen.findByTestId("take.analysis")).toHaveFocus();
+  });
+
+  it(locale + " retains a readable entry through an unavailable list refresh until an audio 404", async () => {
+    const audio = vi.spyOn(apiClient, "takeAudio").mockResolvedValue(new File(["audio"], "take.wav"));
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue({ status: "ready", text: "Roma" });
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "running", assessment_id: "one" });
+    const view = openRecording(locale);
+    const cancel = await screen.findByTestId("take.cancelAnalysis");
+    const player = document.querySelector("audio[controls]");
+    const refresh = async () => {
+      vi.mocked(apiClient.takes).mockResolvedValueOnce([{ id, duration: 0, unavailable: true }]);
+      await act(() => view.queryClient.invalidateQueries({ queryKey: ["retainedTakes", id] }));
+    };
+    await refresh();
+    expect(await screen.findByRole("alert")).toHaveTextContent(italian ? /Impossibile aprire/ : /open your recordings/);
+    expect(screen.getByTestId("take.saved")).toHaveTextContent(italian ? "Registrazione salvata" : "Recording saved");
+    expect(screen.getByTestId("take.prompt")).toHaveTextContent("Roma");
+    expect(player).toBeVisible();
+    expect(cancel).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: italian ? "Controlla di nuovo" : "Check again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(apiClient.takes).toHaveBeenCalledTimes(3);
+    expect(audio).toHaveBeenCalledOnce();
+    await refresh();
+    audio.mockRejectedValue(error(404));
+    await act(() => view.queryClient.invalidateQueries({ queryKey: ["retainedAudio", id] }));
+    await screen.findByText(italian ? "Registrazione non disponibile" : "Recording unavailable");
+    expect(player).not.toBeInTheDocument();
+    expect(cancel).not.toBeInTheDocument();
+  });
+
+  it(locale + " keeps a never-readable entry unavailable", async () => {
+    vi.spyOn(apiClient, "takes").mockResolvedValue([{ id, duration: 0, unavailable: true }]);
+    const audio = vi.spyOn(apiClient, "takeAudio");
+    renderWithProviders(<FeedbackProvider><Recordings>{() => null}</Recordings></FeedbackProvider>,
+      { locale, initialEntries: ["/history?take=" + id] });
+    await screen.findByText(italian ? "Registrazione non disponibile" : "Recording unavailable");
+    expect(audio).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("take.feedback")).toBeNull();
+  });
+
   it(locale + " can cancel or open existing feedback while the first audio read is pending or fails", async () => {
     let reject!: (error: Error) => void;
     const pending = new Promise<Blob>((_, fail) => { reject = fail; });
