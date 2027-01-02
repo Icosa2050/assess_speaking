@@ -525,7 +525,7 @@ def test_unavailable_audio_blocks_preview_and_send(api, ctx, missing):
     ctx.Process.return_value.start.assert_not_called()
 
 
-def test_paid_fallback_blocks_local_submission(api, ctx, monkeypatch):
+def test_unusable_paid_fallback_does_not_block_local_submission(api, ctx, monkeypatch):
     cfg = api.app.state.runtime_config
     monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture')
     backup = connection('openrouter', connection_id='backup', base_url='', secret_ref='fixture')
@@ -534,9 +534,124 @@ def test_paid_fallback_blocks_local_submission(api, ctx, monkeypatch):
     write_settings(cfg.app_data.root, CloudSettings(openrouter_modes={'backup': 'paid'},
         paid_fallback_enabled=True, fallback_connection_id='backup'))
     data = api.get(FEEDBACK).json()
-    assert data['status'] == 'price_unavailable' and data['route']['fallback']['connection_id'] == 'backup'
-    assert api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint'])).status_code == 409
-    ctx.Process.return_value.start.assert_not_called()
+    assert data['status'] == 'ready' and data['route']['fallback'] is None
+    assert data['route']['fingerprint'] == api.get('/v1/runtime/sharing').json()['fingerprint']
+    assert api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint'])).is_success
+    assert not ctx.Process.call_args.kwargs['args'][1].get('billable_fallback_authorized')
+    ctx.Process.return_value.start.assert_called_once()
+
+
+@pytest.mark.parametrize('provider,model,mode,expected_backup,expected_status', [
+    ('openrouter', 'vendor/paid', 'paid', False, 'approval_required'),
+    ('openrouter', 'vendor/free:free', 'free', True, 'approval_required'),
+    ('ollama', 'example-cloud', '', False, 'approval_required'),
+    ('groq', 'openai/gpt-oss-120b', '', True, 'approval_required'),
+    ('chatgpt', 'gpt-test', '', True, 'approval_required'),
+])
+def test_take_preview_prices_only_reachable_backup(api, ctx, monkeypatch, provider, model, mode,
+                                                   expected_backup, expected_status):
+    from decimal import Decimal
+    from app_backend.take_request import possible_charge
+    from app_core.openrouter_cloud import OpenRouterError
+    from app_core.tutor_billing import TutorPriceBound
+
+    cfg = api.app.state.runtime_config
+    monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture')
+    monkeypatch.setattr('app_core.chatgpt_auth.cached_access_token', lambda _: 'fixture')
+    primary = connection(provider, default_model=model, secret_ref='fixture',
+                         base_url='' if provider in {'openrouter', 'groq', 'chatgpt'} else 'http://localhost:11434/v1')
+    backup = connection('openrouter', connection_id='backup', default_model='vendor/backup',
+                        base_url='', secret_ref='fixture')
+    save_workspace_prefs(cfg.app_data.reports_dir, dict(provider=provider, active_connection_id='primary',
+        connections=serialize_connections([primary, backup])))
+    write_settings(cfg.app_data.root, CloudSettings(openrouter_modes={
+        **({'primary': mode} if mode else {}), 'backup': 'paid'},
+        paid_fallback_enabled=True, fallback_connection_id='backup'))
+    seen = []
+
+    def price(provider, model, _endpoint, _mode, _quote):
+        seen.append(model)
+        if model == 'vendor/backup':
+            if not expected_backup:
+                raise OpenRouterError('Backup price unavailable')
+            return TutorPriceBound('verified', Decimal('.040'))
+        return TutorPriceBound('no_charge' if model.endswith(':free') or provider in {'ollama', 'chatgpt'}
+                               else 'verified', None if model.endswith(':free') or provider in {'ollama', 'chatgpt'}
+                               else Decimal('.010'))
+
+    with patch('app_backend.take_request.tutor_price_bound', side_effect=price):
+        data = api.get(FEEDBACK).json()
+        if provider == 'openrouter' and mode == 'paid':
+            approved = api.post(FEEDBACK + '/approve', json=dict(
+                request_id='once', fingerprint=data['fingerprint'], accepted_max_usd=data['quote']['max_usd']))
+            assert approved.is_success, approved.text
+            sent = api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint']))
+            assert sent.is_success, sent.text
+            assert ctx.Process.call_args.kwargs['args'][1]['billable_fallback_authorized'] is False
+    assert data['status'] == expected_status, data
+    assert bool(data['route']['fallback']) is expected_backup
+    assert ('vendor/backup' in seen) is expected_backup
+    assert data['quote']['max_usd'] == ('0.040' if expected_backup else
+                                        '0.010' if provider == 'openrouter' else None)
+    assert possible_charge(data['route']) is (provider == 'openrouter' and mode == 'paid' or
+                                              expected_backup or provider == 'groq')
+    assert data['route']['fingerprint'] == api.get('/v1/runtime/sharing').json()['fingerprint']
+
+
+def test_approval_is_void_if_paid_primary_changes_to_free(api, ctx, monkeypatch):
+    from decimal import Decimal
+    from app_core.tutor_billing import TutorPriceBound
+
+    cfg = api.app.state.runtime_config
+    monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture')
+    primary = connection('openrouter', default_model='vendor/paid', base_url='', secret_ref='fixture')
+    backup = connection('openrouter', connection_id='backup', default_model='vendor/backup',
+                        base_url='', secret_ref='fixture')
+    save_workspace_prefs(cfg.app_data.reports_dir, dict(provider='openrouter', active_connection_id='primary',
+        connections=serialize_connections([primary, backup])))
+    paid = CloudSettings(openrouter_modes={'primary': 'paid', 'backup': 'paid'},
+                         paid_fallback_enabled=True, fallback_connection_id='backup')
+    write_settings(cfg.app_data.root, paid)
+    with patch('app_backend.take_request.tutor_price_bound', return_value=TutorPriceBound('verified', Decimal('.014'))):
+        preview = api.get(FEEDBACK).json()
+        assert preview['status'] == 'approval_required'
+        body = dict(request_id='once', fingerprint=preview['fingerprint'], accepted_max_usd=preview['quote']['max_usd'])
+        assert api.post(FEEDBACK + '/approve', json=body).is_success
+    write_settings(cfg.app_data.root, paid.model_copy(update={'openrouter_modes': {'primary': 'free', 'backup': 'paid'}}))
+    with patch.object(api.app.state.job_manager, 'submit') as submit:
+        response = api.post(FEEDBACK, json=dict(request_id='once', fingerprint=preview['fingerprint']))
+    assert response.status_code == 409 and 'blocked' in response.text
+    submit.assert_not_called()
+
+
+def test_mode_change_alone_voids_saved_approval(api, monkeypatch):
+    from decimal import Decimal
+    from app_core.tutor_billing import TutorPriceBound
+
+    cfg = api.app.state.runtime_config
+    monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture')
+    primary = connection('openrouter', default_model='vendor/model:free', base_url='', secret_ref='fixture')
+    backup = connection('openrouter', connection_id='backup', default_model='vendor/backup',
+                        base_url='', secret_ref='fixture')
+    save_workspace_prefs(cfg.app_data.reports_dir, dict(provider='openrouter', active_connection_id='primary',
+        connections=serialize_connections([primary, backup])))
+    paid = CloudSettings(openrouter_modes={'primary': 'paid', 'backup': 'paid'},
+                         paid_fallback_enabled=True, fallback_connection_id='backup')
+    write_settings(cfg.app_data.root, paid)
+    before = api.get(FEEDBACK).json()
+    assert before['status'] == 'approval_required' and before['route']['fallback'] is None
+    body = dict(request_id='once', fingerprint=before['fingerprint'], accepted_max_usd=None)
+    assert api.post(FEEDBACK + '/approve', json=body).is_success
+    write_settings(cfg.app_data.root, paid.model_copy(update={'openrouter_modes':
+        {'primary': 'free', 'backup': 'paid'}}))
+    with patch('app_backend.take_request.tutor_price_bound', return_value=TutorPriceBound('verified', Decimal('.01'))):
+        after = api.get(FEEDBACK).json()
+        assert after['status'] == 'approval_required' and after['route']['fallback'] is not None
+        assert after['fingerprint'] != before['fingerprint']
+        with patch.object(api.app.state.job_manager, 'submit') as submit:
+            response = api.post(FEEDBACK, json=dict(request_id='once', fingerprint=before['fingerprint']))
+    assert response.status_code == 409 and 'sharing_changed' in response.text
+    submit.assert_not_called()
 
 
 def test_saved_take_cannot_resume_as_an_external_upload(api, ctx):

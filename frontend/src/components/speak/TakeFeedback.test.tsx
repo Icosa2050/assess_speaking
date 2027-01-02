@@ -640,6 +640,18 @@ it.each(["en", "it"] as const)("shows the priced text approval before any send (
   expect(send).not.toHaveBeenCalled();
 });
 
+it.each(["en", "it"] as const)("shows only a reachable backup in the priced approval (%s)", locale => {
+  const data = { ...pricedPreview, quote: { ...pricedPreview.quote, max_usd: "0.010" },
+    route: { ...pricedPreview.route, fallback: null } } as TakeApprovalPreview;
+  renderWithProviders(<TakeApproval id="test" data={data} checking={false} readError={false} busy={false}
+    onApproved={async () => undefined} onApprovalStart={() => undefined} onApprovalEnd={() => undefined}
+    onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />, { locale });
+  const card = screen.getByTestId("take.approval");
+  expect(card).toHaveTextContent("vendor/primary");
+  expect(card).not.toHaveTextContent("vendor/backup");
+  expect(card).toHaveTextContent(locale === "it" ? "1,0 centesimi" : "1.0 US cents");
+});
+
 it.each(["en", "it"] as const)("puts an earlier failure before one exact new cap (%s)", async locale => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
   vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview, cost_usd: 0.014,
@@ -1189,6 +1201,20 @@ it.each([
   expect(approve).toHaveBeenCalledTimes(1);
   expect(send).toHaveBeenCalledTimes(1);
   expect(localStorage.getItem("vostavo.take-feedback.approved.v1:test")).toBeNull();
+});
+
+it.each(["en", "it"] as const)("names a send-time unavailable price (%s)", async locale => {
+  localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(pricedPreview);
+  vi.spyOn(apiClient, "approveTake").mockImplementation(async (_, __, request_id) =>
+    ({ request_id, expires_in_sec: 600 }));
+  vi.spyOn(apiClient, "analyseTake").mockRejectedValue(new ApiClientError(409,
+    { code: "price_unavailable", detail: "" }));
+  renderWithProviders(page(), { locale });
+  fireEvent.click(await screen.findByTestId("take.approval_confirm"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    createTranslator(locale)("take.approval_price_unavailable"));
 });
 
 it.each([

@@ -208,6 +208,7 @@ function useFlow() {
         if (!missingTake(error)) finish(id, failure?.code === "busy" ? "transcript" : undefined);
         move({ id, step: "notice", message: failure?.code === "busy" ? "take.another"
           : failure?.code === "price_changed" ? "take.approval_price_changed"
+            : failure?.code === "price_unavailable" ? "take.approval_price_unavailable"
             : failure?.code === "approval_required" ? "take.approval_confirm_again"
               : status === 409 ? "take.changed" : "take.feedback_failed" });
         void client.invalidateQueries(options);

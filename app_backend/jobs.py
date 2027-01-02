@@ -940,12 +940,14 @@ class JobManager:
             "direct_account": direct_key_reader is not None,
         }
         if cloud_runtime is not None and cloud_runtime.primary is not None:
-            from app_core.cloud_policy import usable_fallback_id
+            from app_core.cloud_policy import tutor_fallback_possible, usable_fallback_id
             from app_core.tutor_billing import tutor_request_may_bill
             fallback_id = (usable_fallback_id(cloud_runtime.settings, cloud_runtime.primary.connection_id)
                            if getattr(cloud_runtime.settings, "paid_fallback_enabled", False) else None)
             fallback = cloud_runtime.connections.get(fallback_id) if fallback_id else None
             worker_request["billable_fallback_authorized"] = bool(fallback is not None and
+                tutor_fallback_possible(cloud_runtime.primary.provider_kind,
+                                        cloud_runtime.settings.openrouter_modes.get(cloud_runtime.primary.connection_id, '')) and
                 tutor_request_may_bill(fallback.provider_kind, fallback.default_model, fallback.base_url))
         if take:
             worker_request.update(use_take_transcript=True, take_checks=take.checks, recorded_at=take.recorded_at)

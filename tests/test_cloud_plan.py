@@ -485,6 +485,27 @@ def test_fallback_only_after_known_free_quota_and_keeps_destination(tmp_path, mo
     assert not runtime.fallback
 
 
+def test_paid_primary_quota_never_uses_configured_backup(tmp_path, monkeypatch):
+    from app_backend.cloud_runtime import CloudRuntime
+    primary = connection('vendor/paid')
+    backup = connection('vendor/backup', 'paid')
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary, backup], active_connection_id='source'))
+    runtime = CloudRuntime(tmp_path, state, lambda _: 'fixture', settings=CloudSettings(
+        openrouter_modes={'source': 'paid', 'paid': 'paid'},
+        fallback_connection_id='paid', paid_fallback_enabled=True))
+    calls = []
+
+    def dispatch(connection, _message):
+        calls.append(connection.connection_id)
+        raise OpenRouterError('quota', status=429)
+
+    monkeypatch.setattr(runtime, '_complete', dispatch)
+    with pytest.raises(OpenRouterError):
+        runtime.handle({'operation': 'completion', 'provider': 'openrouter',
+                        'model': primary.default_model, 'tutor_request': True})
+    assert calls == ['source']
+
+
 def test_late_free_attempt_and_late_paid_fallback_finish_with_separate_deadlines(tmp_path, monkeypatch):
     import time
     import app_core.openrouter_cloud as openrouter

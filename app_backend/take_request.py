@@ -18,9 +18,10 @@ from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictErro
 from app_backend.journal import read_history, read_json
 from app_backend.sharing import _fingerprint
 from app_backend.takes import feedback_outcome, local
-from app_core.cloud_policy import CloudPolicyError, SpendingLedger, SpendingLimitError, locked_file, read_settings
+from app_core.cloud_policy import CloudPolicyError, SpendingLedger, SpendingLimitError, locked_file, read_settings, tutor_fallback_possible
 from app_core.openrouter_cloud import PAID_TUTOR_TOTAL_DEADLINE_SEC, OpenRouterError, OpenRouterLimitError, quote_paid_tutor
 from app_core.preference_lock import PREFERENCES_LOCK
+from app_core.runtime_providers import runtime_base_url
 from app_core.tutor_billing import tutor_request_may_bill, tutor_price_bound
 from assessment_runtime.recording_policy import RecordingTooShortError, require_review_duration
 from assessment_runtime.take_transcript import OutdatedTranscript, read_transcript, transcript_record, _digest
@@ -102,6 +103,11 @@ def snapshot(record, audio, route, reports):
     reason = engine.transcript_blocker(result, language, record['duration'])
     if reason:
         return {'status': reason}
+    # Keep the saved route fingerprint, but disclose and price only destinations
+    # that the worker can actually use for this first Tutor request.
+    if route['fallback'] and route['analysis'] and not tutor_fallback_possible(
+            route['analysis']['provider'], route['analysis']['mode']):
+        route = {**route, 'fallback': None}
     if not route['available']:
         return dict(status='blocked', route=route)
     recent = engine.recent_recurring_errors(reports / 'history.csv', speaker_id=setup['speakerId'], language=language)
@@ -140,9 +146,14 @@ def possible_charge(route):
     # Only for a damaged receipt. Intact receipts always describe the original route.
     for dest in (route['analysis'], route['fallback']):
         if dest and not dest['local'] and tutor_request_may_bill(
-                dest['provider'], dest['model'], 'https://' + dest['host']):
+                dest['provider'], dest['model'], route_endpoint(dest)):
             return True
     return False
+
+
+def route_endpoint(dest):
+    return (runtime_base_url(dest['provider'], None) if dest['provider'] in {'groq', 'chatgpt', 'xai'}
+            else 'https://' + dest['host'])
 
 
 def charge(root, link, outcome):
@@ -182,7 +193,7 @@ def priced_snapshot(data, root, account_for):
         if not dest:
             continue
         provider, model = dest['provider'], dest['model']
-        endpoint = 'https://' + dest['host']
+        endpoint = route_endpoint(dest)
         if tutor_request_may_bill(provider, model, endpoint) and provider == 'openrouter' and dest['mode'] != 'paid':
             return {**data, 'status': 'price_unavailable', 'reason': 'connect_openrouter'}
         try:
