@@ -150,6 +150,13 @@ def charge(root, link, outcome):
                                        and cost != 0)
 
 
+def earlier_unknown(link, previous):
+    # Only an explicit null on the receipt proves no dispatch. Older receipts
+    # lack the field and the public outcome normalizes both cases to null.
+    unsent = 'dispatched_at' in link and link['dispatched_at'] is None
+    return link.get('earlier_unknown', False) or (previous.get('status') == 'interrupted' and not unsent)
+
+
 def install_take_feedback(app, sharing, runtime, history_payload):
     store = app.state.takes
     manager = app.state.job_manager
@@ -180,8 +187,11 @@ def install_take_feedback(app, sharing, runtime, history_payload):
         first = link.get('dispatched_at')
         latest = link.get('last_dispatched_at') or first
         if job and job['status'] in ('queued', 'running'):
-            return dict(status='running', assessment_id=job_id, accepted_at=link.get('accepted_at') or job.get('created_at'),
-                        dispatched_at=first, last_dispatched_at=latest)
+            running = dict(status='running', assessment_id=job_id, accepted_at=link.get('accepted_at') or job.get('created_at'),
+                           dispatched_at=first, last_dispatched_at=latest)
+            if first and link.get('cancel_requested'):
+                running['cancel_requested'] = True
+            return running
         if job:
             outcome = feedback_outcome(job['status'], job.get('payload'), (job.get('error') or {}).get('code'))
             if 'cost_usd' in (link.get('outcome') or {}):
@@ -243,7 +253,7 @@ def install_take_feedback(app, sharing, runtime, history_payload):
                                                           'dispatched_at', 'last_dispatched_at') if k in previous})
                 if link.get('earlier_unknown') and 'route' in data and not previous:
                     data['may_have_charged'] = possible_charge(data['route'])
-            if link.get('earlier_unknown') or previous.get('status') == 'interrupted':
+            if earlier_unknown(link, previous):
                 data['earlier_unknown'] = True
             return data
 

@@ -662,6 +662,9 @@ def test_cancel_and_real_post_have_one_winner(api, ctx, order):
                 response = api.get(FEEDBACK)
         else:
             response = api.post(f'/v1/assessments/{job_id}/cancel')
+        # A reloaded window reads the receipt while the worker is still behind the barrier.
+        if not before:
+            live = api.get(FEEDBACK).json()
         if order != 'during_stop':
             gate.wait()
         future.result(timeout=10)
@@ -669,15 +672,19 @@ def test_cancel_and_real_post_have_one_winner(api, ctx, order):
     process.is_alive.return_value = False
     if before:
         assert not posts and response.json()['status'] == 'cancelled'
-        assert api.get(FEEDBACK).json()['status'] == 'cancelled'
+        cancelled = api.get(FEEDBACK).json()
+        assert cancelled['status'] == 'cancelled' and 'cancel_requested' not in cancelled
     else:
         process.terminate.assert_not_called()
+        assert live['status'] == 'running' and live['dispatched_at']
+        assert live.get('cancel_requested', False) is (order != 'wake')
         if order == 'wake':
             assert response.json()['status'] == 'running'
         else:
             assert response.json()['phase'] == 'already_sent'
         assert len(posts) == 1
-        assert api.get(FEEDBACK).json()['status'] == 'completed'
+        completed = api.get(FEEDBACK).json()
+        assert completed['status'] == 'completed' and 'cancel_requested' not in completed
         assert len(api.get('/v1/history').json()['items']) == 1
 
 
@@ -1066,12 +1073,17 @@ def test_second_paid_post_is_not_killed(api, ctx):
 
 
 @pytest.mark.parametrize('route,wait', [
+    ('never_sent', False), ('legacy', False),
     ('local', False), ('free', False), ('paid', True), ('free_then_paid', True), ('paid_zero', False),
 ])
 def test_restart_only_delays_a_possible_second_charge(api, ctx, route, wait):
     from decimal import Decimal
     from app_core.cloud_policy import SpendingLedger
     guard, path = start_dispatch(api, ctx)
+    if route == 'legacy':
+        receipt = json.loads(path.read_text())
+        del receipt['dispatched_at']
+        path.write_text(json.dumps(receipt))
     if route.startswith('free'):
         guard.request.update(provider='openrouter', llm_model='vendor/model:free')
     if route in ('local', 'free', 'free_then_paid'):
@@ -1087,7 +1099,8 @@ def test_restart_only_delays_a_possible_second_charge(api, ctx, route, wait):
     reopened = client(api.app.state.runtime_config)
     reopened.headers.update(LOCAL)
     view = reopened.get(FEEDBACK).json()
-    assert view['status'] == 'interrupted' and view['earlier_unknown']
+    assert view['status'] == 'interrupted'
+    assert view.get('earlier_unknown', False) is (route != 'never_sent')
     assert view['may_have_charged'] is wait
     assert view['can_retry'] is (not wait)
     with patch.object(reopened.app.state.job_manager, 'submit', return_value={'status': 'queued'}) as submit:

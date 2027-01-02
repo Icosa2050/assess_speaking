@@ -199,7 +199,7 @@ const requestBlob = async (
 };
 
 export type TakePreview = (
-  | { status: "running"; assessment_id: string; accepted_at?: string | null; checkedAt?: number }
+  | { status: "running"; assessment_id: string; accepted_at?: string | null; checkedAt?: number; cancel_requested?: boolean }
   | { status: "completed"; report_id: string }
   | { status: "transcribe_first" | "too_short" | "no_speech" | "too_few_words" | "wrong_language" }
   | { status: "blocked" | "approval_required"; route: SharingRoute }

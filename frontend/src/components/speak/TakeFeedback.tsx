@@ -61,7 +61,9 @@ function useFlow() {
     setActive(id);
   }, []);
   const [stopped, setStopped] = useState<ReadonlySet<string>>(new Set());
-  const stopWait = (id: string) => setStopped(previous => new Set(previous).add(id));
+  const stopWait = useCallback((id: string) => {
+    setStopped(previous => previous.has(id) ? previous : new Set(previous).add(id));
+  }, []);
   const [notices, setNotices] = useState<Notice[]>([]);
   const follow = useCallback((id: string, setup: SessionDraft, assessment?: string) => {
     const item = { id, promptText: setup.promptText, learningLanguage: setup.learningLanguage, assessment };
@@ -88,16 +90,18 @@ function useFlow() {
     // Attaching the background observer must not re-read the just-opened take.
     staleTime: pollingIntervals.assessmentMs, refetchInterval: pollingIntervals.assessmentMs });
   const runningId = job.data?.status === "running" ? job.data.assessment_id : undefined;
+  const cancelledWait = job.data?.status === "running" && job.data.cancel_requested;
   useEffect(() => {
     if (!active) return;
     if (missingTake(job.error)) watch(undefined);
     else if (runningId) {
+      if (cancelledWait) stopWait(runningId);
       setNotices(old => old.map(n => n.id === active && n.assessment !== runningId ? { ...n, assessment: runningId } : n));
     } else if (job.data) {
       finish(active, job.data);
       watch(undefined);
     }
-  }, [active, job.data?.status, runningId, job.error, finish]);
+  }, [active, job.data?.status, runningId, cancelledWait, job.error, finish, stopWait]);
   const busy = !!attempt && !["failed", "cancelled", "notice", "unconfirmed"].includes(attempt.step);
 
   async function analyse(id: string, accepted?: TakePreview) {

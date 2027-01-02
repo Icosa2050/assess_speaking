@@ -133,7 +133,7 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
     sessionId={data.report_id} setup={setup} uncertain={uncertain} reads={reads} /></>;
   const currentCancel = data.status === "running" && cancel.variables === data.assessment_id;
   if (data.status === "running") return <FeedbackWait key={data.assessment_id} job={data}
-    stopped={stopped.has(data.assessment_id)} offline={offline} warning={warning} pending={currentCancel && cancel.isPending}
+    stopped={data.cancel_requested || stopped.has(data.assessment_id)} offline={offline} warning={warning} pending={currentCancel && cancel.isPending}
     error={currentCancel && cancel.isError && <TakeAlert message={takeStorageMessage(cancel.error) ?? "take.cancel_error"} />}
     cancel={() => cancel.mutate(data.assessment_id)} check={check} />;
   if (data.can_retry === false) return <>
