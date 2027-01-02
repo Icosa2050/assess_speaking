@@ -307,6 +307,28 @@ def finish(api, ctx, request_id, failure=None, link_failure=False):
     return Path(job), _read_json(Path(job))
 
 
+@pytest.mark.parametrize('block,expected', [
+    ('price_changed', 'price_changed'), ('approval_required', 'approval_required'),
+    ('price_unavailable', 'price_unavailable'), ('review_limit', 'review_limit'),
+    ('storage_error', 'storage_error'), ('cancelled', 'feedback_interrupted'),
+])
+def test_blocked_send_preserves_the_reason_in_saved_take(api, ctx, block, expected):
+    from app_backend.jobs import _job_worker, _read_json
+    from assessment_runtime.cloud_transport import DispatchBlocked
+    assert api.post(FEEDBACK, json=request(api)).is_success
+    job, worker, audio, _ = ctx.Process.call_args.kwargs['args']
+    with patch('app_backend.jobs.execute_assessment_run', side_effect=DispatchBlocked(block)):
+        _job_worker(job, worker, audio)
+    ctx.Process.return_value.is_alive.return_value = False
+    assert _read_json(Path(job))['error']['code'] == expected
+    shown = api.get(FEEDBACK).json()
+    if block == 'cancelled':
+        assert shown['status'] == 'interrupted'
+    else:
+        assert shown['error'] == expected
+    ctx.finish()
+
+
 @pytest.mark.parametrize('stop', ['storage', 'cancel'])
 def test_committed_history_wins_over_late_failure_or_cancel(api, ctx, stop):
     body = request(api)

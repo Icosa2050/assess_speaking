@@ -90,6 +90,8 @@ const reasons: Record<string, string> = {
   llm_invalid_schema: "take.invalid_feedback", llm_context_too_long: "review.warning_codes.llm_context_too_long",
   llm_unavailable: "take.approval_previous_unavailable", storage_error: "take.approval_previous_storage",
   sharing_changed: "take.approval_previous_sharing", review_limit: "take.approval_previous_limit",
+  price_changed: "take.approval_price_changed", price_unavailable: "take.approval_price_unavailable",
+  approval_required: "take.approval_confirm_again",
   paid_tutor_output_limit: "take.approval_previous_output_limit", report_deleted: "take.approval_report_deleted",
   paid_tutor_format_unsupported: "take.approval_format",
 };

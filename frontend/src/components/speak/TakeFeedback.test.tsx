@@ -661,6 +661,8 @@ it.each(["en", "it"] as const)("puts an earlier failure before one exact new cap
 
 it.each(([
   ["storage_error", "approval_previous_storage"], ["sharing_changed", "approval_previous_sharing"],
+  ["price_changed", "approval_price_changed"], ["price_unavailable", "approval_price_unavailable"],
+  ["approval_required", "approval_confirm_again"],
   ["llm_unavailable", "approval_previous_unavailable"], ["review_limit", "approval_previous_limit"],
   ["paid_tutor_output_limit", "approval_previous_output_limit"],
   ["paid_tutor_format_unsupported", "approval_format"], ["unexpected", "feedback_failed"],
@@ -678,6 +680,8 @@ it.each(([
 
 it.each(([
   ["storage_error", "approval_previous_storage"], ["sharing_changed", "approval_previous_sharing"],
+  ["price_changed", "approval_price_changed"], ["price_unavailable", "approval_price_unavailable"],
+  ["approval_required", "approval_confirm_again"],
   ["llm_unavailable", "approval_previous_unavailable"], ["review_limit", "approval_previous_limit"],
   ["paid_tutor_output_limit", "approval_previous_output_limit"],
   ["paid_tutor_format_unsupported", "approval_format"], ["unexpected", "feedback_failed"],

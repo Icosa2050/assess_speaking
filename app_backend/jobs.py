@@ -581,8 +581,12 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 code, detail = ErrorCode.FEEDBACK_INTERRUPTED, "Feedback was interrupted."
             elif str(exc) == "review_limit":
                 code, detail = ErrorCode.REVIEW_LIMIT, ErrorCode.REVIEW_LIMIT.value
-            elif str(exc) in ("price_changed", "approval_required", "price_unavailable"):
-                code, detail = ErrorCode.SHARING_CHANGED, SHARING_CHANGED
+            elif str(exc) == "price_changed":
+                code, detail = ErrorCode.PRICE_CHANGED, ErrorCode.PRICE_CHANGED.value
+            elif str(exc) == "approval_required":
+                code, detail = ErrorCode.APPROVAL_REQUIRED, ErrorCode.APPROVAL_REQUIRED.value
+            elif str(exc) == "price_unavailable":
+                code, detail = ErrorCode.PRICE_UNAVAILABLE, ErrorCode.PRICE_UNAVAILABLE.value
             else:
                 code, detail = ErrorCode.STORAGE, "Check storage space and try again."
         elif isinstance(exc, OutdatedTranscript):

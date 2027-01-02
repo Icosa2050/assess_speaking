@@ -51,6 +51,72 @@ def price_server(monkeypatch, *, prompt='.000001', completion='.000002', remaini
     return calls
 
 
+@pytest.mark.parametrize('locale', ['en', 'it'])
+def test_worker_sends_the_exact_previewed_and_priced_prompt(api, ctx, monkeypatch, locale):
+    from multiprocessing import Pipe
+    from threading import Event, Thread
+    from app_backend.jobs import _job_worker, _read_json
+    from app_backend.take_request import snapshot
+    from assessment_runtime.take_transcript import transcript_record
+    from test_assess_speaking import _sample_tutor
+
+    record_path = api.app.state.takes.path(IDENTITY) / 'take.json'
+    record = json.loads(record_path.read_text())
+    record['context']['setup']['learningLanguage'] = locale
+    record['context']['setup']['themeLabel'] = 'Città d’acqua “Venezia”'
+    record['context']['uiLocale'] = locale
+    record_path.write_text(json.dumps(record))
+    transcript = ("I visited cafés and described the city with my friends. " if locale == 'en'
+                  else "Ho visitato caffè e descritto la città con i miei amici. ") * 12
+    words = [dict(text=word, t0=i * .5, t1=i * .5 + .4) for i, word in enumerate(transcript.split())]
+    result = dict(text=transcript.strip(), detected_language=locale, language_probability=.99, words=words)
+    stored = transcript_record(record['sha256'], locale, 'original-model', result)
+    (record_path.parent / 'transcript.json').write_text(json.dumps(stored))
+    errors = ['Last time: “però” was omitted.', 'Practise the quoted phrase “città”.']
+    monkeypatch.setattr('assess_speaking.recent_recurring_errors', lambda *args, **kwargs: errors)
+    paid_take(api, monkeypatch)
+    price_server(monkeypatch)
+    route = api.get('/v1/runtime/sharing', headers={'X-Vostavo-Audio-Route': 'local'}).json()
+    with api.app.state.takes.using(IDENTITY) as audio:
+        expected = snapshot(api.app.state.takes.read(IDENTITY), audio, route,
+                            api.app.state.runtime_config.app_data.reports_dir)['_prompt']
+    with patch('app_backend.take_request.quote_paid_tutor', wraps=quote_paid_tutor) as priced:
+        preview = api.get(FEEDBACK).json()
+    assert preview['status'] == 'approval_required' and preview['shared_text']['recent_errors'] == errors
+    assert preview['shared_text']['theme'] == 'Città d’acqua “Venezia”'
+    assert priced.call_args.kwargs['prompt'] == expected
+    body = {'request_id': 'prompt-' + locale, 'fingerprint': preview['fingerprint'],
+            'accepted_max_usd': preview['quote']['max_usd']}
+    assert api.post(FEEDBACK + '/approve', json=body).status_code == 200
+    manager = api.app.state.job_manager
+    with patch.object(manager, 'submit', wraps=manager.submit) as submit:
+        accepted = api.post(FEEDBACK, json={k: body[k] for k in ('request_id', 'fingerprint')})
+    assert accepted.status_code == 200, accepted.text
+    job, worker, audio, _ = ctx.Process.call_args.kwargs['args']
+    runtime = submit.call_args.kwargs['cloud_runtime']
+    sent = []
+    def recorder(connection, message):
+        sent.append(message['prompt'])
+        return {'text': json.dumps(_sample_tutor().to_dict()), 'provider': connection.provider_kind,
+                'model': connection.default_model, 'cost_usd': .001}
+    guard = TakeDispatch(Path(audio), accepted.json()['assessment_id'], worker, runtime)
+    client_pipe, server_pipe = Pipe()
+    with patch.object(runtime, '_complete', side_effect=recorder), \
+            patch('assess_speaking.load_audio_features', return_value={'duration_sec': 90., 'pauses': []}):
+        broker = Thread(target=manager._serve_cloud, args=(ctx.Process.return_value, server_pipe, runtime, Event(), guard), daemon=True)
+        broker.start()
+        try:
+            _job_worker(job, worker, audio, client_pipe)
+        finally:
+            ctx.Process.return_value.is_alive.return_value = False
+            client_pipe.close(); broker.join(2); server_pipe.close()
+    assert not broker.is_alive()
+    ctx.Process.return_value.is_alive.return_value = False
+    assert sent == [expected]
+    assert _read_json(Path(job))['status'] == 'completed'
+    ctx.finish()
+
+
 def fallback_take(api, monkeypatch):
     monkeypatch.setattr('app_core.runtime_resolver.get_secret', lambda _: 'fixture-key')
     monkeypatch.setattr('app_backend.app.get_secret', lambda _: 'fixture-key')
@@ -629,6 +695,31 @@ def test_higher_send_time_quote_needs_new_price_approval(api, monkeypatch):
         assert denied.status_code == 409 and denied.json()['detail']['code'] == 'price_changed'
         submit.assert_not_called()
     assert api.app.state.take_approvals[IDENTITY]['request_id'] == body['request_id']
+
+
+def test_price_change_at_dispatch_keeps_its_reason_and_new_quote(api, ctx, monkeypatch):
+    from app_backend.jobs import _job_worker, _read_json
+    from assessment_runtime.cloud_transport import DispatchBlocked
+    paid_take(api, monkeypatch)
+    price_server(monkeypatch, completion='.000001')
+    preview = api.get(FEEDBACK).json()
+    body = dict(request_id='dispatch-price-change', fingerprint=preview['fingerprint'],
+                accepted_max_usd=preview['quote']['max_usd'])
+    assert api.post(FEEDBACK + '/approve', json=body).status_code == 200
+    accepted = api.post(FEEDBACK, json={k: body[k] for k in ('request_id', 'fingerprint')})
+    assert accepted.status_code == 200
+    job, worker, audio, _ = ctx.Process.call_args.kwargs['args']
+    with patch('app_backend.jobs.execute_assessment_run', side_effect=DispatchBlocked('price_changed')):
+        _job_worker(job, worker, audio)
+    ctx.Process.return_value.is_alive.return_value = False
+    assert _read_json(Path(job))['error']['code'] == 'price_changed'
+    with patch('app_backend.take_request.quote_paid_tutor',
+               return_value=Decimal(preview['quote']['max_usd']) + Decimal('.003')):
+        refreshed = api.get(FEEDBACK).json()
+    assert refreshed['status'] == 'approval_required'
+    assert refreshed['earlier'] == {'status': 'failed', 'error': 'price_changed'}
+    assert Decimal(refreshed['quote']['max_usd']) > Decimal(preview['quote']['max_usd'])
+    ctx.finish()
 
 
 @pytest.mark.parametrize('stop', ['cancel', 'write', 'not_sent', 'rollback_write'])

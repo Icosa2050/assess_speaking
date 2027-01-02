@@ -1102,6 +1102,13 @@ for (const language of ["en", "it"]) {
 
 for (const language of ["en", "it"]) {
   test(`one feedback choice keeps transcription local (${language})`, async ({ page }) => {
+    if (process.env.VOSTAVO_TEST_ARIAL) await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.createElement("style");
+        style.textContent = "*, *::before, *::after { font-family: Arial, sans-serif !important; }";
+        document.head.append(style);
+      });
+    });
     const it = language === "it", id = "a".repeat(32);
     let intent = "tutor", cached = false, downloading = false, status = "idle", downloads = 0;
     let feedback = "approval_required";
@@ -1453,7 +1460,13 @@ for (const language of ["en", "it"]) {
       await page.screenshot({ path: `${process.env.VOSTAVO_24B_SCREENSHOT_DIR}/take-unavailable-${language}.png`, fullPage: true });
     await page.evaluate(y => window.scrollTo(0, y), unavailableBox!.y - 16);
     await expect(page.getByTestId("take.price_unavailable").getByRole("heading")).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("button", { name: it ? "Controlla di nuovo" : "Check again" })).toBeInViewport({ ratio: 1 });
+    const checkAgain = page.getByRole("button", { name: it ? "Controlla di nuovo" : "Check again" });
+    await checkAgain.scrollIntoViewIfNeeded();
+    for (let n = 0; n < 20 && !await checkAgain.evaluate(el => el === document.activeElement); n++)
+      await page.keyboard.press("Tab");
+    await expect(checkAgain).toBeFocused();
+    await expect(checkAgain).toBeInViewport({ ratio: 1 });
+    await checkControlTextFits(checkAgain);
     feedback = "approval_required";
     await page.getByRole("button", { name: it ? "Controlla di nuovo" : "Check again" }).click();
     await expect(page.getByTestId("take.approval")).toBeVisible();
