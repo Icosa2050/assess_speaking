@@ -78,7 +78,7 @@ export const LocalDraftConfirmation = ({ locale }: { locale: UiLocale }) => {
     }}
   >
     <div ref={body} className={styles.body} role="region" aria-labelledby="local-draft-confirm-title" tabIndex={0}>
-      <h2 id="local-draft-confirm-title">{translate("common.confirm_title")}</h2>
+      <h2 id="local-draft-confirm-title">{request.options?.title ?? translate("common.confirm_title")}</h2>
       <p id="local-draft-confirm-message">{request.message}</p>
     </div>
     <div className={styles.actions}>

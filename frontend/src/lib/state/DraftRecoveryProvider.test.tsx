@@ -12,6 +12,7 @@ import { buildSessionDraft } from "./sessionDraft";
 import { persistRetryDraft, readLegacyRetryBrief, RETRY_DRAFT_STORAGE_KEY } from "./retryBriefStorage";
 import { hasFreshRetryParent, hasRestoredRetryParent, rememberFreshRetryParents, rememberRestoredRetryParents } from "@/lib/rehearsal/draftConflicts";
 import { apiClient, ApiClientError } from "@/lib/api/client";
+import * as navigation from "@/lib/navigation";
 import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
 
 const bytes = new TextEncoder().encode("finalized browser audio");
@@ -54,7 +55,7 @@ const Probe = () => {
   const recovery = useDraftRecovery();
   const location = useLocation();
   return <><div data-testid="probe">{speaker}|{recovery.recoveredFile?.name}|{location.pathname}</div><div data-testid="active-revision">{recovery.active?.revision}</div><div data-testid="retry-context">{retry}</div>
-    <button onClick={() => void recovery.discardActive()}>Discard active probe</button>
+    <button onClick={() => void recovery.discardActive().catch(() => undefined)}>Discard active probe</button>
     <button onClick={() => recovery.leaveActive()}>Leave active probe</button>
     <button onClick={() => void recovery.saveSetup(buildSessionDraft({ speakerId: "Bea", themeId: "trip", themeLabel: "Trip", promptText: "Trip" })).catch(() => undefined)}>Save setup probe</button>
     <button onClick={() => void recovery.saveTake(draft().setup, new File([bytes], "take.webm", { type: "audio/webm" }), 8, "upload", () => undefined).catch(() => undefined)}>Save take probe</button>
@@ -651,6 +652,43 @@ describe("desktop draft recovery gate", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Could not use local draft storage");
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(await screen.findByTestId("probe")).toHaveTextContent("Alex|take.webm");
+  });
+
+  it("keeps an uncommitted take active if ordinary discard fails", async () => {
+    const bridge = fake();
+    vi.mocked(bridge.discard).mockRejectedValueOnce(Error("locked"));
+    show(bridge);
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await screen.findByText(/Alex\|take.webm/);
+    await act(async () => fireEvent.click(screen.getByText("Discard active probe")));
+    expect(bridge.discard).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("active-revision")).toHaveTextContent("2");
+  });
+
+  it.each(["stall", "reject"])("starts despite a committed setup cleanup %s and retries before saving for that learner", async mode => {
+    vi.spyOn(navigation, "INTERNAL_V5", "get").mockReturnValue(true);
+    const old: SavedDraft = { ...draft(), speakerId: "bea", setup: buildSessionDraft({ speakerId: "Bea" }), status: "setup", take: null };
+    const bridge = fake([old]);
+    vi.spyOn(apiClient, "verifiedTake").mockResolvedValue({ id: old.draftId, duration: 30,
+      context: { setup: old.setup, recordedAt: "", stopReason: "" } });
+    vi.mocked(bridge.discard).mockImplementationOnce(() => mode === "stall" ? new Promise(() => {}) : Promise.reject(Error("locked")))
+      .mockRejectedValueOnce(Error("still locked"));
+    vi.mocked(bridge.saveSetup).mockResolvedValue({ ...old, draftId: "b".repeat(32), revision: 1 });
+    vi.useFakeTimers();
+    try {
+      show(bridge);
+      await act(async () => vi.advanceTimersByTimeAsync(15_000));
+      expect(screen.queryByTestId("draft.entry")).toBeNull();
+      const start = screen.getByText("Save setup probe");
+      await act(async () => fireEvent.click(start));
+      expect(bridge.discard).toHaveBeenCalledTimes(2);
+      expect(bridge.saveSetup).not.toHaveBeenCalled();
+      expect(screen.getByTestId("active-revision")).toBeEmptyDOMElement();
+      await act(async () => fireEvent.click(start));
+      expect(bridge.discard).toHaveBeenCalledTimes(3);
+      expect(bridge.saveSetup).toHaveBeenCalledWith(expect.anything(), undefined, undefined);
+      expect(screen.getByTestId("active-revision")).toHaveTextContent("1");
+    } finally { vi.useRealTimers(); }
   });
 
   it("bounds an unresponsive listing and offers a real retry", async () => {

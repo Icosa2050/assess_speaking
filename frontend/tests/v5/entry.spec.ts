@@ -232,9 +232,11 @@ test("recording guard releases on leaving Speak, failed start and stop", async (
       if (internal) {
         await page.keyboard.press("Tab");
         await expect(stop).toBeFocused();
+        await page.waitForTimeout(600); // Leave a short, audible sample in the synthetic stream.
         await page.keyboard.press("Enter");
       } else await stop.click();
       await expect(stop).toBeHidden();
+      if (internal) await expect(page.getByTestId("take.saved")).toBeVisible();
     }
     await expect(nav).toBeVisible();
     await page.evaluate(() => localStorage.removeItem("draft-playwright-v1"));

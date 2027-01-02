@@ -22,6 +22,7 @@ export type CleanupTarget = "tmp" | "jobs" | "logs" | "all_safe";
 export type ConnectionSecretState = "absent" | "present" | "missing";
 
 export type FrozenApiRoute =
+  | "/v1/takes" | `/v1/takes/${string}`
   | `/v1/journal/${string}`
   | "/v1/uploads/limits"
   | `/v1/uploads/by-request/${string}`

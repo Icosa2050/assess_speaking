@@ -4,7 +4,7 @@ import { testWav } from "../testAudio";
 import { readyReadiness, stubReadyReadiness } from "../readinessStub";
 
 test.beforeEach(async ({ page }) => {
-  await injectDraftBridge(page);
+  await injectDraftBridge(page, true);
   await stubReadyReadiness(page);
 });
 
@@ -56,6 +56,66 @@ async function checkWarning(page: Page) {
   await page.getByTestId("record.discard").click({ trial: true, timeout: 1500 });
 }
 
+async function fakeTaskInput(page: Page, language: string) {
+  await page.addInitScript(initialId => {
+    const deviceId = sessionStorage.getItem("test-input") || initialId;
+    const group = crypto.randomUUID();
+    const request = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    const tracks: MediaStreamTrack[] = [];
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      const stream = await request(constraints);
+      const [track] = stream.getAudioTracks();
+      const original = track.getSettings.bind(track);
+      track.getSettings = () => ({ ...original(), deviceId, groupId: (window as any).moved ? "moved" : group });
+      tracks.push(track);
+      return stream;
+    };
+    navigator.mediaDevices.enumerateDevices = async () => [{ kind: "audioinput", deviceId } as MediaDeviceInfo];
+    Object.assign(window, { tracks, group });
+  }, language === "it" ? "default" : "specific-mic");
+}
+
+test("a native copy releases the quit warning until the next recording", async ({ page }) => {
+  await fakeTaskInput(page, "en");
+  await page.goto("/");
+  await page.getByTestId("task.en").click();
+  await page.evaluate(() => {
+    (window as any).__VOSTAVO_DESKTOP__.setUnsavedTake = async (message: string | null) => {
+      document.body.dataset.quitPrompt = message || "";
+    };
+  });
+  const quit = page.locator("body"), prompt = /no local recovery copy/;
+  const area = page.getByTestId("record.area");
+  await page.getByTestId("task.start").click();
+  await expect(area).toBeVisible({ timeout: 20_000 });
+  await expect(quit).toHaveAttribute("data-quit-prompt", prompt);
+  // A native copy releases the warning even when the recorder unmounts while finalizing.
+  await page.route("**/v1/takes/*", r => r.fulfill({ status: 507 }));
+  await page.evaluate(() => { (window as any).__VOSTAVO_DESKTOP__.saveTakeCopy = async () => "saved"; });
+  await expect(page.getByRole("timer")).not.toHaveText("0:00");
+  await page.getByTestId("speak.record_stop").click();
+  await expect(quit).toHaveAttribute("data-quit-prompt", prompt);
+  const saving = page.locator("dialog.pendingTake");
+  await expect(saving.getByTestId("speak.playback_waiting")).toBeDisabled();
+  await expect(saving).toContainText("Getting your take ready…");
+  await expect(saving.locator("audio[controls]")).toHaveCount(0);
+  await page.getByTestId("take.copy").click();
+  await expect(page.getByTestId("take.leave")).toBeVisible();
+  await expect(quit).toHaveAttribute("data-quit-prompt", "");
+  await expect(page.locator("#saving")).toBeFocused();
+  await expect(saving.locator("audio[controls]")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("#saving")).toBeFocused();
+  await page.getByTestId("take.retry").click();
+  await expect(page.getByRole("dialog")).toContainText("Your copy is safe");
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("Free up space and try again.");
+  await expect(quit).toHaveAttribute("data-quit-prompt", "");
+  await page.getByTestId("take.leave").click();
+  await page.getByTestId("task.start").click();
+  await expect(page.getByTestId("mic.countdown")).toContainText("3", { timeout: 12_000 });
+  await expect(area).toBeVisible({ timeout: 8_000 });
+  await expect(quit).toHaveAttribute("data-quit-prompt", prompt);
+});
+
 for (const language of ["en", "it"]) {
   test(`one Start checks the microphone, counts down and records (${language})`, async ({ page }) => {
     await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
@@ -66,22 +126,7 @@ for (const language of ["en", "it"]) {
       ...readyReadiness, ready: false, checks: readyReadiness.checks.map(check => check.key === "speech_recognition"
         ? { ...check, state: "needs_setup", reason: "model_not_cached" } : check),
     } }));
-    await page.addInitScript(initialId => {
-      const deviceId = sessionStorage.getItem("test-input") || initialId;
-      const group = crypto.randomUUID();
-      const request = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-      const tracks: MediaStreamTrack[] = [];
-      navigator.mediaDevices.getUserMedia = async constraints => {
-        const stream = await request(constraints);
-        const [track] = stream.getAudioTracks();
-        const original = track.getSettings.bind(track);
-        track.getSettings = () => ({ ...original(), deviceId, groupId: (window as any).moved ? "moved" : group });
-        tracks.push(track);
-        return stream;
-      };
-      navigator.mediaDevices.enumerateDevices = async () => [{ kind: "audioinput", deviceId } as MediaDeviceInfo];
-      Object.assign(window, { tracks, group });
-    }, language === "it" ? "default" : "specific-mic");
+    await fakeTaskInput(page, language);
     await page.goto("/");
     await page.getByTestId("task." + language).click();
     const tracks = () => page.evaluate(() => (window as any).tracks.map((t: MediaStreamTrack) => t.readyState));
@@ -154,6 +199,11 @@ for (const language of ["en", "it"]) {
     await expect(quit).toHaveAttribute("data-quit-prompt", prompt);
     await page.keyboard.press("Escape");
     await expect(area).toBeFocused();
+    await page.evaluate(() => (window as any).__VOSTAVO_DESKTOP_QUIT_REQUEST__(1, document.body.dataset.quitPrompt));
+    await expect(page.getByTestId("local-confirm-cancel")).toBeFocused();
+    await expect(page.getByTestId("local-confirm-cancel")).toHaveText(language === "it" ? "Continua a registrare" : "Keep recording");
+    await expect(page.getByTestId("local-confirm-accept")).toHaveText(language === "it" ? "Chiudi e perdi la registrazione" : "Close and lose recording");
+    await page.getByTestId("local-confirm-cancel").click();
     await page.getByTestId("record.discard").click();
     await page.getByTestId("record.confirm").click();
     await expect(quit).toHaveAttribute("data-quit-prompt", "");
@@ -399,13 +449,30 @@ test("browser retry still needs confirmation after Resume from Practice", async 
   await expect(page.getByTestId("speak-retry-goal-text")).toContainText("Finish clearly");
 });
 
-test("a held take keeps its language when browsing Topics", async ({ page }, info) => {
+async function saveOlderUpload(page: Page, seconds: number) {
+  await page.evaluate(async ({ wav, seconds }) => {
+    const store = (window as any).__VOSTAVO_DESKTOP__.draftStore;
+    const [trip] = (await store.list()).drafts;
+    const bytes = Uint8Array.from(atob(wav), c => c.charCodeAt(0));
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const transfer = await store.beginTake(trip.draftId, trip.revision, { inputMethod: "upload", captureEndedAt: Date.now(),
+      mime: "audio/wav", originalFilename: "trip.wav", durationSec: seconds, size: bytes.length,
+      sha256: Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") });
+    for (let offset = 0; offset < bytes.length; offset += 262144)
+      await store.writeTakeChunk(transfer, bytes.slice(offset, offset + 262144));
+    await store.finishTake(transfer);
+  }, { wav: testWav(seconds).toString("base64"), seconds });
+}
+
+test("a held take keeps its language when browsing Topics", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("task.it").click();
   await page.getByTestId("task.start").click();
-  await page.getByTestId("mic.file").click();
-  await page.getByTestId("speak.upload_input").setInputFiles(`${info.config.metadata.fixtureRoot}/tone.wav`);
-  await expect.poll(async () => (await saved(page)).take?.mediaId).toBeTruthy();
+  await expect(page.getByTestId("mic.file")).toBeVisible();
+  await saveOlderUpload(page, 2);
+  await page.goto("/");
+  await page.getByTestId("draft.entry").getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(page.getByTestId("speak.remove_recording")).toBeVisible();
   const original = await saved(page);
   await page.locator('nav a[href="/library"]').click();
   await page.getByTestId("task.en").click();
@@ -427,6 +494,75 @@ test("a held take keeps its language when browsing Topics", async ({ page }, inf
   })).toBe(2);
   expect(await saved(page)).toEqual(original);
   expect(original.setup.learningLanguage).toBe("it");
+});
+
+test("a saved recording survives an interrupted setup cleanup and remains deletable", async ({ page }, info) => {
+  await page.goto("/");
+  await page.getByTestId("task.it").click();
+  await page.getByTestId("task.start").click();
+  const original = await saved(page);
+  await page.evaluate(() => {
+    const bridge = (window as any).__VOSTAVO_DESKTOP__.draftStore;
+    const discard = bridge.discard;
+    bridge.discard = async () => {
+      bridge.discard = discard;
+      throw Error("Cleanup interrupted before removing the manifest");
+    };
+  });
+  await page.getByTestId("mic.file").click();
+  await page.getByTestId("speak.upload_input").setInputFiles(`${info.config.metadata.fixtureRoot}/tone.wav`);
+  await expect(page.getByTestId("take.saved")).toBeVisible();
+  const route = page.url();
+  expect(route).toContain(original.draftId);
+  expect((await saved(page)).draftId).toBe(original.draftId);
+  await page.locator('nav a[href="/"]').click();
+  await page.getByTestId("task.start").click();
+  await page.getByTestId("mic.file").click();
+  const second = await saved(page);
+  expect(second.speakerId).toBe(original.speakerId);
+  expect(second.draftId).not.toBe(original.draftId);
+  await page.getByTestId("speak.upload_input").setInputFiles({ name: "sample.wave", mimeType: "audio/wav", buffer: testWav(2) });
+  await expect(page.getByTestId("take.saved")).toBeVisible();
+  expect(page.url()).toContain(second.draftId);
+  await page.locator('nav a[href="/library"]').click();
+  await page.getByTestId("task.en").click();
+  await expect(page.getByText(/Describe a special dinner/)).toBeVisible();
+  // Simulate exit after the journal committed but before the old setup was cleared.
+  await page.evaluate(manifest => localStorage.setItem("draft-playwright-v1", JSON.stringify([{ manifest, chunks: [] }])), original);
+  await page.route(`**/v1/takes/${original.draftId}`, route => route.fulfill({ status: 404 }), { times: 1 });
+  await page.goto(route);
+  await expect(page.getByTestId("draft.recovery")).toBeVisible();
+  expect((await saved(page)).draftId).toBe(original.draftId);
+  await page.reload();
+  await expect(page.getByTestId("take.prompt")).toHaveAttribute("lang", "it");
+  await expect(page.getByTestId("take.prompt")).toHaveText(original.setup.promptText);
+  await expect(page.locator("audio[controls]")).toBeVisible();
+  expect(await page.locator("audio[controls]").evaluate(async audio => {
+    const bytes = await fetch((audio as HTMLAudioElement).src).then(response => response.arrayBuffer());
+    return (await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes)).duration;
+  })).toBe(2);
+  await expect(page.getByTestId("draft.recovery")).toHaveCount(0);
+
+  const sameTask = (id: string, time: string) => ({
+    id, localDate: "2026-12-30", context: { setup: original.setup, recordedAt: `2026-12-30T${time}:00-07:00` },
+  });
+  await page.route("**/v1/takes", route => route.fulfill({ json: [
+    sameTask(original.draftId, "09:15"), sameTask("b".repeat(32), "09:16"),
+    { id: "c".repeat(32), unavailable: true, localDate: "2026-12-30" },
+  ] }), { times: 2 });
+  await page.route(`**/v1/takes/${original.draftId}/audio`, route => route.fulfill({ status: 404 }));
+  await page.locator('nav a[href="/history"]').click();
+  const unavailable = page.getByRole("link", { name: /2026-12-30.*Recording unavailable/ });
+  await expect(unavailable).toBeVisible();
+  await expect(page.getByTestId("history-empty")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /2026-12-30 09:16/ })).toBeVisible();
+  await page.getByRole("link", { name: /2026-12-30 09:15/ }).click();
+  await expect(page.getByTestId("take.saved")).toHaveText("Recording unavailable");
+  await expect(page.getByText(/2026-12-30 09:15/)).toBeVisible();
+  await expect(page.locator("audio[controls]")).toHaveCount(0);
+  await page.getByTestId("take.delete").click();
+  await page.getByTestId("local-confirm-accept").click();
+  await expect(page).toHaveURL(/\/history$/);
 });
 
 for (const locale of ["en", "it"]) {
@@ -519,8 +655,7 @@ for (const locale of ["en", "it"]) {
 }
 
 for (const locale of ["en", "it"]) {
-  test(`choosing a meal after a finished trip clears the old report (${locale})`, async ({ context }) => {
-    const page = await context.newPage();
+  test(`choosing a meal after a finished trip clears the old report (${locale})`, async ({ page }) => {
     const it = locale === "it";
     await page.route("**/v1/runtime/settings", r => r.fulfill({ json: {
       ui_locale: locale, whisper_model: "large-v3-turbo", active_connection_id: "", connections: [],
@@ -543,16 +678,21 @@ for (const locale of ["en", "it"]) {
         checks: { language_pass: true, min_words_pass: true, content_validity_pass: true },
         rubric: { overall: 4 }, coaching: { next_focus: "Finish clearly" } } },
     } }));
-    async function submit() {
-      await page.getByTestId("task.start").click();
-      await page.getByTestId("mic.file").click();
-      await page.getByTestId("speak.upload_input").setInputFiles({ name: "test.wav", mimeType: "audio/wav", buffer: testWav() });
-      await page.getByTestId("speak.submit").click();
-    }
+    await page.route("**/v1/assessments/by-request/**", r => r.fulfill({ json: {
+      assessment_id: "job-1", status: "completed", report_id: "trip",
+    } }));
+    await page.route("**/v1/history/trip", r => r.fulfill({ json: { payload: { report: { session_id: "trip" } } } }));
+    // A pre-upgrade recording still opens the classic Review after recovery.
     await page.goto("/");
     await page.getByTestId("task." + locale).click();
-    await submit();
+    await page.getByTestId("task.start").click();
+    await expect(page.getByTestId("mic.file")).toBeVisible();
+    await saveOlderUpload(page, 32);
+    await page.goto("/");
+    await page.getByTestId("draft.entry").getByRole("button", { name: it ? "Riprendi" : "Resume", exact: true }).click();
+    await page.getByTestId("speak.submit").click();
     await expect(page.getByTestId("review-action-try-again")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("draft-playwright-v1"))).toBe("[]");
     await page.locator('nav a[href="/library"]').click();
     await page.getByText(it ? "Un pasto da ricordare" : "A meal to remember").click();
     const meal = it ? /Descrivi una cena/ : /Describe a special dinner/;
@@ -563,8 +703,150 @@ for (const locale of ["en", "it"]) {
     await expect(page.getByTestId("review-guard-missing-review")).toBeVisible();
     await expect(page.getByTestId("review-action-try-again")).toHaveCount(0);
     await page.getByRole("button", { name: it ? "Avvia una sessione" : "Start a session" }).click();
-    await submit();
-    await expect.poll(() => submissions.length).toBe(2);
-    expect(submissions[1]).toMatchObject({ prompt_text: expect.stringMatching(meal), retry_of_session_id: "" });
+    await page.getByTestId("task.start").click();
+    await page.getByTestId("mic.file").click();
+    const writing = page.waitForResponse(req => req.request().method() === "PUT" && req.url().includes("/v1/takes/"));
+    await page.getByTestId("speak.upload_input").setInputFiles({ name: "meal.wav", mimeType: "audio/wav", buffer: testWav() });
+    const { context } = await (await writing).json();
+    expect(context).toMatchObject({ setup: { promptText: expect.stringMatching(meal), retryOfSessionId: "" }, parent: "", number: 1 });
+    await expect(page.getByTestId("take.saved")).toBeVisible();
+    expect(submissions).toHaveLength(1);
+  });
+}
+
+for (const language of ["en", "it"]) {
+  test(`unsaved recording stays through retry, reload and confirmed deletion (${language})`, async ({ page }, info) => {
+    const ids: string[] = [];
+    let rejection = 507;
+    await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+      ui_locale: language, connections: [], active_connection_id: "", whisper_model: "large-v3-turbo",
+      tutor_intent: "unset", tutor_revision: 0,
+    } }));
+    await page.route("**/v1/takes/*", async route => {
+      if (route.request().method() !== "PUT") return route.continue();
+      ids.push(route.request().url());
+      if (ids.length === 1) return route.fulfill({ status: rejection });
+      return route.continue();
+    });
+    await page.addInitScript(() => {
+      const send = window.fetch;
+      let lost = false;
+      window.fetch = async (...args) => {
+        const response = await send(...args);
+        if (!lost && response.ok && args[1]?.method === "PUT" && response.url.includes("/v1/takes/")) {
+          lost = true;
+          throw new TypeError("Reply lost after saving");
+        }
+        return response;
+      };
+    });
+    await page.goto("/");
+    await page.getByTestId("task." + language).click();
+    await page.evaluate(() => {
+      const bridge = (window as any).__VOSTAVO_DESKTOP__;
+      bridge.draftStore.saveSetup = async () => { throw "draft_disk_full"; };
+      bridge.setUnsavedTake = async (text: string) => { document.body.dataset.guard = text || ""; };
+    });
+    await page.getByTestId("task.start").click();
+    await page.getByTestId("mic.file").click();
+    await page.getByTestId("speak.upload_input").setInputFiles(`${info.config.metadata.fixtureRoot}/tone.wav`);
+    const retry = page.getByTestId("take.retry");
+    await expect(retry).toHaveText(language === "it" ? "Riprova a salvare" : "Retry saving");
+    await expect(page.getByRole("heading", { name: language === "it" ? "Lascia aperta la finestra." : "Keep this window open." })).toBeVisible();
+    await expect(page.getByRole("dialog")).toContainText(language === "it" ? "Lo spazio sul Mac" : "enough space");
+    await page.goBack();
+    await expect(retry).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute("data-guard", /.+/);
+    await expect(page.locator("#saving")).toBeFocused();
+    await expect(page.getByTestId("take.discard")).toHaveCSS("text-decoration-line", "underline");
+    await page.getByTestId("take.discard").click();
+    await expect(page.getByTestId("local-confirm-cancel")).toBeFocused();
+    await expect(page.getByTestId("local-confirm-accept")).toHaveText(language === "it" ? "Elimina registrazione" : "Discard recording");
+    await page.getByTestId("local-confirm-cancel").click();
+    await expect(page.locator("audio[controls]")).toBeVisible();
+    await retry.click();
+    await expect(page.getByRole("dialog")).toContainText(language === "it"
+      ? "Lascia aperta la finestra e riprova." : "Keep this window open and try again.");
+    await expect(page.getByRole("dialog")).not.toContainText(language === "it" ? "spazio" : "space");
+    await retry.click();
+    await expect(page.getByTestId("take.saved")).toBeFocused();
+    expect(ids).toEqual([ids[0], ids[0], ids[0]]);
+    await expect(page.locator("body")).toHaveAttribute("data-guard", "");
+    await page.reload();
+    await expect(page.getByTestId("take.delete")).toHaveCSS("text-decoration-line", "underline");
+    await page.getByTestId("take.delete").click();
+    await expect(page.getByTestId("local-confirm-cancel")).toBeFocused();
+    await expect(page.getByTestId("local-confirm-accept")).toHaveText(language === "it" ? "Elimina" : "Delete");
+    await page.getByTestId("local-confirm-cancel").click();
+    await page.getByTestId("take.delete").click();
+    await page.getByTestId("local-confirm-accept").click();
+    await expect(page).toHaveURL(/\/history$/);
+    await expect(page.locator(`[href$="${ids[0].split("/").pop()}"]`)).toHaveCount(0);
+    ids.length = 0;
+    await page.locator('nav a[href="/"]').click();
+    await page.getByTestId("task.start").click();
+    await page.getByTestId("mic.file").click();
+    await page.getByTestId("speak.upload_input").setInputFiles(`${info.config.metadata.fixtureRoot}/tone.wav`);
+    // The first successful PUT after reload loses its reply. Discard must remove the published audio.
+    await retry.click();
+    await expect(page.getByRole("dialog")).toContainText(language === "it"
+      ? "Lascia aperta la finestra e riprova." : "Keep this window open and try again.");
+    const stored = () => page.request.get(ids[0], { headers: { "X-Vostavo-Client": "desktop" } });
+    expect((await stored()).status()).toBe(200);
+    await page.getByTestId("take.discard").click();
+    await page.getByTestId("local-confirm-accept").click();
+    await expect(page.getByTestId("task.start")).toBeVisible();
+    expect((await stored()).status()).toBe(404);
+
+    ids.length = 0;
+    rejection = 400;
+    await page.evaluate(() => {
+      const bridge = (window as any).__VOSTAVO_DESKTOP__;
+      bridge.setUnsavedTake = async (text: string) => { document.body.dataset.guard = text || ""; };
+      let calls = 0;
+      bridge.saveTakeCopy = async (bytes: ArrayBuffer, extension: string) => {
+        if (extension !== "wav" || new TextDecoder().decode(bytes.slice(0, 4)) !== "RIFF") throw Error();
+        if (++calls === 1) return "cancelled";
+        if (calls === 2) throw Error("failed write");
+        return "saved";
+      };
+    });
+    await page.getByTestId("task.start").click();
+    await page.getByTestId("mic.file").click();
+    await page.getByTestId("speak.upload_input").setInputFiles({ name: "sample.wave", mimeType: "audio/wav", buffer: testWav(2) });
+    const copy = page.getByTestId("take.copy"), leave = page.getByTestId("take.leave");
+    await expect(copy).toHaveText(language === "it" ? "Salva una copia" : "Save a copy");
+    await expect(retry).toHaveCount(0);
+    await copy.click();
+    await expect(copy).toBeEnabled();
+    await expect(leave).toHaveCount(0);
+    await expect(page.locator("body")).toHaveAttribute("data-guard", /.+/);
+    await page.evaluate(() => (window as any).__VOSTAVO_DESKTOP_QUIT_REQUEST__(42, document.body.dataset.guard));
+    await expect(page.getByTestId("local-confirm-cancel")).toBeFocused();
+    await expect(page.getByTestId("local-confirm-cancel")).toHaveText(language === "it" ? "Torna indietro" : "Go back");
+    await page.getByTestId("local-confirm-cancel").click();
+    await copy.click();
+    await expect(page.getByTestId("take.copy_error")).toBeVisible();
+    await expect(leave).toHaveCount(0);
+    await expect(page.locator("audio[controls]")).toBeVisible();
+    await copy.click();
+    await expect(leave).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    await expect(page.locator("body")).toHaveAttribute("data-guard", "");
+    await leave.click();
+    await expect(page.getByTestId("task.start")).toBeVisible();
+    await expect(page.getByTestId("task.prompt")).toBeFocused();
+
+    // Two takes from the same day remain distinguishable without starting playback.
+    await page.route("**/v1/takes", r => r.fulfill({ json: [{ id: "a".repeat(32), duration: 90, context: {
+      setup: { learningLanguage: language, promptText: "Roma", speakerId: "Learner" }, recordedAt: "2027-01-01T10:00:00+02:00",
+    } }, { id: "b".repeat(32), duration: 30, context: {
+      setup: { learningLanguage: language, promptText: "Napoli", speakerId: "Alex" }, recordedAt: "2027-01-01T11:00:00+02:00",
+    } }] }));
+    await page.goto("/history");
+    const entry = page.getByRole("link", { name: /Roma/ });
+    await expect(entry).toContainText("2027-01-01 10:00");
+    await expect(entry).toContainText(language === "it" ? "Ospite · Italiano · 1:30" : "Learner · English · 1:30");
+    await expect(page.getByRole("link", { name: /Alex.*Napoli/ })).toContainText("11:00:00");
   });
 }

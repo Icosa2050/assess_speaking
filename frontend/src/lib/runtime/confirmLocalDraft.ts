@@ -1,6 +1,6 @@
 export type LocalDraftConfirmation = {
   message: string;
-  options?: { cancel: string; accept: string; restoreFocusOnAccept?: boolean };
+  options?: { title?: string; cancel: string; accept: string; restoreFocusOnAccept?: boolean };
   returnFocus: HTMLElement | null;
   resolve: (accepted: boolean) => void;
 };

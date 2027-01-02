@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { createTranslator } from "@/lib/i18n";
+import { INTERNAL_V5 } from "@/lib/navigation";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentRequestLookupResponse, JobStatus } from "@/lib/api/types";
 import type { DraftSubmission, SavedDraft } from "@/lib/runtime/desktopBridge";
@@ -69,7 +70,7 @@ type RecoveryContext = {
   saveTake: (setup: SessionDraft, file: File, duration: number, method: "record" | "upload", progress: (percent: number) => void) => Promise<SavedDraft>;
   markSubmission: (target: SavedDraft, status: SavedDraft["status"], submission: DraftSubmission) => Promise<SavedDraft>;
   prepareNewAttempt: (speakerId: string) => Promise<boolean>;
-  discardActive: () => Promise<void>;
+  discardActive: (retiredId?: string) => Promise<void>;
   discardDraft: (id: string) => Promise<boolean>;
   leaveActive: () => void;
   clearError: () => void;
@@ -166,6 +167,17 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
       ["queued", "running", "uncertain"].includes(state.recording.assessmentState);
   };
 
+  // A published take owns its ID even if the native setup manifest lingers.
+  // Keep the cleanup work separate from the resumable drafts.
+  const pendingCleanup = useRef(new Map<string, string>());
+  const cleanupSetup = async (speaker: string, id: string, deadline = Date.now() + BOOT_TIMEOUT_MS) => {
+    pendingCleanup.current.set(speaker, id);
+    try {
+      await withinBootDeadline(() => adapter.discard(id), deadline);
+      pendingCleanup.current.delete(speaker);
+      return true;
+    } catch { return false; }
+  };
   const loadBoot = async (): Promise<BootResult> => {
       const deadline = Date.now() + BOOT_TIMEOUT_MS;
       try {
@@ -173,6 +185,18 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
         let cleanupError: DraftStoreError | null = null;
         try { await withinBootDeadline(() => adapter.abortAbandoned(listing), deadline); }
         catch (error) { cleanupError = error as DraftStoreError; }
+        // An interrupted save can leave the setup behind after its audio is durable.
+        if (INTERNAL_V5) {
+          for (const draft of listing.drafts) {
+            if (draft.take) continue;
+            const retired = pendingCleanup.current.get(draft.speakerId) === draft.draftId;
+            const saved = retired ? null : await withinBootDeadline(() => apiClient.verifiedTake(draft.draftId), deadline).catch(() => null);
+            if (retired || (saved?.id === draft.draftId && !saved.unavailable && saved.context?.setup.sessionId === draft.setup.sessionId)) {
+              await cleanupSetup(draft.speakerId, draft.draftId, deadline);
+              listing.drafts = listing.drafts.filter(entry => entry !== draft);
+            }
+          }
+        }
         const brief = readLegacyRetryBrief();
         if (brief && !listing.drafts.some(item => item.speakerId === normalizedLearner(brief.draft.speakerId)) && !listing.unreadableIds.length) {
           try {
@@ -226,9 +250,15 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
 
   const saveSetup = (setup: SessionDraft): Promise<SavedDraft | null> => enqueue(async () => {
     if (!adapter.supported || deviceOnlyUnavailable) return null;
+    const speaker = normalizedLearner(setup.speakerId);
+    const retired = pendingCleanup.current.get(speaker);
+    if (retired && !await cleanupSetup(speaker, retired)) {
+      setError(new DraftStoreError("storage", "Draft cleanup pending"));
+      return null; // Speak can still capture with a fresh in-memory ID.
+    }
     const activeAtStart = activeRef.current;
-    const previous = activeRef.current?.speakerId === normalizedLearner(setup.speakerId)
-      ? activeRef.current : draftsRef.current.find(item => item.speakerId === normalizedLearner(setup.speakerId));
+    const previous = activeRef.current?.speakerId === speaker
+      ? activeRef.current : draftsRef.current.find(item => item.speakerId === speaker);
     try {
       const previousId = previous?.draftId;
       const replacing = previous && confirmedReplacement.current === previousId && !sameDraftAttempt(previous, setup);
@@ -372,10 +402,12 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
     });
     return () => { cancelled = true; };
   }, [booted, adapter, location.pathname]);
-  const discardActive = () => enqueue(async () => {
-    const id = activeRef.current?.draftId;
-    if (!id) return;
-    await adapter.discard(id);
+  const discardActive = (retiredId?: string) => enqueue(async () => {
+    const current = activeRef.current;
+    if (!current || (retiredId && current.draftId !== retiredId)) return;
+    const id = current.draftId;
+    if (retiredId && !current.take) await cleanupSetup(current.speakerId, id);
+    else await adapter.discard(id);
     forgetRetryMarkers(id);
     setHistoryPendingId(null);
     if (activeRef.current?.draftId === id) {

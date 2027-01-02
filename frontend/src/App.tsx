@@ -11,7 +11,7 @@ import { createTranslator, resolveUiLocale } from "@/lib/i18n";
 import { INTERNAL_V5, isPracticePath } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query/queryClient";
 import { AppStoreProvider, useAppStore, useAppStoreApi } from "@/lib/state/appStore";
-import { canApplyMode, useMenuHidden, useRecordingNavigation, useTakeGuard, useTakeState } from "@/lib/setup/useTakeGuard";
+import { canApplyMode, isRecording, useMenuHidden, useRecordingNavigation, useTakeGuard, useTakeState } from "@/lib/setup/useTakeGuard";
 import { DraftRecoveryProvider, useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { hasSetupDraft } from "@/lib/state/sessionDraft";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
@@ -24,6 +24,7 @@ import { HomeRoute } from "@/routes/HomeRoute";
 const TaskRoute = lazy(() => import("@/routes/TaskRoute"));
 const RehearsalRoute = lazy(() => import("@/routes/RehearsalRoute").then(module => ({ default: module.RehearsalRoute })));
 const GuideRoute = lazy(() => import("@/routes/GuideRoute").then(module => ({ default: module.GuideRoute })));
+const Recordings = lazy(() => import("@/components/speak/SavedTake").then(module => ({ default: module.Recordings })));
 const HistoryRoute = lazy(() => import("@/routes/HistoryRoute").then(module => ({ default: module.HistoryRoute })));
 const LibraryRoute = lazy(() => import("@/routes/LibraryRoute").then(module => ({ default: module.LibraryRoute })));
 const ReviewRoute = lazy(() => import("@/routes/ReviewRoute").then(module => ({ default: module.ReviewRoute })));
@@ -66,13 +67,6 @@ const routeDefinitions: AppRouteDefinition[] = [
 
 export const AppFrame = () => {
   const navigate = useNavigate();
-  useEffect(() => {
-    const desktopWindow = window as Window & { __VOSTAVO_DESKTOP_QUIT_REQUEST__?: (id: number, message: string) => void };
-    desktopWindow.__VOSTAVO_DESKTOP_QUIT_REQUEST__ = (id, message) => {
-      void confirmLocalDraft(message).then((accepted) => readDesktopRuntimeBridge().respondToQuit?.(id, accepted));
-    };
-    return () => { delete desktopWindow.__VOSTAVO_DESKTOP_QUIT_REQUEST__; };
-  }, []);
   const location = useLocation();
   const locale = useAppStore((state) => state.preferences.uiLocale);
   const appearance = useAppStore((state) => state.preferences.appearance);
@@ -138,6 +132,18 @@ export const AppFrame = () => {
     ? location.state.from
     : null;
   const translate = useMemo(() => createTranslator(locale), [locale]);
+  useEffect(() => {
+    const desktopWindow = window as Window & { __VOSTAVO_DESKTOP_QUIT_REQUEST__?: (id: number, message: string) => void };
+    desktopWindow.__VOSTAVO_DESKTOP_QUIT_REQUEST__ = (id, message) => {
+      const options = INTERNAL_V5 && location.pathname === "/speak" ? {
+        title: translate("take.quit_title"), accept: translate("take.close"),
+        cancel: translate(isRecording() ? "speak.recording_keep_recording" : "take.go_back"),
+      } : undefined;
+      void confirmLocalDraft(message, undefined, options)
+        .then(accepted => readDesktopRuntimeBridge().respondToQuit?.(id, accepted));
+    };
+    return () => { delete desktopWindow.__VOSTAVO_DESKTOP_QUIT_REQUEST__; };
+  }, [location.pathname, translate]);
   // Keep readiness warm for guarded Speak links after a History reload and retry.
   useQuery({ queryKey: queryKeys.runtime, queryFn: () => apiClient.getRuntime() });
   // Whisper downloads keep running after their Setup/Settings route unmounts; refresh readiness when they finish.
@@ -243,7 +249,7 @@ export const AppFrame = () => {
         <Route path="speak" element={<SpeakRoute />} />
         <Route path="rehearsal" element={<RehearsalRoute />} />
         <Route path="review" element={<ReviewRoute />} />
-        <Route path="history" element={<HistoryRoute />} />
+        <Route path="history" element={INTERNAL_V5 ? <Recordings>{hasTakes => <HistoryRoute hasTakes={hasTakes} />}</Recordings> : <HistoryRoute />} />
         <Route path="library" element={INTERNAL_V5 ? <TaskRoute /> : <LibraryRoute />} />
         <Route path="guide" element={<GuideRoute />} />
         <Route path="settings" element={<SettingsRoute />} />

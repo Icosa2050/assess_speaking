@@ -35,6 +35,12 @@ type StoreResult<T> = Result<T, String>;
 fn err(message: &str) -> String {
     message.to_owned()
 }
+fn draft_write_error(error: std::io::Error, fallback: &str) -> String {
+    match error.raw_os_error() {
+        Some(libc::ENOSPC | libc::EDQUOT) => err("draft_disk_full"),
+        _ => err(fallback),
+    }
+}
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -86,7 +92,7 @@ fn secure_dir(path: &Path) -> StoreResult<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::DirBuilder::new()
             .mode(0o700)
             .create(path)
-            .map_err(|_| err("Could not create draft directory"))?,
+            .map_err(|e| draft_write_error(e, "Could not create draft directory"))?,
         Err(_) => return Err(err("Draft directory is unavailable")),
     }
     if fs::symlink_metadata(path)
@@ -137,7 +143,7 @@ fn create_private(path: &Path) -> StoreResult<File> {
         .create_new(true)
         .mode(0o600)
         .open(path)
-        .map_err(|_| err("Could not create private draft file"))
+        .map_err(|e| draft_write_error(e, "Could not create private draft file"))
 }
 fn open_private(path: &Path) -> StoreResult<File> {
     let file = OpenOptions::new()
@@ -1009,8 +1015,8 @@ impl DraftStore {
         let result = (|| -> Result<(), CommitFailure> {
             file.write_all(&bytes)
                 .and_then(|_| file.sync_all())
-                .map_err(|_| err("Could not save draft"))?;
-            fs::rename(&temp, &final_path).map_err(|_| err("Could not commit draft"))?;
+                .map_err(|e| draft_write_error(e, "Could not save draft"))?;
+            fs::rename(&temp, &final_path).map_err(|e| draft_write_error(e, "Could not commit draft"))?;
             #[cfg(test)]
             if self.fail_manifest_sync {
                 return Err(CommitFailure {
@@ -1855,15 +1861,18 @@ fn main_window_only(label: &str) -> StoreResult<()> {
     }
 }
 fn bounded_chunk_body(body: &tauri::ipc::InvokeBody) -> StoreResult<Vec<u8>> {
+    bounded_audio_body(body, CHUNK)
+}
+pub(crate) fn bounded_audio_body(body: &tauri::ipc::InvokeBody, limit: usize) -> StoreResult<Vec<u8>> {
     // Tauri has already received either body before this command runs. The
     // injected bridge limits normal callers; this check bounds the copy into
     // the store, including Tauri's postMessage JSON fallback.
     match body {
-        tauri::ipc::InvokeBody::Raw(bytes) if !bytes.is_empty() && bytes.len() <= CHUNK => {
+        tauri::ipc::InvokeBody::Raw(bytes) if !bytes.is_empty() && bytes.len() <= limit => {
             Ok(bytes.clone())
         }
         tauri::ipc::InvokeBody::Json(serde_json::Value::Array(bytes))
-            if !bytes.is_empty() && bytes.len() <= CHUNK =>
+            if !bytes.is_empty() && bytes.len() <= limit =>
         {
             bytes
                 .iter()
@@ -2225,6 +2234,14 @@ mod tests {
         candidate.label_input.push('😀');
         assert!(candidate.validate().is_err());
     }
+    #[test]
+    fn only_a_full_disk_allows_setup_to_continue_in_memory() {
+        for code in [libc::ENOSPC, libc::EDQUOT] {
+            assert_eq!(draft_write_error(std::io::Error::from_raw_os_error(code), "write"), "draft_disk_full");
+        }
+        assert_eq!(draft_write_error(std::io::Error::from_raw_os_error(libc::EACCES), "write"), "write");
+    }
+
     #[test]
     fn atomic_setup_replacement_preserves_old_take_until_publish() {
         let root = TestRoot::new();

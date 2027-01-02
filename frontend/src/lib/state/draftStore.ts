@@ -29,12 +29,20 @@ export const normalizeTakeMime = (type: string, filename = ""): string => {
   return TAKE_MIMES.has(normalized) ? normalized : MIME_BY_EXTENSION[extension] || "";
 };
 
-export type DraftStoreFailure = "unsupported" | "keychain" | "device_only_unavailable" | "lost_key" | "storage" | "conflict" | "unreadable" | "uncertain" | "limit" | "format" | "format_caf" | "history";
+/** Both the local take store and the native copy dialog require a supported suffix. */
+export function withTakeExtension(file: File): File {
+  const mime = normalizeTakeMime(file.type, file.name);
+  const ext = Object.keys(MIME_BY_EXTENSION).find(key => MIME_BY_EXTENSION[key] === mime);
+  if (!ext || file.name.toLowerCase().endsWith("." + ext)) return file;
+  return new File([file], "recording." + ext, { type: mime, lastModified: file.lastModified });
+}
+
+export type DraftStoreFailure = "unsupported" | "keychain" | "device_only_unavailable" | "lost_key" | "storage" | "disk_full" | "conflict" | "unreadable" | "uncertain" | "limit" | "format" | "format_caf" | "history";
 
 export const draftStoreErrorKey = (kind: DraftStoreFailure): string => ({
   unsupported: "draft.browser_unsupported", keychain: "draft.keychain_error",
   device_only_unavailable: "draft.device_only_unavailable", lost_key: "draft.unreadable",
-  storage: "draft.storage_error", conflict: "draft.changed_elsewhere", unreadable: "draft.unreadable",
+  storage: "draft.storage_error", disk_full: "draft.storage_error", conflict: "draft.changed_elsewhere", unreadable: "draft.unreadable",
   uncertain: "draft.save_uncertain", limit: "draft.limit_error", format: "draft.format_error",
   format_caf: "draft.format_caf_error", history: "draft.history_error",
 })[kind] ?? "draft.storage_error";
@@ -48,7 +56,8 @@ export class DraftStoreError extends Error {
 const failure = (error: unknown): DraftStoreError => {
   if (error instanceof DraftStoreError) return error;
   const message = error instanceof Error ? error.message : String(error);
-  const kind: DraftStoreFailure = /save may have changed/i.test(message) ? "uncertain"
+  const kind: DraftStoreFailure = message === "draft_disk_full" ? "disk_full"
+    : /save may have changed/i.test(message) ? "uncertain"
     : /saved take cannot be opened on this mac/i.test(message) ? "lost_key"
     : /keychain.*code -34018/i.test(message) ? "device_only_unavailable"
     : /keychain|key is unavailable|content key/i.test(message) ? "keychain"

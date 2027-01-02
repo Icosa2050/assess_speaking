@@ -22,14 +22,21 @@ const subscribe = (listener: () => void) => {
 };
 // Only live capture and approval hide navigation. Saving and analysis still guard the mode.
 let focused = 0;
+let liveRecorders = 0;
+export const isRecording = () => liveRecorders > 0;
 export const useMenuHidden = () => useSyncExternalStore(subscribe, () => focused > 0);
-export function useHideMenu(active: boolean) {
+export function useHideMenu(active: boolean, reason: "recording" | "approval") {
   useLayoutEffect(() => {
     if (!active) return;
+    if (reason === "recording") liveRecorders++;
     focused++;
     listeners.forEach(notify => notify());
-    return () => { focused--; listeners.forEach(notify => notify()); };
-  }, [active]);
+    return () => {
+      if (reason === "recording") liveRecorders--;
+      focused--;
+      listeners.forEach(notify => notify());
+    };
+  }, [active, reason]);
 }
 
 export const takeState = () => owners.busy ? "busy" : owners.held ? "held" : "idle";

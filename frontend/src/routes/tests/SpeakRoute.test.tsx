@@ -747,25 +747,28 @@ describe("Speak route", () => {
     expect(clearGoal).toBeEnabled();
   });
   for (const locale of ["en", "it"] as const) {
-    const renderMicrophoneRetry = (passed: boolean) => renderWithProviders(<Routes>
-      <Route path="/speak" element={<SpeakRoute />} />
-      <Route path="/runtime-setup" element={<p>Settings</p>} />
-    </Routes>, { initialEntries: ["/speak"], locale, appState: {
-      ...validDraftState, microphoneSetupPassed: passed, draft: { ...validDraftState.draft, learningLanguage: locale },
-    } });
+    const renderMicRoute = (entries?: SavedDraft[]) => renderWithProviders(<>
+      <LocalDraftConfirmation locale={locale} />
+      <Routes>
+        <Route path="/speak" element={<SpeakRoute />} />
+        <Route path="/runtime-setup" element={<p>Settings</p>} />
+      </Routes>
+    </>, { initialEntries: ["/speak"], locale, appState: { ...validDraftState, microphoneSetupPassed: false },
+      draftAdapter: entries && draftAdapterFixture(entries) });
 
     it.each(["short", "discarded"])("rechecks the microphone on Speak after a %s take (" + locale + ")", async kind => {
       build.v5 = true;
-      const { store } = renderMicrophoneRetry(true);
-      fireEvent.click(await screen.findByTestId("speak.record_start"));
-      await screen.findByTestId("record.area");
-      // An inline pass allows capture but leaves no listener-confirmed calibration.
-      act(() => store.getState().setMicrophoneSetupPassed(false));
-      fireEvent.click(screen.getByTestId("speak.record_stop"));
+      // New recordings now open SaveTake. Older short drafts still resume on Speak.
+      const saved = savedDraftFixture();
+      saved.take = { ...saved.take!, inputMethod: "record", durationSec: 1 };
+      saved.setup.learningLanguage = locale;
+      const { store } = renderMicRoute([saved]);
+      fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("draft.resume_action") }));
       const remove = await screen.findByTestId("speak.remove_recording");
       expect(screen.getByTestId("speak.submit")).toBeDisabled();
       if (kind === "discarded") {
         fireEvent.click(remove);
+        await acceptDraftConfirmation();
         await waitFor(() => expect(remove).not.toBeInTheDocument());
       }
       fireEvent.click(await screen.findByTestId("speak.microphone_setup"));
@@ -773,13 +776,17 @@ describe("Speak route", () => {
       expect(store.getState().microphoneSetupPassed).toBe(false);
     });
 
-    for (const storage of ["browser", "failed", "saved"] as const) {
+    for (const storage of ["short", "failed", "saved"] as const) {
       const checks = ["checking", "interrupted", "problem", "denied"];
       const exits = [...checks, "preparing", "countdown"].map(step => ({ step, file: false }));
       if (storage !== "saved") exits.push(...checks.map(step => ({ step, file: true })));
       it.each(exits)(`preserves the original take on $step exit (file=$file, ${storage}, ${locale})`, async ({ step, file }) => {
         build.v5 = true;
-        const adapter = draftAdapterFixture();
+        // Fresh recordings now open SaveTake. A replacement for a recovered draft
+        // still lives on Speak, including a short take held only in memory.
+        const saved = savedDraftFixture();
+        saved.take!.inputMethod = "record";
+        const adapter = draftAdapterFixture([saved]);
         let finishSave!: () => void;
         if (storage === "failed") adapter.saveTake.mockRejectedValue(new DraftStoreError("storage", "full"));
         if (storage === "saved") {
@@ -793,15 +800,18 @@ describe("Speak route", () => {
           <LocalDraftConfirmation locale={locale} />
           <Routes><Route path="/speak" element={<SpeakRoute />} /><Route path="/" element={<p>Back</p>} /></Routes>
         </>, { initialEntries: ["/", "/speak"], locale, appState: validDraftState,
-          draftAdapter: storage === "browser" ? undefined : adapter });
+          draftAdapter: adapter });
+        fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("draft.resume_action") }));
+        await screen.findByTestId("speak.remove_recording");
         const start = await screen.findByTestId("speak.record_start");
         const original = new File(["original"], "original.wav", { type: "audio/wav" });
-        vi.mocked(trimRecordedTake).mockResolvedValueOnce({ file: original, duration: 40, hasSignal: true, hasSpeech: true });
+        vi.mocked(trimRecordedTake).mockResolvedValueOnce({ file: original, duration: storage === "short" ? 2 : 40, hasSignal: true, hasSpeech: true });
         const revoke = vi.spyOn(URL, "revokeObjectURL");
         const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
         vi.useFakeTimers();
         try {
           fireEvent.click(start);
+          fireEvent.click(screen.getByTestId("local-confirm-accept"));
           await tick(2000);
           act(() => store.getState().setMicrophoneSetupPassed(false));
           fireEvent.click(screen.getByTestId("speak.record_stop"));
@@ -830,7 +840,7 @@ describe("Speak route", () => {
           fireEvent.click(screen.getByTestId("speak.microphone_setup"));
           await tick(10);
           await tick(10);
-          if (automatic && storage !== "browser") {
+          if (automatic) {
             // Even after confirming replacement the previous take survives until actual capture.
             fireEvent.click(screen.getByTestId("local-confirm-accept"));
             await tick(10);
@@ -868,8 +878,8 @@ describe("Speak route", () => {
           expect(getUserMedia).toHaveBeenCalledTimes(2);
           if (!rejected) expect(track.stop).toHaveBeenCalled();
           expect(FakeMediaRecorder.instances.every(recorder => recorder.state === "inactive")).toBe(true);
-          expect(adapter.saveTake).toHaveBeenCalledTimes(storage === "browser" ? 0 : 1);
-          if (storage !== "browser") expect(adapter.saveTake.mock.calls[0][1]).toBe(original);
+          expect(adapter.saveTake).toHaveBeenCalledTimes(storage === "short" ? 0 : 1);
+          if (storage !== "short") expect(adapter.saveTake.mock.calls[0][1]).toBe(original);
           expect(adapter.discard).not.toHaveBeenCalled();
         } finally {
           revoke.mockRestore();
@@ -879,7 +889,7 @@ describe("Speak route", () => {
     }
 
     it("keeps the public microphone check in runtime setup (" + locale + ")", async () => {
-      renderMicrophoneRetry(false);
+      renderMicRoute();
       fireEvent.click(await screen.findByTestId("speak.microphone_setup"));
       expect(screen.getByText("Settings")).toBeVisible();
     });

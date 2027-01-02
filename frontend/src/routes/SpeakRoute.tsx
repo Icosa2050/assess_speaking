@@ -8,6 +8,7 @@ import { Link, Navigate, useLocation, useNavigationType, useNavigate } from "rea
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AssessmentStatusPanel } from "@/components/speak/AssessmentStatusPanel";
+import { SaveTake, type PendingTake } from "@/components/speak/SavedTake";
 import { RecorderPanel } from "@/components/speak/RecorderPanel";
 import { SpeakStatusRail, type SpeakConfidencePhase } from "@/components/speak/SpeakStatusRail";
 import { Button } from "@/components/ui/Button";
@@ -31,7 +32,7 @@ import { readAgeBand } from "@/lib/setup/ageGate";
 import { AssessmentAgeError, assessmentFeedbackRestriction } from "@/lib/setup/assessmentAgePolicy";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
-import { DraftStoreError, draftStoreErrorKey, normalizeTakeMime, sameDraftAttempt } from "@/lib/state/draftStore";
+import { DraftStoreError, draftStoreErrorKey, normalizeTakeMime, sameDraftAttempt, withTakeExtension } from "@/lib/state/draftStore";
 import { sha256File } from "@/lib/state/sha256Stream";
 import { clearPendingSubmission, digestText, pendingSubmissionKey, readPendingSubmission, writePendingSubmission, type PendingSubmission } from "@/lib/state/pendingSubmission";
 import { hasFirstTakeMilestone, recordFirstTakeMilestone } from "@/lib/history/firstTakeMilestone";
@@ -275,6 +276,7 @@ export const SpeakRoute = () => {
   }, [setCurrentPage]);
 
   const [selectedMode, setSelectedMode] = useState<RecordingInputMethod>(recording.inputMethod || "record");
+  const [pendingTake, setPendingTake] = useState<PendingTake>();
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   // Opening the file picker from a check does not convert the existing recording into an upload.
   const choosingReplacement = INTERNAL_V5 && attachedFile && recording.inputMethod === "record" && selectedMode === "upload";
@@ -320,13 +322,13 @@ export const SpeakRoute = () => {
   const saveInFlight = useRef(false);
   const activeMatches = sameDraftAttempt(draftRecovery.active, draft);
   const readinessBlocked = !canEnterSpeak(speakingChecks);
-  const busy = recordingActive || localSaveState === "saving" || isSubmitting ||
+  const busy = !!pendingTake || recordingActive || localSaveState === "saving" || isSubmitting ||
     uploadProgress !== null || lifecycleState === "queued" || lifecycleState === "running";
   const held = Boolean(attachedFile || draftRecovery.recoveredFile);
   const holdsTake = busy || held;
   const ownsTake = holdsTake || hasRecordingAttachment(recording);
   const stage = useRef<HTMLDivElement>(null);
-  useHideMenu(INTERNAL_V5 && cloudConsentPending);
+  useHideMenu(INTERNAL_V5 && cloudConsentPending, "approval");
   useTakeGuard(busy, held && lifecycleState !== "completed");
   const { state } = useLocation();
   const navigationType = useNavigationType();
@@ -481,7 +483,7 @@ export const SpeakRoute = () => {
   );
 
   useEffect(() => {
-    const capturing = INTERNAL_V5 && recordingActive && !automatic;
+    const capturing = INTERNAL_V5 && ((pendingTake && !pendingTake.copied) || (recordingActive && !automatic));
     const unsavedTake = Boolean(attachedFile && localSaveState !== "saved" &&
       savedUpload.current?.file !== attachedFile && !recording.job.assessmentId);
     const closeMessage = capturing ? translate("draft.close_unsaved_confirm") : unsavedTake && attachedFile
@@ -511,7 +513,7 @@ export const SpeakRoute = () => {
       document.removeEventListener("click", blockLink, true);
       void readDesktopRuntimeBridge().setUnsavedTake?.(null).catch(() => undefined);
     };
-  }, [attachedFile, localSaveState, recording.job.assessmentId, navigate, translate, recordingActive, automatic]);
+  }, [attachedFile, localSaveState, recording.job.assessmentId, navigate, translate, recordingActive, automatic, pendingTake]);
 
   const handleInputModeChange = (nextMode: RecordingInputMethod) => {
     if (nextMode === selectedMode || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
@@ -536,10 +538,28 @@ export const SpeakRoute = () => {
   };
   const saveRecordedTake = (file: File, durationSec: number) => saveSelectedTake(file, durationSec, "record");
 
-  const handleFileSelected = async (file: File | null, durationSec?: number) => {
+  function finishCapture(take: PendingTake) {
+    // SaveTake replaces the recorder before its final idle notification can run.
+    setRecordingActive(false);
+    setPendingTake({ ...take, file: withTakeExtension(take.file) });
+  }
+
+  const handleFileSelected = async (file: File | null, durationSec?: number, stopReason = "") => {
     if (!file || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
     if (file.size > 100 * 1024 * 1024 || file.size === 0) {
       setRecordingError(translate("speak.upload_size_error"));
+      return;
+    }
+    if (INTERNAL_V5 && !draftRecovery.active?.take) {
+      const now = new Date();
+      const offset = -now.getTimezoneOffset();
+      const two = (n: number) => String(Math.abs(n)).padStart(2, "0");
+      const recordedAt = new Date(now.getTime() + offset * 60000).toISOString().slice(0, -1) +
+        (offset < 0 ? "-" : "+") + two(Math.trunc(offset / 60)) + ":" + two(offset % 60);
+      finishCapture({ file, id: activeMatches ? draftRecovery.active!.draftId : crypto.randomUUID().replaceAll("-", ""),
+        context: JSON.stringify({ setup: draft, recordedAt, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          inputMethod: selectedMode, stopReason, uiLocale: locale, number: draft.retryOfSessionId ? 2 : 1,
+          parent: draft.retryOfSessionId, goalLanguage: locale }) });
       return;
     }
     clearAttachment();
@@ -679,6 +699,11 @@ export const SpeakRoute = () => {
     }
   }, [draft.sessionId, draft.retryOfSessionId, draft.retryGoalEligible, retryRestorePending,
     runtimeQuery.isPending, runtimeSettingsQuery.isPending, speakingChecksPending, guardTarget, lifecycleState]);
+
+  if (pendingTake) return <SaveTake take={pendingTake} onCopied={() => setPendingTake({ ...pendingTake, copied: true })} release={async () => {
+    if (draftRecovery.active?.draftId === pendingTake.id) await draftRecovery.discardActive(pendingTake.id);
+    clearRecording({ preserveInputs: true });
+  }} />;
 
   if (lifecycleState === "completed" && !previewPlaying) {
     return <Card as="section" role="status" data-testid="speak-completed-no-report">
@@ -1474,6 +1499,9 @@ export const SpeakRoute = () => {
             downloadName={attachedFile?.name}
             inputMode={selectedMode}
             onFileSelected={handleFileSelected}
+            onCopyOnly={INTERNAL_V5 && !draftRecovery.active?.take ? file => finishCapture({
+              id: activeMatches ? draftRecovery.active!.draftId : "", file, context: null,
+            }) : undefined}
             onBeforeReplace={confirmReplace}
             onPrepareRecording={draftRecovery.supported ? prepareRecording : undefined}
             onBeforeRemove={confirmRemove}

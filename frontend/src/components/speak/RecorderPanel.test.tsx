@@ -261,11 +261,63 @@ it.each(["cancel", "empty", "large", "bad", "unreadable"])("retains the earlier 
   if (kind !== "cancel") expect(screen.getByRole("alert")).toHaveTextContent(/upload_size_error|format_error|upload_duration_unknown/);
 });
 
-it("accepts a playable file after a failed import", async () => {
+it.each(["replace", "unreadable", "mode", "newer"])("rechecks the current selection after measuring an import (%s)", async path => {
+  build.v5 = true;
+  const first = new File(["frames"], "first.wav"), next = new File(["frames"], "next.wav");
+  let finish!: (duration?: number) => void;
+  vi.spyOn(capture, "capturedAudioSeconds").mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(8);
+  const stale = vi.fn(), confirm = vi.fn(() => true), selected = vi.fn();
+  const panel = <RecorderPanel {...props} task={exercise} inputMode="upload" onBeforeReplace={stale} onFileSelected={stale} />;
+  const { rerender } = render(panel);
+  const choose = (file: File) => fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [file] } });
+  choose(first);
+  expect(screen.getByText("speak.upload_duration_checking")).toBeVisible();
+  rerender(<RecorderPanel {...props} task={exercise} inputMode={path === "mode" ? "record" : "upload"}
+    previewUrl="blob:current" onBeforeReplace={confirm} onFileSelected={selected} />);
+  if (path === "mode") rerender(panel);
+  if (path === "newer") await act(async () => { choose(next); });
+  await act(async () => finish(path === "unreadable" ? undefined : 12));
+  expect(stale).not.toHaveBeenCalled();
+  if (path === "replace" || path === "newer") {
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
+    expect(selected.mock.calls[0]).toEqual(path === "replace" ? [first, 12] : [next, 8]);
+  } else {
+    expect(confirm).not.toHaveBeenCalled();
+    expect(selected).not.toHaveBeenCalled();
+    if (path === "unreadable") expect(screen.getByRole("alert")).toHaveTextContent("speak.upload_duration_unknown");
+  }
+  expect(screen.queryByText("speak.upload_duration_checking")).toBeNull();
+});
+
+it("clears the import error when switching to Record and back", () => {
+  build.v5 = true;
+  const panel = <RecorderPanel {...props} task={exercise} inputMode="upload" onFileSelected={vi.fn()} />;
+  const { rerender } = render(panel);
+  fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [new File(["bad"], "bad.txt")] } });
+  expect(screen.getByRole("alert")).toHaveTextContent("draft.format_error");
+  rerender(<RecorderPanel {...props} task={exercise} onFileSelected={vi.fn()} />);
+  rerender(panel);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("speak.upload_choose")).toBeVisible();
+});
+
+it("lets local storage decode a new take when the webview cannot measure it", async () => {
+  build.v5 = true;
+  const file = new File(["frames"], "fragment.wav");
+  const selected = vi.fn();
+  vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(undefined);
+  render(<RecorderPanel {...props} task={exercise} inputMode="upload" previewUrl="" canRemove={false} onFileSelected={selected} />);
+  await act(async () => { fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [file] } }); });
+  expect(selected).toHaveBeenCalledWith(file, undefined);
+});
+
+it("accepts a playable replacement after a failed import", async () => {
   build.v5 = true;
   const selected = vi.fn(), good = new File(["voice"], "ok.wav");
   vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValueOnce(undefined).mockResolvedValueOnce(12);
-  render(<RecorderPanel {...props} task={exercise} inputMode="upload" onFileSelected={selected} />);
+  render(<RecorderPanel {...props} task={exercise} inputMode="upload" previewUrl="blob:earlier" onFileSelected={selected} />);
   const choose = (file: File) => act(async () => {
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [file] } });
   });
@@ -1487,6 +1539,20 @@ it("keeps the previous take when Stop cancels warm-up with encoded startup bytes
   expect(document.querySelector("audio")).toHaveAttribute("src", "blob:previous");
   expect(screen.getByRole("timer", { name: "speak.timer_label" })).toHaveTextContent("0:42");
 });
+it("keeps undecodable task audio only for a deliberate local copy", async () => {
+  build.v5 = true;
+  safetyCapture(() => 0.03);
+  vi.mocked(capture.trimRecordedTake).mockRejectedValueOnce(new Error("Unsupported codec"));
+  const selected = vi.fn(), copyOnly = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={selected} onCopyOnly={copyOnly} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(2000);
+  await act(async () => screen.getByTestId("speak.record_stop").click());
+  expect(selected).not.toHaveBeenCalled();
+  expect(copyOnly).toHaveBeenCalledOnce();
+  expect(copyOnly.mock.calls[0][0].size).toBeGreaterThan(0);
+});
+
 it("keeps the previous take when post-cue audio cannot be trimmed", async () => {
   vi.useFakeTimers();
   microphone();

@@ -2,7 +2,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopDraftStoreBridge, SavedDraft } from "@/lib/runtime/desktopBridge";
 import { buildSessionDraft } from "./sessionDraft";
-import { createDraftStoreAdapter, draftStoreErrorKey, DraftStoreError, normalizeTakeMime } from "./draftStore";
+import { createDraftStoreAdapter, draftStoreErrorKey, DraftStoreError, normalizeTakeMime, withTakeExtension } from "./draftStore";
 
 const ID = "a".repeat(32);
 const MEDIA = "b".repeat(32);
@@ -29,6 +29,18 @@ const bridge = (): DesktopDraftStoreBridge => ({
 });
 
 describe("take MIME normalization", () => {
+  it.each([
+    ["sample.wave", "audio/wav", "wav"], ["sample.oga", "application/ogg", "ogg"],
+    ["speech", "audio/mpeg", "mp3"], ["wrong.mp3", "audio/wav", "wav"],
+    ["recording.m4a", "audio/mp4;codecs=mp4a", "m4a"], ["recording.webm", "audio/webm", "webm"],
+    ["sample.caf", "audio/wav", "caf"],
+  ])("uses a supported extension for %s without masking CAF", (name, type, ext) => {
+    const file = new File(["audio"], name, { type, lastModified: 123 });
+    const normalized = withTakeExtension(file);
+    expect(normalized.name).toMatch(new RegExp("\\." + ext + "$"));
+    expect(normalized.size).toBe(file.size);
+    expect(normalized.lastModified).toBe(file.lastModified);
+  });
   it("distinguishes a changed draft from a storage failure", () => {
     expect(draftStoreErrorKey("conflict")).toBe("draft.changed_elsewhere");
   });
@@ -227,6 +239,14 @@ describe("desktop draft adapter", () => {
     const savedAt = vi.mocked(fake.beginTake).mock.calls[0][2].captureEndedAt;
     expect(savedAt).toBeGreaterThanOrEqual(startedSaving);
     expect(savedAt).not.toBe(file.lastModified);
+  });
+
+  it("distinguishes a full disk from other file creation failures", async () => {
+    const fake = bridge();
+    const adapter = createDraftStoreAdapter(fake);
+    vi.mocked(fake.saveSetup).mockRejectedValueOnce("draft_disk_full").mockRejectedValueOnce("Could not create private draft file");
+    await expect(adapter.saveSetup(setup)).rejects.toMatchObject({ kind: "disk_full" });
+    await expect(adapter.saveSetup(setup)).rejects.toMatchObject({ kind: "storage" });
   });
 
   it("classifies draft caps and refuses malformed take metadata before loading", async () => {

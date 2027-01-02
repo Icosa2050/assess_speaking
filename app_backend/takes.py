@@ -20,7 +20,7 @@ from app_core.journal_lock import JournalMaintenanceError, journal_guard
 
 ID = re.compile('[a-f0-9]{32}')
 FORMATS = {'wav', 'flac', 'mp3', 'mp4', 'm4a', 'aac', 'aiff', 'aif', 'webm', 'ogg', 'opus'}
-FILES = {'audio.' + ext for ext in FORMATS} | {'take.json', '.maintenance.lock'}
+FILES = {'audio.' + ext for ext in FORMATS} | {'take.json', '.maintenance.lock', '.DS_Store'}
 
 
 def sync(directory):
@@ -41,6 +41,9 @@ def managed(directory):
 class Takes:
     def __init__(self, recordings):
         self.root = recordings / 'vostavo-takes-v1'
+        # A PUT may still be parsing its upload when DELETE acquires the lock.
+        # Those requests cannot survive a backend restart.
+        self.retired = set()
         if self.root.is_dir() and not self.root.is_symlink() and not recordings.is_symlink():
             try:
                 with self.lock():
@@ -123,6 +126,8 @@ class Takes:
             raise HTTPException(400, 'Choose a supported audio file.')
         snapshot = context.model_dump(mode='json')
         with self.lock():
+            if key in self.retired:
+                raise HTTPException(409, 'This recording has been discarded.')
             if folder.exists():
                 existing = self.read(key)
                 if (existing['context'] != snapshot or existing['format'] != ext
@@ -166,6 +171,7 @@ class Takes:
                         folder.rename(trash)
                 except JournalMaintenanceError:
                     raise HTTPException(409, 'Wait for analysis to finish before deleting this recording.') from None
+            self.retired.add(key)
             if trash.exists():
                 if not managed(trash):
                     raise HTTPException(409, 'Recording cleanup incomplete. Check your saved copy.')

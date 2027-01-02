@@ -4,6 +4,7 @@ import json
 import wave
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import patch
 
 import pytest
@@ -14,6 +15,7 @@ from app_backend.app import create_app
 from app_backend.config import build_backend_runtime_config
 from app_backend.contracts import SupportBundleCreateRequest
 from app_backend.support_bundle import create_support_bundle, support_bundle_path
+from app_backend.takes import parse_upload
 
 IDENTITY = 'a' * 32
 PATH = '/v1/takes/' + IDENTITY
@@ -44,6 +46,27 @@ def client(config):
 def save(api, audio=sample(), context=CONTEXT):
     return api.put(PATH, files={'file': ('private-name.wav', audio, 'audio/wav')},
                    data={'context': json.dumps(context)})
+
+
+def test_discard_while_upload_is_parsing_prevents_late_publication(config):
+    api = client(config)
+    parsing, resume = Event(), Event()
+
+    async def delayed_upload(*args, **kwargs):
+        parsing.set()
+        assert resume.wait(5)
+        return await parse_upload(*args, **kwargs)
+
+    with patch('app_backend.takes.parse_upload', delayed_upload), ThreadPoolExecutor(1) as pool:
+        upload = pool.submit(save, api)
+        try:
+            assert parsing.wait(5)
+            assert api.delete(PATH).is_success
+        finally:
+            resume.set()
+        assert upload.result().status_code == 409
+    assert api.get('/v1/takes').json() == []
+    assert not list(api.app.state.takes.root.glob('.writing-*'))
 
 
 def test_same_take_two_windows_restart_and_delete(config):
@@ -151,6 +174,29 @@ def test_storage_failure_and_interrupted_publication(config):
     (root / IDENTITY / 'audio.wav').unlink()
     assert api.get(PATH + '/audio').status_code == 404
     assert api.delete(PATH).status_code == 200
+
+
+@pytest.mark.parametrize("extra", ["finder", "symlink", "directory", "other"])
+def test_delete_allows_only_regular_finder_metadata(config, tmp_path, extra):
+    api = client(config)
+    assert save(api).is_success
+    folder = api.app.state.takes.path(IDENTITY)
+    metadata = folder / (".DS_Store.bak" if extra == "other" else ".DS_Store")
+    target = tmp_path / "outside"
+    target.write_bytes(b"keep")
+    if extra == "symlink":
+        metadata.symlink_to(target)
+    elif extra == "directory":
+        metadata.mkdir()
+    else:
+        metadata.write_bytes(b"finder")
+    response = api.delete(PATH)
+    if extra == "finder":
+        assert response.is_success and not folder.exists()
+    else:
+        assert response.status_code == 409 and metadata.exists()
+        assert (folder / "audio.wav").read_bytes() == sample()
+    assert target.read_bytes() == b"keep"
 
 
 def test_unreported_take_excluded_from_backup_cleanup_and_reports(config):
