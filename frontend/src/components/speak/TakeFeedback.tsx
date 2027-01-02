@@ -1,10 +1,10 @@
 import { Link, useLocation } from "react-router-dom";
-import { Fragment, createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { mutationKey, shortage, TranscriptionChoice, useTransfer } from "@/components/task/TranscriptionChoice";
 import { PhaseHeading, TakePhases } from "./TakePhase";
-import { OtherTake, RecordAgain, TakeAnalysis, missingTake, previewOptions } from "./TakeAnalysis";
+import { OtherTake, RecordAgain, TakeAlert, TakeAnalysis, missingTake, previewOptions, takeStorageMessage } from "./TakeAnalysis";
 import { apiClient, type ApiClientError, type TakePreview, type TakeTranscript } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
 import { pollingIntervals } from "@/lib/query/queryClient";
@@ -47,7 +47,13 @@ function useFlow() {
   const download = useQuery({ ...model, enabled: waiting });
 
   const receipts = useRef(new Map<string, { request_id: string; fingerprint: string }>());
-  const [active, watch] = useState<string>();
+  const [active, setActive] = useState<string>();
+  // A different job may be discovered while a start or preview reply is in flight.
+  const activeJob = useRef<string | undefined>(undefined);
+  const watch = useCallback((id?: string) => {
+    activeJob.current = id;
+    setActive(id);
+  }, []);
   const [finished, setFinished] = useState<string>();
   // Keep the worker observable on leaving the take, independently of live capture.
   const job = useQuery({ ...previewOptions(active ?? ""), enabled: !!active,
@@ -64,7 +70,9 @@ function useFlow() {
   const busy = !!attempt && !["failed", "cancelled", "notice", "unconfirmed"].includes(attempt.step);
 
   async function analyse(id: string, accepted?: TakePreview) {
-    if (active || current.current?.step === "sending") return;
+    if (current.current?.step === "sending") return;
+    const defer = () => move({ id, step: "notice", message: "take.another" });
+    if (activeJob.current) return defer();
     const pending: Attempt = { id, step: "sending" };
     move(pending);
     const options = previewOptions(id);
@@ -75,6 +83,7 @@ function useFlow() {
       if (!preview || current.current !== pending || mode() === "chatgpt_handoff") return;
       if (!accepted && preview.status !== "ready") return;
       if (!("fingerprint" in preview)) return;
+      if (activeJob.current) return defer();
       const previous = receipts.current.get(id);
       // Running or completed jobs never reach this button. A matching ID here
       // means the previous attempt ended and this press starts a new one.
@@ -94,11 +103,12 @@ function useFlow() {
       if (current.current !== pending || !submitting) return;
       const failure = error as ApiClientError;
       const status = failure?.responseStatus;
+      const storage = takeStorageMessage(error);
       if (status && status < 500) receipts.current.delete(id);
       if (error instanceof AssessmentAgeError) {
         move({ id, step: "notice", message: error.messageKey });
-      } else if (status === 507 || failure?.code === "storage_error") {
-        move({ id, step: "notice", message: "take.free_space" });
+      } else if (storage) {
+        move({ id, step: "notice", message: storage });
       } else if (status >= 500 || error instanceof TypeError || ["AbortError", "TimeoutError"].includes(failure?.name)) {
         move({ id, step: "unconfirmed" });
       } else {
@@ -142,8 +152,8 @@ function useFlow() {
       if (pause && (working(result) || result.status === "cancelled")) move({ id, step: "paused" });
       else if (action === "start" && working(result)) move({ id, step: "running" });
       else move();
-    } catch {
-      if (current.current === request) move({ id, step: "failed" });
+    } catch (error) {
+      if (current.current === request) move({ id, step: "failed", message: takeStorageMessage(error) });
       void client.invalidateQueries({ queryKey: key(id) });
     } finally {
       if (action === "start" && current.current?.id === id && current.current.step === "stopping") {
@@ -234,6 +244,7 @@ function FeedbackSteps({ id, setup }: FeedbackProps) {
   const { active: request, attempt, begin, cancel, practice, pending, retried, busy, analyse, checked, watch } = useFeedbackFlow();
   const other = request && request !== id ? request : busy && attempt?.id !== id ? attempt?.id : undefined;
   const step = attempt?.id === id ? attempt.step : undefined;
+  const storage = step === "failed" ? attempt?.message : undefined;
   const { data, error, isError, isPending, refetch } = useQuery({
     queryKey: key(id), queryFn: () => apiClient.takeTranscript(id), gcTime: 0,
     refetchInterval: q => working(q.state.data) ? pollingIntervals.liveMs : false,
@@ -242,6 +253,9 @@ function FeedbackSteps({ id, setup }: FeedbackProps) {
   const preview = useQuery({ ...previewOptions(id), enabled: false });
   const status = missingTake(preview.error) ? undefined : preview.data?.status;
   useEffect(() => { if (status === "running" && !request) watch(id); }, [id, status, request, watch]);
+  useEffect(() => {
+    if (step === "unconfirmed" && (status === "running" || status === "completed")) checked(id);
+  }, [id, step, status, checked]);
   const online = choice() === "online";
   const download = useQuery({ ...model, enabled: !practice && !!data && data.status !== "ready" && data.status !== "no_speech",
     refetchInterval: false });
@@ -252,6 +266,7 @@ function FeedbackSteps({ id, setup }: FeedbackProps) {
     <PhaseHeading active loading={step === "starting"} testId="take.transcribing">{t(step === "stopping" || data?.status === "stopping"
       ? "take.stopping" : "take.transcribing")}</PhaseHeading>
     {isError && <p role="alert">{t("take.load_error")}</p>}
+    {storage && <TakeAlert message={storage} />}
     {cancelButton}
   </div>;
   if (isError) return <Button onClick={() => void refetch()}>{t("task.recheck")}</Button>;
@@ -291,7 +306,8 @@ function FeedbackSteps({ id, setup }: FeedbackProps) {
     {(step === "cancelled" || data?.status === "cancelled") &&
       <p role="status" data-testid="take.cancelled">{t("take.cancelled")}</p>}
     {online && <p data-testid="take.online">{t("task.online_unavailable")}</p>}
-    {(!online || recheck) && <>
+    {storage && <TakeAlert message={storage} />}
+    {(!online || recheck) && !storage && <>
       {data?.status === "load" && <p role="alert">{t("take.load_model")}</p>}
       {data?.status === "model" && <p role="alert">{t("take.model")}</p>}
       {data?.status === "storage" && <p role="alert">{t("task.disk")}</p>}

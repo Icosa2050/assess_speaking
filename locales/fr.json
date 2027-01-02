@@ -707,6 +707,7 @@
     "full": "L’espace disponible sur ce Mac est insuffisant. Enregistrez une copie ou libérez de l’espace et réessayez.",
     "retry_help": "Gardez cette fenêtre ouverte et réessayez.",
     "maintenance": "Terminez la sauvegarde ou la restauration dans les Paramètres avant de réessayer. Enregistrez une copie avant de quitter cette fenêtre.",
+    "maintenance_saved": "Une sauvegarde ou une restauration est en attente. Terminez-la dans les Paramètres, puis réessayez. Votre enregistrement est conservé.",
     "untrimmed": "Vostavo n’a pas pu préparer cet enregistrement. Vous pouvez enregistrer le fichier audio d’origine, qui peut contenir des sons antérieurs au signal de départ.",
     "copy_done": "Copie enregistrée.",
     "copy": "Enregistrer une copie",

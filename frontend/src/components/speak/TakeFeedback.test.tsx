@@ -550,6 +550,144 @@ it("only checks after restart, with an unknown outcome ahead of the transcript",
 });
 
 const job = { status: "running", assessment_id: "live" } as const;
+
+it.each(["start", "poll", "preview"] as const)("releases a ready transcript when a lost job is found during %s", async stage => {
+  vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(true));
+  const send = vi.spyOn(apiClient, "analyseTake").mockRejectedValue(new TypeError("lost"));
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let started = false;
+  let finished = false;
+  const transcript = vi.spyOn(apiClient, "takeTranscript").mockImplementation(async (id, action) => {
+    if (id === "B") return ready;
+    if (action === "start") {
+      started = true;
+      if (stage === "start") await pending;
+      if (stage === "poll") return { status: "transcribing" };
+    } else if (stage === "poll" && started) await pending;
+    return started ? ready : { status: "idle" };
+  });
+  const read = vi.spyOn(apiClient, "previewTake").mockImplementation(async id => {
+    if (id === "A" && stage === "preview") await pending;
+    if (id !== "B" || !send.mock.calls.length) return preview;
+    return finished ? { status: "completed", report_id: "original" } : job;
+  });
+  const take = (id: string) => <FeedbackProvider><TakeFeedback id={id} setup={question} /></FeedbackProvider>;
+  const view = renderWithProviders(take("B"));
+  await press();
+  await screen.findByText("Check status");
+  view.rerender(take("A"));
+  await press();
+  await waitFor(() => expect(transcript).toHaveBeenCalledWith("A", "start"));
+  if (stage === "preview") await waitFor(() => expect(read).toHaveBeenCalledWith("A"));
+  if (stage === "poll") await waitFor(() => expect(transcript.mock.calls.filter(([id]) => id === "A")).toHaveLength(3));
+  view.rerender(take("B"));
+  await screen.findByTestId("take.analysis");
+  await act(async () => release());
+  view.rerender(take("A"));
+  expect(await screen.findByTestId("take.transcript")).toHaveTextContent(ready.text);
+  await screen.findByText(/still working on other feedback/);
+  const check = screen.getByRole("button", { name: "Check again" });
+  finished = true;
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "B"] }));
+  await waitFor(() => expect(check).toBeEnabled());
+  fireEvent.click(check);
+  await waitFor(() => expect(screen.getByTestId("take.feedback")).toBeEnabled());
+  view.rerender(take("C"));
+  await waitFor(() => expect(screen.getByTestId("take.feedback")).toBeEnabled());
+  view.rerender(take("A"));
+  expect(send).toHaveBeenCalledOnce();
+  await press();
+  expect(send.mock.calls.map(([id]) => id)).toEqual(["B", "A"]);
+});
+
+it.each(["running", "completed"] as const)("forgets the lost reply when a read shows %s", async status => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const send = vi.spyOn(apiClient, "analyseTake").mockRejectedValue(new TypeError("lost"));
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const view = renderWithProviders(page());
+  await press();
+  await screen.findByText("Check status");
+  const poll = () => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] });
+  read.mockResolvedValue(status === "running" ? job : { status, report_id: "original" });
+  await act(poll);
+  await screen.findByTestId(status === "running" ? "take.analysis" : "take.open");
+  if (status === "running") {
+    vi.spyOn(apiClient, "cancelAssessment").mockImplementation(async () => {
+      read.mockResolvedValue({ ...preview, status: "cancelled" });
+      return { status: "cancelled", assessment_id: "live", phase: "cancelled", progress: 1 };
+    });
+    fireEvent.click(screen.getByTestId("take.cancelAnalysis"));
+    await screen.findByTestId("take.cancelled");
+  } else {
+    read.mockResolvedValue(preview); // The learner subsequently removed the report.
+    await act(poll);
+  }
+  await screen.findByTestId("take.feedback");
+  expect(screen.queryByText("Check status")).toBeNull();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+const maintenance = Object.assign(new Error(), { responseStatus: 409, code: "storage_error" });
+it.each(["en", "it"] as const)("shows recovery for transcription and feedback, then allows retry (%s)", async locale => {
+  vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(true));
+  let blocked = true;
+  vi.spyOn(apiClient, "takeTranscript").mockImplementation(async (_, action) => {
+    if (action === "start" && blocked) throw maintenance;
+    return blocked ? { status: "idle" } : ready;
+  });
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
+  const send = vi.spyOn(apiClient, "analyseTake").mockRejectedValueOnce(maintenance).mockImplementation(async () => {
+    read.mockResolvedValue(job);
+    return { status: "queued", assessment_id: "live" };
+  });
+  const recovery = async () => {
+    expect(await screen.findByRole("link", { name: locale === "it" ? /Controlla recupero/ : /Check recovery/ }))
+      .toHaveAttribute("href", "/settings#your-data");
+    expect(screen.getByText(locale === "it" ? /backup.*Impostazioni/ : /backup.*Settings/)).toBeVisible();
+    expect(screen.queryByText(/Free up space|Libera spazio|Save a copy|Salva una copia/i)).toBeNull();
+  };
+  renderWithProviders(page(), { locale });
+  await press();
+  await recovery();
+  expect(send).not.toHaveBeenCalled();
+  blocked = false;
+  await press();
+  await waitFor(() => expect(send).toHaveBeenCalledOnce());
+  await recovery();
+  await press();
+  await screen.findByTestId("take.analysis");
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it.each(["transcription", "feedback"])("keeps %s and Cancel visible during recovery", async phase => {
+  const tx = phase === "transcription";
+  vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(true));
+  vi.spyOn(apiClient, "takeTranscript").mockImplementation(async (_, action) => {
+    if (action === "cancel") throw maintenance;
+    return tx ? { status: "transcribing" } : ready;
+  });
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+  vi.spyOn(apiClient, "cancelAssessment").mockRejectedValue(maintenance);
+  renderWithProviders(page());
+  const cancel = await screen.findByTestId(tx ? "take.cancel" : "take.cancelAnalysis");
+  fireEvent.click(cancel);
+  expect(await screen.findByRole("link", { name: /Check recovery/ })).toHaveAttribute("href", "/settings#your-data");
+  expect(screen.getByTestId(tx ? "take.transcribing" : "take.analysis")).toBeVisible();
+  expect(cancel).toBeEnabled();
+});
+
+it("keeps 507 on transcription start distinct from maintenance", async () => {
+  vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(true));
+  vi.spyOn(apiClient, "takeTranscript").mockImplementation(async (_, action) => {
+    if (action) throw Object.assign(new Error(), { responseStatus: 507 });
+    return { status: "idle" };
+  });
+  renderWithProviders(page());
+  await press();
+  await screen.findByText(/Free up space/);
+  expect(screen.queryByRole("link")).toBeNull();
+});
 it.each(["entry", "start", "scroll", "focus", "failure"])("moves to the active phase once unless the learner moved away (%s)", async action => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
   const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(action === "entry" ? job : preview);

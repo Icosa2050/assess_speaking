@@ -707,6 +707,7 @@
     "full": "Lo spazio sul Mac è insufficiente. Salva una copia o libera spazio e riprova.",
     "retry_help": "Lascia aperta la finestra e riprova.",
     "maintenance": "Completa il backup o il ripristino in Impostazioni prima di riprovare. Salva una copia prima di uscire da questa finestra.",
+    "maintenance_saved": "Un backup o un ripristino non è ancora completo. Completalo nelle Impostazioni, poi riprova. La tua registrazione è salvata.",
     "untrimmed": "Vostavo non ha potuto preparare la registrazione. Puoi salvare l’audio originale, che potrebbe includere suoni precedenti al segnale di inizio.",
     "copy_done": "Copia salvata.",
     "copy": "Salva una copia",

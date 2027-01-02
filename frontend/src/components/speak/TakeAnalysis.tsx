@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { TakeReport } from "./TakeReport";
 import { Button } from "@/components/ui/Button";
-import { apiClient, type TakePreview } from "@/lib/api/client";
+import { apiClient, type ApiClientError, type TakePreview } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { tutorDetailKey, tutorRepairTarget } from "@/lib/setup/readiness";
@@ -13,6 +13,19 @@ import { useAppStore } from "@/lib/state/appStore";
 import type { SessionDraft } from "@/lib/state/sessionDraft";
 
 export const missingTake = (error: unknown) => (error as { responseStatus?: number } | null)?.responseStatus === 404;
+export function takeStorageMessage(error: unknown) {
+  const failure = error as ApiClientError | null;
+  if (failure?.responseStatus === 409 && failure.code === "storage_error") return "take.maintenance_saved";
+  if (failure?.responseStatus === 507) return "take.free_space";
+}
+
+export function TakeAlert({ message }: { message: string }) {
+  const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
+  return <p role="alert">{t(message)}{" "}
+    {message === "take.maintenance_saved" && <Link to="/settings#your-data">{t("journal.check_recovery")}</Link>}
+  </p>;
+}
+
 export const previewOptions = (id: string) => ({
   queryKey: ["runtime", "takeFeedback", id], queryFn: () => apiClient.previewTake(id), gcTime: 0,
 });
@@ -82,7 +95,7 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   if (data.status === "running") return <>
     <PhaseHeading key="running" active testId="take.analysis">{t("take.analysis")}</PhaseHeading>
     {preview.isError && <p role="alert">{t("take.load_error")}</p>}
-    {cancel.isError && <p role="alert">{t("take.cancel_error")}</p>}
+    {cancel.isError && <TakeAlert message={takeStorageMessage(cancel.error) ?? "take.cancel_error"} />}
     <Button data-testid="take.cancelAnalysis" disabled={cancel.isPending}
       onClick={() => cancel.mutate(data.assessment_id)}>{t("common.cancel")}</Button>
   </>;
@@ -100,7 +113,8 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   const message = notice ?? (data.status === "failed" ? reasons[data.error ?? ""] ?? "take.feedback_failed"
     : data.status === "ready" ? "" : "take." + data.status);
   return <>
-    {message ? <PhaseHeading testId={"take." + data.status}>{t(message)}</PhaseHeading>
+    {message === "take.maintenance_saved" ? <TakeAlert message={message} />
+      : message ? <PhaseHeading testId={"take." + data.status}>{t(message)}</PhaseHeading>
       : <PhaseHeading actionOnly>{t("take.saved")}</PhaseHeading>}
     {other && <OtherTake id={other} />}
     <Button size="large" data-testid="take.feedback" disabled={busy || !!other || preview.isFetching} variant="primary"

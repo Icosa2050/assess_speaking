@@ -707,6 +707,7 @@
     "full": "There isn’t enough space on this Mac. Save a copy or free up space and try again.",
     "retry_help": "Keep this window open and try again.",
     "maintenance": "Finish the backup or recovery in Settings before trying again. Save a copy before leaving this window.",
+    "maintenance_saved": "A backup or recovery isn’t finished yet. Finish it in Settings, then try again. Your recording is saved.",
     "untrimmed": "Vostavo couldn’t prepare this recording. You can save the original audio, which may include sound from before the start signal.",
     "copy_done": "Copy saved.",
     "copy": "Save a copy",
