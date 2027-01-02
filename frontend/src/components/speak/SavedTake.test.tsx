@@ -67,6 +67,10 @@ for (const locale of ["en", "it"] as const) {
     const retry = await screen.findByTestId("take.retry");
     save.mockRejectedValueOnce(new ApiClientError(409, { code: "storage_error", detail: "maintenance" }));
     fireEvent.click(retry);
+    expect(await screen.findByTestId("take.retry")).toBeEnabled();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(locale === "it" ? "backup o il ripristino in Impostazioni" : "backup or recovery in Settings");
+    expect(dialog).not.toHaveTextContent(locale === "it" ? "spazio" : "space");
     await discard();
     await waitFor(() => expect(release).toHaveBeenCalledOnce());
     expect(save).toHaveBeenCalledTimes(2);

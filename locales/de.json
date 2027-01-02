@@ -657,6 +657,7 @@
     "invalid": "Vostavo kann diese Aufnahme so nicht sichern. Sichere eine Kopie, um die Audiodatei zu behalten.",
     "full": "Auf diesem Mac ist zu wenig Platz. Sichere eine Kopie oder schaffe Speicherplatz und versuche es erneut.",
     "retry_help": "Lass dieses Fenster geöffnet und versuche es erneut.",
+    "maintenance": "Schließe zuerst die Sicherung oder Wiederherstellung in den Einstellungen ab und versuche es dann erneut. Sichere eine Kopie, bevor du dieses Fenster verlässt.",
     "untrimmed": "Vostavo konnte die Aufnahme nicht vorbereiten. Du kannst die Originalaufnahme sichern. Sie kann Geräusche vor dem Startsignal enthalten.",
     "copy_done": "Kopie gesichert.",
     "copy": "Kopie sichern",

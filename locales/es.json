@@ -657,6 +657,7 @@
     "invalid": "Vostavo no puede guardar esta grabación tal como está. Guarda una copia para conservar el audio.",
     "full": "No hay suficiente espacio en este Mac. Guarda una copia o libera espacio y vuelve a intentarlo.",
     "retry_help": "Mantén esta ventana abierta y vuelve a intentarlo.",
+    "maintenance": "Termina la copia de seguridad o la restauración en Ajustes antes de volver a intentarlo. Guarda una copia antes de salir de esta ventana.",
     "untrimmed": "Vostavo no ha podido preparar la grabación. Puedes guardar el audio original, que puede incluir sonidos anteriores a la señal de inicio.",
     "copy_done": "Copia guardada.",
     "copy": "Guardar una copia",

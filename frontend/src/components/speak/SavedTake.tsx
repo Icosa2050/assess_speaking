@@ -51,7 +51,7 @@ export function SaveTake({ take, release, onCopied }: {
   const [copy, setCopy] = useState<"idle" | "saving" | "error">("idle");
   const saveCopy = readDesktopRuntimeBridge().saveTakeCopy;
   const copying = copy === "saving";
-  const canRetry = !discardFailed && (failure === "take.full" || failure === "take.retry_help");
+  const canRetry = !discardFailed && (failure === "take.full" || failure === "take.maintenance" || failure === "take.retry_help");
   const heading = !failure ? "rehearsal.saving" : take.copied ? "take.copy_done"
     : discardFailed ? "take.discard_unconfirmed"
     : failure === "take.retry_help" ? failure : "take.keep";
@@ -118,11 +118,12 @@ export function SaveTake({ take, release, onCopied }: {
       setRetriedCopy(!!take.copied);
       const error = e instanceof ApiClientError ? e : null;
       const status = error?.responseStatus;
-      // Even a 507 can follow publication. A conflict belongs to a different take.
+      // Even a 507 or maintenance conflict can follow an earlier publication.
       if (status === 409 && error?.code !== "storage_error") mayBeStored.current = false;
       else if (status !== 400) mayBeStored.current = true;
       setFailure(status === 400 || (status === 409 && error?.code !== "storage_error") ? "take.invalid"
-        : status === 413 || status === 507 || error?.code === "storage_error" ? "take.full" : "take.retry_help");
+        : status === 409 ? "take.maintenance"
+        : status === 413 || status === 507 ? "take.full" : "take.retry_help");
       return;
     }
     await leave(`/history?take=${take.id}`);
