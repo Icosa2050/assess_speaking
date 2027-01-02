@@ -1,3 +1,4 @@
+import { useSharingKey } from "@/lib/setup/transcriptionChoice";
 import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
@@ -9,7 +10,7 @@ import { isLocalTutorConnection } from "@/lib/setup/tutorCapabilities";
 import { HYDROGEN_ESTIMATED_COST_CENTS, HYDROGEN_UPPER_COST_CENTS, PAID_TUTOR_MODEL } from "@/lib/setup/primaryTutorRoute";
 
 export function useSharingRoute(selection?: SharingSelection, enabled = true) {
-  return useQuery({ queryKey: ["runtime", "sharing", selection ?? null], queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
+  return useQuery({ queryKey: useSharingKey("sharing", selection ?? null), queryFn: () => apiClient.getSharingRoute(selection), enabled, retry: false });
 }
 export function cloudConsentKey(route: SharingRoute): string {
   const openrouterRoute = [route.analysis, route.fallback].some(destination => destination?.provider === "openrouter");
@@ -70,7 +71,7 @@ function openrouterDisclosureMode(destination: SharingDestination | null): "free
 }
 export function CloudConsentDetails({ route, locale }: { route?: SharingRoute; locale: UiLocale }) {
   const t = createTranslator(locale);
-  if (!route?.available) return <p role="status">{t("sharing.unavailable")}</p>;
+  if (!route?.available) return <p role="status">{t(route?.reason === "online_unavailable" ? "task.online_unavailable" : "sharing.unavailable")}</p>;
   const openrouterModes = new Set([route.analysis, route.fallback]
     .filter(destination => destination?.provider === "openrouter")
     .map(openrouterDisclosureMode));
@@ -120,7 +121,7 @@ export function SharingSummary({ route, locale, jobError, reports }: {
     report && typeof report === "object" && "errors" in report && Array.isArray(report.errors) && report.errors.includes("review_limit"));
   if (!route?.available) return kept || route?.tutor?.action === "review_limit"
     ? <ReviewLimit locale={locale} kept={Boolean(kept)} />
-    : <p role="status" data-testid="sharing-summary">{t("sharing.unavailable")}</p>;
+    : <p role="status" data-testid="sharing-summary">{t(route?.reason === "online_unavailable" ? "task.online_unavailable" : "sharing.unavailable")}</p>;
   const lines = [t(route.audio.local ? "sharing.audio_local" : "sharing.audio_remote", { provider: route.audio.provider, host: route.audio.host, model: route.audio.model }),
     t(route.analysis.provider === "chatgpt_handoff" ? "sharing.text_practice_only" : route.analysis.local ? "sharing.text_local" : "sharing.text_remote", { provider: route.analysis.provider, host: route.analysis.host, model: route.analysis.model })];
   if (route.fallback) lines.push(t("sharing.fallback", { provider: route.fallback.provider, host: route.fallback.host, model: route.fallback.model, mode: route.fallback.mode }));

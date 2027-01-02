@@ -1,3 +1,4 @@
+import { useSharingKey } from "@/lib/setup/transcriptionChoice";
 import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, requiresFreshTutorConsent, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -186,7 +187,7 @@ export const ReviewRoute = () => {
   const resumeCandidate = !intentionallySkipped && (!retainedReport.rubric || interruptedAnalysis) &&
     (!hasProtectedEstimate || canResumeGradedCoaching);
   const resumeSessionId = String(retainedReport.session_id || review.reportId);
-  const sharingQuery = useQuery({ queryKey: ["runtime", "resume-sharing", resumeSessionId], queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && resumeCandidate, retry: false });
+  const sharingQuery = useQuery({ queryKey: useSharingKey("resume-sharing", resumeSessionId), queryFn: () => apiClient.getResumeSharingRoute(resumeSessionId), enabled: Boolean(resumeSessionId) && resumeCandidate, retry: false });
   const formatRecoveryReady = !formatUnsupported || formatRecoveryAllowed(retainedReport, sharingQuery.data);
   const olderPaidCoaching = canResumeGradedCoaching && requiresFreshTutorConsent(sharingQuery.data);
   const unfinishedAnalysis = resumeCandidate && formatRecoveryReady && !olderPaidCoaching;
@@ -232,7 +233,7 @@ export const ReviewRoute = () => {
     const response = assessmentQuery.data;
     setRecordingJob({
       assessmentId: response.assessment_id,
-      error: assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis.provider),
+      error: assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis?.provider),
       phase: response.phase,
       progress: response.progress,
       reportPath: response.report_path ?? "",
@@ -246,20 +247,20 @@ export const ReviewRoute = () => {
       }
     }
     if (response.status === "failed" && response.error) {
-      setResumeError(assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis.provider));
+      setResumeError(assessmentErrorDetail(response.error, createTranslator(locale), sharingQuery.data?.analysis?.provider));
     }
-  }, [assessmentQuery.data, locale, queryClient, setRecordingJob, sharingQuery.data?.analysis.provider, updateReview]);
+  }, [assessmentQuery.data, locale, queryClient, setRecordingJob, sharingQuery.data?.analysis?.provider, updateReview]);
 
   useEffect(() => {
     const error = assessmentQuery.error;
     if (!shouldPoll || !(error instanceof ApiClientError) || temporaryStatusError(error)) return;
     const missing = error.responseStatus === 404;
     const message = missing ? createTranslator(locale)("review.assessment_missing")
-      : assessmentRequestError(error, createTranslator(locale), sharingQuery.data?.analysis.provider);
+      : assessmentRequestError(error, createTranslator(locale), sharingQuery.data?.analysis?.provider);
     setMissingAssessment(missing);
     if (hasReview) setResumeError(message);
     setRecordingError(message);
-  }, [assessmentQuery.error, hasReview, shouldPoll, locale, setRecordingError, sharingQuery.data?.analysis.provider]);
+  }, [assessmentQuery.error, hasReview, shouldPoll, locale, setRecordingError, sharingQuery.data?.analysis?.provider]);
 
   const summary = useMemo(() => selectReviewSummary(review), [review]);
   const missingTutorFeedback = handoffReport || (interruptedAnalysis && !summary.hasAiCoaching && !intentionallySkipped);

@@ -14,6 +14,8 @@ export type ErrorCode =
   | "configuration_error"
   | "runtime_error"
   | "storage_error"
+  | "download_busy"
+  | "model_integrity"
   | "cancellation_error";
 
 export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -40,6 +42,7 @@ export type FrozenApiRoute =
   | `/v1/runtime/settings/connections/${string}/default`
   | `/v1/runtime/whisper-models/${string}`
   | `/v1/runtime/whisper-models/${string}/download`
+  | `/v1/runtime/whisper-models/${string}/cancel`
   | "/v1/runtime/ollama-model"
   | "/v1/runtime/ollama-model/pull"
   | "/v1/maintenance/storage"
@@ -436,9 +439,12 @@ export interface SamplesResponse {
 export interface SharingDestination {
   provider: string; model: string; connection_id: string; host: string; local: boolean; mode: string;
 }
-export interface SharingRoute {
+export type SharingRoute = {
+  reason?: "online_unavailable";
   tutor?: { action: string };
-  version: 1; available: boolean; fingerprint: string;
-  audio: SharingDestination; analysis: SharingDestination; fallback: SharingDestination | null;
-}
+  version: 1; fingerprint: string; fallback: SharingDestination | null;
+} & (
+  | { available: true; audio: SharingDestination; analysis: SharingDestination }
+  | { available: false; audio: SharingDestination | null; analysis: SharingDestination | null }
+);
 export interface SharingSelection { provider: string; llm_model: string; llm_base_url?: string; whisper: string; }

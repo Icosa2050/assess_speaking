@@ -5,6 +5,7 @@ import { readyReadiness } from "../readinessStub";
 
 test.use({ adultAgeGate: false, viewport: { width: 1100, height: 760 } });
 test.beforeEach(async ({ page }) => {
+  await page.route("**/v1/runtime/whisper-models/**", route => route.fulfill({ json: { cached: true } }));
   await injectDraftBridge(page);
   await page.route("**/v1/readiness*", route => route.fulfill({ json: readyReadiness }));
 });
@@ -116,6 +117,9 @@ for (const language of ["en", "it"] as const) {
       await page.reload();
       await expect(page.locator("html")).toHaveAttribute("lang", language === "en" ? "it" : "en");
       await page.getByTestId(`task.${language}`).click();
+      await prompt.focus();
+      await page.keyboard.press("Tab");
+      await expect(start).toBeFocused();
       await page.getByTestId("task.meaning").click();
       await expect(page.getByTestId("task.translation")).toHaveAttribute("lang", language === "it" ? "en" : "it");
       await expect(page.getByTestId("task.translation")).toContainText(language === "it" ? "Tell the story" : "Racconta un viaggio");

@@ -1,3 +1,4 @@
+import { TranscriptionChoice } from "@/components/task/TranscriptionChoice";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -204,6 +205,7 @@ function SavedTake({ item }: { item: RetainedTake }) {
     <h2 ref={title} tabIndex={-1} aria-live="polite" data-testid="take.saved">{t(item.unavailable || audio.isError ? "take.unavailable" : "take.saved")}</h2>
     {context && <p data-testid="take.prompt" lang={context.setup.learningLanguage}>{context.setup.promptText}</p>}
     {audio.data && <Player audio={audio.data} />}
+    {audio.data && isReviewableTake(item.duration) && <TranscriptionChoice saved />}
     {audio.isPending && !item.unavailable && <p role="status">{t("shell.loading")}</p>}
     {context && context.stopReason && <p role="status">{t(context.stopReason)}</p>}
     {audio.data && !isReviewableTake(item.duration) && <p>{t("speak.recording_too_short")}</p>}

@@ -1109,6 +1109,7 @@ describe("Speak route", () => {
     fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
     await waitFor(() => expect(screen.getByTestId("speak.submit")).toBeEnabled());
     const displayed = await apiClient.getSharingRoute();
+    if (!displayed.available) throw Error("Expected an available route before changing its destination");
     vi.mocked(apiClient.getSharingRoute).mockResolvedValue({ ...displayed, fingerprint: "b".repeat(64), analysis: { ...displayed.analysis, host: "other.example", local: false } });
     fireEvent.click(screen.getByTestId("speak.submit"));
     await screen.findByText(/Sharing destinations changed/i);

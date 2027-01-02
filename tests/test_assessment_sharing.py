@@ -245,6 +245,70 @@ def test_blocked_tutor_agrees_at_lookup_submit_and_resume(tmp_path, monkeypatch,
         submit.assert_not_called()
 
 
+@pytest.mark.parametrize("old,new,expected", [(False, True, True), (True, False, True), (False, False, False)])
+def test_resume_can_tighten_cached_only_but_not_weaken_it(tmp_path, old, new, expected):
+    import json
+    from app_backend.jobs import _job_file
+    app, client = client_with_local_route(tmp_path)
+    jobs = app.state.runtime_config.jobs_dir
+    jobs.mkdir(parents=True, exist_ok=True)
+    _job_file(jobs, "prior").write_text(json.dumps({
+        "assessment_id": "prior", "status": "failed", "request": {**assessment_body(), "cached_only": old},
+        "payload": {"report": {"session_id": "old"}},
+    }))
+    with patch.object(app.state.job_manager, "submit", return_value=AssessmentCreateResponse(
+            assessment_id="new", status=JobStatus.QUEUED)) as submit:
+        for path in ["/v1/assessments/prior/resume", "/v1/history/old/resume"]:
+            route = client.get(path + "-route").json()
+            assert client.post(path, json={"sharing_fingerprint": route["fingerprint"], "cached_only": new}).is_success
+            assert submit.call_args.args[0].cached_only is expected
+
+
+@pytest.mark.parametrize("choice", ["local", "defer", "online"])
+def test_explicit_local_audio_overrides_saved_groq_through_dispatch_and_both_resumes(tmp_path, monkeypatch, choice):
+    import json
+    from app_backend.jobs import _job_file
+    app, client = client_with_local_route(tmp_path)
+    config = app.state.runtime_config
+    speech = connection("groq", connection_id="speech", base_url="", secret_ref="fixture")
+    monkeypatch.setattr("app_core.runtime_resolver.get_secret", lambda _: "fixture")
+    save_workspace_prefs(config.app_data.reports_dir, {"provider": "ollama", "active_connection_id": "primary",
+        "connections": serialize_connections([connection(is_local=True), speech])})
+    write_settings(config.app_data.root, CloudSettings(asr_provider="groq", asr_connection_id="speech"))
+    config.jobs_dir.mkdir(parents=True, exist_ok=True)
+    _job_file(config.jobs_dir, "prior").write_text(json.dumps({
+        "assessment_id": "prior", "status": "failed", "request": assessment_body(),
+        "payload": {"report": {"session_id": "old"}},
+    }))
+    old = client.get("/v1/runtime/sharing").json()
+    assert old["available"] and old["audio"]["provider"] == "groq"
+    legacy = client.get("/v1/runtime/sharing").content
+    client.headers["X-Vostavo-Audio-Route"] = choice
+    lookup = client.get("/v1/runtime/sharing")
+    assert lookup.status_code == 200
+    summary = lookup.json()
+    if choice == "online":
+        assert not summary["available"] and summary["reason"] == "online_unavailable"
+    else:
+        assert summary["audio"]["local"] and summary["fingerprint"] != old["fingerprint"]
+    with patch.object(app.state.job_manager, "submit", return_value=AssessmentCreateResponse(
+            assessment_id="new", status=JobStatus.QUEUED)) as submit:
+        for path in ["/v1/assessments", "/v1/assessments/prior/resume", "/v1/history/old/resume"]:
+            route = (client.get(path + "-route") if path.endswith("/resume")
+                     else client.post("/v1/assessment-route", json=assessment_body())).json()
+            assert route == summary
+            body = {**assessment_body(), "sharing_fingerprint": route["fingerprint"]}
+            if choice == "online":
+                assert client.post(path, json=body).status_code == 422
+                continue
+            assert client.post(path, json=body).is_success
+            assert not submit.call_args.kwargs.get("cloud_runtime")
+            submit.call_args.kwargs["direct_key_reader"]()  # Final route check is local too.
+        assert submit.call_count == (0 if choice == "online" else 3)
+    del client.headers["X-Vostavo-Audio-Route"]
+    assert client.get("/v1/runtime/sharing").content == legacy
+
+
 def test_changed_revision_requires_consent_even_after_switching_back(tmp_path):
     app, client = client_with_local_route(tmp_path)
     before = client.get('/v1/runtime/sharing').json()

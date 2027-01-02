@@ -1,3 +1,5 @@
+import { audioRoute } from "@/lib/setup/transcriptionChoice";
+import { INTERNAL_V5 } from "@/lib/navigation";
 import { buildApiUrl, desktopSessionHeaders } from "@/lib/runtime/environment";
 import { assertAssessmentAgeBeforeMutation, type ReadAssessmentMode } from "@/lib/setup/assessmentAgePolicy";
 
@@ -49,6 +51,8 @@ type JsonRequestOptions = ClientOptions & {
 const DEFAULT_TIMEOUT_MS = 10_000;
 const LONG_RUNNING_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 180_000;
+// Only a learner action may download the model, including for drafts from older builds.
+const assessmentBody = (body: object) => JSON.stringify(INTERNAL_V5 ? { ...body, cached_only: true } : body);
 const pathSegment = (value: string): string => encodeURIComponent(value);
 
 const isErrorCode = (value: string): value is ErrorCode =>
@@ -65,6 +69,8 @@ const isErrorCode = (value: string): value is ErrorCode =>
     "configuration_error",
     "runtime_error",
     "storage_error",
+    "download_busy",
+    "model_integrity",
     "cancellation_error",
   ].includes(value);
 
@@ -141,6 +147,11 @@ export class ApiClientError extends Error {
     this.resumeModel = error.model;
   }
 }
+
+const assessmentJson = <T>(route: FrozenApiRoute, init: RequestInit, options: JsonRequestOptions) =>
+  requestJson<T>(route, init, INTERNAL_V5
+    ? { ...options, headers: { ...options.headers, "X-Vostavo-Audio-Route": audioRoute() } }
+    : options);
 
 const requestJson = async <TResponse>(
   route: FrozenApiRoute,
@@ -319,6 +330,12 @@ export const createApiClient = (baseUrl?: string) => ({
       { ...options, baseUrl },
     ),
 
+  controlWhisperDownload: (model: string, action: "download" | "cancel") =>
+    requestJson<WhisperModelStatusResponse>(
+      `/v1/runtime/whisper-models/${pathSegment(model)}/${action === "download" ? "download?cancellable=true" : "cancel"}`,
+      { method: "POST" }, { baseUrl },
+    ),
+
   getOllamaModelPullStatus: (options?: ClientOptions) =>
     requestJson<OllamaModelPullResponse>("/v1/runtime/ollama-model", { method: "GET" }, { ...options, baseUrl }),
 
@@ -378,15 +395,15 @@ export const createApiClient = (baseUrl?: string) => ({
   },
 
   createAssessment: async (request: AssessmentCreateRequest, { getFeedbackMode, ...options }: ClientOptions & { getFeedbackMode?: ReadAssessmentMode } = {}) => {
-    await assertAssessmentAgeBeforeMutation(() => requestJson<SharingRoute>("/v1/assessment-route", {
+    await assertAssessmentAgeBeforeMutation(() => assessmentJson<SharingRoute>("/v1/assessment-route", {
       method: "POST", body: JSON.stringify({ provider: request.provider, llm_model: request.llm_model,
         llm_base_url: request.llm_base_url, whisper: request.whisper }),
     }, { baseUrl, headers: { "Content-Type": "application/json" } }), getFeedbackMode);
-    return requestJson<AssessmentCreateResponse>(
+    return assessmentJson<AssessmentCreateResponse>(
       "/v1/assessments",
       {
         method: "POST",
-        body: JSON.stringify(request),
+        body: assessmentBody(request),
       },
       {
         ...options,
@@ -405,22 +422,22 @@ export const createApiClient = (baseUrl?: string) => ({
       { ...options, baseUrl },
     ),
 
-  getSharingRoute: (selection?: SharingSelection): Promise<SharingRoute> => requestJson<SharingRoute>(
+  getSharingRoute: (selection?: SharingSelection): Promise<SharingRoute> => assessmentJson<SharingRoute>(
     selection ? "/v1/assessment-route" : "/v1/runtime/sharing", { method: selection ? "POST" : "GET", ...(selection ? {body: JSON.stringify(selection)} : {}) }, {baseUrl, headers: {"Content-Type": "application/json"}},
   ),
-  getResumeSharingRoute: (sessionId: string): Promise<SharingRoute> => requestJson<SharingRoute>(`/v1/history/${pathSegment(sessionId)}/resume-route`, {method: "GET"}, {baseUrl}),
+  getResumeSharingRoute: (sessionId: string): Promise<SharingRoute> => assessmentJson<SharingRoute>(`/v1/history/${pathSegment(sessionId)}/resume-route`, {method: "GET"}, {baseUrl}),
 
   resumeHistory: async (id: string, requestId: string, sharingFingerprint: string, cloudFeedbackConsent = false, getFeedbackMode?: ReadAssessmentMode): Promise<AssessmentCreateResponse> => {
-    await assertAssessmentAgeBeforeMutation(() => requestJson<SharingRoute>(`/v1/history/${pathSegment(id)}/resume-route`, { method: "GET" }, { baseUrl }), getFeedbackMode);
-    return requestJson<AssessmentCreateResponse>(
-    `/v1/history/${pathSegment(id)}/resume`, {method: "POST", body: JSON.stringify({request_id: requestId, sharing_fingerprint: sharingFingerprint, cloud_feedback_consent: cloudFeedbackConsent})},
+    await assertAssessmentAgeBeforeMutation(() => assessmentJson<SharingRoute>(`/v1/history/${pathSegment(id)}/resume-route`, { method: "GET" }, { baseUrl }), getFeedbackMode);
+    return assessmentJson<AssessmentCreateResponse>(
+    `/v1/history/${pathSegment(id)}/resume`, {method: "POST", body: assessmentBody({request_id: requestId, sharing_fingerprint: sharingFingerprint, cloud_feedback_consent: cloudFeedbackConsent})},
     {baseUrl, headers: {"Content-Type": "application/json"}},
     );
   },
   resumeAssessment: async (id: string, requestId: string, sharingFingerprint: string, cloudFeedbackConsent = false, getFeedbackMode?: ReadAssessmentMode): Promise<AssessmentCreateResponse> => {
-    await assertAssessmentAgeBeforeMutation(() => requestJson<SharingRoute>(`/v1/assessments/${pathSegment(id)}/resume-route`, { method: "GET" }, { baseUrl }), getFeedbackMode);
-    return requestJson<AssessmentCreateResponse>(
-    `/v1/assessments/${pathSegment(id)}/resume`, {method: "POST", body: JSON.stringify({request_id: requestId, sharing_fingerprint: sharingFingerprint, cloud_feedback_consent: cloudFeedbackConsent})},
+    await assertAssessmentAgeBeforeMutation(() => assessmentJson<SharingRoute>(`/v1/assessments/${pathSegment(id)}/resume-route`, { method: "GET" }, { baseUrl }), getFeedbackMode);
+    return assessmentJson<AssessmentCreateResponse>(
+    `/v1/assessments/${pathSegment(id)}/resume`, {method: "POST", body: assessmentBody({request_id: requestId, sharing_fingerprint: sharingFingerprint, cloud_feedback_consent: cloudFeedbackConsent})},
     {baseUrl, headers: {"Content-Type": "application/json"}},
     );
   },

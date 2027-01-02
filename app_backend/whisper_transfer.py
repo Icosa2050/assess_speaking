@@ -36,6 +36,16 @@ def _https_only(request):
     request.headers.pop("authorization", None)
 
 
+def _sha256(path, report, *, downloaded):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        while chunk := source.read(1024 * 1024):
+            report("verifying", downloaded)
+            digest.update(chunk)
+    report("verifying", downloaded)
+    return digest.hexdigest()
+
+
 def _stream(client, url, output, size, report):
     validator = None
     failures = checkpoint = 0
@@ -161,7 +171,8 @@ class WhisperTransfer:
             blob = folder / "blobs" / digest
             link = snapshot / "model.bin"
             with WeakFileLock(lock, timeout=5):
-                if blob.is_symlink() or not blob.is_file() or blob.stat().st_size != item.size:
+                if (blob.is_symlink() or not blob.is_file() or blob.stat().st_size != item.size
+                        or _sha256(blob, report, downloaded=0) != digest):
                     url = hf_hub_url(repo, "model.bin", revision=info.sha, endpoint=self.api.endpoint)
                     self._fetch(url, blob, item.size, report)
                 if blob.is_symlink() or blob.stat().st_size != item.size:
@@ -201,14 +212,8 @@ class WhisperTransfer:
                     _stream(client, url, output, size, report)
                 output.flush()
                 os.fsync(output.fileno())
-            digest = hashlib.sha256()
-            with path.open("rb") as source:
-                while chunk := source.read(1024 * 1024):
-                    report("verifying", size)
-                    digest.update(chunk)
-            if path.stat().st_size != size or digest.hexdigest() != blob.name:
+            if path.stat().st_size != size or _sha256(path, report, downloaded=size) != blob.name:
                 raise ModelIntegrityError("Model integrity check failed")
-            report("verifying", size)
             path.replace(blob)
         finally:
             self._cleanup()
