@@ -62,6 +62,18 @@ for (const locale of ["en", "it"] as const) {
       }
     });
 
+  it(locale + " deletes once after a lost reply and a maintenance conflict on retry", async () => {
+    const { release, save, remove } = show(locale, new TypeError("lost reply"));
+    const retry = await screen.findByTestId("take.retry");
+    save.mockRejectedValueOnce(new ApiClientError(409, { code: "storage_error", detail: "maintenance" }));
+    fireEvent.click(retry);
+    await discard();
+    await waitFor(() => expect(release).toHaveBeenCalledOnce());
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(id);
+    expect(remove).toHaveBeenCalledBefore(release);
+  });
+
   it(locale + " keeps the player and offers Leave when deletion cannot be confirmed", async () => {
     const { release, remove } = show(locale, new TypeError("lost reply"));
     remove.mockRejectedValueOnce(error(503));

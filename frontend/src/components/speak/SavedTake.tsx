@@ -119,7 +119,7 @@ export function SaveTake({ take, release, onCopied }: {
       const error = e instanceof ApiClientError ? e : null;
       const status = error?.responseStatus;
       // Even a 507 can follow publication. A conflict belongs to a different take.
-      if (status === 409) mayBeStored.current = false;
+      if (status === 409 && error?.code !== "storage_error") mayBeStored.current = false;
       else if (status !== 400) mayBeStored.current = true;
       setFailure(status === 400 || (status === 409 && error?.code !== "storage_error") ? "take.invalid"
         : status === 413 || status === 507 || error?.code === "storage_error" ? "take.full" : "take.retry_help");
