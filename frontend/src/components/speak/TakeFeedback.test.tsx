@@ -692,8 +692,49 @@ it.each(([
     reason: "price_unavailable", earlier: { status: "failed", error: reason } });
   renderWithProviders(page(), { locale });
   const panel = await screen.findByTestId("take.price_unavailable");
-  expect(panel).toHaveTextContent(createTranslator(locale)(`take.${key}`));
+  if (["price_changed", "price_unavailable"].includes(reason))
+    expect(panel).not.toHaveTextContent(createTranslator(locale)(`take.${key}`));
+  else expect(panel).toHaveTextContent(createTranslator(locale)(`take.${key}`));
   expect(screen.queryByTestId("take.approval_confirm")).toBeNull();
+});
+
+it.each(["en", "it"] as const)("shows the actual recipient hosts without repeating standard hosts (%s)", async locale => {
+  const data = { ...pricedPreview, quote: { max_usd: null, recipient: "OpenRouter", status: "no_charge" },
+    route: { ...pricedPreview.route,
+      analysis: { ...pricedPreview.route.analysis!, host: "my-router.example", mode: "free" },
+      fallback: { ...pricedPreview.route.fallback!, provider: "openai_compatible", host: "my-server.example" } } } as TakeApprovalPreview;
+  const card = <TakeApproval id="test" data={data} checking={false} readError={false} busy={false}
+    onApproved={async () => undefined} onApprovalStart={() => undefined} onApprovalEnd={() => undefined}
+    onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />;
+  const view = renderWithProviders(card, { locale });
+  expect(screen.getByTestId("take.approval")).toHaveTextContent("my-router.example");
+  expect(screen.getByTestId("take.approval")).toHaveTextContent("my-server.example");
+  const standard = { ...data, route: { ...data.route,
+    analysis: { ...data.route.analysis!, host: "openrouter.ai" }, fallback: null } } as TakeApprovalPreview;
+  view.rerender(<TakeApproval id="test" data={standard} checking={false} readError={false} busy={false}
+    onApproved={async () => undefined} onApprovalStart={() => undefined} onApprovalEnd={() => undefined}
+    onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />);
+  expect(screen.getByTestId("take.approval")).not.toHaveTextContent("openrouter.ai");
+});
+
+it.each(["en", "it"] as const)("names Ollama Cloud without a misleading local host (%s)", locale => {
+  const renderCard = (analysis: TakeApprovalPreview["route"]["analysis"]) => <TakeApproval id="test"
+    data={{ ...pricedPreview, quote: { max_usd: null, recipient: "Ollama Cloud", status: "no_charge" },
+      route: { ...pricedPreview.route, analysis, fallback: null } } as TakeApprovalPreview}
+    checking={false} readError={false} busy={false} onApproved={async () => undefined}
+    onApprovalStart={() => undefined} onApprovalEnd={() => undefined} onDecline={() => undefined}
+    refresh={async () => ({ isSuccess: true })} />;
+  const local = { ...pricedPreview.route.analysis!, provider: "ollama", model: "tutor-cloud",
+    host: "localhost", local: true, mode: "" };
+  const view = renderWithProviders(renderCard(local), { locale });
+  const card = screen.getByTestId("take.approval");
+  expect(card).toHaveTextContent("Ollama Cloud");
+  expect(card).not.toHaveTextContent("localhost");
+  expect(card).not.toHaveTextContent("127.0.0.1");
+  view.rerender(renderCard({ ...local, provider: "openai_compatible", host: "127.0.0.1", model: "tutor:cloud" }));
+  expect(card).not.toHaveTextContent("127.0.0.1");
+  view.rerender(renderCard({ ...local, host: "tutor.lan", local: false }));
+  expect(card).toHaveTextContent("tutor.lan");
 });
 
 it.each(["en", "it"] as const)("shows a no-charge text action without managed-route retention claims (%s)", async locale => {
@@ -914,13 +955,15 @@ it.each(["en", "it"] as const)("unavailable price still shows an earlier charge 
   expect(screen.queryByTestId("take.approval_confirm")).toBeNull();
 });
 
-it.each(["en", "it"] as const)("an unreadable report keeps its charge and blocks another send (%s)", async locale => {
+it.each(( ["en", "it"] as const).flatMap(locale => (["tutor", "practice"] as const).map(mode => [locale, mode] as const)))(
+  "an unreadable report keeps its charge and blocks another send (%s, %s)", async (locale, mode) => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
   const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "storage_error", error: "storage_error",
     cost_usd: 0.014, may_have_charged: true });
   const send = vi.spyOn(apiClient, "analyseTake");
   const approve = vi.spyOn(apiClient, "approveTake");
-  renderWithProviders(page(), { locale });
+  const view = renderWithProviders(page(), { locale });
+  if (mode === "practice") act(() => view.store.getState().setFeedbackMode("chatgpt_handoff"));
   const guidance = await screen.findByText(createTranslator(locale)("take.report_unreadable"));
   expect(guidance).toBeVisible();
   expect(guidance).toHaveTextContent(locale === "it" ? /Controlla di nuovo oppure registra una nuova risposta/

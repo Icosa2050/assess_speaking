@@ -275,16 +275,16 @@ export function Recordings({ children }: { children: (hasTakes: boolean) => Reac
   const t = useText();
   const location = useLocation();
   const listTitle = useRef<HTMLHeadingElement>(null);
-  const focused = useRef(false);
+  const focused = useRef<string | null>(null);
   const [params] = useSearchParams();
   const id = params.get("take");
   const list = useQuery({ queryKey: ["retainedTakes", id], queryFn: () => apiClient.takes(), gcTime: 0 });
   useEffect(() => {
-    if (location.state?.focusRecordings && !id && !list.isPending && !focused.current) {
+    if (location.state?.focusRecordings && !id && !list.isPending && focused.current !== location.key) {
       listTitle.current?.focus();
-      focused.current = true;
+      focused.current = location.key;
     }
-  }, [location.state, id, list.isPending]);
+  }, [location.state, location.key, id, list.isPending]);
   if (list.isError && (!list.data || missingTake(list.error))) return <><ReadWarning reads={[list]} />{children(false)}</>;
   if (list.isPending) return <p role="status">{t("shell.loading")}</p>;
   const selected = list.data.find(item => item.id === id);

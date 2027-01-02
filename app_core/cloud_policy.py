@@ -203,7 +203,18 @@ class SpendingLedger:
             value = self._checked_spending(month, budget, amount)
             request_id = uuid4().hex
             value['requests'][request_id] = {'month': month, 'amount': str(amount), 'status': 'pending', 'connection_id': connection_id}
-            atomic_json(self.path, value)
+            try:
+                atomic_json(self.path, value)
+            except OSError:
+                # A failed directory sync can happen after replacement. No send was authorised.
+                try:
+                    persisted = self._read()
+                    if persisted['requests'].get(request_id) == value['requests'][request_id]:
+                        del persisted['requests'][request_id]
+                        atomic_json(self.path, persisted)
+                except (OSError, CloudPolicyError):
+                    pass  # Keep the original write error; unresolved rows remain conservative.
+                raise
             return request_id, value['requests'][request_id]
 
     def reconcile(self, request_id: str, cost, *, source: str = 'provider') -> None:

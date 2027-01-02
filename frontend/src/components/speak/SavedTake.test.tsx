@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import { createQueryClient } from "@/lib/query/queryClient";
@@ -57,6 +57,26 @@ function openRecording(locale: "en" | "it", duration = 90) {
   return renderWithProviders(<FeedbackProvider><Recordings>{() => null}</Recordings></FeedbackProvider>,
     { locale, initialEntries: ["/history?take=" + id] });
 }
+
+function ReturnToRecordings() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate("/history", { state: { focusRecordings: true } })}>Return to recordings</button>;
+}
+
+it.each(["en", "it"] as const)("focuses the recordings heading on each Not now navigation (%s)", async locale => {
+  vi.spyOn(apiClient, "takes").mockResolvedValue([{ id, duration: 90 }]);
+  const view = renderWithProviders(<Recordings>{() => <ReturnToRecordings />}</Recordings>,
+    { locale, initialEntries: ["/history"] });
+  const heading = await screen.findByTestId("take.recordings-heading");
+  const again = screen.getByRole("button", { name: "Return to recordings" });
+  fireEvent.click(again);
+  await waitFor(() => expect(heading).toHaveFocus());
+  again.focus();
+  await act(() => view.queryClient.invalidateQueries({ queryKey: ["retainedTakes", null] }));
+  expect(again).toHaveFocus();
+  fireEvent.click(again);
+  await waitFor(() => expect(heading).toHaveFocus());
+});
 
 for (const locale of ["en", "it"] as const) {
   const italian = locale === "it";

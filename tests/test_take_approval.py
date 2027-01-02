@@ -722,7 +722,7 @@ def test_price_change_at_dispatch_keeps_its_reason_and_new_quote(api, ctx, monke
     ctx.finish()
 
 
-@pytest.mark.parametrize('stop', ['cancel', 'write', 'not_sent', 'rollback_write'])
+@pytest.mark.parametrize('stop', ['cancel', 'write', 'reserve_fsync', 'not_sent', 'rollback_write'])
 def test_send_guard_releases_unsent_reservation(api, monkeypatch, ctx, stop):
     from assessment_runtime.cloud_transport import DispatchBlocked
     from app_core.cloud_policy import atomic_json
@@ -756,6 +756,21 @@ def test_send_guard_releases_unsent_reservation(api, monkeypatch, ctx, stop):
         with patch('app_backend.take_dispatch.atomic_json', side_effect=after_rename):
             with pytest.raises(DispatchBlocked, match='storage_error'):
                 guard.mark()
+    elif stop == 'reserve_fsync':
+        import os
+        import stat
+        original_fsync = os.fsync
+        failed = False
+        def fail_once(fd):
+            nonlocal failed
+            if not failed and stat.S_ISDIR(os.fstat(fd).st_mode):
+                failed = True
+                raise OSError(5, 'directory sync failed')
+            return original_fsync(fd)
+        with patch('app_core.cloud_policy.os.fsync', side_effect=fail_once):
+            with pytest.raises(DispatchBlocked, match='storage_error'):
+                guard.mark()
+        assert failed
     else:
         guard.mark()
         failed = OSError('could not connect')
@@ -774,6 +789,26 @@ def test_send_guard_releases_unsent_reservation(api, monkeypatch, ctx, stop):
     assert not SpendingLedger(root).summary()['reserved_usd']
     assert all(method == 'GET' for method, _, _ in calls)
     ctx.finish()
+
+
+def test_ledger_preserves_original_error_and_removes_unsent_row_after_directory_sync_failure(tmp_path):
+    import os
+    import stat
+    ledger = SpendingLedger(tmp_path)
+    original_fsync = os.fsync
+    failure = OSError(5, 'directory sync failed')
+    failed = False
+    def fail_once(fd):
+        nonlocal failed
+        if not failed and stat.S_ISDIR(os.fstat(fd).st_mode):
+            failed = True
+            raise failure
+        return original_fsync(fd)
+    with patch('app_core.cloud_policy.os.fsync', side_effect=fail_once):
+        with pytest.raises(OSError) as caught:
+            ledger.reserve_for_send(Decimal('.01'), 5, 'primary')
+    assert failed and caught.value is failure
+    assert ledger.summary()['unresolved_requests'] == []
 
 
 @pytest.mark.parametrize('failure,code', [('disk', 'storage_error'), ('limit', 'review_limit')])

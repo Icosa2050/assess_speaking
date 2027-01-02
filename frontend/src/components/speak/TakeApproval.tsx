@@ -26,9 +26,18 @@ export function approvalView(data: TakePreview | undefined) {
   return "other";
 }
 
-const service = (provider: string) => ({ openrouter: "OpenRouter", groq: "Groq", xai: "xAI",
+const service = (destination: { provider: string; model: string }) => destination.provider === "ollama" &&
+  /(?:-cloud|:cloud)$/.test(destination.model.trim().toLowerCase()) ? "Ollama Cloud" : ({ openrouter: "OpenRouter", groq: "Groq", xai: "xAI",
   chatgpt: "ChatGPT", ollama: "Ollama", lmstudio: "LM Studio",
-  openai_compatible: "OpenAI compatible server" } as Record<string, string>)[provider] ?? provider.replaceAll("_", " ");
+  openai_compatible: "OpenAI compatible server" } as Record<string, string>)[destination.provider] ?? destination.provider.replaceAll("_", " ");
+const defaultHosts: Record<string, string> = {
+  openrouter: "openrouter.ai", groq: "api.groq.com", xai: "api.x.ai", chatgpt: "api.openai.com",
+};
+function recipientModel(destination: { provider: string; model: string; host: string; local: boolean }) {
+  const host = !destination.local && destination.host && destination.host !== defaultHosts[destination.provider]
+    ? ` · ${destination.host}` : "";
+  return modelName(destination.model) + host;
+}
 function modelName(model: string) {
   const short = (model.split("/").at(-1) || model).replaceAll(/[-_]+/g, " ");
   const readable = short.charAt(0).toUpperCase() + short.slice(1);
@@ -109,7 +118,7 @@ export function TakeApproval({ id, data, checking, readError, warning, busy, unc
     const reason = data.status === "price_unavailable" ? data.reason : "price_unavailable";
     return <section data-testid="take.price_unavailable" className={styles.unavailable}>
       <PhaseHeading>{t("take.approval_unavailable")}</PhaseHeading>
-      {earlierReason && <p>{earlierReason}</p>}
+      {earlierReason && !["price_changed", "price_unavailable"].includes(data.earlier?.error ?? "") && <p>{earlierReason}</p>}
       {reviewLimit && reason !== "review_limit" &&
         <Link to="/runtime-setup#runtime-setup-cloud">{t("take.approval_limit")}</Link>}
       {previous && <p role="note">{previous}</p>}
@@ -139,10 +148,10 @@ export function TakeApproval({ id, data, checking, readError, warning, busy, unc
       {formatRefusal && <Link className={styles.primaryLink} to="/runtime-setup">{t("take.approval_choose")}</Link>}
     </div>}
     <p>{t("take.approval_text_only")}</p>
-    <p className={styles.sharedText}>{t("take.approval_primary", { provider: service(primary?.provider ?? ""),
-      model: modelName(primary?.model ?? "") })}</p>
-    {fallback && <p className={styles.sharedText}>{t("take.approval_fallback", { provider: service(fallback.provider),
-      model: modelName(fallback.model) })}</p>}
+    <p className={styles.sharedText}>{t("take.approval_primary", { provider: primary ? service(primary) : "",
+      model: primary ? recipientModel(primary) : "" })}</p>
+    {fallback && <p className={styles.sharedText}>{t("take.approval_fallback", { provider: service(fallback),
+      model: recipientModel(fallback) })}</p>}
     <p><strong>{t("take.approval_topic")}:</strong> <span className={styles.sharedText}>{text.theme}</span></p>
     <p>{t("take.approval_also_sent", {
       language: languageName(text.language, locale), feedback: languageName(text.feedback_language, locale),

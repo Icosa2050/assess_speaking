@@ -165,7 +165,6 @@ export function TakeAnalysis({ id, setup, onStart, onApproved, onApprovalStart, 
     <Button data-testid="take.checkOriginal" disabled={preview.isFetching}
       onClick={() => void check()}>{t("take.check_original")}</Button>
   </>;
-  if (practice) return <><Charge job={data} /><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
   if (data.status === "storage_error") return <>
     <PhaseHeading>{t("take.not_prepared")}</PhaseHeading>
     <Charge job={data} />
@@ -173,6 +172,7 @@ export function TakeAnalysis({ id, setup, onStart, onApproved, onApprovalStart, 
     {offline ? warning : <Button disabled={preview.isFetching} onClick={() => void check()}>{t("task.recheck")}</Button>}
     <RecordAgain setup={setup} />
   </>;
+  if (practice) return <><Charge job={data} /><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
   if (data.status === "approval_required" || data.status === "price_unavailable") return <>
     {other && <OtherTake id={other} />}
     <TakeApproval id={id} data={data} checking={reads.some(read => read.isFetching)} readError={offline} warning={warning}

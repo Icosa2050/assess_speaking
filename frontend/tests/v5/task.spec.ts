@@ -20,10 +20,13 @@ async function checkControlTextFits(panel: Locator) {
     const range = document.createRange();
     range.selectNodeContents(control);
     const text = range.getBoundingClientRect();
-    return control.scrollHeight > control.clientHeight || text.top < box.top - 1 || text.bottom > box.bottom + 1
+    return control.scrollHeight > control.clientHeight + 1 || control.scrollWidth > control.clientWidth + 1
+      || text.top < box.top - 1 || text.bottom > box.bottom + 1
+      || text.left < box.left - 1 || text.right > box.right + 1
       ? [{ label: control.textContent?.trim(), scrollHeight: control.scrollHeight,
-        clientHeight: control.clientHeight, textTop: text.top, textBottom: text.bottom,
-        boxTop: box.top, boxBottom: box.bottom }] : [];
+        clientHeight: control.clientHeight, scrollWidth: control.scrollWidth, clientWidth: control.clientWidth,
+        textTop: text.top, textBottom: text.bottom, textLeft: text.left, textRight: text.right,
+        boxTop: box.top, boxBottom: box.bottom, boxLeft: box.left, boxRight: box.right }] : [];
   }));
   expect(clipped).toEqual([]);
 }
