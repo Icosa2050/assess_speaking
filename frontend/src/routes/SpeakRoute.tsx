@@ -1,4 +1,4 @@
-import { useTakeGuard } from "@/lib/setup/useTakeGuard";
+import { useHideMenu, useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { CloudConsentDetails, rememberedCloudConsent, rememberCloudConsent, requiresCloudConsent, requiresFreshTutorConsent, tutorMayBillFromReceipt, useSharingRoute, SharingSummary } from "@/lib/setup/sharing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { forgetInlineCheck } from "@/lib/setup/microphoneCheck";
@@ -325,6 +325,8 @@ export const SpeakRoute = () => {
   const held = Boolean(attachedFile || draftRecovery.recoveredFile);
   const holdsTake = busy || held;
   const ownsTake = holdsTake || hasRecordingAttachment(recording);
+  const stage = useRef<HTMLDivElement>(null);
+  useHideMenu(INTERNAL_V5 && cloudConsentPending);
   useTakeGuard(busy, held && lifecycleState !== "completed");
   const { state } = useLocation();
   const navigationType = useNavigationType();
@@ -479,26 +481,24 @@ export const SpeakRoute = () => {
   );
 
   useEffect(() => {
+    const capturing = INTERNAL_V5 && recordingActive && !automatic;
     const unsavedTake = Boolean(attachedFile && localSaveState !== "saved" &&
       savedUpload.current?.file !== attachedFile && !recording.job.assessmentId);
-    const closeMessage = unsavedTake && attachedFile
+    const closeMessage = capturing ? translate("draft.close_unsaved_confirm") : unsavedTake && attachedFile
       ? translate(normalizeTakeMime(attachedFile.type, attachedFile.name) === "audio/x-caf"
         ? "draft.close_unsaved_caf_confirm" : "draft.close_unsaved_confirm") : null;
     void readDesktopRuntimeBridge().setUnsavedTake?.(closeMessage)
       .catch(() => undefined);
-    if (!unsavedTake || !attachedFile) return;
-    const unsavedFile = attachedFile;
+    if (!closeMessage) return;
     const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     const blockLink = (event: MouseEvent) => {
       const target = event.target;
       const link = target instanceof Element ? target.closest<HTMLAnchorElement>("a[href]:not([download])") : null;
       if (!link) return;
       event.preventDefault();
-      if (localSaveState === "saving") return;
+      if (capturing || localSaveState === "saving") return;
       const destination = link.getAttribute("href");
-      const notice = normalizeTakeMime(unsavedFile.type, unsavedFile.name) === "audio/x-caf"
-        ? "draft.close_unsaved_caf_confirm" : "draft.close_unsaved_confirm";
-      void Promise.resolve(confirmLocalDraft(translate(notice))).then(confirmed => {
+      void Promise.resolve(confirmLocalDraft(closeMessage)).then(confirmed => {
         if (!confirmed || !destination) return;
         if (destination.startsWith("/")) navigate(destination);
         else window.location.assign(link.href);
@@ -511,7 +511,7 @@ export const SpeakRoute = () => {
       document.removeEventListener("click", blockLink, true);
       void readDesktopRuntimeBridge().setUnsavedTake?.(null).catch(() => undefined);
     };
-  }, [attachedFile, localSaveState, recording.job.assessmentId, navigate, translate]);
+  }, [attachedFile, localSaveState, recording.job.assessmentId, navigate, translate, recordingActive, automatic]);
 
   const handleInputModeChange = (nextMode: RecordingInputMethod) => {
     if (nextMode === selectedMode || assessmentLocksTake || handoffWaitingForPlayback || saveInFlight.current) return;
@@ -1332,6 +1332,7 @@ export const SpeakRoute = () => {
       </div>
       <p lang={draft.learningLanguage}>{draft.promptText}</p>
     </section>}
+    {INTERNAL_V5 && <div ref={stage} className="liveTask" />}
     <div style={{ display: automatic ? "none" : "grid", gap: "1rem", paddingBottom: "5rem" }}>
       {receiptSaveFailed && attachedFile && localSaveState === "saved" ? (
         <StatusBanner title={translate("draft.receipt_failed")} tone="warning">
@@ -1445,7 +1446,12 @@ export const SpeakRoute = () => {
         </div>
         <div style={{ display: "grid", gap: "1rem", minWidth: 0 }} data-testid="speak.recorder_column">
           <fieldset disabled={isSubmitting || localSaveState === "saving" || assessmentLocksTake} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          <RecorderPanel key={recorderKey} onMicrophoneStatusChange={setMicrophoneStatus}
+          <RecorderPanel key={recorderKey} task={INTERNAL_V5 ? {
+              onDiscard: () => { if (!attachedFile) navigate("/", { replace: true }); },
+              stage, language: draft.learningLanguage, prompt: draft.promptText, number: draft.retryOfSessionId ? 2 : 1,
+              goal: draft.retryGoalEligible ? draft.coachingGoal : "",
+            } : undefined}
+            onMicrophoneStatusChange={setMicrophoneStatus}
             onRecordingActiveChange={(active) => {
               setRecordingActive(active);
               setCaptureFeedbackMode(active ? (captureFeedbackMode ?? currentFeedbackMode) : null);

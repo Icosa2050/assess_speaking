@@ -20,6 +20,42 @@ async function checkCue(page: Page, countdown = false) {
   }
 }
 
+async function checkWarning(page: Page) {
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await page.evaluate(() => {
+    scrollTo(0, 0);
+    // Feed quiet meter samples without interrupting the live synthetic track.
+    const meter = AnalyserNode.prototype;
+    const read = meter.getFloatTimeDomainData, now = Date.now;
+    let elapsed = 0;
+    meter.getFloatTimeDomainData = samples => {
+      samples.fill(0);
+      elapsed = Math.min(10_000, elapsed + 500);
+    };
+    Date.now = () => now() + elapsed;
+    Object.assign(window, { restoreMeter: () => { meter.getFloatTimeDomainData = read; Date.now = now; } });
+  });
+  const keep = page.getByTestId("speak.keep_recording");
+  await expect(keep).toBeFocused({ timeout: 6000 });
+  for (const width of [1100, 375]) {
+    await page.setViewportSize({ width, height: 760 });
+    if (width === 375) await keep.evaluate(el => el.scrollIntoView({ block: "end" }));
+    await expect.poll(() => keep.evaluate(el => {
+      const a = el.getBoundingClientRect();
+      const b = document.querySelector('[data-testid="speak.record_stop"]')!.getBoundingClientRect();
+      return {
+        overlap: a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
+        reachable: document.elementFromPoint(a.x + a.width / 2, a.y + a.height / 2) === el,
+      };
+    }), { timeout: 900 }).toEqual({ overlap: false, reachable: true });
+  }
+  await keep.click();
+  await page.evaluate(() => (window as any).restoreMeter());
+  await page.getByTestId("record.discard").scrollIntoViewIfNeeded();
+  await page.getByTestId("record.discard").click({ trial: true, timeout: 1500 });
+}
+
 for (const language of ["en", "it"]) {
   test(`one Start checks the microphone, counts down and records (${language})`, async ({ page }) => {
     await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
@@ -76,14 +112,51 @@ for (const language of ["en", "it"]) {
       expect(await page.evaluate(() => (window as any).group)).not.toBe(group);
       await page.getByTestId("draft.entry").getByRole("button", { name: "Resume", exact: true }).click();
     }
+    await page.evaluate(() => {
+      (window as any).__VOSTAVO_DESKTOP__.setUnsavedTake = async (message: string | null) => {
+        document.body.dataset.quitPrompt = message || "";
+      };
+    });
     const previous = await tracks();
     await page.getByTestId("task.start").click();
     await expect(page.getByTestId("mic.countdown")).toHaveText(language === "it"
       ? "La registrazione inizia tra 3…" : "Recording starts in 3…", { timeout: 10_000 });
-    await expect(page.getByTestId("speak.record_start")).toHaveAttribute("aria-pressed", "true", { timeout: 10_000 });
+    const area = page.getByTestId("record.area");
+    // Locator assertions back off to 1 s polls and can miss the whole first second.
+    await page.waitForFunction(() => document.activeElement?.getAttribute("data-testid") === "record.area",
+      undefined, { timeout: 10_000 });
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    await expect(area).toBeFocused();
+    await expect(page.getByTestId("record.question")).toHaveAttribute("lang", language);
+    await expect(page.getByRole("progressbar")).toHaveAttribute("max", "90");
+    await expect(page.getByRole("timer")).toHaveText("0:00");
     expect(await tracks()).toEqual([...previous, "live"]);
     expect(await page.evaluate(() => localStorage.getItem("vostavo.microphone-check.v1"))).toBeNull();
+    const originalSize = page.viewportSize()!;
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    for (const width of [1100, 375]) {
+      await page.setViewportSize({ width, height: 760 });
+      for (const bottom of [false, true]) {
+        await page.evaluate(end => scrollTo(0, end ? document.body.scrollHeight : 0), bottom);
+        await expect(page.getByTestId("speak.record_stop")).toBeInViewport({ ratio: 1, timeout: 1500 });
+      }
+    }
+    // Silence can invalidate the remembered device. Check it after the last automatic start.
+    await checkWarning(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+    await page.setViewportSize(originalSize);
+    const quit = page.locator("body");
+    const prompt = language === "it" ? /andrà persa/ : /no local recovery copy/;
+    await expect(quit).toHaveAttribute("data-quit-prompt", prompt);
     await page.goBack();
+    await expect(page.getByTestId("record.resume")).toBeFocused();
+    await expect(quit).toHaveAttribute("data-quit-prompt", prompt);
+    await page.keyboard.press("Escape");
+    await expect(area).toBeFocused();
+    await page.getByTestId("record.discard").click();
+    await page.getByTestId("record.confirm").click();
+    await expect(quit).toHaveAttribute("data-quit-prompt", "");
     await expect.poll(tracks).toEqual([...previous, "ended"]);
     await page.evaluate(() => { (window as any).moved = true; });
     await page.getByTestId("task.start").click();
@@ -107,7 +180,7 @@ for (const language of ["en", "it"]) {
     await expect(page.getByTestId("task.start")).toBeVisible();
   });
 
-  test(`microphone denial, device change and retest after reopening (${language})`, async ({ page }) => {
+  test(`microphone denial, device change and retest after reopening (${language})`, { tag: "@mic-retest" }, async ({ page }) => {
     await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
       ui_locale: language, connections: [], active_connection_id: "", whisper_model: "large-v3-turbo",
       tutor_intent: "unset", tutor_revision: 0,

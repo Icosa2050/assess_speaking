@@ -134,7 +134,13 @@ jobs:
             cache: webkit
             filter: ''
             local_tutor: '0'
-          - lane: v5
+          - lane: v5-entry
+            config: playwright.v5.config.ts
+            browser: chromium
+            cache: chromium
+            filter: ''
+            local_tutor: '0'
+          - lane: v5-task
             config: playwright.v5.config.ts
             browser: chromium
             cache: chromium

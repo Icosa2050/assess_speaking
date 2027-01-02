@@ -21,6 +21,8 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  localStorage.removeItem("vostavo.stop-on-silence.v1");
+  localStorage.removeItem("vostavo.inline-microphone-check.v1");
   build.v5 = false;
   delete (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__;
   vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks();
@@ -153,7 +155,9 @@ function safetyCapture(level: () => number, meterState: () => "running" | "suspe
     ondataavailable?: (event: { data: Blob }) => void; onstop?: () => void;
     private interval = 0;
     constructor() { instances.push(this); }
-    emit() { this.ondataavailable?.({ data: new Blob(["encoded audio"]) }); }
+    pause() { this.state = "paused"; }
+    resume() { this.state = "recording"; }
+    emit() { if (this.state === "paused") return; this.ondataavailable?.({ data: new Blob(["encoded audio"]) }); }
     start() { this.state = "recording"; this.interval = window.setInterval(() => this.emit(), 1_000); }
     requestData() { this.emit(); }
     stop() { this.state = "inactive"; window.clearInterval(this.interval); this.onstop?.(); }
@@ -166,6 +170,186 @@ function safetyCapture(level: () => number, meterState: () => "running" | "suspe
 async function advanceSafety(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
+
+const exercise = { prompt: "Parla della tua giornata", language: "it", goal: "Use a past tense", number: 2 };
+it.each(["en", "it"] as const)("shows one live task and stops once in the first second (%s)", async locale => {
+  build.v5 = true;
+  safetyCapture(() => 0.03);
+  const selected = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} goalSeconds={90} translate={createTranslator(locale)}
+    onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(2000);
+  expect(screen.getByText(exercise.prompt)).toHaveAttribute("lang", "it");
+  expect(screen.getByText(exercise.goal)).toBeVisible();
+  expect(screen.getByRole("timer")).toHaveAttribute("aria-live", "off");
+  expect(screen.getByRole("progressbar")).toHaveAttribute("max", "90");
+  expect(screen.getByRole("meter")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent(locale === "it" ? "Parla ora" : "Speak now");
+  const stop = screen.getByTestId("speak.record_stop");
+  expect(screen.getByTestId("record.area")).toHaveFocus();
+  await act(async () => { stop.click(); stop.click(); });
+  expect(selected).toHaveBeenCalledOnce();
+  expect(selected.mock.calls[0][1]).toBeLessThan(1);
+});
+
+it("keeps the final audio once when Stop and the capture limit coincide", async () => {
+  build.v5 = true;
+  const recorders = safetyCapture(() => 0.03), selected = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(2000);
+  const stop = screen.getByTestId("speak.record_stop");
+  const recorder = recorders[0];
+  const finalBytes = new Blob(["final syllable"]);
+  const finish = recorder.stop.bind(recorder);
+  recorder.stop = () => {
+    recorder.ondataavailable?.({ data: finalBytes });
+    finish();
+  };
+  await act(async () => { vi.advanceTimersByTime(298000); stop.click(); });
+  expect(selected).toHaveBeenCalledOnce();
+  expect(selected.mock.calls[0][0].size).toBe(300 * "encoded audio".length + finalBytes.size);
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_limit_reached");
+});
+
+it.each(["unplug", "switch", "denied", "sleep", "hidden"] as const)("keeps audio on %s during a task", async event => {
+  build.v5 = true;
+  const recorders = safetyCapture(() => 0.03), input = microphoneWithTrack();
+  const permission = Object.assign(new EventTarget(), { state: "granted" });
+  vi.stubGlobal("navigator", { mediaDevices: navigator.mediaDevices, permissions: { query: async () => permission } });
+  let id = "usb";
+  Object.assign(input.track, { getSettings: () => ({ deviceId: id }) });
+  const selected = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(6000);
+  act(() => {
+    if (event === "unplug") input.end();
+    if (event === "switch") id = "other";
+    if (event === "denied") { permission.state = "denied"; permission.dispatchEvent(new Event("change")); }
+    if (event === "sleep") vi.setSystemTime(Date.now() + 60_000);
+    if (event === "hidden") Object.assign(window, { __VOSTAVO_OCCLUDED__: true });
+  });
+  await advanceSafety(8000);
+  if (event === "hidden") {
+    expect(recorders[0].state).toBe("recording");
+    await act(async () => screen.getByTestId("speak.record_stop").click());
+  } else {
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(
+      event === "sleep" ? "task.interrupted_take" : event === "denied" ? "task.withdrawn" : "recording_input_lost_saved");
+  }
+  expect(selected).toHaveBeenCalledOnce();
+  expect(selected.mock.calls[0][1]).toBeLessThan(14);
+  expect(input.track.stop).toHaveBeenCalled();
+});
+
+it.each(["cancel", "empty", "large", "bad", "unreadable"])("retains the earlier take on import (%s)", async kind => {
+  build.v5 = true;
+  const replace = vi.fn(() => true), selected = vi.fn();
+  const file = new File([kind === "empty" ? "" : "bad"], kind === "bad" ? "example.txt" : "example.wav");
+  if (kind === "large") Object.defineProperty(file, "size", { value: 101 * 1024 * 1024 });
+  vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValue(undefined);
+  render(<RecorderPanel {...props} task={exercise} inputMode="upload" previewUrl="blob:earlier"
+    onBeforeReplace={replace} onFileSelected={selected} />);
+  await act(async () => { fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: kind === "cancel" ? [] : [file] } }); });
+  expect(replace).not.toHaveBeenCalled();
+  expect(selected).not.toHaveBeenCalled();
+  if (kind !== "cancel") expect(screen.getByRole("alert")).toHaveTextContent(/upload_size_error|format_error|upload_duration_unknown/);
+});
+
+it("accepts a playable file after a failed import", async () => {
+  build.v5 = true;
+  const selected = vi.fn(), good = new File(["voice"], "ok.wav");
+  vi.spyOn(capture, "capturedAudioSeconds").mockResolvedValueOnce(undefined).mockResolvedValueOnce(12);
+  render(<RecorderPanel {...props} task={exercise} inputMode="upload" onFileSelected={selected} />);
+  const choose = (file: File) => act(async () => {
+    fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [file] } });
+  });
+  await choose(new File(["broken"], "bad.wav"));
+  expect(screen.getByText("task.another")).toBeVisible();
+  await choose(good);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(selected).toHaveBeenCalledWith(good, 12);
+});
+
+const silenceKey = "vostavo.stop-on-silence.v1";
+it.each(["speech", "keep", "empty", "limit", "public"])("counts the five-second warning inside fifteen seconds (%s)", async mode => {
+  build.v5 = mode !== "public";
+  let level = 0;
+  safetyCapture(() => level);
+  const selected = vi.fn();
+  const key = "vostavo.inline-microphone-check.v1";
+  localStorage.setItem(key, "checked");
+  if (mode === "empty") vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, duration) =>
+    ({ file, duration, hasSignal: false, hasSpeech: false }));
+  if (mode === "limit" || mode === "public") localStorage.setItem(silenceKey, "off");
+  render(<RecorderPanel {...props} task={build.v5 ? exercise : undefined} onFileSelected={selected} onSetupMicrophone={vi.fn()} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(11400);
+  expect(screen.queryByRole("alert")).toBeNull();
+  if (mode === "limit" || mode === "public") {
+    await advanceSafety(25100);
+    if (mode === "limit") {
+      expect(selected).not.toHaveBeenCalled();
+      await advanceSafety(264000);
+      expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_limit_reached");
+    }
+    expect(selected).toHaveBeenCalledOnce();
+    return;
+  }
+  await advanceSafety(100);
+  expect(screen.getByRole("alert")).toHaveTextContent("speak.recording_silence_warning");
+  expect(screen.getByTestId("speak.keep_recording")).toHaveFocus();
+  if (mode === "speech") level = 0.03;
+  if (mode === "keep") fireEvent.click(screen.getByTestId("speak.keep_recording"));
+  await advanceSafety(5000);
+  expect(selected).not.toHaveBeenCalled();
+  if (mode === "empty") {
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_nothing_heard");
+    expect(screen.getByTestId("speak.test_microphone")).toHaveTextContent("task.adjust");
+    expect(screen.getByTestId("speak.try_again")).toHaveTextContent("review.record_again");
+    expect(localStorage.getItem(key)).toBeNull();
+  } else {
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByTestId("record.area")).toHaveFocus();
+    level = 0;
+    await advanceSafety(15000);
+    expect(selected).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("task.silence_stop");
+  }
+});
+
+it.each(["resume", "discard", "timeout", "cap"])("pauses audio, both clocks and silence until %s", async mode => {
+  build.v5 = true;
+  const recorders = safetyCapture(() => mode === "cap" ? 0.04 : 0), selected = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(6500);
+  fireEvent.click(screen.getByTestId("record.discard"));
+  expect(recorders[0].state).toBe("paused");
+  expect(screen.getByTestId("record.resume")).toHaveFocus();
+  await advanceSafety(59000);
+  expect(screen.getByRole("timer")).toHaveTextContent("0:05");
+  expect(screen.queryByRole("alert")).toBeNull();
+  if (mode === "discard") {
+    fireEvent.click(screen.getByTestId("record.confirm"));
+    await advanceSafety(1);
+    expect(recorders[0].state).toBe("inactive");
+    expect(selected).not.toHaveBeenCalled();
+    return;
+  }
+  if (mode === "timeout") {
+    await advanceSafety(1000);
+    expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("task.pause_timeout");
+  } else {
+    fireEvent.click(screen.getByTestId("record.resume"));
+    expect(recorders[0].state).toBe("recording");
+    await advanceSafety(mode === "cap" ? 293500 : 10000);
+  }
+  expect(selected).toHaveBeenCalledOnce();
+  expect(selected.mock.calls[0][1]).toBe(mode === "cap" ? 298.5 : mode === "resume" ? 15 : 5);
+});
 
 it.each(["clear", "quiet", "clipped", "no speech", "public"])("a %s take only invalidates a bad v5 check", async condition => {
   build.v5 = condition !== "public";
@@ -181,6 +365,19 @@ it.each(["clear", "quiet", "clipped", "no speech", "public"])("a %s take only in
   expect(selected).toHaveBeenCalledTimes(condition === "no speech" ? 0 : 1);
   expect(localStorage.getItem(key)).toBe(["clear", "public"].includes(condition) ? "remembered" : null);
   localStorage.removeItem(key);
+});
+
+it("reports no sound when automatic recording receives no data", async () => {
+  const instances = safetyCapture(() => 0.02);
+  const status = vi.fn(), result = vi.fn();
+  render(<RecorderPanel {...props} automatic={{ deviceId: "", at: Date.now() }}
+    onAutomatic={result} onMicrophoneStatusChange={status} onFileSelected={vi.fn()} />);
+  await advanceSafety(100);
+  vi.spyOn(instances[0], "emit").mockImplementation(() => {});
+  await advanceSafety(6000);
+  expect(result).toHaveBeenCalledWith("problem");
+  expect(status).toHaveBeenCalledWith("silent");
+  expect(instances[0].state).toBe("inactive");
 });
 
 it.each([true, false])("rechecks a changed input only once (remembered %s)", async remembered => {

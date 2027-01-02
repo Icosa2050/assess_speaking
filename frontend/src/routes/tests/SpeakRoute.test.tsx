@@ -758,10 +758,10 @@ describe("Speak route", () => {
       build.v5 = true;
       const { store } = renderMicrophoneRetry(true);
       fireEvent.click(await screen.findByTestId("speak.record_start"));
-      await screen.findByTestId("speak.record_stop");
+      await screen.findByTestId("record.area");
       // An inline pass allows capture but leaves no listener-confirmed calibration.
       act(() => store.getState().setMicrophoneSetupPassed(false));
-      await stopRecordedTake();
+      fireEvent.click(screen.getByTestId("speak.record_stop"));
       const remove = await screen.findByTestId("speak.remove_recording");
       expect(screen.getByTestId("speak.submit")).toBeDisabled();
       if (kind === "discarded") {
@@ -853,6 +853,7 @@ describe("Speak route", () => {
             fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [] } });
             expect(screen.queryByRole("dialog")).toBeNull();
             fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+            await tick(0); // Finish the duration check before confirming replacement.
             fireEvent.click(screen.getByTestId("local-confirm-cancel"));
             await tick(1);
             fireEvent.click(screen.getByTestId("speak.input_mode_record"));

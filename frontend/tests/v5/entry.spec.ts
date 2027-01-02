@@ -74,6 +74,10 @@ for (const language of ["en", "it"] as const) {
       await page.keyboard.press("Enter");
       await expect(page.locator("#interface-language")).toBeFocused();
       await expect(page.getByTestId("settings.ui_locale").locator("option")).toHaveCount(5);
+      const silence = page.getByTestId("record.silence");
+      await expect(silence).toBeChecked();
+      await silence.uncheck();
+      await expect.poll(() => page.evaluate(() => localStorage.getItem("vostavo.stop-on-silence.v1"))).toBe("off");
       await page.goBack();
     }
     await nav.locator('a[href="/history"]').click();
@@ -208,11 +212,13 @@ test("recording guard releases on leaving Speak, failed start and stop", async (
       await page.getByTestId("task.start").click();
     }
     if (action === "fail") await expect(page.locator("body")).toHaveAttribute("data-mic-requested", "true");
+    else if (internal) await expect(page.getByTestId("record.area")).toBeFocused({ timeout: 10_000 });
     else await expect(start).toHaveAttribute("aria-pressed", "true", { timeout: 10_000 });
-    await expect(nav).toBeVisible({ visible: info.project.name === "public" });
+    await expect(nav).toBeVisible({ visible: !internal || action === "fail" });
     if (action === "leave") {
       const origin = await page.evaluate(() => performance.timeOrigin);
       await page.goBack();
+      if (internal) await page.getByTestId("record.confirm").click();
       await expect(page.getByTestId(info.project.name === "v5" ? "task.start" : "setup.speaker_id")).toBeVisible();
       expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
     } else if (action === "fail") {
@@ -223,7 +229,11 @@ test("recording guard releases on leaving Speak, failed start and stop", async (
         await expect(page.getByTestId("mic.retry")).toBeVisible();
       } else await expect(page.getByTestId("speak.microphone_setup_required")).toBeVisible();
     } else {
-      await stop.click();
+      if (internal) {
+        await page.keyboard.press("Tab");
+        await expect(stop).toBeFocused();
+        await page.keyboard.press("Enter");
+      } else await stop.click();
       await expect(stop).toBeHidden();
     }
     await expect(nav).toBeVisible();
