@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { chooseSilenceStop, stopOnSilence } from "@/components/speak/RecordingStage";
 import { SavedConnectionsPanel } from "@/components/settings/SavedConnectionsPanel";
 import { Button } from "@/components/ui/Button";
 import { JournalPanel } from "@/components/settings/JournalPanel";
@@ -260,6 +261,10 @@ export const SettingsRoute = () => {
         <p style={{ margin: 0, lineHeight: 1.6, color: "var(--color-text-muted)" }}>{translate("settings.body")}</p>
         {!readinessQuery.isPending && !runtimeReady ? <p style={{ margin: 0, color: "var(--color-warning)", lineHeight: 1.6 }}>{translate("settings.needs_setup_info")}</p> : null}
       </section>
+      {INTERNAL_V5 && <label style={cardStyle}>
+        <input type="checkbox" data-testid="record.silence" defaultChecked={stopOnSilence()}
+          onChange={event => chooseSilenceStop(event.target.checked)} /> {translate("task.silence_option")}
+      </label>}
       <JournalPanel locale={locale} />
       <SavedConnectionsPanel
         connections={connections}

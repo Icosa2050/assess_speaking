@@ -11,7 +11,7 @@ import { createTranslator, resolveUiLocale } from "@/lib/i18n";
 import { INTERNAL_V5, isPracticePath } from "@/lib/navigation";
 import { queryKeys } from "@/lib/query/queryClient";
 import { AppStoreProvider, useAppStore, useAppStoreApi } from "@/lib/state/appStore";
-import { canApplyMode, useTakeGuard, useTakeState } from "@/lib/setup/useTakeGuard";
+import { canApplyMode, useMenuHidden, useRecordingNavigation, useTakeGuard, useTakeState } from "@/lib/setup/useTakeGuard";
 import { DraftRecoveryProvider, useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
 import { hasSetupDraft } from "@/lib/state/sessionDraft";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
@@ -83,6 +83,7 @@ export const AppFrame = () => {
   const store = useAppStoreApi();
   useTakeGuard(false, useDraftRecovery().hasUnsentTake);
   const phase = useTakeState();
+  const menuHidden = useMenuHidden();
   const unrestrictedMode = useRef<"openrouter" | "chatgpt_handoff" | undefined>(undefined);
   const [localTutorNotice, setLocalTutorNotice] = useState(false);
   const runtimeSettings = useQuery({ queryKey: ["runtime", "settings"], queryFn: () => apiClient.getRuntimeSettings() });
@@ -226,7 +227,7 @@ export const AppFrame = () => {
       <Route
         element={
           <AppShell locale={locale}
-            busy={phase === "busy"}
+            busy={menuHidden}
             reloadLabel={translate("nav.reload_page")}
             appName={translate("home.title")}
             navAriaLabel={translate("nav.main_navigation")}
@@ -301,6 +302,7 @@ export const AppAgeGate = ({ children }: { children: ReactNode }) => {
 };
 
 export default function App() {
+  useRecordingNavigation(INTERNAL_V5);
   return (
     <AppStoreProvider
       store={undefined}

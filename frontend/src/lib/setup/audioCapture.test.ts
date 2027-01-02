@@ -72,6 +72,20 @@ it("cuts the warm-up at the cue and writes only the rendered answer as PCM WAV",
   expect(view.getUint32(40, true)).toBe(output.length * 2);
   expect(view.getInt16(44, true)).toBe(16384);
 });
+it("keeps the entire decoded file when sleep inflated the post-cue clock", async () => {
+  const start = vi.fn();
+  vi.stubGlobal("OfflineAudioContext", class {
+    destination = {};
+    constructor(_channels: number, public length: number) {}
+    decodeAudioData = vi.fn().mockResolvedValue({ duration: 8.5 });
+    createBufferSource = () => ({ connect: vi.fn(), start });
+    startRendering = async () => ({ duration: this.length / 16_000, getChannelData: () => new Float32Array(this.length).fill(0.5) });
+  });
+  const result = await trimRecordedTake(new File(["audio"], "take.webm"), 67.1, 0.05, 0.15, 298.5);
+  expect(start).toHaveBeenCalledWith(0, 0);
+  expect(result.duration).toBe(8.5);
+});
+
 it("keeps only the first permitted answer seconds after a delayed stop", async () => {
   const start = vi.fn();
   vi.stubGlobal("OfflineAudioContext", class {

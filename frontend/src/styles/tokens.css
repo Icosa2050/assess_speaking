@@ -141,6 +141,17 @@
 
 /* The unsigned build opts in once. Other palettes supply their own semantic colors. */
 :root[data-v5] {
+  --color-rec-track: #494b69;
+  --color-rec-panel: #212340;
+  --color-rec-ink: white;
+  --color-rec-live: #ff8296;
+  --color-rec-muted: #d8d9f3;
+  --color-rec-level: #83e3d1;
+  --color-rec-elapsed: #ffc572;
+  --color-rec-minimum: #ffe592;
+  --color-rec-control: #1a2134;
+  --color-rec-stop: #bd3449;
+  --color-rec-warning: #fed992;
   --font-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --font-display: Georgia, serif;
   --font-size-body: 1rem;
@@ -190,7 +201,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root, [data-theme] {
+  :root, :root[data-v5], [data-theme] {
     --motion-fast: 0ms;
     --motion-standard: 0ms;
   }

@@ -2,12 +2,36 @@ import { useLayoutEffect, useSyncExternalStore } from "react";
 
 import type { FeedbackMode } from "@/lib/api/types";
 
+// Install before BrowserRouter subscribes. At window's event target registration
+// order matters, even with capture enabled. Only a live exercise owns Back.
+export const recordingBack = { current: null as ((event: PopStateEvent) => void) | null };
+export function useRecordingNavigation(enabled: boolean) {
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const back = (event: PopStateEvent) => recordingBack.current?.(event);
+    window.addEventListener("popstate", back, true);
+    return () => window.removeEventListener("popstate", back, true);
+  }, [enabled]);
+}
+
 const owners = { busy: 0, held: 0 };
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
+// Only live capture and approval hide navigation. Saving and analysis still guard the mode.
+let focused = 0;
+export const useMenuHidden = () => useSyncExternalStore(subscribe, () => focused > 0);
+export function useHideMenu(active: boolean) {
+  useLayoutEffect(() => {
+    if (!active) return;
+    focused++;
+    listeners.forEach(notify => notify());
+    return () => { focused--; listeners.forEach(notify => notify()); };
+  }, [active]);
+}
+
 export const takeState = () => owners.busy ? "busy" : owners.held ? "held" : "idle";
 export const useTakeState = () => useSyncExternalStore(subscribe, takeState);
 

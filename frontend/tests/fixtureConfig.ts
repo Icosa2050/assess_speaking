@@ -30,7 +30,7 @@ export function fixtureConfig(lane: "default" | "connections" | "journeys", back
     for (let i = 0; i < count; i++) wav.writeInt16LE(Math.round(3200 * Math.sin(2 * Math.PI * 440 * i / rate)), 44 + i * 2);
     writeFileSync(audioPath, wav);
   }
-  if (!["default", "default-core", "default-visual", "visual-webkit", "connections", "journeys", "contracts", "release", "v5"].includes(outputCategory)) throw new Error("Invalid fixture output category");
+  if (!["default", "default-core", "default-visual", "visual-webkit", "connections", "journeys", "contracts", "release", "v5", "v5-entry", "v5-task"].includes(outputCategory)) throw new Error("Invalid fixture output category");
   const output = path.join(repo, "frontend/output/playwright", outputCategory);
   const backendEnv: Record<string, string> = {
     PYTHON_KEYRING_BACKEND: "scripts.journey_keyring.MemoryKeyring",

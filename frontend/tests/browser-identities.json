@@ -381,7 +381,7 @@
     ["e2e/practiceRehearsalWebkit.spec.ts", "", "practice-only rehearsal it", "starts a rehearsal without a local Tutor or cloud account"],
     ["e2e/practiceRehearsalWebkit.spec.ts", "", "practice-only rehearsal it", "shows a saved transcript when a practice rehearsal is reopened"]
   ],
-  "v5": [
+  "v5-entry": [
     [
       "v5/entry.spec.ts",
       "public",
@@ -431,16 +431,6 @@
       "v5/entry.spec.ts",
       "v5",
       "recording guard releases on leaving Speak, failed start and stop"
-    ],
-    [
-      "v5/task.spec.ts",
-      "v5",
-      "one Start checks the microphone, counts down and records (en)"
-    ],
-    [
-      "v5/task.spec.ts",
-      "v5",
-      "one Start checks the microphone, counts down and records (it)"
     ],
     [
       "v5/task.spec.ts",
@@ -451,6 +441,18 @@
       "v5/task.spec.ts",
       "v5",
       "microphone denial, device change and retest after reopening (it)"
+    ]
+  ],
+  "v5-task": [
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "one Start checks the microphone, counts down and records (en)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "one Start checks the microphone, counts down and records (it)"
     ],
     [
       "v5/task.spec.ts",

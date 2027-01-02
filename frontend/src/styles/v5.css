@@ -56,3 +56,52 @@
 [data-v5] .micWave { display: flex; gap: 3px; align-items: center; height: 2.75rem; }
 [data-v5] .micWave i { flex: 1; background: var(--color-brand); border-radius: 1rem; }
 [data-v5] .micClock { font-size: 3.5rem; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
+
+/* Keep the recorder mounted while its live controls take the place of the setup panels. */
+[data-v5] .liveTask:empty, [data-v5] .liveTask:not(:empty) + div { display: none !important; }
+[data-v5] .recordStage {
+  background: var(--color-rec-panel);
+  color: var(--color-rec-ink);
+  border-radius: var(--radius-panel);
+  padding: clamp(16px, 3.3vw, 29px);
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-v5] .recordStage h3 { margin: 0; color: var(--color-rec-ink); font: inherit; font-size: 1.3125rem; line-height: 1.22; font-weight: 700; }
+[data-v5] .recordStage h3 i { display: inline-block; width: .65em; height: .65em; border-radius: 50%; background: var(--color-rec-live); margin-right: .55em; }
+[data-v5] .recordClock { font-size: clamp(2.25rem, 6vw, 3.5625rem); font-weight: 570; line-height: 1.12; font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
+[data-v5] .recordStage p, [data-v5] .recordTrack { color: var(--color-rec-muted); }
+[data-v5] .recordLevel { display: flex; align-items: center; gap: .5rem; }
+[data-v5] .recordLevel span { width: min(100%, 10rem); height: 6px; border-radius: 6px; overflow: hidden; background: var(--color-rec-track); }
+[data-v5] .recordLevel i { display: block; height: 100%; background: var(--color-rec-level); transform-origin: left; }
+[data-v5] .recordTrack { position: relative; }
+[data-v5] .recordTrack progress { display: block; width: 100%; appearance: none; background: var(--color-rec-track); border: none; height: 14px; border-radius: 8px; overflow: hidden; }
+[data-v5] .recordTrack progress::-webkit-progress-bar { background: var(--color-rec-track); }
+[data-v5] .recordTrack progress::-webkit-progress-value { background: var(--color-rec-elapsed); }
+[data-v5] .recordTrack progress::-moz-progress-bar { background: var(--color-rec-elapsed); }
+[data-v5] .recordTrack i { position: absolute; top: 0; height: 14px; border-left: 3px solid var(--color-rec-minimum); }
+[data-v5] .recordTrack div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+[data-v5] .recordStage button {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-weight: 620;
+  min-height: 48px;
+  padding: 9px 15px;
+  background: var(--color-rec-ink);
+  color: var(--color-rec-control);
+  border: none;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+[data-v5] .recordStage .stopAnchor { display: flex; z-index: 1; }
+[data-v5] .recordStage .recordStop { background: var(--color-rec-stop); color: var(--color-rec-ink); }
+[data-v5] .recordStage button:focus-visible { outline: 3px solid var(--color-rec-warning); outline-offset: 3px; }
+[data-v5] .discardTake { justify-self: start; text-decoration: underline; text-underline-offset: .25em; }
+[data-v5] .recordStage [role="alert"] { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+/* Leave room for Stop when focus scrolls the silence action into view. */
+[data-v5] .recordStage [role="alert"] button { scroll-margin-block-end: max(80px, 5rem); }
+[data-v5] .recordStage [role="alert"] p { width: 100%; color: var(--color-rec-warning); }
