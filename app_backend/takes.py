@@ -15,6 +15,7 @@ from starlette.formparsers import MultiPartException
 from app_backend.contracts import TakeContext
 from app_backend.journal import digest, read_json
 from app_backend.uploads import UploadRejected, ensure_copy_space, parse_upload, validate_audio_duration
+from app_core.app_data import TAKES_DIRNAME
 from app_core.cloud_policy import atomic_json, locked_file
 from app_core.journal_lock import JournalMaintenanceError, journal_guard
 
@@ -40,7 +41,7 @@ def managed(directory):
 
 class Takes:
     def __init__(self, recordings):
-        self.root = recordings / 'vostavo-takes-v1'
+        self.root = recordings / TAKES_DIRNAME
         # A PUT may still be parsing its upload when DELETE acquires the lock.
         # Those requests cannot survive a backend restart.
         self.retired = set()

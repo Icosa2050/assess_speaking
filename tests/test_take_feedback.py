@@ -359,12 +359,36 @@ def test_one_history_entry_after_retry(api, ctx):
     assert (count, after, failed['error']) == (0, 1, 'llm_unavailable')
 
 
-@pytest.mark.parametrize('name', ['example-cloud', 'example:cloud'])
-def test_loopback_cloud_is_external(api, name):
-    configure(api, default_model=name)
+def test_purging_feedback_keeps_the_saved_take(api, ctx):
+    _, job = finish(api, ctx, 'first')
+    session = job['payload']['report']['session_id']
+    journal = api.app.state.journal
+    directory = api.app.state.takes.path(IDENTITY)
+    original = {name: (directory / name).read_bytes() for name in ('take.json', 'transcript.json', 'feedback.json')}
+    journal.archive_attempt(session)
+    preview = journal.purge_preview(session)
+    assert preview['retained_files'] == 1
+    assert not any(Path(path).is_relative_to(directory) for path in preview['files'])
+    journal.purge_attempt(session, preview['fingerprint'])
+    assert api.get('/v1/history/' + session).status_code == 404
+    assert api.get(PATH + '/audio').content == sample(frames=16000*90)
+    assert all((directory / name).read_bytes() == data for name, data in original.items())
+    entry, = api.get('/v1/takes').json()
+    assert entry['id'] == IDENTITY and not entry.get('unavailable')
+    data = api.get(FEEDBACK).json()
+    assert data['status'] == 'ready' and not data.get('report_id')
+    assert not data.get('earlier_unknown') and not data.get('may_have_charged') and not data.get('cost_usd')
+    assert api.post(FEEDBACK, json=dict(request_id='second', fingerprint=data['fingerprint'])).is_success
+
+
+@pytest.mark.parametrize('provider', ['ollama', 'lmstudio', 'openai_compatible'])
+@pytest.mark.parametrize('name', ['example-cloud', 'example:cloud', ' GPT-OSS:120B-CLOUD ', ' EXAMPLE:CLOUD '])
+def test_loopback_cloud_is_external(api, ctx, provider, name):
+    configure(api, provider=provider, default_model=name)
     data = api.get(FEEDBACK).json()
     assert data['status'] == 'approval_required'
     assert api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint'])).status_code == 409
+    ctx.Process.return_value.start.assert_not_called()
 
 
 @pytest.mark.parametrize('missing', [True, False])

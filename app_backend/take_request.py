@@ -89,7 +89,7 @@ def snapshot(record, audio, route, reports):
                   history=_digest(recent))
     dest = route['analysis']
     # Until per-text approval is available, even free online routes are external.
-    forwards = dest['provider'] == 'ollama' and dest['model'].strip().lower().endswith(('-cloud', ':cloud'))
+    forwards = dest['model'].strip().lower().endswith(('-cloud', ':cloud'))
     local_only = (not forwards and route['audio']['provider'] == 'local' and not route['fallback'] and dest['local']
                   and dest['provider'] in ('ollama', 'lmstudio', 'openai_compatible') and not dest['mode'])
     fingerprint = _fingerprint(dict(record=record, checks=checks, route=route['fingerprint'],
