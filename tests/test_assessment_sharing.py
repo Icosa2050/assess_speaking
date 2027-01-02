@@ -592,7 +592,7 @@ def test_worker_refusal_retains_take_and_reuses_transcript(tmp_path, monkeypatch
             value = {}
         return BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(value)}}]}).encode())
 
-    monkeypatch.setattr('assessment_runtime.llm_client.request.urlopen', post)
+    monkeypatch.setattr('assessment_runtime.llm_client.open_remote_request', post)
 
     def run(prior=None):
         # Run the real submitted worker synchronously. Keep the child end of

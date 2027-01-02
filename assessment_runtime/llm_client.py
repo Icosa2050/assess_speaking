@@ -16,7 +16,7 @@ from urllib import error, request
 from urllib.parse import urlsplit
 
 from assess_core.schemas import CompactFeedback, CompactFix, PRACTICE_LANGUAGES, UI_LANGUAGES, RubricResult, SchemaValidationError
-from app_core.local_http import open_local_request
+from app_core.local_http import NoRedirect, open_local_request
 from app_core.runtime_providers import normalize_provider, runtime_base_url, service_base_url
 from app_core.tutor_billing import tutor_request_may_bill
 from app_core.tutor_capabilities import is_local_tutor_endpoint
@@ -43,6 +43,7 @@ OLLAMA_REPAIR_RESERVE = 1024
 OLLAMA_TOO_LONG_MESSAGE = (
     "This recording is too long for the local model. Try a shorter recording and assess it again."
 )
+REDIRECT_REFUSED_MESSAGE = "The server redirected the request. Check the server address in Settings."
 
 
 class LLMClientError(RuntimeError):
@@ -97,11 +98,13 @@ class PaidTutorFormatError(LLMClientError):
 class PaidTutorRequestError(LLMClientError):
     """A paid Tutor request ended without a usable reply; charge may be known."""
 
-    def __init__(self, cost_usd: float | None = None) -> None:
+    def __init__(self, cost_usd: float | None = None, *, redirect_status: int | None = None) -> None:
         detail = ("Paid Tutor request failed; its charge may be unknown." if cost_usd is None else
                   "Paid Tutor request failed; the provider reported no charge." if cost_usd == 0 else
                   f"Paid Tutor request failed; the provider reported a charge of ${cost_usd:g}.")
-        super().__init__(detail)
+        if redirect_status is not None:
+            detail += " " + REDIRECT_REFUSED_MESSAGE
+        super().__init__(detail, status=redirect_status)
         self.cost_usd = cost_usd
 
 
@@ -116,8 +119,12 @@ def _http_error_detail(exc: error.HTTPError, limit: int = 600) -> str:
         return "provider error body could not be read"
 
 
+def open_remote_request(req: request.Request, *, timeout: float):
+    return request.build_opener(NoRedirect).open(req, timeout=timeout)
+
+
 def _open_request(req: request.Request, timeout_sec: float):
-    opener = open_local_request if is_local_tutor_endpoint(req.full_url) else request.urlopen
+    opener = open_local_request if is_local_tutor_endpoint(req.full_url) else open_remote_request
     return opener(req, timeout=timeout_sec)
 
 
@@ -139,6 +146,9 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
         with _open_request(req, timeout_sec) as response:
             raw = response.read().decode("utf-8")
     except error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            raise LLMClientError(f"HTTP {exc.code}: {REDIRECT_REFUSED_MESSAGE}",
+                                 status=exc.code, safe_detail=True) from exc
         provider_policy = payload.get('provider')
         private_openrouter = (url.startswith('https://openrouter.ai/api/v1/')
                               and isinstance(provider_policy, dict) and provider_policy.get('zdr') is True)
@@ -215,6 +225,9 @@ def _get_json(url: str, headers: dict[str, str], timeout_sec: float) -> dict[str
         with _open_request(req, timeout_sec) as response:
             raw = response.read().decode("utf-8")
     except error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            raise LLMClientError(f"HTTP {exc.code}: {REDIRECT_REFUSED_MESSAGE}",
+                                 status=exc.code, safe_detail=True) from exc
         detail = _http_error_detail(exc)
         raise LLMClientError(f"HTTP {exc.code}: {detail}") from exc
     except (TimeoutError, socket.timeout) as exc:
@@ -525,7 +538,8 @@ def _chat_completion(
             if payload.get("response_format", {}).get("type") == "json_schema":
                 # Generation must never silently downgrade endpoint/schema constraints.
                 if paid_outcome:
-                    raise PaidTutorRequestError(exc.cost_usd) from exc
+                    raise PaidTutorRequestError(exc.cost_usd, redirect_status=exc.status if exc.status is not None
+                                                and 300 <= exc.status < 400 else None) from exc
                 raise
             message = str(exc).lower()
             if "truncated" in message:
@@ -534,7 +548,8 @@ def _chat_completion(
             if paid_tutor and format_refusal and rejected_before_generation and not exc.cost_usd:
                 raise PaidTutorFormatError("This model cannot return the format Tutor feedback needs. Choose another model or connection.") from exc
             if paid_outcome:
-                raise PaidTutorRequestError(exc.cost_usd) from exc
+                raise PaidTutorRequestError(exc.cost_usd, redirect_status=exc.status if exc.status is not None
+                                            and 300 <= exc.status < 400 else None) from exc
             if paid_tutor or not format_refusal:
                 raise
             fallback_payload = {
@@ -861,7 +876,8 @@ def generate_tutor(
                 if active_billed:
                     if route is not None:
                         route["failure"] = "llm_unavailable"
-                    raise PaidTutorRequestError(cost) from exc
+                    raise PaidTutorRequestError(cost, redirect_status=exc.status if exc.status is not None
+                                                and 300 <= exc.status < 400 else None) from exc
                 if attempt >= max_validation_retries or "truncated" not in str(exc).lower():
                     raise
                 last_error = exc

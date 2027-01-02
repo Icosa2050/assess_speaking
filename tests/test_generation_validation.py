@@ -216,7 +216,7 @@ def test_retry_structured_duration_rejects_wrong_or_invalid_values(duration):
 def test_read_and_decode_failures_become_provider_errors(method, failure):
     response = mock.Mock()
     response.read.side_effect = failure
-    with mock.patch.object(llm_client.request, "urlopen") as urlopen:
+    with mock.patch.object(llm_client, "open_remote_request") as urlopen:
         urlopen.return_value.__enter__.return_value = response
         args = ("https://provider.invalid", {}, {}, 1) if method == "_post_json" else ("https://provider.invalid", {}, 1)
         with pytest.raises(llm_client.LLMClientError, match="could not be read"):
@@ -226,7 +226,7 @@ def test_read_and_decode_failures_become_provider_errors(method, failure):
 def test_actual_invalid_utf8_body_and_connection_reset_are_normalized():
     response = mock.Mock()
     response.read.return_value = b"\xff"
-    with mock.patch.object(llm_client.request, "urlopen") as urlopen:
+    with mock.patch.object(llm_client, "open_remote_request") as urlopen:
         urlopen.return_value.__enter__.return_value = response
         with pytest.raises(llm_client.LLMClientError, match="UnicodeDecodeError"):
             llm_client._get_json("https://provider.invalid", {}, 1)

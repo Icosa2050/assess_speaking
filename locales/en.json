@@ -648,6 +648,7 @@
       "denied": "{app} refused the request. Check the account or choose another connection.",
       "credit": "{app} has no credit available for this test. Check the account balance or choose another connection.",
       "busy": "{app} is busy or has reached a request limit. Wait and test again, or choose another connection.",
+      "redirect": "The server redirected this request. Check its address in Settings, then test again.",
       "private_route": "No private OpenRouter route is available for this model. Choose another Tutor or model here, or check your OpenRouter workspace guardrail."
     },
     "microphone_test_quiet_settings": "Your microphone is too quiet: we could barely hear you. Raise the input level in Sound settings, or speak closer to the microphone, then select Test again.",

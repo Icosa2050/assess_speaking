@@ -37,6 +37,7 @@ describe("localTutor", () => {
     ["HTTP 403: Forbidden", "denied"],
     ["HTTP 402: Payment required", "credit"],
     ["HTTP 429: Too many requests", "busy"],
+    ["HTTP 307: The server redirected the request. Check the server address in Settings.", "redirect"],
     ["OpenRouter has reached its request limit. Try later or choose another connection.", "busy"],
     ["This model cannot return the format Tutor feedback needs. Choose another model or connection.", "format_unsupported"],
     ["HTTP 503: Service unavailable", "busy"],
@@ -97,6 +98,15 @@ describe("localTutor", () => {
         .toBe(t("runtime_setup.connection_errors.format_unsupported"));
     }
     expect(classifyConnectionError(`${detail} Unexpected provider text`)).toBe("unknown");
+  });
+
+  it("translates only the fixed redirect refusal in every language", () => {
+    const detail = "HTTP 307: The server redirected the request. Check the server address in Settings.";
+    for (const locale of SUPPORTED_UI_LOCALES) {
+      expect(describeConnectionError({ detail, providerChoice: "openrouter", translate: createTranslator(locale) }))
+        .toBe(createTranslator(locale)("runtime_setup.connection_errors.redirect"));
+    }
+    expect(classifyConnectionError(`${detail} Untrusted provider text`)).toBe("unknown");
   });
 
   it("points to the in-app download when Ollama lacks the model", () => {

@@ -105,7 +105,7 @@ def test_nested_send_markers_chain_and_presend_failure_marks_neither():
             assert not inner['dispatched']
         assert not outer['dispatched']
         with track_request_dispatched() as inner:
-            with mock.patch('assessment_runtime.llm_client.request.urlopen',
+            with mock.patch('assessment_runtime.llm_client.open_remote_request',
                             side_effect=HTTPError('https://fixture.invalid', 500, 'error', {}, BytesIO(b'{}'))):
                 with pytest.raises(PaidTutorRequestError):
                     _chat_completion('openrouter', 'vendor/paid', 'Tutor', 1, None,
@@ -152,7 +152,7 @@ def test_manual_paid_rejection_keeps_charge_classification(kind, error_type, sta
                                      **({'usage': {'cost': .005}} if kind == '402-cost' else {})})
         raise HTTPError(req.full_url, code, 'fixture', {}, BytesIO(json.dumps(body).encode()))
 
-    with mock.patch('assessment_runtime.llm_client.request.urlopen', side_effect=respond):
+    with mock.patch('assessment_runtime.llm_client.open_remote_request', side_effect=respond):
         with pytest.raises(error_type, match=text) as failure:
             _chat_completion('openrouter', 'vendor/paid', 'Tutor', 1, None, api_key='fixture',
                              base_url='https://openrouter.ai/api/v1', require_json_object=True,
