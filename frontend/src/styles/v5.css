@@ -49,6 +49,27 @@
 
 [data-v5] .takeRow { display: grid; gap: 6px; padding: 14px; border-radius: var(--radius-panel); background: var(--color-brand-tint); }
 [data-v5] .takeRow span:first-child { font-size: .875rem; color: var(--color-text); font-weight: 500; }
+[data-v5] .practiceSwitch [aria-hidden] {
+  flex: none;
+  width: 2.5rem;
+  padding: .15rem;
+  border: 2px solid currentColor;
+  border-radius: 2rem;
+}
+[data-v5] .practiceSwitch [aria-hidden]::after {
+  content: "";
+  display: block;
+  background: currentColor;
+  border-radius: 50%;
+  width: 1rem;
+  height: 1rem;
+}
+[data-v5] .practiceSwitch[aria-checked=true] [aria-hidden] { background: var(--color-brand); }
+[data-v5] .practiceSwitch[aria-checked=true] [aria-hidden]::after {
+  margin-left: auto;
+  background: var(--color-on-brand);
+}
+
 [data-v5] .reading:has(.micCue) { gap: 12px; }
 [data-v5] .reading:has(.micCue) h2 { font-size: 1.25rem; }
 [data-v5] .micCue { gap: 10px; grid-template-columns: minmax(0, 1fr); line-height: 1.25; }
