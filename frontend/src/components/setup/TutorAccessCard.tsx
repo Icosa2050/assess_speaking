@@ -8,7 +8,8 @@ import { useAppStore } from "@/lib/state/appStore";
 import type { UiLocale } from "@/lib/state/sessionDraft";
 import { cloudRequest, KeySettingsLink, type CloudResponse } from "./CloudSettingsPanel";
 
-function Spending({ data, locale }: { data: CloudResponse; locale: UiLocale }) {
+export function TutorSpending({ data, locale, part = "all" }: { data: CloudResponse; locale: UiLocale;
+  part?: "all" | "balance" | "details" }) {
   const { spending, settings } = data;
   const t = createTranslator(locale);
   if (!("spent_usd" in spending)) return <p>{t("tutor_access.spending_unavailable")}</p>;
@@ -25,9 +26,9 @@ function Spending({ data, locale }: { data: CloudResponse; locale: UiLocale }) {
   // The ledger rolls over at midnight UTC, which can fall on a different local date.
   const reset = month && new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 1));
   return <>
-    <strong>{t("tutor_access.card_limit", { left: amount(left, true), total: amount(total, true) })}</strong>
-    <p>{t("tutor_access.card_spent", { spent: amount(spent), reserved: amount(reserved) })}</p>
-    {reset && <p>{t("tutor_access.card_reset", { date: reset.toLocaleString(locale, {
+    {part !== "details" && <strong>{t("tutor_access.card_limit", { left: amount(left, true), total: amount(total, true) })}</strong>}
+    {part !== "balance" && <p>{t("tutor_access.card_spent", { spent: amount(spent), reserved: amount(reserved) })}</p>}
+    {part !== "balance" && reset && <p>{t("tutor_access.card_reset", { date: reset.toLocaleString(locale, {
       dateStyle: "long", timeStyle: "short",
     }) })}</p>}
   </>;
@@ -82,7 +83,7 @@ export function TutorAccessCard({ active, revision, intent, locale, repair }: {
         onClick={() => repair(editor ? "connection" : "cloud", active && tutor?.reason !== "route_disabled" ? active.connection_id : "__new__")}>
         {t(tutor?.action === "test_connection" ? "runtime_setup.test_connection" : "tutor_access.setup_feedback")}
       </Button>}
-      {paid && cloud.isSuccess && !cloud.isFetching && <Spending data={cloud.data} locale={locale} />}
+      {paid && cloud.isSuccess && !cloud.isFetching && <TutorSpending data={cloud.data} locale={locale} />}
       {paid && <KeySettingsLink label={t("primary_setup.open_key_settings")} />}
     </div>
   </section>;

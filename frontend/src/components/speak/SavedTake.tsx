@@ -2,7 +2,7 @@ import { missingTake, previewOptions, ReadWarning, type TakeRead } from "./TakeA
 import { TakeFeedback, useFeedbackFlow } from "./TakeFeedback";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import shell from "@/components/shell/AppShell.module.css";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
@@ -273,9 +273,18 @@ function SavedTake({ item: entry, list }: { item: RetainedTake; list: TakeRead }
 
 export function Recordings({ children }: { children: (hasTakes: boolean) => ReactNode }) {
   const t = useText();
+  const location = useLocation();
+  const listTitle = useRef<HTMLHeadingElement>(null);
+  const focused = useRef(false);
   const [params] = useSearchParams();
   const id = params.get("take");
   const list = useQuery({ queryKey: ["retainedTakes", id], queryFn: () => apiClient.takes(), gcTime: 0 });
+  useEffect(() => {
+    if (location.state?.focusRecordings && !id && !list.isPending && !focused.current) {
+      listTitle.current?.focus();
+      focused.current = true;
+    }
+  }, [location.state, id, list.isPending]);
   if (list.isError && (!list.data || missingTake(list.error))) return <><ReadWarning reads={[list]} />{children(false)}</>;
   if (list.isPending) return <p role="status">{t("shell.loading")}</p>;
   const selected = list.data.find(item => item.id === id);
@@ -284,7 +293,7 @@ export function Recordings({ children }: { children: (hasTakes: boolean) => Reac
     <ReadWarning reads={[list]} />
     {id && <p role="alert">{t("take.unavailable")}</p>}
     {list.data.length > 0 && <section className="reading">
-      <h2>{t("nav.recordings")}</h2>
+      <h2 ref={listTitle} tabIndex={-1} data-testid="take.recordings-heading">{t("nav.recordings")}</h2>
       {list.data.map(item => <Link className="takeRow" key={item.id} to={`/history?take=${item.id}`}>
         <span>{takeInfo(item, t)}</span>
         {item.unavailable ? t("take.unavailable") :

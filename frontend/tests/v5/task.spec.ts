@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "../fixtures";
+import type { Locator } from "@playwright/test";
 import { injectDraftBridge } from "../draftRecoveryFixture";
 import { testWav } from "../testAudio";
 import { readyReadiness, stubReadyReadiness } from "../readinessStub";
 import running from "../../../tests/fixtures/take_feedback_running.json" with { type: "json" };
+import approvalRequired from "../../../tests/fixtures/take_feedback_approval_required.json" with { type: "json" };
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/v1/runtime/whisper-models/**", route => route.fulfill({ json: { cached: true } }));
@@ -11,6 +13,20 @@ test.beforeEach(async ({ page }) => {
 });
 
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("draft-playwright-v1")!)[0].manifest);
+
+async function checkControlTextFits(panel: Locator) {
+  const clipped = await panel.locator("button, a").evaluateAll(controls => controls.flatMap(control => {
+    const box = control.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(control);
+    const text = range.getBoundingClientRect();
+    return control.scrollHeight > control.clientHeight || text.top < box.top - 1 || text.bottom > box.bottom + 1
+      ? [{ label: control.textContent?.trim(), scrollHeight: control.scrollHeight,
+        clientHeight: control.clientHeight, textTop: text.top, textBottom: text.bottom,
+        boxTop: box.top, boxBottom: box.bottom }] : [];
+  }));
+  expect(clipped).toEqual([]);
+}
 
 async function checkCue(page: Page, countdown = false) {
   const cue = page.getByTestId(countdown ? "mic.countdown" : "mic.example");
@@ -1093,6 +1109,8 @@ for (const language of ["en", "it"]) {
     let dispatched = false;
     let transcriptText = "Roma!";
     let crossed = false;
+    let unavailableReason = "price_unavailable";
+    let previewDelay: Promise<void> | undefined, approveDelay: Promise<void> | undefined;
     await page.route("**/v1/assessments/only/cancel", r => {
       if (crossed) {
         dispatched = true;
@@ -1104,7 +1122,17 @@ for (const language of ["en", "it"]) {
     await page.route("**/v1/takes/" + id, r => r.fulfill(feedback === "running"
       ? { status: 409, json: { detail: { code: "busy" } } } : { json: {} }));
     const analysis: string[] = [];
-    await page.route("**/v1/takes/*/feedback", r => {
+    let approvals = 0;
+    await page.route("**/v1/runtime/cloud", r => r.fulfill({ json: {
+      settings: { monthly_budget_usd: 5 }, spending: { spent_usd: 1.02, reserved_usd: 0.014, month: "2027-01" },
+    } }));
+    await page.route("**/v1/takes/*/feedback/approve", async r => {
+      approvals++;
+      if (approveDelay) await approveDelay;
+      try { return await r.fulfill({ json: { request_id: r.request().postDataJSON().request_id, expires_in_sec: 600 } }); }
+      catch { /* Navigation can cancel the mocked reply after Not now. */ }
+    });
+    await page.route("**/v1/takes/*/feedback", async r => {
       if (r.request().method() === "POST") {
         analysis.push(r.request().headers()["x-vostavo-audio-route"]);
         expect(Object.keys(r.request().postDataJSON()).sort()).toEqual(["fingerprint", "request_id"]);
@@ -1112,12 +1140,27 @@ for (const language of ["en", "it"]) {
         feedback = "running";
         return r.fulfill({ json: { assessment_id: "only", status: "queued" } });
       }
+      if (previewDelay) await previewDelay;
+      const other = r.request().url().includes("b".repeat(32));
       if (feedback === "running") return r.fulfill({ json: {
-        ...(dispatched ? running.dispatched : running.accepted), assessment_id: "only", request_id: requestId,
+        ...(dispatched ? running.dispatched : running.accepted),
+        assessment_id: other ? "another" : "only", request_id: requestId,
         ...(crossed && dispatched && { cancel_requested: true, may_have_charged: true }),
       } });
-      return r.fulfill({ json: { status: feedback, report_id: "report", fingerprint: "a".repeat(64),
-        route: { available: true, analysis: { local: feedback !== "approval_required" } } } });
+      return r.fulfill({ json: { status: feedback, assessment_id: other ? "another" : "only",
+        report_id: other ? "report-two" : "report",
+        fingerprint: feedback === "approval_required" ? approvalRequired.fingerprint : "a".repeat(64),
+        ...(feedback === "price_unavailable" ? { reason: unavailableReason, cost_usd: 0.014 } : {}),
+        ...(feedback === "approval_required" ? { model: approvalRequired.model,
+          quote: { ...approvalRequired.quote, max_usd: "0.014" },
+          shared_text: { ...approvalRequired.shared_text, transcript: transcriptText,
+            language, feedback_language: language, theme: "Roma" } } : {}),
+        route: { ...approvalRequired.route, fingerprint: "route", tutor: { action: "ready" },
+          audio: { ...approvalRequired.route.audio, model: "tiny" },
+          analysis: { provider: "openrouter", model: "vendor/primary", connection_id: "main", host: "openrouter.ai",
+            local: feedback !== "approval_required", mode: "paid" },
+          fallback: { provider: "openrouter", model: "vendor/backup", connection_id: "backup", host: "openrouter.ai",
+            local: false, mode: "paid" } } } });
     });
     const sends: string[] = [], routes: string[] = [];
     page.on("request", r => { if (/\/v1\/(assessments|uploads|assessment-route)/.test(r.url()) && !r.url().endsWith("/only/cancel")) sends.push(r.url()); });
@@ -1199,13 +1242,51 @@ for (const language of ["en", "it"]) {
     await next.getByRole("link").click();
     await expect(next).toHaveCount(0);
     await expect(page.getByTestId("take.transcript")).toHaveText("Roma!");
-    await expect(page.getByTestId("take.approval_required")).toBeVisible();
+    await expect(page.getByTestId("take.approval")).toContainText(it ? "Al massimo 1,4 centesimi" : "At most 1.4 US cents");
     await expect(get).toHaveCount(0);
-    feedback = "interrupted";
     transcriptText = "Roma! ".repeat(120).trim();
     // The shared GET fixtures are accepted 86s ago and dispatched 76s ago.
     await page.clock.setFixedTime(new Date("2027-01-01T10:01:16Z"));
     await page.setViewportSize({ width: 375, height: 740 });
+    await page.reload();
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    const approval = page.getByTestId("take.approval");
+    await expect(approval).toContainText(transcriptText);
+    await expect(approval).toContainText(it ? "italiano" : "English");
+    await expect(approval).toContainText(it ? "Al massimo 1,4 centesimi di dollaro USA"
+      : "At most 1.4 US cents");
+    await expect(approval).toContainText(it ? "Limite mensile dell’app" : "Monthly app limit");
+    await expect(approval).toContainText("vendor/primary");
+    await expect(approval).toContainText("vendor/backup");
+    await expect(page.getByTestId("take.transcript")).toBeHidden();
+    const approveButton = page.getByTestId("take.approval_confirm");
+    const notNow = approval.getByRole("link", { name: it ? "Non ora" : "Not now" });
+    await expect(approveButton).toHaveText(it ? "Invia il testo e paga" : "Send text and pay");
+    await expect(approveButton).toBeVisible();
+    // Reload opens the saved recording; the later price read must not steal focus.
+    await expect(page.getByTestId("take.saved")).toBeFocused();
+    await expect(page.getByTestId("take.approval_heading")).toBeVisible();
+    expect(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))).toBeGreaterThanOrEqual(32);
+    for (let n = 0; n < 20 && !await approval.locator("details summary").evaluate(el => el === document.activeElement); n++)
+      await page.keyboard.press("Tab");
+    await expect(approval.locator("details summary")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(approveButton).toBeFocused();
+    await expect(page.getByTestId("take.approval_action_price")).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    await expect(notNow).toBeFocused();
+    await expect(page.getByTestId("take.approval_action_price")).toBeInViewport({ ratio: 1 });
+    await checkControlTextFits(approval);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.VOSTAVO_24B_SCREENSHOT_DIR)
+      await page.screenshot({ path: `${process.env.VOSTAVO_24B_SCREENSHOT_DIR}/take-approval-${language}.png`, fullPage: true });
+    await notNow.press("Enter");
+    await expect(page).toHaveURL(/\/history$/);
+    await expect(page.getByTestId("take.recordings-heading")).toBeFocused();
+    expect(analysis).toEqual([]);
+    expect(approvals).toBe(0);
+    await page.getByRole("link", { name: /Roma/ }).click();
+    feedback = "interrupted";
     await page.reload();
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     await expect(page.getByTestId("take.transcript")).toHaveText(transcriptText);
@@ -1340,5 +1421,65 @@ for (const language of ["en", "it"]) {
     expect(routes).toEqual(Array(5).fill("local"));
     expect(downloads).toBe(2);
     expect(sends).toEqual([]);
+
+    // The same local fixture captures the three short states added to the approval flow.
+    intent = "tutor";
+    status = "ready";
+    feedback = "price_unavailable";
+    let releasePreview!: () => void;
+    previewDelay = new Promise(resolve => { releasePreview = resolve; });
+    await page.goto(`/history?take=${id}`);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await expect(page.getByTestId("take.approval_checking")).toContainText(it
+      ? "Controllo questa registrazione" : "Checking this recording");
+    const openingBox = await page.getByTestId("take.approval_checking").boundingBox();
+    const openingTranscript = await page.getByTestId("take.transcript").boundingBox();
+    expect(openingBox!.y + openingBox!.height).toBeLessThan(openingTranscript!.y);
+    expect(openingBox!.y).toBeLessThan(740);
+    if (process.env.VOSTAVO_24B_SCREENSHOT_DIR)
+      await page.screenshot({ path: `${process.env.VOSTAVO_24B_SCREENSHOT_DIR}/take-opening-${language}.png`, fullPage: true });
+    releasePreview();
+    previewDelay = undefined;
+    await expect(page.getByTestId("take.price_unavailable")).toContainText(it
+      ? "tentativo precedente" : "earlier attempt");
+    await checkControlTextFits(page.getByTestId("take.price_unavailable"));
+    const unavailableBox = await page.getByTestId("take.price_unavailable").boundingBox();
+    const recoveryBox = await page.getByRole("button", { name: it ? "Controlla di nuovo" : "Check again" }).boundingBox();
+    const collapsedTranscript = await page.getByTestId("take.transcriptSummary").boundingBox();
+    expect(unavailableBox!.y).toBeLessThan(collapsedTranscript!.y);
+    expect(recoveryBox!.y).toBeLessThan(collapsedTranscript!.y);
+    await expect(page.getByTestId("take.transcript")).toBeHidden();
+    if (process.env.VOSTAVO_24B_SCREENSHOT_DIR)
+      await page.screenshot({ path: `${process.env.VOSTAVO_24B_SCREENSHOT_DIR}/take-unavailable-${language}.png`, fullPage: true });
+    await page.evaluate(y => window.scrollTo(0, y), unavailableBox!.y - 16);
+    await expect(page.getByTestId("take.price_unavailable").getByRole("heading")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: it ? "Controlla di nuovo" : "Check again" })).toBeInViewport({ ratio: 1 });
+    feedback = "approval_required";
+    await page.getByRole("button", { name: it ? "Controlla di nuovo" : "Check again" }).click();
+    await expect(page.getByTestId("take.approval")).toBeVisible();
+    let releaseApprove!: () => void;
+    approveDelay = new Promise(resolve => { releaseApprove = resolve; });
+    await page.getByTestId("take.approval_confirm").click();
+    await expect(page.getByText(it ? "Controllo di nuovo il prezzo…" : "Checking the price once more…")).toBeVisible();
+    if (process.env.VOSTAVO_24B_SCREENSHOT_DIR)
+      await page.screenshot({ path: `${process.env.VOSTAVO_24B_SCREENSHOT_DIR}/take-rechecking-${language}.png`, fullPage: true });
+    await page.getByRole("link", { name: it ? "Non ora" : "Not now" }).click();
+    releaseApprove();
+    await expect(page).toHaveURL(/\/history$/);
+    await page.waitForTimeout(150);
+    expect(analysis).toEqual(["local"]);
+    if (it) for (const reason of ["price_unavailable", "connect_openrouter", "review_limit", "choose_tutor"]) {
+      feedback = "price_unavailable";
+      unavailableReason = reason;
+      await page.goto(`/history?take=${id}`);
+      const panel = page.getByTestId("take.price_unavailable");
+      await expect(panel.getByRole("heading")).toHaveAttribute("aria-live", "polite");
+      await expect(panel).toBeVisible();
+      const panelBox = await panel.boundingBox();
+      const transcriptBox = await page.getByTestId("take.transcriptSummary").boundingBox();
+      expect(panelBox!.y).toBeLessThan(transcriptBox!.y);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+      expect(analysis).toEqual(["local"]);
+    }
   });
 }
