@@ -351,6 +351,60 @@ it.each([
     pauses[0] === 60_000 ? "task.pause_timeout" : "task.interrupted_take");
 });
 
+it.each([
+  { pause: false, requested: false }, { pause: true, requested: false }, { pause: true, requested: true },
+])("allows one last encoded slice after a gap (pause=$pause, requestData=$requested)", async ({ pause, requested }) => {
+  build.v5 = true;
+  const recorders = safetyCapture(() => 0.03), selected = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(8_500); // Last delivery at 8 s, half a second still in the encoder.
+  const recorder = recorders[0];
+  const flush = recorder.emit.bind(recorder), stop = recorder.stop.bind(recorder);
+  recorder.emit = vi.fn();
+  if (requested) recorder.requestData = flush;
+  recorder.stop = () => { flush(); stop(); };
+  if (pause) {
+    fireEvent.click(screen.getByTestId("record.discard"));
+    await advanceSafety(10_000);
+    fireEvent.click(screen.getByTestId("record.resume"));
+  }
+  await advanceSafety(6_200);
+  expect(selected).toHaveBeenCalledOnce();
+  const [file, seconds] = vi.mocked(capture.trimRecordedTake).mock.calls[0];
+  expect(file.size).toBe((requested ? 10 : 9) * new Blob(["encoded audio"]).size);
+  expect(seconds).toBe(7.5); // 8 + one slice - 1.5 s cue, even when both callbacks flush.
+});
+
+it("ends at the pause when the recorder stops itself while paused", async () => {
+  build.v5 = true;
+  const recorders = safetyCapture(() => 0.03), selected = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(8_500);
+  fireEvent.click(screen.getByTestId("record.discard"));
+  await advanceSafety(10_000);
+  await act(async () => recorders[0].stop());
+  expect(selected).toHaveBeenCalledOnce();
+  expect(vi.mocked(capture.trimRecordedTake).mock.calls[0][1]).toBe(7);
+});
+
+it("keeps the active endpoint if data arrives after sleep before the next meter tick", async () => {
+  build.v5 = true;
+  const recorders = safetyCapture(() => 0.03), selected = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(8_500);
+  vi.setSystemTime(Date.now() + 60_000);
+  act(() => recorders[0].emit());
+  await advanceSafety(100);
+  expect(recorders[0].state).toBe("recording");
+  fireEvent.click(screen.getByTestId("speak.record_stop"));
+  await advanceSafety(1);
+  expect(selected).toHaveBeenCalledOnce();
+  expect(vi.mocked(capture.trimRecordedTake).mock.calls[0][1]).toBeCloseTo(67.1);
+});
+
 it.each(["before", "during"])("counts only active time when muted %s a pause", async when => {
   build.v5 = true;
   const recorders = safetyCapture(() => 0.03), input = microphoneWithTrack(), selected = vi.fn();

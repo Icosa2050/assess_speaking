@@ -28,6 +28,7 @@ type RecorderPhase = "idle" | "requesting" | "warming" | "recording" | "finalizi
 type VisualizerState = "idle" | "requesting" | "recording" | "ready" | "upload" | "error";
 
 const MAX_RECORDING_SECONDS = 5 * 60;
+const RECORDER_TIMESLICE_MS = 1_000;
 const MAX_CAPTURE_BYTES = 32 * 1024 * 1024;
 const SILENCE_BEFORE_SPEECH_MS = 30_000;
 const SILENCE_AFTER_SPEECH_MS = 20_000;
@@ -375,7 +376,7 @@ export const RecorderPanel = ({
       const chunks = [...chunksRef.current];
       const shouldDiscard = discardStopRef.current;
       const autoStopReason = autoStopReasonRef.current;
-      const captureEndedAt = stoppedAtRef.current || Date.now();
+      const captureEndedAt = stoppedAtRef.current || pausedAt.current || Date.now();
       const postCueSeconds = startedAtRef.current ? (captureEndedAt - startedAtRef.current) / 1000 : 0;
       // A late callback can stop capture after either deadline. Keep the
       // shorter of the part's post-cue budget and the remaining safety budget.
@@ -1045,6 +1046,12 @@ export const RecorderPanel = ({
           }
           hasEncodedData = true;
           const receivedAt = Date.now();
+          if (stoppedAtRef.current && inputInterruptionRef.current === "gap") {
+            // Both requestData and stop can flush buffered audio. Keep the same
+            // pre-stop origin so end-aligned trimming allows only one extra slice.
+            stoppedAtRef.current = Math.min(latestEncodedAt + RECORDER_TIMESLICE_MS, receivedAt);
+            return;
+          }
           if (!firstEncodedAt) firstEncodedAt = receivedAt;
           latestEncodedAt = receivedAt;
           if (firstChunkTimer.current !== null) window.clearTimeout(firstChunkTimer.current);
@@ -1079,7 +1086,7 @@ export const RecorderPanel = ({
         return;
       }
       setRecorderPhase("warming");
-      recorder.start(1_000);
+      recorder.start(RECORDER_TIMESLICE_MS);
       recorderStartedAt = Date.now();
       enforceCaptureLimit();
       if (recorder.state !== "recording") { retryEmptyCapture("speak.recording_no_data"); return; }
