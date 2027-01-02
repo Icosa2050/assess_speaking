@@ -335,6 +335,29 @@ def test_take_lease_includes_exit_cancel_and_deadline(config, monkeypatch):
     assert api.get(PATH + '/audio').is_success and api.delete(PATH).is_success
 
 
+def test_close_failure_releases_transcription_slot(config):
+    from contextlib import ExitStack
+
+    api = client(config)
+    record = save(api, sample(frames=16000*30)).json()
+    jobs = api.app.state.transcriptions
+
+    def fail_close():
+        raise OSError("close failed")
+
+    held = ExitStack()
+    held.callback(fail_close)
+    audio = held.enter_context(jobs.takes.using(IDENTITY))
+    jobs.active = IDENTITY
+    with patch.object(jobs, "_decode", return_value=("load", None)):
+        with pytest.raises(OSError, match="close failed"):
+            jobs._run(held, audio, record)
+        assert jobs.active is None
+        assert api.get(TRANSCRIPT).json()["status"] == "load"
+        assert api.post(TRANSCRIPT, headers=LOCAL).json()["status"] == "transcribing"
+        assert _finish(api)["status"] == "load"
+
+
 def test_worker_uses_cached_local_only_even_with_groq_configured(config, monkeypatch):
     from app_backend import take_transcription as tx
     from unittest.mock import Mock

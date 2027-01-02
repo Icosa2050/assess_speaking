@@ -131,12 +131,14 @@ class Transcriptions:
                 except (ValueError, TypeError):
                     status = 'failed'
                 finally:
-                    held.close()
-                    if status == 'ready':
-                        self.outcomes.pop(record['id'], None)
-                    else:
-                        self.outcomes[record['id']] = status
-                    self.active = None
+                    try:
+                        held.close()
+                    finally:
+                        self.active = None
+                        if status == 'ready':
+                            self.outcomes.pop(record['id'], None)
+                        else:
+                            self.outcomes[record['id']] = status
 
     def _decode(self, audio, language, model, duration):
         ctx = get_context('spawn')

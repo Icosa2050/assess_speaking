@@ -792,7 +792,8 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             raise _http_error(400, ErrorCode.VALIDATION, "Only large-v3-turbo is available for local speech recognition.")
         if whisper_model_status(normalized).get("cached"):
             return _whisper_status_response(normalized, whisper_downloads.complete_cached(normalized))
-        job = whisper_downloads.start(normalized, download=transfer.download if cancellable else None)
+        download = transfer.download if cancellable or transfer.needs_repair(normalized) else None
+        job = whisper_downloads.start(normalized, download=download)
         return _whisper_status_response(normalized, job)
 
     @app.post("/v1/runtime/whisper-models/{model_size}/cancel", tags=[LOCAL_RUNTIME_TAG])

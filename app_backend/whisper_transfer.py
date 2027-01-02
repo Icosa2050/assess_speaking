@@ -132,13 +132,21 @@ class WhisperTransfer:
             pass  # A missing or unrecognised file is never ours to delete.
         self.receipt.unlink(missing_ok=True)
 
+    def _model_folder(self, repo):
+        return self.cache / repo_folder_name(repo_id=repo, repo_type="model")
+
+    def needs_repair(self, model_size):
+        # A plain Hub download would reuse the damaged blob already in the cache.
+        snapshots = self._model_folder(_model_repo_id(model_size)) / "snapshots"
+        return any(snapshots.glob("*/.vostavo-unusable"))
+
     def download(self, model_size, *, progress_callback):
         self.receipt.parent.mkdir(parents=True, exist_ok=True)
         with WeakFileLock(self.receipt.with_suffix(".lock"), timeout=1):
             self._cleanup()
             progress_callback({"stage": "checking_cache"})
             repo = _model_repo_id(model_size)
-            folder = self.cache / repo_folder_name(repo_id=repo, repo_type="model")
+            folder = self._model_folder(repo)
             if any(_snapshot_ready(p) for p in (folder / "snapshots").glob("*")):
                 return
             _check_download_disk_space(MODEL_DOWNLOAD_BYTES)
