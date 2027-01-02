@@ -328,8 +328,12 @@ def test_take_lease_includes_exit_cancel_and_deadline(config, monkeypatch):
     api = client(config)
     save(api, sample(frames=16000*30))
     monkeypatch.setattr(tx, '_worker', _slow_exit)
+    from datetime import datetime, timedelta
     for _ in range(2):
-        assert api.post(TRANSCRIPT, headers=LOCAL).json()['status'] == 'transcribing'
+        start = api.post(TRANSCRIPT, headers=LOCAL).json()
+        assert start['status'] == 'transcribing'
+        assert datetime.fromisoformat(start['started_at']).utcoffset() == timedelta(0)
+        assert api.get(TRANSCRIPT).json()['started_at'] == start['started_at']
     import time
     for _ in range(160):
         if (api.app.state.takes.root.parent / 'worker-replied').exists():

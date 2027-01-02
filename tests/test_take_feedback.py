@@ -1,5 +1,6 @@
 """Saved text only, synthetic audio and a loopback fixture. No live Tutor."""
 import json
+from datetime import UTC, datetime, timedelta
 from multiprocessing import Pipe
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -250,7 +251,7 @@ def test_saved_and_uploaded_worker_send_identical_requests(api, monkeypatch, ctx
     history = api.get('/v1/history')
     assert history.is_success and len(history.json()['items']) == 2
     assert api.get('/v1/runtime/settings').is_success
-    expected = dict(status='completed', request_id=body['request_id'], report_id=result['payload']['report']['session_id'])
+    expected = dict(status='completed', may_have_charged=False, request_id=body['request_id'], report_id=result['payload']['report']['session_id'])
     assert api.get(FEEDBACK).json() == expected
     assert api.post(FEEDBACK, json=body).json()['assessment_id'] == result['assessment_id']
     assert api.post(FEEDBACK, json=dict(body, request_id='other')).status_code == 409
@@ -263,7 +264,10 @@ def test_stop_reopen_and_retry_without_resending(api, ctx, action):
     from app_backend.jobs import _job_file, _read_json
     body = request(api)
     job = api.post(FEEDBACK, json=body).json()['assessment_id']
-    assert api.get(FEEDBACK).json() == dict(status='running', request_id=body['request_id'], assessment_id=job)
+    running = api.get(FEEDBACK).json()
+    assert running['accepted_at'] == api.get(f'/v1/assessments/{job}').json()['created_at']
+    assert running['dispatched_at'] is None and not running['may_have_charged']
+    assert running['request_id'] == body['request_id'] and running['assessment_id'] == job
     other = PATH.replace(IDENTITY, 'b'*32)
     assert api.put(other, files={'file': ('other.wav', sample(frames=16000*90), 'audio/wav')},
                    data={'context': json.dumps(CONTEXT)}).is_success
@@ -343,7 +347,7 @@ def test_committed_history_wins_over_late_failure_or_cancel(api, ctx, stop):
 def test_link_error_cannot_lose_finished_feedback(api, ctx):
     path, job = finish(api, ctx, 'first', link_failure=True)
     assert job['status'] == 'completed'
-    expected = dict(status='completed', request_id='first', report_id=job['payload']['report']['session_id'])
+    expected = dict(status='completed', may_have_charged=False, request_id='first', report_id=job['payload']['report']['session_id'])
     path.unlink()
     assert api.get(FEEDBACK).json() == expected
     api.app.state.journal.archive_attempt(expected['report_id'])
@@ -593,3 +597,505 @@ def test_preview_is_read_only(api, ctx, stage, monkeypatch):
     assert files() == before
     if stage == 'idle':
         assert api.delete(PATH).is_success
+
+
+@pytest.mark.parametrize('order', ['before', 'during_stop', 'between', 'after', 'wake'])
+def test_cancel_and_real_post_have_one_winner(api, ctx, order):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from io import BytesIO
+    from app_backend.jobs import _job_worker
+    from test_assess_speaking import _sample_tutor
+
+    configure(api, provider='openai_compatible')
+    job_id = api.post(FEEDBACK, json=request(api)).json()['assessment_id']
+    job, worker, audio, _ = ctx.Process.call_args.kwargs['args']
+    process = ctx.Process.return_value
+    before = order in ('before', 'during_stop')
+    gate = Barrier(2, timeout=8)
+    posts = []
+
+    def pause():
+        gate.wait()
+        gate.wait()
+
+    def verified():
+        if before:
+            pause()
+        return {'token': ''}
+
+    def post(req, **kwargs):
+        posts.append(req)
+        if order in ('after', 'wake'):
+            pause()
+        value = _sample_tutor().to_dict()
+        return BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(value)}}]}).encode())
+
+    channel = Mock()
+    channel.recv.side_effect = verified
+    from app_backend.take_dispatch import TakeDispatch
+    mark = TakeDispatch.mark
+
+    def before_post(guard, **kwargs):
+        mark(guard, **kwargs)
+        if order == 'between':
+            pause()
+
+    with patch.object(TakeDispatch, 'mark', before_post), \
+            patch('assessment_runtime.llm_client.request.urlopen', post), \
+            patch('assess_speaking.load_audio_features', return_value={'duration_sec': 90., 'pauses': []}), \
+            ThreadPoolExecutor(1) as pool:
+        future = pool.submit(_job_worker, job, worker, audio, channel)
+
+        def stop():
+            if order == 'during_stop':
+                # The worker sees the veto before the manager writes terminal status.
+                gate.wait()
+                future.result(timeout=10)
+            process.is_alive.return_value = False
+
+        process.terminate.side_effect = stop
+        gate.wait()
+        if order == 'wake':
+            with patch('app_backend.take_request.datetime') as clock:
+                clock.now.return_value = datetime.now(UTC) + timedelta(minutes=10)
+                response = api.get(FEEDBACK)
+        else:
+            response = api.post(f'/v1/assessments/{job_id}/cancel')
+        if order != 'during_stop':
+            gate.wait()
+        future.result(timeout=10)
+    assert response.is_success
+    process.is_alive.return_value = False
+    if before:
+        assert not posts and response.json()['status'] == 'cancelled'
+        assert api.get(FEEDBACK).json()['status'] == 'cancelled'
+    else:
+        process.terminate.assert_not_called()
+        if order == 'wake':
+            assert response.json()['status'] == 'running'
+        else:
+            assert response.json()['phase'] == 'already_sent'
+        assert len(posts) == 1
+        assert api.get(FEEDBACK).json()['status'] == 'completed'
+        assert len(api.get('/v1/history').json()['items']) == 1
+
+
+def start_dispatch(api, ctx, runtime=None):
+    from app_backend.take_dispatch import TakeDispatch
+    job_id = api.post(FEEDBACK, json=request(api)).json()['assessment_id']
+    _, worker, audio, _ = ctx.Process.call_args.kwargs['args']
+    return TakeDispatch(Path(audio), job_id, worker, runtime), Path(audio).parent / 'feedback.json'
+
+
+@pytest.mark.parametrize('first,second,billable,expected', [
+    ('zero', 'success', True, .04),
+    ('zero', 'lost', True, None),
+    ('zero', 'zero', True, 0),
+    ('zero', 'lost', False, None),
+    ('unknown', 'zero', True, None),
+    ('charged', 'unknown', True, None),
+    ('charged', 'charged', True, .08),
+    ('charged', 'zero', True, .04),
+    ('zero', 'reject_reply', True, 0),
+] + [
+    (first, unsent, first is not None, cost)
+    for first, cost in [('charged', .04), ('zero', 0), ('unknown', None), (None, None)]
+    for unsent in ('pipe_error', 'not_sent', 'blocked')
+])
+def test_worker_broker_charge_across_completions(api, ctx, first, second, billable, expected):
+    from types import SimpleNamespace
+    from app_backend.jobs import _job_worker
+    from app_backend.take_request import charge
+    from assessment_runtime.cloud_transport import completion, provenance
+    from assessment_runtime.llm_client import LLMClientError
+
+    guard, path = start_dispatch(api, ctx)
+    job, worker, audio, _ = ctx.Process.call_args.kwargs['args']
+    free = dict(provider='openrouter', model='vendor/free:free')
+    worker = dict(worker, cloud_broker=True, direct_account=False, billable_fallback_authorized=billable)
+    cases = [first, second] if first else [second]
+    replies = iter(cases)
+    channel = Mock()
+    if second == 'pipe_error':
+        channel.send.side_effect = [None] * (len(cases) - 1) + [BrokenPipeError()]
+
+    def receive():
+        case = next(replies)
+        message = channel.send.call_args.args[0]
+        reply = dict(rpc_id=message['rpc_id'])
+        if case == 'reject_reply':
+            return dict(reply, error='Cache unavailable')
+        if case == 'blocked':
+            return dict(reply, error='Stopped', blocked_send='cancelled' if first else 'storage_error')
+        if case == 'not_sent':
+            return dict(reply, error='Offline', not_sent=True, error_type='provider_rejected')
+        paid = billable and not (case == 'zero' and second in ('success', 'lost'))
+        guard.request.update(provider='openrouter', llm_model='vendor/paid' if paid else free['model'])
+        guard.mark()
+        if case == 'lost':
+            raise EOFError
+        if case == 'success':
+            return dict(reply, value=dict(cost_usd=.04, tutor_may_bill=True))
+        if not paid:
+            return dict(reply, error='Refused', confirmed_zero=True, error_type='provider_rejected')
+        cost = {'zero': 0, 'unknown': None, 'charged': .04}[case]
+        return dict(reply, error='No answer', confirmed_zero=cost == 0, cost_usd=cost, tutor_may_bill=paid,
+                    error_type='paid_tutor_request_failed')
+
+    def run(*args, **kwargs):
+        send = completion.get()
+        message = dict(free, operation='completion', tutor_request=True)
+        # Exercise the worker even for paid errors that normally end generation.
+        if first:
+            with pytest.raises(LLMClientError):
+                send(message)
+        if second in ('lost', 'success', 'blocked'):
+            send(message)
+        else:
+            with pytest.raises(LLMClientError):
+                send(dict(operation='reject_reply') if second == 'reject_reply' else message)
+        report = dict(session_id='report', input=dict(cloud_routes=provenance.get()),
+                      warnings=['llm_unavailable'], rubric={'ok': True} if second == 'success' else None)
+        return SimpleNamespace(output=dict(report=report), saved_payload=None, report_path=None)
+
+    channel.recv.side_effect = receive
+    with patch('app_backend.jobs.execute_assessment_run', side_effect=run):
+        _job_worker(job, worker, audio, channel)
+    link = json.loads(path.read_text())
+    outcome = link['outcome']
+    assert channel.send.call_count == len(cases)
+    assert link['billable_sent'] is billable
+    status = 'interrupted' if second == 'blocked' and first else 'failed'
+    assert outcome['status'] == ('completed' if second == 'success' else status)
+    assert outcome.get('cost_usd') == expected
+    charge(None, link, outcome)
+    assert outcome['may_have_charged'] is (billable and expected != 0)
+    ctx.Process.return_value.is_alive.return_value = False
+    api.get(FEEDBACK).raise_for_status()
+    assert json.loads(path.read_text())['outcome'].get('cost_usd') == expected
+
+
+def test_deadline_and_connection_failure_keep_only_possible_sends(api, ctx):
+    from assessment_runtime.cloud_transport import (DispatchBlocked, mark_deadline_dispatched,
+        mark_request_dispatched, take_dispatch, track_request_dispatched)
+    guard, path = start_dispatch(api, ctx)
+    token = take_dispatch.set(guard)
+    try:
+        with pytest.raises(OSError), track_request_dispatched():
+            mark_request_dispatched()
+            failure = OSError('connect')
+            failure.not_sent = True
+            raise failure
+        assert api.get(FEEDBACK).json()['dispatched_at'] is None
+        mark_deadline_dispatched()
+        first = api.get(FEEDBACK).json()['dispatched_at']
+        assert first
+        with pytest.raises(OSError), track_request_dispatched():
+            mark_request_dispatched()
+            raise failure
+        assert api.get(FEEDBACK).json()['last_dispatched_at'] == first
+        mark_request_dispatched()
+        last = api.get(FEEDBACK).json()['last_dispatched_at']
+        assert guard.cancel()
+        mark_deadline_dispatched()
+        with pytest.raises(DispatchBlocked):
+            mark_request_dispatched()
+        assert api.get(FEEDBACK).json()['dispatched_at'] == first
+        link = json.loads(path.read_text())
+        from app_backend.takes import link_feedback
+        link_feedback(guard.identity[0], 'another', dict(guard.request, request_id='new'), previous=link)
+        mark_deadline_dispatched()
+        fresh = json.loads(path.read_text())
+        assert link['last_dispatched_at'] == last and fresh['last_dispatched_at'] is None
+        assert link['cancel_requested'] and not fresh['cancel_requested']
+        assert fresh['dispatched_at'] is None and not fresh['billable_sent']
+    finally:
+        take_dispatch.reset(token)
+
+
+def test_no_post_if_receipt_write_fails(api, ctx):
+    from app_backend.jobs import _job_worker
+    configure(api, provider='openai_compatible')
+    start_dispatch(api, ctx)
+    job, worker, audio, _ = ctx.Process.call_args.kwargs['args']
+    channel = Mock()
+    channel.recv.return_value = {'token': ''}
+    with patch('assessment_runtime.llm_client.request.urlopen') as post, \
+            patch('app_backend.take_dispatch.atomic_json', side_effect=OSError(28, 'full')), \
+            patch('assess_speaking.load_audio_features', return_value={'duration_sec': 90., 'pauses': []}):
+        _job_worker(job, worker, audio, channel)
+    post.assert_not_called()
+    ctx.Process.return_value.is_alive.return_value = False
+    data = api.get(FEEDBACK).json()
+    assert data['error'] == 'storage_error' and not data['may_have_charged']
+
+
+@pytest.mark.parametrize('case,possible', [
+    ('primary_before', False), ('primary_after', True), ('fallback_before', False), ('fallback_after', True),
+    ('format', False), ('paid_429', False), ('groq_429', False), ('free_429', False), ('after_rename', False), ('lost', True), ('zero', False), ('full', False),
+])
+def test_broker_cancel_and_charge(api, ctx, monkeypatch, case, possible):
+    from threading import Event
+    from types import SimpleNamespace
+    import httpx
+    from app_backend.cloud_runtime import CloudRuntime
+    from app_core.cloud_policy import SpendingLedger
+    from test_cloud_plan import connection as account, transport, catalog, AppPreferences
+    from assessment_runtime.cloud_transport import DispatchBlocked
+
+    free = case == 'free_429' or case.startswith('fallback_')
+    primary = account('vendor/free:free' if free else 'vendor/paid')
+    if case == 'groq_429':
+        from assessment_runtime.responses_client import ResponsesError
+        from assessment_runtime.cloud_transport import mark_request_dispatched
+        primary.provider_kind = 'groq'
+
+        def refused(**kwargs):
+            mark_request_dispatched()
+            sends.append(kwargs['model'])
+            assert api.post(f'/v1/assessments/{job_id}/cancel').json()['phase'] == 'already_sent'
+            raise ResponsesError('quota', status=429)
+
+        monkeypatch.setattr('assessment_runtime.responses_client.complete', refused)
+    paid = account('vendor/backup', 'paid')
+    root = api.app.state.runtime_config.app_data.root
+    state = SimpleNamespace(prefs=AppPreferences(connections=[primary, paid], active_connection_id='source'))
+    runtime = CloudRuntime(root, state, lambda _: 'fixture-key', settings=CloudSettings(
+        openrouter_modes={'source': 'free' if free else 'paid', 'paid': 'paid'},
+        fallback_connection_id='paid', paid_fallback_enabled=True))
+    guard, path = start_dispatch(api, ctx, runtime)
+    job_id = guard.identity[1]
+    sends = []
+
+    def handler(req):
+        if req.url.path.endswith('/models'):
+            prices = [] if free else ['.000001', '.000001']
+            return httpx.Response(200, json={'data': catalog(primary.default_model, *prices)['data'] +
+                catalog(paid.default_model, '.000001', '.000001')['data']})
+        if req.url.path.endswith('/key'):
+            return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+        sends.append(json.loads(req.content)['model'])
+        if case.startswith(('primary_', 'fallback_')):
+            if sends[-1] == 'vendor/free:free':
+                return httpx.Response(429, json={'error': 'quota'})
+            raise httpx.ReadTimeout('lost')
+        assert api.post(f'/v1/assessments/{job_id}/cancel').json()['phase'] == 'already_sent'
+        if case == 'format':
+            return httpx.Response(400, json={'error': 'response_format unsupported'})
+        if case == 'lost':
+            raise httpx.ReadTimeout('lost')
+        if case == 'zero':
+            return httpx.Response(500, json={'usage': {'cost': 0}, 'error': 'failure'})
+        return httpx.Response(429, json={'error': 'quota'})
+
+    transport(monkeypatch, handler)
+    channel = Mock()
+    channel.recv.side_effect = [dict(operation='completion', provider=primary.provider_kind, model=primary.default_model,
+        prompt='Tutor', timeout=120, max_output_tokens=8192, json_object=True, tutor_request=True), EOFError]
+    full = case in ('full', 'after_rename')
+    if full:
+        from app_core.cloud_policy import atomic_json
+
+        def no_space(target, data):
+            if case == 'after_rename':
+                atomic_json(target, data)
+            raise OSError(28, 'full')
+
+        monkeypatch.setattr('app_backend.take_dispatch.atomic_json', no_space)
+    serve = api.app.state.job_manager._serve_cloud
+    process = ctx.Process.return_value
+    if case.startswith(('primary_', 'fallback_')):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        gate = Barrier(2, timeout=8)
+        mark = guard.mark
+        before = case.endswith('_before')
+
+        def race(**kwargs):
+            if runtime.fallback != free:
+                return mark(**kwargs)
+            if not before:
+                mark(**kwargs)
+            gate.wait()
+            gate.wait()
+            if before:
+                mark(**kwargs)
+
+        process.terminate.side_effect = lambda: setattr(process.is_alive, 'return_value', False)
+        with patch.object(guard, "mark", race), ThreadPoolExecutor(1) as pool:
+            worker = pool.submit(serve, process, channel, runtime, Event(), guard)
+            gate.wait()
+            response = api.post(f'/v1/assessments/{job_id}/cancel')
+            gate.wait()
+            worker.result(timeout=10)
+        assert sends == ([primary.default_model] if free else []) + ([] if before else [paid.default_model if free else primary.default_model])
+        if case == 'primary_before':
+            assert response.json()['status'] == 'cancelled'
+            assert not api.get(FEEDBACK).json()['may_have_charged']
+            assert not SpendingLedger(root).summary()['reserved_usd']
+            return
+        assert response.json()['phase'] == 'already_sent'
+        process.terminate.assert_not_called()
+    else:
+        serve(process, channel, runtime, Event(), guard)
+        assert sends == ([] if full else [primary.default_model])
+    result = channel.send.call_args.args[0]
+    if case == 'format':
+        assert result['error_type'] == 'paid_tutor_format_unsupported'
+    if case in ('free_429', 'fallback_before', 'groq_429') or full:
+        assert result['blocked_send'] == ('storage_error' if full else 'cancelled')
+    if not full:
+        with pytest.raises(DispatchBlocked):
+            guard.mark()
+    receipt = json.loads(path.read_text())
+    assert receipt['billable_sent'] == ((not free or case == 'fallback_after') and not full)
+    assert bool(receipt['dispatched_at']) == (not full)
+    assert api.get(FEEDBACK).json()['may_have_charged'] == receipt['billable_sent']
+    # As in the worker, finish without a usable answer.
+    from app_backend.jobs import _update_job_file
+    job = Path(ctx.Process.call_args.kwargs['args'][0])
+    _update_job_file(job, status='failed', phase='failed', confirmed_zero=result.get('confirmed_zero', False),
+                     error={'code': 'feedback_interrupted', 'detail': 'Interrupted'})
+    ctx.Process.return_value.is_alive.return_value = False
+    for _ in range(2):
+        data = api.get(FEEDBACK).json()
+        assert 'billable_sent' not in data and 'cancel_requested' not in data
+        assert data['may_have_charged'] is possible, (data, result)
+        job.unlink(missing_ok=True)
+    assert bool(SpendingLedger(root).summary()['reserved_usd']) is possible
+
+
+@pytest.mark.parametrize('status,cost', [(404, None), (400, .014)])
+def test_direct_format_refusal_survives_job_cleanup(api, ctx, status, cost):
+    from app_backend.jobs import _update_job_file
+    from assessment_runtime.cloud_transport import take_dispatch
+    from assessment_runtime.llm_client import PaidTutorFormatError, PaidTutorRequestError, generate_tutor
+    from test_paid_tutor_outcome_table import provider_server
+
+    guard, _ = start_dispatch(api, ctx)
+    guard.request.update(provider='openrouter', llm_model='vendor/paid')
+    token = take_dispatch.set(guard)
+    try:
+        with provider_server(f'format_{status}', cost) as (base, posts):
+            with pytest.raises(PaidTutorRequestError if cost else PaidTutorFormatError):
+                generate_tutor('openrouter', 'vendor/paid', 'Tutor', transcript='A short answer.',
+                               base_url=base, api_key='fixture-key', max_validation_retries=1)
+        assert len(posts) == 1
+    finally:
+        take_dispatch.reset(token)
+    job = Path(ctx.Process.call_args.kwargs['args'][0])
+    _update_job_file(job, status='failed', phase='failed', confirmed_zero=guard.confirmed_zero,
+                     error={'code': 'feedback_interrupted', 'detail': 'Interrupted'})
+    ctx.Process.return_value.is_alive.return_value = False
+    for _ in range(2):
+        assert api.get(FEEDBACK).json()['may_have_charged'] is bool(cost)
+        job.unlink(missing_ok=True)
+
+
+def test_second_paid_post_is_not_killed(api, ctx):
+    guard, _ = start_dispatch(api, ctx)
+    now = datetime.now(UTC)
+    with patch('app_backend.take_dispatch.datetime') as clock:
+        clock.now.side_effect = [now - timedelta(seconds=250), now - timedelta(seconds=50)]
+        guard.mark()  # free primary
+        guard.request.update(provider='openrouter', llm_model='vendor/paid')
+        guard.mark()  # paid fallback
+    process = ctx.Process.return_value
+    process.terminate.side_effect = lambda: setattr(process.is_alive, 'return_value', False)
+    view = api.get(FEEDBACK).json()
+    process.terminate.assert_not_called()
+    assert view['status'] == 'running' and view['may_have_charged']
+    assert view['dispatched_at'] == (now - timedelta(seconds=250)).isoformat()
+    assert view['last_dispatched_at'] == (now - timedelta(seconds=50)).isoformat()
+
+
+@pytest.mark.parametrize('legacy', [True, False])
+def test_original_request_has_a_bounded_wait(api, ctx, legacy):
+    from decimal import Decimal
+    from app_core.cloud_policy import SpendingLedger
+    _, path = start_dispatch(api, ctx)
+    ledger = SpendingLedger(api.app.state.runtime_config.app_data.root)
+    reservation = ledger.reserve(Decimal('.12'), 1, 'source')
+    now = datetime.now(UTC)
+    last = now - timedelta(seconds=100)
+    link = dict(json.loads(path.read_text()), reservation_id=reservation, billable_sent=True,
+                dispatched_at=(now - timedelta(seconds=300)).isoformat(), accepted_max_usd='0.12')
+    if legacy:
+        link.pop('last_dispatched_at', None)
+        link['dispatched_at'] = last.isoformat()
+    else:
+        link['last_dispatched_at'] = last.isoformat()
+    path.write_text(json.dumps(link))
+    api = client(api.app.state.runtime_config)
+    api.headers.update(LOCAL)
+    view = api.get(FEEDBACK).json()
+    assert view['status'] == 'interrupted' and not view['can_retry']
+    assert view['may_have_charged'] and view.get('cost_usd') is None
+    assert api.post(FEEDBACK, json=dict(request_id='new', fingerprint=view['fingerprint'])).status_code == 409
+    with patch('app_backend.take_request.datetime') as clock:
+        for age, eligible in [(244, False), (245, True), (-60, True)]:
+            clock.now.return_value = last + timedelta(seconds=age)
+            assert api.get(FEEDBACK).json()['can_retry'] is eligible
+    assert ledger.summary()['reserved_usd'] == .12
+    ledger.reconcile(reservation, .075)
+    assert api.get(FEEDBACK).json()['cost_usd'] == .075
+    ctx.Process.return_value.start.assert_called_once()
+
+
+def test_lost_receipt_on_paid_route_never_means_free_or_resend(api):
+    configure(api, provider='openai_compatible', base_url='https://cloud.example.test/v1')
+    path = api.app.state.takes.path(IDENTITY) / 'feedback.json'
+    with patch.object(api.app.state.job_manager, 'submit') as submit:
+        for content in [b'\xff', b'{"outcome":42}', b'{']:
+            path.write_bytes(content)
+            data = api.get(FEEDBACK).json()
+            assert data['status'] == 'approval_required' and data['may_have_charged']
+        submit.assert_not_called()
+
+
+def test_legacy_and_free_routes():
+    from app_backend.take_request import charge, possible_charge
+    free = dict(provider='openrouter', model='vendor/model:free', local=False, host='openrouter.ai')
+    assert not possible_charge(dict(analysis=free, fallback=None))
+    assert possible_charge(dict(analysis=free, fallback=dict(free, model='vendor/paid')))
+    view = {}
+    charge(None, {'accepted_max_usd': '0.12'}, view)
+    assert view == {'may_have_charged': True}
+
+
+@pytest.mark.parametrize('outcome', [None, {'status': 'failed', 'error': 'runtime_error'}, {'status': 'cancelled'}])
+def test_local_receipt_before_dispatch_fields_is_readable_without_inventing_zero(api, ctx, outcome):
+    _, path = start_dispatch(api, ctx)
+    link = json.loads(path.read_text())
+    old = {k: link[k] for k in ('take_id', 'assessment_id', 'request_id', 'fingerprint', 'prior_ids')}
+    path.write_text(json.dumps(dict(old, outcome=outcome)))
+    if not outcome:
+        running = api.get(FEEDBACK).json()
+        assert running['status'] == 'running' and running['accepted_at'] and running['dispatched_at'] is None
+    Path(ctx.Process.call_args.kwargs['args'][0]).unlink()
+    view = api.get(FEEDBACK).json()
+    assert view['status'] == (outcome['status'] if outcome else 'interrupted')
+    assert view.get('cost_usd') is None and not view['may_have_charged']
+    if not outcome:
+        assert view['can_retry'] and view['earlier_unknown']
+
+
+def test_unknown_billed_component_shows_only_possible_charge_never_partial_total(api, ctx):
+    from app_backend.jobs import _update_job_file
+    from app_core.cloud_policy import SpendingLedger
+    from decimal import Decimal
+    guard, path = start_dispatch(api, ctx)
+    guard.request.update(provider='openrouter', llm_model='vendor/paid')
+    guard.mark()
+    ledger = SpendingLedger(api.app.state.runtime_config.app_data.root)
+    reservation = ledger.reserve(Decimal('.05'), 1, 'source')
+    ledger.reconcile(reservation, .04)
+    path.write_text(json.dumps(dict(json.loads(path.read_text()), reservation_id=reservation)))
+    job = Path(ctx.Process.call_args.kwargs['args'][0])
+    _update_job_file(job, status='failed', phase='failed', broker_costs=[Decimal('.04'), None])
+    for _ in range(2):
+        view = api.get(FEEDBACK).json()
+        assert view['may_have_charged'] and view.get('cost_usd') is None
+        assert 'multiple_completions' not in view
+        job.unlink(missing_ok=True)

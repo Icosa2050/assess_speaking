@@ -1,5 +1,6 @@
 """Explicit, local-only work on a saved take. No job is scheduled on startup."""
 from contextlib import ExitStack
+from datetime import datetime, UTC
 from multiprocessing import get_context
 from threading import Event, Lock, Thread
 from time import monotonic
@@ -52,7 +53,7 @@ class Transcriptions:
 
     def _status(self, key):
         if self.active == key:
-            return dict(status='stopping' if self.stop.is_set() else 'transcribing')
+            return dict(status='stopping' if self.stop.is_set() else 'transcribing', started_at=self.started_at)
         record = self.takes.read(key)
         path = self.takes.audio_file(key, record)
         if (path.parent / 'transcript.json').exists():
@@ -85,6 +86,7 @@ class Transcriptions:
                 raise HTTPException(400, str(error)) from None
             self.stop.clear()
             self.active = key
+            self.started_at = datetime.now(UTC).isoformat()
             held = lease.pop_all()
             self.thread = Thread(target=self._run, args=(held, audio, record), daemon=True)
             try:
@@ -93,7 +95,7 @@ class Transcriptions:
                 self.active = None
                 held.close()
                 raise
-            return dict(status='transcribing')
+            return self._status(key)
 
     def cancel(self, key: str):
         with self.lock:

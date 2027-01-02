@@ -500,7 +500,7 @@ def _chat_completion(
         from app_core.openrouter_cloud import PRIVATE_PROVIDER_POLICY
         payload["provider"] = {**payload.get("provider", {}), **PRIVATE_PROVIDER_POLICY}
     paid_tutor = tutor_request and tutor_request_may_bill(normalized_provider, model, base_url)
-    from assessment_runtime.cloud_transport import mark_request_dispatched, track_request_dispatched
+    from assessment_runtime.cloud_transport import mark_deadline_dispatched, track_request_dispatched
     with track_request_dispatched() as sent:
         try:
             if normalized_provider == "openrouter" and tutor_request:
@@ -511,7 +511,7 @@ def _chat_completion(
         except TimeoutError as exc:
             # A total-deadline thread can still reach the POST after the caller
             # times out, so its billing outcome must remain unknown.
-            mark_request_dispatched()
+            mark_deadline_dispatched()
             if paid_tutor:
                 raise PaidTutorRequestError() from exc
             raise LLMClientError(f"Request timed out after {timeout_sec:.1f}s") from exc

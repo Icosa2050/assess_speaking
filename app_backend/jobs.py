@@ -18,6 +18,8 @@ import time
 from typing import Any, BinaryIO
 from uuid import uuid4
 
+from app_backend.take_dispatch import TakeDispatch
+from assessment_runtime.cloud_transport import DispatchBlocked, take_dispatch
 from app_backend.config import BackendRuntimeConfig, DEFAULT_JOB_METADATA_RETENTION_DAYS
 from app_backend.contracts import (
     AssessmentCreateRequest,
@@ -34,7 +36,7 @@ from assessment_runtime.runner import AssessmentRunRequest, execute_assessment_r
 from assessment_runtime.asr import MissingLocalWhisperModelError
 from assessment_runtime.recording_policy import RecordingTooShortError
 from app_backend.uploads import COPY_CHUNK_BYTES, MAX_UPLOAD_BYTES, UploadRejected, ensure_copy_space, upload_limits, validate_audio_duration
-from app_core.cloud_policy import locked_file
+from app_core.cloud_policy import CloudPolicyError, locked_file, money
 from app_core.openrouter_cloud import (FREE_TUTOR_TOTAL_DEADLINE_SEC, PAID_TUTOR_TOTAL_DEADLINE_SEC,
                                        OPENROUTER_PREFLIGHT_TIMEOUT_SEC)
 from assess_core.settings import practice_llm_timeout_sec
@@ -282,6 +284,7 @@ def _update_job_file(
     phase: str | None = None,
     progress: float | None = None,
     error: dict[str, Any] | None = None,
+    broker_costs=(),
     **extra: Any,
 ) -> dict[str, Any]:
     current = _read_json(path)
@@ -306,7 +309,14 @@ def _update_job_file(
     if status in TERMINAL_JOB_STATUSES and (current.get("request") or {}).get("use_take_transcript"):
         from app_backend.takes import feedback_outcome, remember_outcome
         outcome = feedback_outcome(status, current.get("payload"), (error or {}).get("code"))
-        remember_outcome(Path(current["audio_path"]), path.stem, outcome)
+        if broker_costs:
+            # One unknown completion makes the total unknown, even after a later refusal.
+            outcome["cost_usd"] = None if None in broker_costs else float(sum(broker_costs))
+            if len(broker_costs) > 1:
+                outcome["multiple_completions"] = True
+        elif current.get("confirmed_zero"):
+            outcome["cost_usd"] = 0
+        remember_outcome(Path(current["audio_path"]), path.stem, outcome, current["request"]["request_id"])
     return current
 
 
@@ -359,7 +369,9 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             raise LLMClientError(result.get("error") or "Reconnect your ChatGPT account.")
         return result["token"]
 
+    dispatch = TakeDispatch(Path(audio_path), path.stem, request_payload) if request_payload.get("use_take_transcript") else None
     cloud_records = []
+    broker_costs = []
     cloud_transport_dead = False
     last_reply = {}
     def cloud_request(message):
@@ -392,6 +404,10 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             cloud_transport_dead = True
             # A failed pipe send has not handed a complete request to the broker.
             raise LLMClientError("Cloud session ended. Reconnect and resume retained work.", not_sent=True) from None
+        # Only a completed handoff can leave a paid fallback in doubt.
+        track_cost = dispatch is not None and message.get("operation") == "completion"
+        if track_cost:
+            broker_costs.append(None)
         if message.get('operation') == 'completion' and message.get('tutor_request'):
             from assessment_runtime.cloud_transport import mark_request_dispatched
             mark_request_dispatched()
@@ -406,7 +422,21 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         if result.get("rpc_id") != message["rpc_id"]:
             cloud_transport_dead = True
             lost_reply("Cloud response did not match its stage. Resume retained work.")
+        if track_cost and (result.get("not_sent") or result.get("blocked_send")) and not result.get("confirmed_zero"):
+            broker_costs.pop()
+        elif track_cost:
+            reply = result if result.get("error") else result["value"]
+            cost = reply.get("cost_usd")
+            if cost is not None:
+                try:
+                    broker_costs[-1] = money(cost)
+                except CloudPolicyError:
+                    pass  # An invalid amount is unknown, never evidence of zero.
+            elif result.get("confirmed_zero") or reply.get("tutor_may_bill") is False:
+                broker_costs[-1] = 0
         if result.get("error"):
+            if result.get("blocked_send"):
+                raise DispatchBlocked(result["blocked_send"])
             if result["error"] == SHARING_CHANGED:
                 raise SharingChangedError(SHARING_CHANGED)
             if result["error"] == ErrorCode.REVIEW_LIMIT.value:
@@ -459,6 +489,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
     guard_token = before_send.set(current_access_token if request_payload.get("direct_account") else None)
     transport_token = completion.set(cloud_request if request_payload.get("cloud_broker") else None)
     provenance_token = provenance.set(cloud_records)
+    # A broker RPC is not the POST. Its transport guard runs in the parent.
+    dispatch_token = take_dispatch.set(None if request_payload.get("cloud_broker") else dispatch)
     if asr_alarm_supported:
         # The default signal action kills a worker even if native ASR is stuck
         # in a C extension and Python cannot run a signal handler.
@@ -536,10 +568,20 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             report_path=str(result.report_path.resolve()) if result.report_path is not None else None,
             payload=result.saved_payload or result.output,
             summary=summary.model_dump() if summary else None,
+            broker_costs=broker_costs,
+            **({"confirmed_zero": True} if dispatch and dispatch.confirmed_zero else {}),
         )
     except Exception as exc:  # quality: allow[broad-except] worker boundary must persist a failed job
         detail = str(exc)
-        if isinstance(exc, OutdatedTranscript):
+        if isinstance(exc, DispatchBlocked):
+            if str(exc) == "not_sent":
+                # The cancelling manager owns terminal status, including during terminate().
+                return
+            if str(exc) == "cancelled":
+                code, detail = ErrorCode.FEEDBACK_INTERRUPTED, "Feedback was interrupted."
+            else:
+                code, detail = ErrorCode.STORAGE, "Check storage space and try again."
+        elif isinstance(exc, OutdatedTranscript):
             code, detail = ErrorCode.TRANSCRIBE_FIRST, "Transcribe this recording before requesting feedback."
         elif isinstance(exc, SnapshotChanged):
             code, detail = ErrorCode.SHARING_CHANGED, SHARING_CHANGED
@@ -563,6 +605,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 code=code,
                 detail=detail,
             ).model_dump(),
+            broker_costs=broker_costs,
+            **({"confirmed_zero": True} if dispatch and dispatch.confirmed_zero else {}),
             **({"payload": retained, "report_path": retained.get("report_path"),
                 "summary": retained_summary.model_dump() if retained_summary else None}
                if isinstance(retained, dict) else {}),
@@ -574,6 +618,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             signal.signal(signal.SIGALRM, previous_alarm_handler)
         before_send.reset(guard_token)
         completion.reset(transport_token)
+        take_dispatch.reset(dispatch_token)
         provenance.reset(provenance_token)
 
 
@@ -986,7 +1031,7 @@ class JobManager:
                 _write_json(index_file, {"request_id": request.request_id, "assessment_id": assessment_id})
             if take:
                 from app_backend.takes import link_feedback
-                link_feedback(audio_path, assessment_id, worker_request, previous=take.previous)
+                link_feedback(audio_path, assessment_id, worker_request, previous=take.previous, accepted_at=created_at)
             process.start()
         except BaseException:  # quality: allow[broad-except] discard unaccepted jobs and close IPC on failed spawn, then re-raise
             try:
@@ -1008,7 +1053,8 @@ class JobManager:
                 if cloud_runtime:
                     active = threading.Event()
                     self._active_cloud_requests[assessment_id] = active
-                    service = threading.Thread(target=self._serve_cloud, args=(process, parent, cloud_runtime, active), daemon=True)
+                    guard = TakeDispatch(audio_path, assessment_id, worker_request, cloud_runtime) if take else None
+                    service = threading.Thread(target=self._serve_cloud, args=(process, parent, cloud_runtime, active, guard), daemon=True)
                 else:
                     service = threading.Thread(target=self._serve_credentials, args=(process, parent, credential_ref, direct_key_reader), daemon=True)
                 service.start()
@@ -1020,7 +1066,7 @@ class JobManager:
                 raise
         return AssessmentCreateResponse(assessment_id=assessment_id, status=JobStatus.QUEUED)
 
-    def _serve_cloud(self, process, channel, runtime, active: threading.Event):
+    def _serve_cloud(self, process, channel, runtime, active: threading.Event, guard=None):
         runtime.cancelled = lambda: not process.is_alive()
         try:
             while process.is_alive():
@@ -1032,7 +1078,11 @@ class JobManager:
                         break
                     active.set()
                 try:
-                    value = runtime.handle(message)
+                    token = take_dispatch.set(guard if message.get("operation") == "completion" else None)
+                    try:
+                        value = runtime.handle(message)
+                    finally:
+                        take_dispatch.reset(token)
                     if (message.get("operation") == "completion" and message.get("tutor_request") and
                             isinstance(value, dict)):
                         from app_core.tutor_billing import tutor_request_may_bill
@@ -1043,6 +1093,9 @@ class JobManager:
                             value = {**value, "tutor_may_bill": tutor_request_may_bill(
                                 connection.provider_kind, connection.default_model, connection.base_url)}
                     result = {"value": value, "rpc_id": message.get("rpc_id")}
+                except DispatchBlocked as exc:
+                    result = {"error": "Feedback stopped.", "blocked_send": str(exc), "rpc_id": message.get("rpc_id"),
+                              "confirmed_zero": bool(guard and guard.confirmed_zero)}
                 except Exception as exc:  # quality: allow[broad-except] provider boundary returns safe typed application diagnostics
                     from app_core.cloud_policy import CloudPolicyError
                     from app_core.chatgpt_auth import ChatGPTAuthError
@@ -1072,6 +1125,8 @@ class JobManager:
                     if message.get('operation') == 'completion' and message.get('tutor_request') and connection is not None:
                         result.update(provider=connection.provider_kind, model=connection.default_model,
                                       tutor_may_bill=billable)
+                    if guard and guard.confirmed_zero:
+                        result["confirmed_zero"] = True
                     if isinstance(exc, CloudPolicyError) and getattr(exc, "action", None) == "review_limit":
                         result["error"] = ErrorCode.REVIEW_LIMIT.value
                     if (billable and dispatched and not rejected_before_generation and
@@ -1202,7 +1257,7 @@ class JobManager:
             _write_json(_job_file(self._config.jobs_dir, assessment_id), payload)
             if (payload.get("request") or {}).get("use_take_transcript"):
                 from app_backend.takes import remember_outcome
-                remember_outcome(Path(payload["audio_path"]), assessment_id, {"status": "interrupted"})
+                remember_outcome(Path(payload["audio_path"]), assessment_id, {"status": "interrupted"}, payload["request"]["request_id"])
         logger.info("Assessment finished: %s status=%s", assessment_id, payload.get("status"))
         self._processes.pop(assessment_id, None)
         return payload
@@ -1270,6 +1325,15 @@ class JobManager:
             return None
         if status.status in {JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED}:
             return status
+        payload = _read_json(_job_file(self._config.jobs_dir, assessment_id))
+        request = payload.get("request") or {}
+        if request.get("use_take_transcript"):
+            try:
+                sent = TakeDispatch(Path(payload["audio_path"]), assessment_id, request).cancel()
+            except (DispatchBlocked, OSError, ValueError, AttributeError, RecursionError):
+                raise AssessmentBusyError("Could not confirm cancellation. Check the original request.") from None
+            if sent:
+                return status.model_copy(update={"phase": "already_sent"})
         process = self._processes.get(assessment_id)
         if process is not None and process.is_alive():
             try:
@@ -1311,7 +1375,7 @@ class JobManager:
         _write_json(_job_file(self._config.jobs_dir, assessment_id), payload)
         if (payload.get("request") or {}).get("use_take_transcript"):
             from app_backend.takes import remember_outcome
-            remember_outcome(Path(payload["audio_path"]), assessment_id, {"status": "cancelled"})
+            remember_outcome(Path(payload["audio_path"]), assessment_id, {"status": "cancelled"}, request["request_id"])
         self._processes.pop(assessment_id, None)
         return self.get_status(assessment_id)
 

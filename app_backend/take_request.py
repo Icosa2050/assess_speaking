@@ -11,10 +11,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from app_backend.contracts import AssessmentCreateRequest
-from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, SHARING_CHANGED
+from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, SHARING_CHANGED, _coerce_timestamp
 from app_backend.sharing import _fingerprint
 from app_backend.takes import feedback_outcome, local
-from app_core.cloud_policy import CloudPolicyError, SpendingLedger
+from app_core.cloud_policy import CloudPolicyError, SpendingLedger, locked_file
+from app_core.openrouter_cloud import PAID_TUTOR_TOTAL_DEADLINE_SEC
+from app_core.tutor_billing import tutor_request_may_bill
 from app_core.preference_lock import PREFERENCES_LOCK
 from assessment_runtime.recording_policy import RecordingTooShortError, require_review_duration
 from assessment_runtime.take_transcript import OutdatedTranscript, read_transcript, transcript_record, _digest
@@ -37,6 +39,14 @@ class FeedbackLink(Acceptance):
     prior_ids: list[str] = Field(default_factory=list)
     earlier_unknown: bool = False
     outcome: dict | None = None
+    accepted_at: str | None = None
+    dispatched_at: str | None = None
+    last_dispatched_at: str | None = None
+    cancel_requested: bool = False
+    billable_sent: bool = False
+    route: dict | None = None
+    accepted_max_usd: str | None = None
+    reservation_id: str | None = None
 
 
 @dataclass
@@ -111,6 +121,35 @@ def assessment(record, preview, request_id):
         label=setup['labelInput'])
 
 
+def possible_charge(route):
+    # Only for a damaged receipt. Intact receipts always describe the original route.
+    for dest in (route['analysis'], route['fallback']):
+        if dest and not dest['local'] and tutor_request_may_bill(
+                dest['provider'], dest['model'], 'https://' + dest['host']):
+            return True
+    return False
+
+
+def charge(root, link, outcome):
+    cost = outcome.get('cost_usd')
+    reservation = link.get('reservation_id')
+    # A single ledger entry cannot replace the total across multiple completions.
+    outcome.pop('multiple_completions', None)
+    if reservation and not (link.get('outcome') or {}).get('multiple_completions'):
+        ledger = SpendingLedger(root)
+        try:
+            with locked_file(ledger.lock):
+                row = ledger._read()['requests'].get(reservation)
+            if row and row['status'] == 'reported':
+                cost = float(row['amount'])
+        except (OSError, CloudPolicyError):
+            pass  # An unreadable record is never evidence of a zero charge.
+    if cost is not None:
+        outcome['cost_usd'] = cost
+    outcome['may_have_charged'] = bool(link.get('billable_sent', link.get('accepted_max_usd') is not None)
+                                       and cost != 0)
+
+
 def install_take_feedback(app, sharing, runtime, history_payload):
     store = app.state.takes
     manager = app.state.job_manager
@@ -127,7 +166,7 @@ def install_take_feedback(app, sharing, runtime, history_payload):
                         or (outcome['status'] == 'completed' and not outcome.get('report_id'))):
                     return {'earlier_unknown': True}
                 if link.take_id == audio.parent.name:
-                    return link.model_dump()
+                    return link.model_dump(exclude_unset=True)
         except FileNotFoundError:
             return {}
         except (OSError, ValueError):
@@ -138,12 +177,17 @@ def install_take_feedback(app, sharing, runtime, history_payload):
         if not (job_id := link.get('assessment_id')):
             return {}
         job = manager.peek_take_job(job_id, link['take_id'])
+        first = link.get('dispatched_at')
+        latest = link.get('last_dispatched_at') or first
         if job and job['status'] in ('queued', 'running'):
-            return dict(status='running', assessment_id=job_id)
+            return dict(status='running', assessment_id=job_id, accepted_at=link.get('accepted_at') or job.get('created_at'),
+                        dispatched_at=first, last_dispatched_at=latest)
         if job:
             outcome = feedback_outcome(job['status'], job.get('payload'), (job.get('error') or {}).get('code'))
+            if 'cost_usd' in (link.get('outcome') or {}):
+                outcome['cost_usd'] = link['outcome']['cost_usd']
         else:
-            outcome = link.get('outcome') or dict(status='interrupted')
+            outcome = dict(link.get('outcome') or dict(status='interrupted'))
         if outcome['status'] == 'completed' and not history_payload(outcome['report_id']):
             return {}
         if outcome['status'] in ('failed', 'cancelled', 'interrupted'):
@@ -157,6 +201,11 @@ def install_take_feedback(app, sharing, runtime, history_payload):
                 if cost is not None:
                     completed['cost_usd'] = cost
                 return completed
+        if outcome['status'] == 'interrupted':
+            stamp = _coerce_timestamp(latest)
+            age = (datetime.now(UTC) - stamp).total_seconds() if stamp else -1
+            outcome.update(can_retry=not (0 <= age < PAID_TUTOR_TOTAL_DEADLINE_SEC + 5),
+                           dispatched_at=first, last_dispatched_at=latest)
         return outcome
 
     def check(key, record, audio):
@@ -173,6 +222,8 @@ def install_take_feedback(app, sharing, runtime, history_payload):
         with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
             link = link_for(audio)
             previous = last(link)
+            if previous:
+                charge(app.state.runtime_config.app_data.root, link, previous)
             if link.get('request_id'):
                 previous['request_id'] = link['request_id']
             if previous.get('status') in ('running', 'completed'):
@@ -182,7 +233,12 @@ def install_take_feedback(app, sharing, runtime, history_payload):
                 data.pop('checks', None)
                 if data['status'] == 'ready':
                     data.update(previous)
-            if link.get('earlier_unknown'):
+                else:
+                    data.update({k: previous[k] for k in ('request_id', 'may_have_charged', 'cost_usd', 'can_retry',
+                                                          'dispatched_at', 'last_dispatched_at') if k in previous})
+                if link.get('earlier_unknown') and 'route' in data and not previous:
+                    data['may_have_charged'] = possible_charge(data['route'])
+            if link.get('earlier_unknown') or previous.get('status') == 'interrupted':
                 data['earlier_unknown'] = True
             return data
 
@@ -191,7 +247,10 @@ def install_take_feedback(app, sharing, runtime, history_payload):
         with ExitStack() as lease, app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
             audio = lease.enter_context(store.using(key))
             link = link_for(audio)
-            previous = last(link).get('status')
+            result = last(link)
+            if result.get('can_retry') is False:
+                raise HTTPException(409, {'code': 'busy'})
+            previous = result.get('status')
             if body.request_id in link.get('prior_ids', []) or (
                     body.request_id == link.get('request_id') and previous not in ('running', 'completed')):
                 raise HTTPException(409, {'code': 'stale_request'})
