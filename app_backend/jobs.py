@@ -461,7 +461,7 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 from assessment_runtime.llm_client import PaidTutorRequestError
                 cloud_records.append({key: result.get(key) for key in ("provider", "model", "cost_usd")}
                                      | {"failure": "llm_unavailable"})
-                raise PaidTutorRequestError(result.get("cost_usd"))
+                raise PaidTutorRequestError(result.get("cost_usd"), redirect_status=result.get("redirect_status"))
             if result.get("error_type") == "paid_tutor_format_unsupported":
                 from assessment_runtime.llm_client import PaidTutorFormatError
                 cloud_records.append({key: result.get(key) for key in ("provider", "model", "connection_id", "cost_usd", "request_sent")}
@@ -1124,6 +1124,7 @@ class JobManager:
                                       not getattr(exc, 'not_sent', False))
                     status = getattr(exc, 'status', None)
                     cost = getattr(exc, 'cost_usd', None)
+                    redirect_status = status if status is not None and 300 <= status < 400 else None
                     rejected_before_generation = bool(not dispatched or
                         (status is not None and 400 <= status < 500 and status != 408 and not cost))
                     safe = isinstance(exc, (CloudPolicyError, ChatGPTAuthError, ResponsesError, GroqASRError,
@@ -1131,7 +1132,9 @@ class JobManager:
                                             PaidTutorFormatError, PaidTutorInvalidAnswerError,
                                             PaidTutorRequestError)) or (message.get('tutor_request') and
                                             isinstance(exc, LLMClientError) and rejected_before_generation and
-                                            not cost and (not dispatched or exc.safe_detail))
+                                            not cost and (not dispatched or exc.safe_detail)) or (
+                                            redirect_status is not None and isinstance(exc, LLMClientError)
+                                            and exc.safe_detail)
                     result = {"error": str(exc) if safe else "Cloud request failed. Your recording and completed stages are retained.", "rpc_id": message.get("rpc_id")}
                     if message.get('operation') == 'completion' and message.get('tutor_request') and connection is not None:
                         result.update(provider=connection.provider_kind, model=connection.default_model,
@@ -1144,9 +1147,11 @@ class JobManager:
                             not isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError,
                                                  PaidTutorFormatError, PaidTutorRequestError))):
                         from assessment_runtime.llm_client import PaidTutorRequestError
-                        paid_error = PaidTutorRequestError(cost)
+                        paid_error = PaidTutorRequestError(cost, redirect_status=redirect_status)
                         result["error"] = str(paid_error)
                         result.update(error_type="paid_tutor_request_failed", cost_usd=cost)
+                        if redirect_status is not None:
+                            result["redirect_status"] = redirect_status
                         if connection is not None:
                             result.update(provider=connection.provider_kind, model=connection.default_model)
                     if (message.get("tutor_request") and rejected_before_generation and not cost):
@@ -1169,6 +1174,8 @@ class JobManager:
                     if isinstance(exc, PaidTutorRequestError):
                         result["error_type"] = "paid_tutor_request_failed"
                         result["cost_usd"] = exc.cost_usd
+                        if exc.status is not None and 300 <= exc.status < 400:
+                            result["redirect_status"] = exc.status
                     if isinstance(exc, (PaidTutorOutputLimitError, PaidTutorInvalidAnswerError, PaidTutorRequestError)):
                         connection = runtime.last_completion_connection
                         if connection is not None:

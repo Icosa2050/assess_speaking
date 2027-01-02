@@ -111,7 +111,7 @@ def broker_reply(tmp_path, monkeypatch, base, managed, *, provider='openrouter',
             local = urllib_request.Request(base + '/chat/completions', data=req.data,
                                            headers=dict(req.header_items()), method='POST')
             return real_urlopen(local, timeout=timeout)
-        monkeypatch.setattr(llm_client.request, 'urlopen', local_urlopen)
+        monkeypatch.setattr(llm_client, 'open_remote_request', local_urlopen)
     connection = ProviderConnection(connection_id='paid', provider_kind=provider,
                                     default_model=model, secret_ref='fixture',
                                     base_url=base if provider in {'openai_compatible', 'ollama'} else None)
@@ -785,6 +785,32 @@ def test_remote_rejection_does_not_expose_provider_body_direct_or_through_broker
     assert reply['error_type'] == 'provider_rejected'
     assert 'provider-private-body' not in reply['error']
     assert 'HTTP 400' in reply['error']
+
+
+@pytest.mark.parametrize(('provider', 'model', 'paid'), [
+    ('openai_compatible', 'vendor/paid', True),
+    ('openrouter', 'vendor/free:free', False),
+])
+def test_broker_redirect_stops_once_with_address_guidance(tmp_path, monkeypatch, provider, model, paid):
+    from assessment_runtime.cloud_transport import mark_request_dispatched
+    from assessment_runtime.llm_client import LLMClientError, REDIRECT_REFUSED_MESSAGE
+    posts = []
+
+    def redirected(*_args, **_kwargs):
+        posts.append(True)
+        mark_request_dispatched()
+        raise LLMClientError(f'HTTP 307: {REDIRECT_REFUSED_MESSAGE}', status=307, safe_detail=True)
+
+    monkeypatch.setattr('assessment_runtime.llm_client._post_json', redirected)
+    reply = broker_reply(tmp_path, monkeypatch, 'https://api.example.test/v1', False,
+                         provider=provider, model=model)
+    assert len(posts) == 1
+    assert 'Check the server address in Settings' in reply['error']
+    assert (reply.get('error_type') == 'paid_tutor_request_failed') is paid
+    if paid:
+        assert reply['redirect_status'] == 307 and reply['cost_usd'] is None
+        report = worker_report(tmp_path, monkeypatch, reply, provider=provider, model=model)
+        assert 'Check the server address in Settings' in ' '.join(report['errors'])
 
 
 def test_broker_converts_only_post_dispatch_policy_failure_to_unknown_charge(tmp_path, monkeypatch):

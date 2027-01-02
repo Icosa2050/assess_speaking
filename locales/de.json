@@ -648,6 +648,7 @@
       "denied": "{app} hat die Anfrage abgelehnt. Prüfe das Konto oder wähle eine andere Verbindung.",
       "credit": "Für diesen Test ist bei {app} kein Guthaben verfügbar. Prüfe den Kontostand oder wähle eine andere Verbindung.",
       "busy": "{app} ist beschäftigt oder hat ein Anfragelimit erreicht. Warte und teste erneut oder wähle eine andere Verbindung.",
+      "redirect": "Der Server hat die Anfrage umgeleitet. Prüfe seine Adresse in den Einstellungen und teste erneut.",
       "private_route": "Für dieses Modell ist keine private OpenRouter-Route verfügbar. Wähle hier einen anderen Tutor oder ein anderes Modell oder prüfe die Einschränkungen deines OpenRouter-Workspaces."
     },
     "microphone_test_quiet_settings": "Dein Mikrofon ist zu leise: Wir konnten dich kaum hören. Erhöhe den Eingangspegel in den Ton-Einstellungen oder sprich näher am Mikrofon und wähle dann „Erneut testen“.",

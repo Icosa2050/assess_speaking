@@ -43,6 +43,7 @@ def readiness_env(tmp_path, monkeypatch):
         pytest.fail("No network in readiness tests")
 
     monkeypatch.setattr("urllib.request.urlopen", reject_network)
+    monkeypatch.setattr("assessment_runtime.llm_client.open_remote_request", reject_network)
     # TestClient uses its own in-process transport, so native HTTP is safe to block.
     monkeypatch.setattr("httpx.HTTPTransport.handle_request", reject_network)
     with TestClient(create_app(config)) as client:

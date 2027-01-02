@@ -383,7 +383,7 @@ def test_direct_worker_refreshes_key_and_stops_before_changed_destination(accoun
 
     monkeypatch.setattr("app_backend.jobs.validate_audio_duration", lambda *args, **kwargs: 90)
     monkeypatch.setattr("app_backend.jobs.execute_assessment_run", execute)
-    monkeypatch.setattr("assessment_runtime.llm_client.request.urlopen", post)
+    monkeypatch.setattr("assessment_runtime.llm_client.open_remote_request", post)
     parent, child = Pipe()
     service = Thread(target=manager._serve_credentials, args=(SimpleNamespace(is_alive=lambda: True), parent, "", kwargs["direct_key_reader"]))
     job = config.jobs_dir / "direct.json"

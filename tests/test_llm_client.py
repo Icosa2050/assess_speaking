@@ -43,7 +43,7 @@ class LlmClientTests(unittest.TestCase):
     def test_post_transport_matches_sharing_endpoint(self):
         for host in ("localhost", "localhost.", "127.0.0.2", "[::1]", "localhost.example.invalid"):
             with self.subTest(host=host), mock.patch.object(llm_client, "open_local_request") as direct, \
-                    mock.patch.object(request, "urlopen") as normal:
+                    mock.patch.object(llm_client, "open_remote_request") as normal:
                 used, unused = (normal, direct) if host.endswith(".invalid") else (direct, normal)
                 used.return_value = io.BytesIO(b"{}")
                 llm_client._post_json(f"https://{host}/v1/chat/completions", {}, {}, 3)
@@ -88,6 +88,115 @@ class LlmClientTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(timeout=2)
+
+    def test_remote_get_and_post_never_follow_redirects(self):
+        received = []
+        source_received = []
+
+        class Destination(BaseHTTPRequestHandler):
+            def do_GET(self):
+                received.append((self.command, self.path, self.headers.get("Authorization")))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            do_POST = do_GET
+
+            def log_message(self, *_args):
+                pass
+
+        class Source(BaseHTTPRequestHandler):
+            def do_GET(self):
+                source_received.append((self.command, self.path))
+                self.send_response(int(self.path.removeprefix("/")))
+                self.send_header("Location", destination_url)
+                self.end_headers()
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                self.do_GET()
+
+            def log_message(self, *_args):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Destination) as destination, \
+                ThreadingHTTPServer(("127.0.0.1", 0), Source) as source:
+            destination_url = f"http://127.0.0.1:{destination.server_port}/target"
+            source_url = f"http://127.0.0.1:{source.server_port}"
+            threads = [threading.Thread(target=server.serve_forever, daemon=True)
+                       for server in (destination, source)]
+            for thread in threads:
+                thread.start()
+            try:
+                with mock.patch.object(llm_client, "is_local_tutor_endpoint", return_value=False), \
+                        mock.patch.object(request, "getproxies", return_value={}):
+                    for code in (301, 302, 303, 307, 308):
+                        for method in ("GET", "POST"):
+                            for authenticated in (False, True):
+                                with self.subTest(code=code, method=method, authenticated=authenticated):
+                                    headers = {"Authorization": "Bearer secret"} if authenticated else {}
+                                    with self.assertRaises(LLMClientError) as caught:
+                                        if method == "GET":
+                                            llm_client._get_json(f"{source_url}/{code}", headers, 2)
+                                        else:
+                                            llm_client._post_json(f"{source_url}/{code}",
+                                                                  {"prompt": "learner text"}, headers, 2)
+                                    self.assertEqual(caught.exception.status, code)
+                                    self.assertIn("Check the server address in Settings", str(caught.exception))
+                                    self.assertEqual(received, [])
+                                    self.assertEqual(source_received[-1], (method, f"/{code}"))
+                                    self.assertEqual(len(source_received),
+                                                     (301, 302, 303, 307, 308).index(code) * 4 +
+                                                     ("GET", "POST").index(method) * 2 + int(authenticated) + 1)
+            finally:
+                for server in (destination, source):
+                    server.shutdown()
+                for thread in threads:
+                    thread.join(timeout=2)
+
+    def test_remote_request_uses_configured_system_proxy(self):
+        seen = []
+
+        class Proxy(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Authorization")))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *_args):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Proxy) as proxy:
+            thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+            thread.start()
+            try:
+                proxy_url = f"http://127.0.0.1:{proxy.server_port}"
+                with mock.patch.object(request, "getproxies", return_value={"http": proxy_url}), \
+                        mock.patch.object(request, "proxy_bypass", return_value=False):
+                    result = llm_client._get_json("http://provider.example.invalid/v1/models",
+                                                  {"Authorization": "Bearer fixture"}, 2)
+                self.assertEqual(result, {})
+                self.assertEqual(seen, [("http://provider.example.invalid/v1/models", "Bearer fixture")])
+            finally:
+                proxy.shutdown()
+                thread.join(timeout=2)
+
+    @mock.patch("assessment_runtime.llm_client._post_json")
+    def test_paid_tutor_redirect_keeps_charge_uncertainty_and_address_guidance(self, post):
+        def redirected(*_args):
+            from assessment_runtime.cloud_transport import mark_request_dispatched
+            mark_request_dispatched()
+            raise LLMClientError("HTTP 307: redirected", status=307, safe_detail=True)
+
+        post.side_effect = redirected
+        with self.assertRaises(llm_client.PaidTutorRequestError) as caught:
+            llm_client.generate_tutor("openai_compatible", "vendor/paid", "prompt",
+                                      transcript="recorded text", base_url="https://api.example.test/v1",
+                                      api_key="fixture-key", max_validation_retries=1)
+        self.assertIn("charge may be unknown", str(caught.exception))
+        self.assertIn("Check the server address in Settings", str(caught.exception))
+        post.assert_called_once()
 
     @mock.patch("assessment_runtime.llm_client._post_json")
     def test_ollama_requests_bounded_json_without_thinking(self, mock_post):
@@ -299,7 +408,7 @@ class LlmClientTests(unittest.TestCase):
         self.assertEqual(rubric.overall, 4)
         self.assertIn('"overall": 4', raw)
 
-    @mock.patch("assessment_runtime.llm_client.request.urlopen")
+    @mock.patch("assessment_runtime.llm_client.open_remote_request")
     def test_post_json_maps_http_error_detail(self, mock_urlopen):
         mock_urlopen.side_effect = error.HTTPError(
             "https://example.invalid",
@@ -321,7 +430,7 @@ class LlmClientTests(unittest.TestCase):
         self.assertIn("Check the account, model or connection", str(ctx.exception))
         self.assertNotIn("bad auth", str(ctx.exception))
 
-    @mock.patch("assessment_runtime.llm_client.request.urlopen")
+    @mock.patch("assessment_runtime.llm_client.open_remote_request")
     def test_paid_openrouter_404_explains_private_route_and_action(self, mock_urlopen):
         body = {"error": {"message": "0 endpoints out of 1 requested are available matching your guardrail restrictions and data policy.",
                           "metadata": {"ineligibility_reasons": [{"reason": "zdr-violation-by-guardrail"}]}}}
@@ -337,7 +446,7 @@ class LlmClientTests(unittest.TestCase):
         self.assertIn("vendor/paid", str(caught.exception))
         self.assertIn("Choose another model in Vostavo", str(caught.exception))
 
-    @mock.patch("assessment_runtime.llm_client.request.urlopen")
+    @mock.patch("assessment_runtime.llm_client.open_remote_request")
     def test_post_json_rejects_non_object_json(self, mock_urlopen):
         response = mock.Mock()
         response.read.return_value = b'["not", "an", "object"]'
@@ -555,7 +664,7 @@ class LlmClientTests(unittest.TestCase):
             with self.assertRaises(llm_client.LLMSchemaError):
                 llm_client.generate_rubric(provider="ollama", model="x", prompt="p", max_validation_retries=1)
 
-    @mock.patch("assessment_runtime.llm_client.request.urlopen", side_effect=socket.timeout("slow"))
+    @mock.patch("assessment_runtime.llm_client.open_remote_request", side_effect=socket.timeout("slow"))
     def test_post_json_maps_timeout_to_llm_client_error(self, _mock_urlopen):
         with self.assertRaises(LLMClientError) as ctx:
             llm_client._post_json(
@@ -573,7 +682,7 @@ class LlmClientTests(unittest.TestCase):
                     ssl.SSLCertVerificationError("certificate verify failed")]
         for reason in failures:
             with self.subTest(reason=type(reason).__name__), mock.patch(
-                "assessment_runtime.llm_client.request.urlopen", side_effect=error.URLError(reason)
+                "assessment_runtime.llm_client.open_remote_request", side_effect=error.URLError(reason)
             ) as send:
                 with self.assertRaises(LLMClientError) as caught:
                     llm_client._chat_completion("openrouter", "vendor/paid", "prompt", 12, "fixture-key",
@@ -582,7 +691,7 @@ class LlmClientTests(unittest.TestCase):
                 self.assertNotIsInstance(caught.exception, llm_client.PaidTutorRequestError)
                 send.assert_called_once()
 
-    @mock.patch("assessment_runtime.llm_client.request.urlopen",
+    @mock.patch("assessment_runtime.llm_client.open_remote_request",
                 side_effect=error.URLError(TimeoutError("connect or partial send timed out")))
     def test_paid_manual_key_url_timeout_keeps_charge_unknown(self, send):
         with self.assertRaises(llm_client.PaidTutorRequestError) as caught:
