@@ -209,3 +209,147 @@ class WhisperDownloadRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_stalled_download_can_cancel_or_retry(monkeypatch):
+    from app_backend import whisper_downloads
+    clock = [1]
+    monkeypatch.setattr(whisper_downloads, "monotonic", lambda: clock[0])
+    fake = _BlockingDownload(error=InterruptedError())
+    manager = WhisperDownloadManager(fake)
+    assert manager.cancel("m") is None
+    manager.start("m")
+    assert fake.progress_reported.wait(2)
+    try:
+        clock[0] += 11
+        assert manager.status("m").stage == "stalled"
+        assert manager.cancel("m").stage == "stopping"
+        clock[0] += 11
+        manager.cancel("m")
+        assert manager.status("m").stage == "stopping_slow"
+        manager.start("m")
+        assert fake.calls == ["m"]
+        assert manager._threads["m"].daemon
+    finally:
+        fake.release.set()
+    assert manager.wait("m", 2)
+    assert manager.cancel("m").status == "cancelled"
+    assert manager.status("m").error is None
+    fake._error = None
+    manager.start("m")
+    assert manager.wait("m", 2)
+    assert manager.cancel("m").status == "completed"
+
+
+def test_ready_wins_cancel():
+    fake = _BlockingDownload(error=InterruptedError())
+    manager = WhisperDownloadManager(fake)
+    manager.start("m")
+    assert fake.progress_reported.wait(2)
+    manager.cancel("m")
+    manager.complete_cached("m")
+    fake.release.set()
+    assert manager.wait("m", 2)
+    assert manager.status("m").progress == 1
+
+
+def test_completed_is_not_throttled_after_ready_progress(monkeypatch):
+    monkeypatch.setattr("app_backend.whisper_downloads.monotonic", lambda: 10.)
+    def download(model, *, progress_callback):
+        progress_callback(dict(stage="ready", downloaded_bytes=100, total_bytes=100))
+    manager = WhisperDownloadManager(download)
+    manager.start("m")
+    assert manager.wait("m", 2)
+    assert manager.status("m").status == JobStatus.COMPLETED
+    assert manager.status("m").progress == 1
+
+
+def test_progress_monotonic_and_unknown(monkeypatch):
+    from app_backend import whisper_downloads
+    clock = [0.]
+    monkeypatch.setattr(whisper_downloads, "monotonic", lambda: clock[0])
+    seen = []
+    def download(model, *, progress_callback):
+        for size, total in ((0, 0), (80, 100), (5, 100), (100, 100)):
+            clock[0] += .25
+            progress_callback(dict(stage="downloading", downloaded_bytes=size, total_bytes=total))
+            seen.append(manager.status(model).progress)
+    manager = WhisperDownloadManager(download)
+    manager.start("m")
+    assert manager.wait("m", 2)
+    assert seen == [None, .8, .8, .99]
+    assert manager.status("m").progress == 1
+
+
+def test_cancel_before_transfer_is_idempotent(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOSTAVO_SESSION_TOKEN", "test-token")
+    config = build_backend_runtime_config(app_data_dir=tmp_path, cache_dir=tmp_path, port=8774)
+    app = create_app(config)
+    waiting, release = threading.Event(), threading.Event()
+    calls = []
+    def download(model, *, progress_callback):
+        waiting.set()
+        release.wait(3)
+        progress_callback({"stage": "checking_cache"})
+        calls.append(model)
+    url = "/v1/runtime/whisper-models/large-v3-turbo"
+    with mock.patch("app_backend.app.WhisperTransfer.download", side_effect=download), mock.patch(
+        "app_backend.app.whisper_model_status", return_value={"cached": False}
+    ), TestClient(app, base_url="http://127.0.0.1:8774") as client:
+        assert client.post(url+"/cancel").status_code == 401
+        client.headers.update({"X-Vostavo-Session": "test-token"})
+        assert client.post(url+"/download?cancellable=true").status_code == 202
+        assert waiting.wait(2)
+        for _ in range(2):
+            assert client.post(url+"/cancel").json()["download"]["stage"] == "stopping"
+        release.set()
+        assert app.state.whisper_downloads.wait("large-v3-turbo", 2)
+        assert not calls
+        assert client.get(url).json()["download"]["status"] == "cancelled"
+
+
+def test_throttled_progress_checks_cancel_on_every_chunk(monkeypatch):
+    from app_backend import whisper_downloads
+    clock = [0.]
+    monkeypatch.setattr(whisper_downloads, "monotonic", lambda: clock[0])
+    observed = []
+    def download(model, *, progress_callback):
+        for count in range(1, 101):
+            clock[0] = count/100
+            progress_callback(dict(stage="downloading", downloaded_bytes=count, total_bytes=100))
+            observed.append(manager.status(model).downloaded_bytes)
+        manager.cancel(model)
+        progress_callback(dict(stage="downloading", downloaded_bytes=100))
+        observed.append("missed cancellation")
+    manager = WhisperDownloadManager(download)
+    manager.start("m")
+    assert manager.wait("m", 2)
+    assert 3 <= len(set(observed)) <= 5
+    assert len(observed) == 100
+    assert manager.status("m").status == "cancelled"
+
+
+def test_lock_timeouts_are_distinct_from_network_errors():
+    from filelock import Timeout
+    for name in ("partial.lock", "weights.lock"):
+        fake = _BlockingDownload(error=Timeout(name))
+        fake.release.set()
+        manager = WhisperDownloadManager(fake)
+        manager.start("m")
+        assert manager.wait("m", 2)
+        assert manager.status("m").error.code.value == "download_busy"
+
+
+def test_quit_does_not_wait_for_transfer():
+    import subprocess
+    import sys
+    subprocess.run([sys.executable, "-c", """
+from threading import Event
+from app_backend.whisper_downloads import WhisperDownloadManager
+started = Event()
+def download(model, *, progress_callback):
+    started.set()
+    Event().wait(60)
+WhisperDownloadManager(download).start("model")
+assert started.wait(2)
+"""], check=True, timeout=15)

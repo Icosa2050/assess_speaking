@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+import json
 import os
 import shutil
 import tempfile
@@ -43,6 +44,10 @@ MODEL_DOWNLOAD_RESERVE_BYTES = 512_000_000
 MODEL_SNAPSHOT_FILES = ("config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*")
 
 
+class MissingLocalWhisperModelError(RuntimeError):
+    """The learner has not downloaded a complete local transcription model."""
+
+
 class InsufficientDiskSpaceError(OSError):
     """The model download would leave too little free cache volume space."""
 
@@ -72,6 +77,7 @@ class ASRProvider:
         model_size: str,
         compute_type: str,
         fallback_compute_type: str | None,
+        cached_only: bool = False,
     ) -> LoadedASRModel:
         raise NotImplementedError
 
@@ -101,14 +107,17 @@ class FasterWhisperASRProvider(ASRProvider):
         model_size: str,
         compute_type: str,
         fallback_compute_type: str | None,
+        cached_only: bool = False,
     ) -> LoadedASRModel:
         if WhisperModel is None:
             raise RuntimeError(
                 "faster-whisper is not available. Install dependencies via `python -m pip install -r requirements.txt`."
             )
-        model_ref = _resolve_cached_model_path(model_size) or _model_repo_id(model_size)
+        model_ref = _resolve_cached_model_path(model_size)
+        if cached_only and not model_ref:
+            raise MissingLocalWhisperModelError("Download the transcription model again.")
         model, compute_type_used, compute_fallback_used = _initialize_whisper_model(
-            model_ref, compute_type, fallback_compute_type,
+            model_ref or _model_repo_id(model_size), compute_type, fallback_compute_type, cached_only=cached_only,
         )
         return LoadedASRModel(model, compute_type_used, compute_fallback_used)
 
@@ -441,6 +450,23 @@ def _resolve_cached_model_path(model_size: str) -> str | None:
 
 
 def _snapshot_ready(path: Path) -> bool:
+    # Newly verified snapshots can detect truncation or a redirected link
+    # offline. Existing Hub snapshots have no Vostavo metadata.
+    marker = path / ".vostavo-weights.json"
+    weights = path / "model.bin"
+    try:
+        blobs = path.parent.parent / "blobs"
+        if path.parent.name == "snapshots" and weights.is_symlink():
+            if (path / weights.readlink()).parent.resolve() != blobs.resolve():
+                return False
+        if marker.is_file():
+            expected = json.loads(marker.read_text(encoding="utf-8"))
+            blob = weights.resolve(strict=True)
+            if (blob.parent != blobs.resolve() or blob.name != expected["blob"]
+                    or blob.stat().st_size != expected["size"]):
+                return False
+    except (OSError, KeyError, ValueError, TypeError, RuntimeError):
+        return False
     return (
         path.is_dir()
         and (path / "config.json").is_file()
@@ -570,10 +596,23 @@ def _wav_duration_sec(path: Path) -> float:
         return handle.getnframes() / float(frame_rate)
 
 
-def _initialize_whisper_model(model_ref: str, compute_type: str, fallback_compute_type: str | None) -> tuple[object, str, bool]:
+def _initialize_whisper_model(
+    model_ref: str, compute_type: str, fallback_compute_type: str | None, *, cached_only: bool = False,
+) -> tuple[object, str, bool]:
+    def load(kind: str):
+        options = {}
+        if cached_only:
+            # Even a local directory can trigger a tokenizer download if incomplete.
+            if not _snapshot_ready(Path(model_ref)):
+                raise MissingLocalWhisperModelError("Download the transcription model again.")
+            options["local_files_only"] = True
+        return WhisperModel(model_ref, compute_type=kind, download_root=str(_whisper_cache_root()), **options)
+
     try:
-        model = WhisperModel(model_ref, compute_type=compute_type, download_root=str(_whisper_cache_root()))
+        model = load(compute_type)
         return model, compute_type, False
+    except MissingLocalWhisperModelError:
+        raise
     except ImportError as exc:
         if "socksio" in str(exc).lower():
             raise RuntimeError(
@@ -588,8 +627,10 @@ def _initialize_whisper_model(model_ref: str, compute_type: str, fallback_comput
             ) from first_exc
         if fallback_compute_type and fallback_compute_type != compute_type:
             try:
-                model = WhisperModel(model_ref, compute_type=fallback_compute_type, download_root=str(_whisper_cache_root()))
+                model = load(fallback_compute_type)
                 return model, fallback_compute_type, True
+            except MissingLocalWhisperModelError:
+                raise
             except Exception as fallback_exc:
                 raise RuntimeError(
                     "Failed to initialize faster-whisper with compute_type "
@@ -740,6 +781,7 @@ def transcribe_file(
     asr_provider: str = DEFAULT_ASR_PROVIDER,
     file_strategy: str = "auto",
     chunk_duration_sec: float = 20 * 60,
+    cached_only: bool = False,
     on_model_ready: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     provider = _resolve_asr_provider(asr_provider)
@@ -748,6 +790,7 @@ def transcribe_file(
         model_size=model_size,
         compute_type=compute_type,
         fallback_compute_type=fallback_compute_type,
+        **({"cached_only": True} if cached_only else {}),
     )
     if on_model_ready is not None:
         on_model_ready()
@@ -832,6 +875,7 @@ def transcribe(
     asr_provider: str = DEFAULT_ASR_PROVIDER,
     file_strategy: str = "auto",
     chunk_duration_sec: float = 20 * 60,
+    cached_only: bool = False,
     on_model_ready: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     return transcribe_file(
@@ -843,5 +887,6 @@ def transcribe(
         asr_provider=asr_provider,
         file_strategy=file_strategy,
         chunk_duration_sec=chunk_duration_sec,
+        cached_only=cached_only,
         on_model_ready=on_model_ready,
     )

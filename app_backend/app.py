@@ -66,6 +66,7 @@ from assessment_runtime.llm_client import LLMClientError
 from app_backend.jobs import AssessmentBusyError, AssessmentIdentityConflictError, AssessmentResumeRunningError, JobManager, SHARING_CHANGED
 from app_backend.maintenance import execute_cleanup
 from app_backend.whisper_downloads import WhisperDownloadManager
+from app_backend.whisper_transfer import WhisperTransfer
 from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, local_ollama_pull_url, pull_ollama_model
 from app_core.tutor_capabilities import local_tutor_enabled
 from app_backend.support_bundle import (
@@ -466,6 +467,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     
     @asynccontextmanager
     async def _lifespan(app: FastAPI):
+        transfer.recover()
         write_backend_state(runtime_config, pid=os.getpid())
         try:
             yield
@@ -502,6 +504,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     whisper_downloads = WhisperDownloadManager(
         lambda model_size, progress_callback: download_whisper_model(model_size, progress_callback=progress_callback)
     )
+    transfer = WhisperTransfer(runtime_config.app_data.root, runtime_config.app_data.whisper_cache_dir)
     app.state.whisper_downloads = whisper_downloads
     def _whisper_download_active(download: WhisperModelDownloadState | None = None) -> bool:
         current = download if download is not None else whisper_downloads.status(DEFAULT_WHISPER_MODEL)
@@ -776,14 +779,21 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
         status_code=202,
         tags=[LOCAL_RUNTIME_TAG],
     )
-    def runtime_whisper_model_download(model_size: str) -> WhisperModelStatusResponse:
+    def runtime_whisper_model_download(model_size: str, cancellable: bool = False) -> WhisperModelStatusResponse:
         """Start (or join) a background download; poll the model status route for progress."""
         normalized = str(model_size or "").strip()
         if normalized not in KNOWN_WHISPER_MODELS:
             raise _http_error(400, ErrorCode.VALIDATION, "Only large-v3-turbo is available for local speech recognition.")
         if whisper_model_status(normalized).get("cached"):
             return _whisper_status_response(normalized, whisper_downloads.complete_cached(normalized))
-        return _whisper_status_response(normalized, whisper_downloads.start(normalized))
+        job = whisper_downloads.start(normalized, download=transfer.download if cancellable else None)
+        return _whisper_status_response(normalized, job)
+
+    @app.post("/v1/runtime/whisper-models/{model_size}/cancel", tags=[LOCAL_RUNTIME_TAG])
+    def cancel_whisper_download(model_size: str) -> WhisperModelStatusResponse:
+        if model_size not in KNOWN_WHISPER_MODELS:
+            raise _http_error(400, ErrorCode.VALIDATION, "Unknown transcription model.")
+        return _whisper_status_response(model_size, whisper_downloads.cancel(model_size))
 
     @app.get("/v1/runtime/ollama-model", response_model=OllamaModelPullResponse, tags=[LOCAL_RUNTIME_TAG])
     def runtime_ollama_model_status() -> OllamaModelPullResponse:

@@ -66,6 +66,52 @@ class AsrTests(unittest.TestCase):
         self.assertEqual(result["compute_type_used"], "default")
         self.assertFalse(result["compute_fallback_used"])
 
+    def test_cached_only_transcription_never_resolves_a_missing_model_online(self):
+        for provider in ("faster_whisper", "faster_whisper_chunked"):
+            with self.subTest(provider=provider):
+                with (
+                    mock.patch.object(asr, "WhisperModel") as model,
+                    mock.patch.object(asr, "_resolve_cached_model_path", return_value=None),
+                    mock.patch.object(asr, "hf_hub_download") as hub_download,
+                    mock.patch.object(asr, "snapshot_download") as snapshot_download,
+                ):
+                    with self.assertRaises(asr.MissingLocalWhisperModelError):
+                        asr.transcribe_file(Path("sample.wav"), asr_provider=provider, cached_only=True)
+                    model.assert_not_called()
+                    hub_download.assert_not_called()
+                    snapshot_download.assert_not_called()
+
+    def test_cached_only_compute_fallback_uses_the_same_local_path(self):
+        class DummyModel:
+            calls = []
+
+            def __init__(self, model_ref, compute_type="default", download_root=None, local_files_only=False):
+                self.calls.append((model_ref, compute_type, local_files_only))
+                if compute_type == "default":
+                    raise RuntimeError("unsupported")
+
+            def transcribe(self, path, **kwargs):
+                return AsrTests._dummy_transcription_result()
+
+        with (
+            TemporaryDirectory() as snapshot,
+            mock.patch.object(asr, "WhisperModel", DummyModel),
+            mock.patch.object(asr, "_resolve_cached_model_path", return_value=snapshot),
+        ):
+            for name in ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt"):
+                (Path(snapshot) / name).touch()
+            result = asr.transcribe_file(Path("sample.wav"), cached_only=True)
+        self.assertEqual(DummyModel.calls, [(snapshot, "default", True), (snapshot, "int8", True)])
+        self.assertTrue(result["compute_fallback_used"])
+
+    def test_cached_only_incomplete_folder_never_fetches_tokenizer(self):
+        with TemporaryDirectory() as folder, mock.patch.object(asr, "WhisperModel") as model:
+            for name in ("config.json", "model.bin", "vocabulary.txt"):
+                (Path(folder) / name).touch()
+            with self.assertRaises(asr.MissingLocalWhisperModelError):
+                asr.transcribe_file(Path("sample.wav"), model_size=folder, cached_only=True)
+            model.assert_not_called()
+
     def test_resolve_cached_model_path_prefers_main_ref(self):
         with mock.patch.dict(
             asr.os.environ,
