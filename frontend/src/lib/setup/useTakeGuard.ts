@@ -24,15 +24,28 @@ const subscribe = (listener: () => void) => {
 let focused = 0;
 let liveRecorders = 0;
 export const isRecording = () => liveRecorders > 0;
-export const useMenuHidden = () => useSyncExternalStore(subscribe, () => focused > 0);
-export function useHideMenu(active: boolean, reason: "recording" | "approval") {
+export const useCaptureActive = () => useSyncExternalStore(subscribe, isRecording);
+
+// The check and countdown need the same resources as capture but keep the menu.
+export function useCapturePriority(active: boolean) {
   useLayoutEffect(() => {
     if (!active) return;
-    if (reason === "recording") liveRecorders++;
+    liveRecorders++;
+    listeners.forEach(notify => notify());
+    return () => {
+      liveRecorders--;
+      listeners.forEach(notify => notify());
+    };
+  }, [active]);
+}
+export const useMenuHidden = () => useSyncExternalStore(subscribe, () => focused > 0);
+export function useHideMenu(active: boolean, reason: "recording" | "approval") {
+  useCapturePriority(active && reason === "recording");
+  useLayoutEffect(() => {
+    if (!active) return;
     focused++;
     listeners.forEach(notify => notify());
     return () => {
-      if (reason === "recording") liveRecorders--;
       focused--;
       listeners.forEach(notify => notify());
     };

@@ -1,4 +1,4 @@
-import { TranscriptionChoice } from "@/components/task/TranscriptionChoice";
+import { TakeFeedback, useFeedbackFlow } from "./TakeFeedback";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -7,11 +7,13 @@ import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { apiClient, ApiClientError, type RetainedTake } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
-import { isReviewableTake } from "@/lib/recordingPolicy";
+import { preparedTopic, useStartTask } from "@/lib/setup/useStartTask";
+import { isReviewableTake, MIN_REVIEW_SECONDS } from "@/lib/recordingPolicy";
 import { usePlaybackReady } from "@/lib/recording/playbackGate";
 import { readDesktopRuntimeBridge } from "@/lib/runtime/desktopBridge";
 import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
 import { recordingBack } from "@/lib/setup/useTakeGuard";
+import type { SessionDraft } from "@/lib/state/sessionDraft";
 import { useAppStore } from "@/lib/state/appStore";
 
 function useText() {
@@ -177,6 +179,24 @@ function takeInfo(item: RetainedTake, t: ReturnType<typeof useText>) {
   return [takeLabel(item, t), language && t(`locale.${language}`), duration].filter(Boolean).join(" · ");
 }
 
+function ShortTake({ duration, setup }: { duration: number; setup: SessionDraft }) {
+  const locale = useAppStore(s => s.preferences.uiLocale);
+  const t = createTranslator(locale);
+  const { startAgain, busy, error } = useStartTask();
+  // Never round a short recording up to the review boundary.
+  const seconds = Math.floor(duration);
+  const measured = seconds < 1 ? t("take.fraction") : seconds === 1 ? t("take.second")
+    : t("take.measured", { seconds: seconds.toLocaleString(locale) });
+  return <div className="accentPanel shortTake">
+    <strong data-testid="take.measured">{measured} {t("task.target", { minimum: MIN_REVIEW_SECONDS, goal: setup.durationSec })}</strong>
+    <p data-testid="take.hint">{t(`task.${preparedTopic(setup) ?? "custom"}_aim`)}</p>
+    {error && <p role="alert">{t(error)}</p>}
+    <Button size="large" data-testid="take.again" variant="primary" disabled={busy} onClick={() => startAgain(setup)}>
+      <Icon name="microphone" size={18} />{t("review.record_again")}
+    </Button>
+  </div>;
+}
+
 function SavedTake({ item }: { item: RetainedTake }) {
   const t = useText();
   const navigate = useNavigate();
@@ -185,6 +205,7 @@ function SavedTake({ item }: { item: RetainedTake }) {
   useEffect(() => { title.current?.focus(); }, []);
   const [deleting, setDeleting] = useState(false);
   const { id, context } = item;
+  const flow = useFeedbackFlow();
   const audio = useQuery({ queryKey: ["retainedAudio", id], queryFn: () => apiClient.takeAudio(id),
     enabled: !item.unavailable, gcTime: 0, staleTime: Infinity });
   async function remove() {
@@ -194,28 +215,43 @@ function SavedTake({ item }: { item: RetainedTake }) {
     setDeleting(true);
     try {
       await apiClient.deleteTake(id);
+      flow.forget(id);
       navigate("/history", { replace: true });
     } catch (e) {
       setError(e instanceof ApiClientError && e.responseStatus === 409 ? "take.in_use" : "take.delete_error");
       setDeleting(false);
     }
   }
-  return <section className="reading">
-    <strong>{takeLabel(item, t)}</strong>
-    <h2 ref={title} tabIndex={-1} aria-live="polite" data-testid="take.saved">{t(item.unavailable || audio.isError ? "take.unavailable" : "take.saved")}</h2>
-    {context && <p data-testid="take.prompt" lang={context.setup.learningLanguage}>{context.setup.promptText}</p>}
-    {audio.data && <Player audio={audio.data} />}
-    {audio.data && isReviewableTake(item.duration) && <TranscriptionChoice saved />}
-    {audio.isPending && !item.unavailable && <p role="status">{t("shell.loading")}</p>}
-    {context && context.stopReason && <p role="status">{t(context.stopReason)}</p>}
-    {audio.data && !isReviewableTake(item.duration) && <p>{t("speak.recording_too_short")}</p>}
+  const unavailable = item.unavailable || audio.isError;
+  const short = !unavailable && context && !isReviewableTake(item.duration);
+  const controls = <>
     <p>{t("take.retention")}</p>
-    {error && <p role="alert">{t(error)}</p>}
     <div className="micActions">
       <Link to="/">{t("nav.practice")}</Link>
       <Link to="/history">{t("nav.recordings")}</Link>
       <Button data-testid="take.delete" disabled={deleting} variant="quiet" className="discardTake" onClick={remove}>{t("settings.delete")}</Button>
     </div>
+  </>;
+  return <section className="reading">
+    <strong>{takeLabel(item, t)}</strong>
+    {context?.stopReason && <p role="status">{t(context.stopReason)}</p>}
+    <h2 ref={title} tabIndex={-1} aria-live="polite" data-testid="take.saved">
+      {t(unavailable ? "take.unavailable" : short ? "take.short" : "take.saved")}
+    </h2>
+    {short && audio.data && <>
+      <p>{t("take.short_saved")}</p>
+      <ShortTake duration={item.duration} setup={context.setup} />
+    </>}
+    {!short && context && <p data-testid="take.prompt" lang={context.setup.learningLanguage}>{context.setup.promptText}</p>}
+    {audio.data && <Player audio={audio.data} />}
+    {!short && audio.data && context && <TakeFeedback id={id} setup={context.setup} />}
+    {audio.isPending && !unavailable && <p role="status">{t("shell.loading")}</p>}
+    {error && <p role="alert">{t(error)}</p>}
+    {short ? <details>
+      <summary data-testid="take.more">{t("take.more")}</summary>
+      <p data-testid="take.prompt" lang={context.setup.learningLanguage}>{context.setup.promptText}</p>
+      {controls}
+    </details> : controls}
   </section>;
 }
 

@@ -5,7 +5,7 @@ import { Select } from "@/components/ui/Field";
 import { createTranslator, resolveUiLocale } from "@/lib/i18n";
 import { useAppStore } from "@/lib/state/appStore";
 import { forgetInlineCheck, listAudioInputs, readInlineCheck, readMicrophoneCheck, rememberedInputMissing, rememberInlineCheck } from "@/lib/setup/microphoneCheck";
-import { useTakeGuard } from "@/lib/setup/useTakeGuard";
+import { useCapturePriority, useTakeGuard } from "@/lib/setup/useTakeGuard";
 import { watchStart } from "@/lib/setup/windowVisibility";
 
 export type CheckedInput = { deviceId: string; groupId?: string; passedAt?: number; at: number; remembered?: boolean };
@@ -35,6 +35,7 @@ export function TaskMicrophone({ initial, onReady, onExit }: {
   current.current = test;
   const running = step === "check" || step === "recheck";
   const cue = useMicCue(running ? test.phase : undefined);
+  useCapturePriority(running);
   useTakeGuard(test.phase === "warming" || test.phase === "listening");
   const denied = test.status === "denied";
   const [levels, setLevels] = useState(Array<number>(50).fill(0));

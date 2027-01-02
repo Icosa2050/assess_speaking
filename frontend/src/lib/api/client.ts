@@ -195,6 +195,12 @@ const requestBlob = async (
   return response.blob();
 };
 
+export type TakeTranscript = {
+  status: "idle" | "transcribing" | "stopping" | "cancelled" | "failed" | "model" | "load" | "storage" | "ready" | "no_speech";
+  text?: string;
+  uncertain?: boolean;
+};
+
 export interface RetainedTake {
   id: string;
   duration: number;
@@ -205,6 +211,10 @@ export interface RetainedTake {
 
 const takeHeaders = { "X-Vostavo-Client": "desktop" };
 export const createApiClient = (baseUrl?: string) => ({
+  takeTranscript: (id: string, action?: "start" | "cancel") =>
+    requestJson<TakeTranscript>(`/v1/takes/${pathSegment(id)}/transcript${action === "cancel" ? "/cancel" : ""}`,
+      { method: action ? "POST" : "GET" },
+      { baseUrl, headers: { ...takeHeaders, "X-Vostavo-Audio-Route": audioRoute() } }),
   takes: () => requestJson<RetainedTake[]>("/v1/takes", {}, { baseUrl, headers: takeHeaders }),
   verifiedTake: (id: string) => requestJson<RetainedTake>(`/v1/takes/${pathSegment(id)}`, {}, { baseUrl, headers: takeHeaders }),
   takeAudio: (id: string) => requestBlob(`/v1/takes/${pathSegment(id)}/audio`, { headers: takeHeaders }, { baseUrl }),

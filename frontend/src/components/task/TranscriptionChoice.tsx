@@ -8,13 +8,13 @@ import { choice, remember } from "@/lib/setup/transcriptionChoice";
 import { LOCAL_WHISPER_MODEL as model, trackWhisperDownload, whisperStatusQueryOptions } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore, useAppStoreApi } from "@/lib/state/appStore";
 
-const mutationKey = ["transcription", model];
+export const mutationKey = ["transcription", model];
 const status = whisperStatusQueryOptions(model);
-function shortage(data?: WhisperModelStatusResponse) {
+export function shortage(data?: WhisperModelStatusResponse) {
   return data?.disk_available_bytes == null ? 0 : Math.max(0, (data.disk_required_bytes ?? 0) - data.disk_available_bytes);
 }
 
-function useTransfer() {
+export function useTransfer() {
   const client = useQueryClient();
   const command = useMutation({
     mutationKey,
@@ -47,7 +47,7 @@ export function useBeginLocalTranscription() {
   };
 }
 
-export function TranscriptionChoice({ compact, saved }: { compact?: boolean; saved?: boolean }) {
+export function TranscriptionChoice({ compact, saved, onCancel }: { compact?: boolean; saved?: boolean; onCancel?: () => void }) {
   const locale = useAppStore(s => s.preferences.uiLocale);
   const t = createTranslator(locale);
   const practice = useAppStore(s => s.preferences.feedbackMode === "chatgpt_handoff");
@@ -74,7 +74,7 @@ export function TranscriptionChoice({ compact, saved }: { compact?: boolean; sav
         done: ((job.downloaded_bytes ?? 0) / 1e9).toLocaleString(locale, { maximumFractionDigits: 2 }),
         total: (job.total_bytes / 1e9).toLocaleString(locale, { maximumFractionDigits: 1 }),
       })}</small>}
-      {button("cancel", "task.cancel_download", () => { select("defer"); run("cancel"); }, stopping)}
+      {button("cancel", "task.cancel_download", () => { onCancel?.(); select("defer"); run("cancel"); }, stopping)}
       {(last === "error" || isError) && <span role="alert">{t("task.transfer_error")}</span>}
     </aside>;
   }
@@ -96,13 +96,13 @@ export function TranscriptionChoice({ compact, saved }: { compact?: boolean; sav
       if (code === "storage_error") return data?.disk_available_bytes != null && data.disk_required_bytes ? null : "disk";
       return "offline";
     }
-    if (deferred) return cancelled ? "cancelled" : "deferred";
+    if (!saved && deferred) return cancelled ? "cancelled" : "deferred";
     return saved ? null : "parallel";
   }
   const text = message();
   return <aside data-testid="transcription" className={compact ? "reading" : undefined}>
     {text && <p role="status">{t("task." + text, { amount: (Math.ceil(missing / 1e8) / 10).toLocaleString(locale) })}</p>}
-    {!practice && !compact && <div>
+    {!practice && !compact && !saved && <div>
       {local && !data?.cached && (isError || missing
         ? button("check", "task.recheck", () => void refetch())
         : button("download", failed ? "runtime_setup.whisper_download_retry" : cancelled ? "task.again" : "task.download", () => run("download")))}

@@ -11,6 +11,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from assessment_runtime.recording_policy import RecordingTooShortError, require_review_duration
 from app_backend.app import create_app
 from app_backend.config import build_backend_runtime_config
 from app_backend.contracts import SupportBundleCreateRequest
@@ -67,6 +68,21 @@ def test_discard_while_upload_is_parsing_prevents_late_publication(config):
         assert upload.result().status_code == 409
     assert api.get('/v1/takes').json() == []
     assert not list(api.app.state.takes.root.glob('.writing-*'))
+
+
+@pytest.mark.parametrize("method", ["record", "upload"])
+@pytest.mark.parametrize("seconds", [29.9, 30.0, 31.0])
+def test_saved_take_uses_decoded_duration_for_review(config, method, seconds):
+    api = client(config)
+    result = save(api, sample(frames=round(seconds * 16000)), dict(CONTEXT, inputMethod=method))
+    assert result.status_code == 200
+    duration = api.get("/v1/takes").json()[0]["duration"]
+    assert duration == pytest.approx(seconds)
+    if seconds == 29.9:
+        with pytest.raises(RecordingTooShortError):
+            require_review_duration(duration)
+    else:
+        require_review_duration(duration)
 
 
 def test_same_take_two_windows_restart_and_delete(config):

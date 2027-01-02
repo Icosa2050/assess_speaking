@@ -540,6 +540,26 @@
       "local transcription choice, retries and stored online preference (it)"
     ],
     [
+      "v5/task.spec.ts",
+      "v5",
+      "short recording starts the same exercise as a fresh session (en)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "short recording starts the same exercise as a fresh session (it)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "one feedback choice keeps transcription local (en)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "one feedback choice keeps transcription local (it)"
+    ],
+    [
       "v5/tutor.spec.ts",
       "v5",
       "Tutor switch keeps the account and opens its limit (en)"

@@ -790,7 +790,23 @@ for (const language of ["en", "it"]) {
     await expect(page.getByTestId("take.saved")).toBeFocused();
     expect(ids).toEqual([ids[0], ids[0], ids[0]]);
     await expect(page.locator("body")).toHaveAttribute("data-guard", "");
+    // A changed target keeps its session ID. No setup could be written while the disk was full.
+    await page.locator('nav a[href="/"]').click();
+    await page.getByTestId("task.options").click();
+    await page.getByTestId("setup.duration").selectOption("120");
+    await page.getByRole("button", { name: language === "it" ? "Applica" : "Apply" }).click();
+    await page.goBack();
+    await page.getByTestId("take.again").click();
+    await expect(page.getByTestId("local-confirm-cancel")).toBeFocused();
+    await page.getByTestId("local-confirm-cancel").click();
+    await page.locator('nav a[href="/"]').click();
+    await expect(page.getByText(/120 (seconds|secondi)/)).toBeVisible();
+    await page.goBack();
     await page.reload();
+    await expect(page.getByTestId("take.measured")).toContainText(language === "it" ? "Hai registrato 2 secondi" : "You recorded 2 seconds");
+    await expect(page.getByTestId("take.measured")).toContainText(language === "it" ? "90 secondi" : "90 seconds");
+    await expect(page.getByTestId("take.hint")).toContainText(language === "it" ? "la destinazione" : "where you went");
+    await page.getByTestId("take.more").click();
     await expect(page.getByTestId("take.delete")).toHaveCSS("text-decoration-line", "underline");
     await page.getByTestId("take.delete").click();
     await expect(page.getByTestId("local-confirm-cancel")).toBeFocused();
@@ -983,5 +999,169 @@ for (const language of ["en", "it"]) {
     await expect(panel).toContainText(it ? "senza feedback" : "without feedback");
     await expect(online).toHaveCount(0);
     expect(requests).toHaveLength(6);
+  });
+}
+
+for (const language of ["en", "it"]) {
+  test(`short recording starts the same exercise as a fresh session (${language})`, async ({ page }, info) => {
+    const it = language === "it";
+    const setup = { sessionId: "short", speakerId: "Alex", learningLanguage: language,
+      learningLanguageLabel: it ? "Italiano" : "English", cefrLevel: "C1", durationSec: 75,
+      themeId: "old", themeLabel: "Roma", promptText: it ? "Parla di Roma." : "Describe Rome.",
+      promptId: "legacy", taskFamily: "free_monologue", retryOfSessionId: "old", coachingGoal: "old goal", retryGoalEligible: true };
+    const id = "e".repeat(32), longer = "f".repeat(32);
+    const context = { setup, number: 2, parent: "old", stopReason: "speak.recording_input_lost_saved" };
+    const sends: string[] = [];
+    page.on("request", r => { if (/\/v1\/(assessments|uploads|assessment-route)/.test(r.url())) sends.push(r.url()); });
+    await page.route("**/v1/runtime/settings", route => route.fulfill({ json: {
+      ui_locale: language, connections: [], active_connection_id: "", whisper_model: "large-v3-turbo",
+      tutor_intent: "unset", tutor_revision: 0,
+    } }));
+    await page.route("**/v1/takes", route => route.fulfill({ json: [
+      { id, duration: 29.9, context }, { id: longer, duration: 30, context: { ...context, stopReason: "" } },
+    ] }));
+    await page.route("**/v1/takes/*/audio", r => r.fulfill({
+      body: testWav(r.request().url().includes(id) ? 29.9 : 30), contentType: "audio/wav",
+    }));
+    let cancelled = false;
+    await page.route("**/v1/runtime/whisper-models/**", route => {
+      if (route.request().url().endsWith("/cancel")) cancelled = true;
+      return route.fulfill({ json: { cached: false, download: { status: cancelled ? "cancelled" : "running" } } });
+    });
+    await page.route("**/v1/takes/*/transcript", route => route.fulfill({ json: { status: "idle" } }));
+    await page.goto("/history?take=" + longer);
+    await page.getByTestId("transcription.cancel").click();
+    await expect(page.getByTestId("take.feedback")).toHaveText(it ? "Ricevi feedback" : "Get feedback");
+    await expect(page.locator("audio[controls]")).toBeVisible();
+    await expect(page.getByTestId("take.again")).toHaveCount(0);
+    await page.goto("/history?take=" + id);
+    const again = page.getByTestId("take.again");
+    await expect(page.getByTestId("transcription")).toHaveCount(0);
+    await expect(again).toHaveText(it ? "Registra di nuovo" : "Record again");
+    await expect.poll(() => page.locator("audio[controls]").evaluate((audio: HTMLAudioElement) => audio.duration)).toBeCloseTo(29.9);
+    const text = await page.locator("main").innerText();
+    const reason = it ? "Il microfono si è scollegato" : "The microphone disconnected";
+    expect(text).toContain(reason);
+    expect(text.indexOf(reason)).toBeLessThan(text.indexOf(it ? "Registrazione troppo breve" : "Too short for feedback"));
+    await expect(page.getByTestId("take.measured")).toContainText(it ? "29 secondi" : "29 seconds");
+    await expect(page.getByTestId("take.measured")).toContainText(it ? "almeno 30 secondi" : "at least 30 seconds");
+    await expect(page.getByTestId("take.measured")).toContainText(it ? "75 secondi" : "75 seconds");
+    await expect(page.getByTestId("take.hint")).toContainText(it ? "aggiungi un esempio" : "add an example");
+    await expect(page.getByTestId("take.delete")).toBeHidden();
+    await expect(page.getByText(it ? /Nessun addebito/ : /No charge/)).toBeVisible();
+    await expect(page.locator("audio[controls]")).toBeVisible();
+    expect(sends).toEqual([]);
+    await again.dblclick();
+    await expect(page.getByTestId("mic.file")).toBeVisible();
+    const first = await saved(page);
+    expect(first.setup.sessionId).not.toBe(setup.sessionId);
+    expect(first.setup).toMatchObject({ ...setup, sessionId: first.setup.sessionId, retryOfSessionId: "", coachingGoal: "", retryGoalEligible: false });
+    await page.getByTestId("mic.cancel").click();
+    await expect(page).toHaveURL(new RegExp(id + "$"));
+    await again.click();
+    await page.getByTestId("local-confirm-cancel").click();
+    expect(await saved(page)).toEqual(first);
+    await again.click();
+    await page.getByTestId("local-confirm-accept").click();
+    await page.getByTestId("mic.file").click();
+    const next = await saved(page);
+    expect(next.setup.sessionId).not.toBe(first.setup.sessionId);
+    expect(next.draftId).not.toBe(id);
+    const savedTake = page.waitForResponse(r => r.url().endsWith("/v1/takes/" + next.draftId) && r.request().method() === "PUT");
+    await page.getByTestId("speak.upload_input").setInputFiles(info.config.metadata.fixtureRoot + "/tone.wav");
+    expect((await (await savedTake).json()).context).toMatchObject({ parent: "", number: 1 });
+    await page.goto("/history?take=" + id);
+    await expect(page.locator("audio[controls]")).toBeVisible();
+  });
+}
+
+for (const language of ["en", "it"]) {
+  test(`one feedback choice keeps transcription local (${language})`, async ({ page }) => {
+    const it = language === "it", id = "a".repeat(32);
+    let intent = "tutor", cached = false, downloading = false, status = "idle", downloads = 0;
+    const sends: string[] = [], routes: string[] = [];
+    page.on("request", r => { if (/\/v1\/(assessments|uploads|assessment-route)/.test(r.url())) sends.push(r.url()); });
+    await page.route("**/v1/runtime/settings", r => r.fulfill({ json: {
+      ui_locale: language, tutor_intent: intent, tutor_revision: 3, asr_provider: "groq", connections: [],
+    } }));
+    await page.route("**/v1/takes", r => r.fulfill({ json: [{ id, duration: 30, context: {
+      setup: { learningLanguage: language, promptText: "Roma" }, recordedAt: "2027-01-01T10:00:00Z",
+    } }] }));
+    await page.route("**/v1/takes/*/audio", r => r.fulfill({ body: testWav(30), contentType: "audio/wav" }));
+    await page.route("**/v1/runtime/whisper-models/**", r => {
+      if (r.request().url().endsWith("/cancel")) downloading = false;
+      else if (r.request().method() === "POST") { downloads++; downloading = true; }
+      return r.fulfill({ json: { cached, download: !cached && downloading ?
+        { status: "running", stage: "downloading", progress: .4, total_bytes: 1e9, downloaded_bytes: 4e8 } : null } });
+    });
+    await page.route("**/v1/takes/*/transcript**", r => {
+      if (r.request().url().endsWith("/cancel")) status = "cancelled";
+      else if (r.request().method() === "POST") {
+        routes.push(r.request().headers()["x-vostavo-audio-route"]);
+        status = "transcribing";
+      }
+      return r.fulfill({ json: { status, text: status === "ready" ? "Roma!" : "", uncertain: true } });
+    });
+    const wake = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    const get = page.getByTestId("take.feedback");
+    await page.goto("/history?take=" + id);
+    await expect(get).toHaveText(it ? "Ricevi feedback" : "Get feedback");
+    const size = page.getByText(it ? /prima il modello.*1,6 GB/ : /model first.*1\.6 GB/);
+    await expect(size).toBeVisible();
+    expect(downloads).toBe(0);
+    await get.click();
+    await expect(page.getByTestId("transcription.cancel")).toHaveText(it ? "Annulla il download" : "Cancel download");
+    await expect(page.getByTestId("take.cancel")).toHaveCount(0);
+    await page.getByTestId("transcription.cancel").click();
+    await expect(page.getByTestId("take.cancelled")).toBeVisible();
+    await expect(size).toBeVisible();
+    expect(routes).toEqual([]);
+    await get.dblclick();
+    await expect(page.getByTestId("transcription")).toContainText("40%");
+    await page.locator('a[href="/"]').last().click();
+    cached = true;
+    await wake();
+    await expect.poll(() => routes).toEqual(["local"]);
+    await page.goBack();
+    await expect(page.getByTestId("take.transcribing")).toBeVisible();
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
+    await page.getByTestId("take.cancel").click();
+    await expect(page.getByTestId("take.cancelled")).toBeVisible();
+    await page.evaluate(() => localStorage.setItem("vostavo.transcription.v1", "online"));
+    await page.reload();
+    await expect(get).toHaveText(it ? "Trascrivi sul Mac" : "Transcribe on this Mac");
+    await expect(page.getByTestId("take.online")).toBeVisible();
+    await get.click();
+    await expect.poll(() => routes).toEqual(["local", "local"]);
+    status = "load";
+    await wake();
+    await expect(get).toHaveText(it ? "Riprova" : "Try again");
+    await expect(page.getByText(it ? /Chiudi le altre app/ : /Close other apps/)).toBeVisible();
+    await get.click();
+    await expect.poll(() => routes).toEqual(["local", "local", "local"]);
+    for (const n of [1, 2]) {
+      await expect(page.getByTestId("take.transcribing")).toBeVisible();
+      status = "failed";
+      await wake();
+      await expect(get).toHaveText(it ? "Riprova" : "Try again");
+      await expect(page.getByRole("button", { name: it ? "Registra di nuovo" : "Record again" })).toHaveCount(n - 1);
+      await expect(page.locator("audio[controls]")).toBeVisible();
+      await get.click();
+    }
+    await expect(page.getByTestId("take.transcribing")).toBeVisible();
+    status = "ready";
+    await wake();
+    await expect(page.getByTestId("take.transcript")).toHaveText("Roma!");
+    await page.reload();
+    await expect(page.getByTestId("take.transcript")).toHaveText("Roma!");
+    intent = "local";
+    status = "idle";
+    cached = false;
+    await page.reload();
+    await expect(page.getByTestId("take.practice")).toBeVisible();
+    await expect(get).toHaveCount(0);
+    expect(routes).toEqual(Array(5).fill("local"));
+    expect(downloads).toBe(2);
+    expect(sends).toEqual([]);
   });
 }
