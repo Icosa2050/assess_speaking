@@ -49,6 +49,7 @@ export function TutorAccessCard({ active, revision, intent, locale, repair }: {
     enabled: router, retry: false });
   const paid = router && cloud.data?.settings.openrouter_modes[active.connection_id] === "paid";
   const review = tutor?.action === "review_limit";
+  const recheck = tutor?.action === "check_again";
   const editor = tutor?.action === "test_connection" || tutor?.action === "edit_connection" ||
     (tutor?.action === "sign_in" && active?.provider_choice === "chatgpt");
   const unavailable = preview.isError || (active && preview.data && !tutor) || revision === undefined;
@@ -73,11 +74,11 @@ export function TutorAccessCard({ active, revision, intent, locale, repair }: {
       </Button>
       {choice.message && <p role="alert">{t(choice.message)}</p>}
       <p id="tutor-switch-status" role="status">{reason}</p>
-      {(unavailable || (router && cloud.isError)) && <Button onClick={() => void refreshTutor(client)}>
+      {(recheck || unavailable || (router && cloud.isError)) && <Button onClick={() => void refreshTutor(client)}>
         {t("first_run.check_again")}</Button>}
       {active && (review || paid && ready) && <Button onClick={() => repair("cloud", active.connection_id)}>
         {t("tutor_access.review_limit")}</Button>}
-      {revision !== undefined && (!active || (tutor && !ready && !review)) && <Button variant="primary"
+      {revision !== undefined && (!active || (tutor && !ready && !review && !recheck)) && <Button variant="primary"
         onClick={() => repair(editor ? "connection" : "cloud", active && tutor?.reason !== "route_disabled" ? active.connection_id : "__new__")}>
         {t(tutor?.action === "test_connection" ? "runtime_setup.test_connection" : "tutor_access.setup_feedback")}
       </Button>}

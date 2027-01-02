@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
@@ -80,6 +80,7 @@ for (const locale of ["en", "it"] as const) {
     ["access_missing", "choose_access", "tutor_access.setup_feedback", "cloud", "managed"],
     ["spending_limit", "review_limit", "tutor_access.review_limit", "cloud", "managed"],
     ["route_disabled", "keep_practising", "tutor_access.setup_feedback", "cloud", "ollama_local"],
+    ["local_service_not_running", "check_again", "first_run.check_again", null, "ollama_local"],
   ] as const)("repairs %s for the active account %# " + locale, async (reason, action, label, section, provider) => {
     const active: RuntimeSettingsConnection = provider === "managed" ? account : {
       ...account, provider_choice: provider, provider_label: provider, provider_metadata: {},
@@ -88,15 +89,23 @@ for (const locale of ["en", "it"] as const) {
         has_api_key: false, secret_state: "absent", model: "llama3" }),
     };
     const tutor: TutorStatus = { reason, action, can_request: false, revision: 5 };
-    vi.spyOn(apiClient, "getReadiness").mockResolvedValue({ ready: false, checks: [], tutor });
+    const readiness = vi.spyOn(apiClient, "getReadiness").mockResolvedValue({ ready: false, checks: [], tutor });
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: { openrouter_modes: { private: "paid" } },
       spending: { status: "unreadable" } })));
     const queryClient = createQueryClient();
     queryClient.setQueryData(["runtime", "settings"], { active_connection_id: "private", tutor_revision: 5 });
     const repair = vi.fn();
     renderWithProviders(<TutorAccessCard locale={locale} active={active} revision={5} intent="local" repair={repair} />, { queryClient });
-    fireEvent.click(await screen.findByRole("button", { name: t(label) }));
-    expect(repair).toHaveBeenCalledWith(section, reason === "route_disabled" ? "__new__" : "private");
+    const button = await screen.findByRole("button", { name: t(label) });
+    readiness.mockClear();
+    fireEvent.click(button);
+    if (action === "check_again") {
+      expect(screen.queryByRole("button", { name: t("tutor_access.setup_feedback") })).toBeNull();
+      await waitFor(() => expect(readiness).toHaveBeenCalled());
+      expect(repair).not.toHaveBeenCalled();
+    } else {
+      expect(repair).toHaveBeenCalledWith(section, reason === "route_disabled" ? "__new__" : "private");
+    }
     expect(screen.getByRole("switch")).toHaveAccessibleDescription(/.+/);
     if (provider !== "managed" && provider !== "openrouter") {
       expect(screen.getByRole("heading")).toHaveTextContent(provider);

@@ -23,7 +23,7 @@
     "card_reset": "Le nouveau mois commence le {date}. Les montants en attente restent réservés.",
     "login_expired": "La connexion a expiré. Reconnectez OpenRouter.",
     "login_failed": "La connexion a échoué. Reconnectez OpenRouter.",
-    "browser_not_open": "Ton navigateur ne s’est pas ouvert. Utilise le lien ci-dessous pour poursuivre la connexion.",
+    "browser_not_open": "Votre navigateur ne s’est pas ouvert. Utilisez le lien ci-dessous pour poursuivre la connexion.",
     "login_cancelled": "Connexion annulée. Vous pourrez vous connecter plus tard.",
     "choice_changed": "Les réglages du Tutor ont changé. Vérifiez-les et choisissez à nouveau.",
     "practice_still_on": "Vous continuez à vous entraîner sans retour du tuteur.",

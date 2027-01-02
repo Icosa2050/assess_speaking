@@ -3,7 +3,7 @@ import { injectDraftBridge } from "../draftRecoveryFixture";
 import { readyReadiness } from "../readinessStub";
 
 for (const language of ["en", "it"]) test.describe(() => {
-  test.use({ locale: language });
+  test.use({ locale: language, timezoneId: "UTC" });
   test(`Tutor switch keeps the account and opens its limit (${language})`, async ({ page }, info) => {
     await injectDraftBridge(page);
     const it = language === "it";
