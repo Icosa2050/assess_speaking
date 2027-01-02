@@ -253,6 +253,17 @@ def test_ready_wins_cancel():
     assert manager.status("m").progress == 1
 
 
+def test_completed_is_not_throttled_after_ready_progress(monkeypatch):
+    monkeypatch.setattr("app_backend.whisper_downloads.monotonic", lambda: 10.)
+    def download(model, *, progress_callback):
+        progress_callback(dict(stage="ready", downloaded_bytes=100, total_bytes=100))
+    manager = WhisperDownloadManager(download)
+    manager.start("m")
+    assert manager.wait("m", 2)
+    assert manager.status("m").status == JobStatus.COMPLETED
+    assert manager.status("m").progress == 1
+
+
 def test_progress_monotonic_and_unknown(monkeypatch):
     from app_backend import whisper_downloads
     clock = [0.]

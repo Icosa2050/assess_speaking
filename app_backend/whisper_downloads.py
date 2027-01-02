@@ -115,7 +115,7 @@ class WhisperDownloadManager:
             now = monotonic()
             # Check cancellation above on every chunk, publish at most four
             # progress updates per second between stage transitions.
-            if (job.stage == changes.get("stage") and job.downloaded_bytes
+            if ("status" not in changes and job.stage == changes.get("stage") and job.downloaded_bytes
                     and now - self._activity[model_size] < .25):
                 return
             self._activity[model_size] = now

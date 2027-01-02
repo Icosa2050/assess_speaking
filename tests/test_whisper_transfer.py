@@ -182,8 +182,8 @@ def test_interrupted_publication_never_looks_half_ready(tmp_path, hub, monkeypat
 
 
 @pytest.mark.skipif(os.name == "nt", reason="SIGKILL")
-@pytest.mark.parametrize("replaced", [True, False])
-def test_cleanup_only_owned_interrupted_download(tmp_path, hub, replaced):
+@pytest.mark.parametrize("case", ["original", "reboot", "replaced"])
+def test_cleanup_only_owned_interrupted_download(tmp_path, hub, case):
     script = """
 import os, signal, sys
 from pathlib import Path
@@ -206,11 +206,16 @@ WhisperTransfer(root / "data", root / "cache", api=HfApi(endpoint=sys.argv[2], t
     assert partial.stat().st_size > 0
     unrelated = partial.with_name("another.incomplete")
     unrelated.write_bytes(b"keep")
-    if replaced:
+    downloader = transfer(tmp_path, hub.url)
+    if case == "reboot":
+        record = json.loads(downloader.receipt.read_text())
+        record["dev"] = partial.stat().st_dev + 1  # Older receipt, device renumbered at boot.
+        downloader.receipt.write_text(json.dumps(record))
+    elif case == "replaced":
         partial.rename(partial.with_suffix(".elsewhere"))
         partial.write_bytes(b"other owner")
-    transfer(tmp_path, hub.url).recover()
-    assert partial.exists() == replaced
+    downloader.recover()
+    assert partial.exists() == (case == "replaced")
     assert unrelated.read_bytes() == b"keep"
 
 

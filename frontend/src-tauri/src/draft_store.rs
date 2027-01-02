@@ -592,6 +592,7 @@ const SAFE_REQUEST_FIELDS: &[&str] = &[
     "audio_id",
     "input_method",
     "whisper",
+    "cached_only",
     "provider",
     "llm_model",
     "expected_language",
@@ -3539,6 +3540,7 @@ mod tests {
         let runtime: BTreeSet<&str> = RUNTIME_REQUEST_FIELDS.iter().copied().collect();
         assert!(allowed.is_disjoint(&runtime));
         assert_eq!(backend, allowed.union(&runtime).copied().collect());
+        assert!(safe_request_body(&serde_json::json!({"cached_only": true})));
         for field in RUNTIME_REQUEST_FIELDS {
             let mut body = serde_json::Map::new();
             body.insert(

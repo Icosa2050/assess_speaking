@@ -116,7 +116,7 @@ class WhisperTransfer:
                     and path.parent.resolve() == path.parent
                     and re.fullmatch(r"vostavo-[0-9a-f]{32}\.incomplete", path.name)):
                 info = path.lstat()
-                if stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == (record["dev"], record["ino"]):
+                if stat.S_ISREG(info.st_mode) and info.st_ino == record["ino"]:
                     path.unlink()
         except (FileNotFoundError, ValueError, TypeError, KeyError):
             pass  # A missing or unrecognised file is never ours to delete.
@@ -192,7 +192,7 @@ class WhisperTransfer:
             with path.open("xb") as output:
                 info = os.fstat(output.fileno())
                 try:
-                    atomic_json(self.receipt, dict(path=str(path.relative_to(self.cache)), dev=info.st_dev, ino=info.st_ino))
+                    atomic_json(self.receipt, dict(path=str(path.relative_to(self.cache)), ino=info.st_ino))
                 except OSError:
                     path.unlink(missing_ok=True)  # Still our exclusive, empty file.
                     raise
