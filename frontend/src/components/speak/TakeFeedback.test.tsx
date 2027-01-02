@@ -1292,6 +1292,34 @@ it("checks the original charge before offering another attempt", async () => {
   expect(post).not.toHaveBeenCalled();
 });
 
+it("keeps a sent request recoverable when maintenance blocks Cancel", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(epoch + 9000);
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({
+    ...job, dispatched_at: at(4), may_have_charged: true,
+  });
+  const send = vi.spyOn(apiClient, "analyseTake");
+  const cancel = vi.spyOn(apiClient, "cancelAssessment").mockRejectedValueOnce(maintenance)
+    .mockResolvedValue({ ...job, phase: "already_sent", progress: 0 });
+  renderWithProviders(page());
+  const button = await screen.findByTestId("take.cancelAnalysis");
+  fireEvent.click(button);
+  expect(await screen.findByRole("link", { name: /Check recovery/ })).toHaveAttribute("href", "/settings#your-data");
+  expect(button).toBeEnabled();
+  expect(screen.queryByTestId("take.checkOriginal")).toBeNull();
+  fireEvent.click(button);
+  const check = await screen.findByTestId("take.checkOriginal");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByTestId("take.charge")).toBeVisible();
+  await waitFor(() => expect(check).toBeEnabled());
+  read.mockResolvedValue({ status: "completed", report_id: "original", cost_usd: .031 });
+  fireEvent.click(check);
+  await screen.findByTestId("take.open");
+  expect(screen.getByTestId("take.charge")).toHaveTextContent("3.1 US cents");
+  expect(cancel.mock.calls.map(([id]) => id)).toEqual(["live", "live"]);
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("does not describe a sent but uncharged request as unsent", async () => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
   vi.spyOn(apiClient, "previewTake").mockResolvedValue({
