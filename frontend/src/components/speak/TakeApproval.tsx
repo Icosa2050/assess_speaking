@@ -35,7 +35,7 @@ const defaultHosts: Record<string, string> = {
 };
 function recipientModel(destination: { provider: string; model: string; host: string; local: boolean }) {
   const host = !destination.local && destination.host && destination.host !== defaultHosts[destination.provider]
-    ? ` · ${destination.host}` : "";
+    ? ` · ${destination.host.includes(":") ? `[${destination.host}]` : destination.host}` : "";
   return modelName(destination.model) + host;
 }
 function modelName(model: string) {

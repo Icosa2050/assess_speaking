@@ -474,9 +474,10 @@ function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackP
       onApprovalEnd={requestId => approvalEnded(id, requestId)}
       onDecline={() => decline(id)} onRecover={preview => recover(id, preview, setup)}
       onStart={data => { follow(id, setup); if (data.status === "transcribe_first") begin(id); else void analyse(id, data); }} />;
+    const approvalShowsCharge = ["approval_required", "price_unavailable"].includes(preview.data?.status ?? "") &&
+      ((preview.data?.cost_usd ?? 0) > 0 || preview.data?.may_have_charged);
     const analysisNode = <Fragment key="analysis">
-      {preview.data?.earlier_unknown && preview.data.can_retry !== false &&
-        preview.data.status !== "approval_required" && preview.data.status !== "price_unavailable" &&
+      {preview.data?.earlier_unknown && preview.data.can_retry !== false && !approvalShowsCharge &&
         <p role="status">{t("take.unknown")}</p>}
       {analysis}
     </Fragment>;

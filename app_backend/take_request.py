@@ -152,8 +152,11 @@ def possible_charge(route):
 
 
 def route_endpoint(dest):
+    host = dest['host']
+    if ':' in host and not host.startswith('['):
+        host = f'[{host}]'
     return (runtime_base_url(dest['provider'], None) if dest['provider'] in {'groq', 'chatgpt', 'xai'}
-            else 'https://' + dest['host'])
+            else 'https://' + host)
 
 
 def charge(root, link, outcome):

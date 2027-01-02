@@ -16,7 +16,7 @@ from app_core.openrouter_cloud import quote_paid_tutor
 from app_core.runtime_connections import serialize_connections
 from app_core.tutor_billing import tutor_price_bound
 from app_backend.take_dispatch import TakeDispatch
-from app_backend.take_request import charge, snapshot
+from app_backend.take_request import charge, route_endpoint, snapshot
 from assessment_runtime.cloud_transport import take_dispatch
 from assessment_runtime.theme_library import save_workspace_prefs
 from test_cloud_plan import catalog, transport
@@ -159,6 +159,16 @@ def test_multiple_completions_keep_the_known_total(api, total, ledger_amount, ex
 ])
 def test_unpriced_billable_tutors_never_get_an_invented_ceiling(provider, model, url, expected):
     assert tutor_price_bound(provider, model, url, '').status == expected
+
+
+@pytest.mark.parametrize('provider,model,host,expected', [
+    ('ollama', 'test-cloud', '::1', 'no_charge'),
+    ('openai_compatible', 'vendor/paid', '2001:db8::1', 'unknown'),
+])
+def test_ipv6_destination_keeps_its_billing_locality(provider, model, host, expected):
+    endpoint = route_endpoint(dict(provider=provider, model=model, host=host))
+    assert endpoint == f'https://[{host}]'
+    assert tutor_price_bound(provider, model, endpoint, '').status == expected
 
 
 def test_existing_v5_post_cannot_send_external_tutor_without_approval(api, monkeypatch):

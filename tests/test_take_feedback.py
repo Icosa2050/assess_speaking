@@ -1,5 +1,6 @@
 """Saved text only, synthetic audio and a loopback fixture. No live Tutor."""
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 from multiprocessing import Pipe
 from pathlib import Path
@@ -115,15 +116,30 @@ def test_no_cloud_or_untrusted_worker_fields(api):
 @pytest.fixture
 def ctx(api, monkeypatch):
     manager = api.app.state.job_manager
+    before = set(threading.enumerate())
     ctx = Mock()
     ctx.Pipe.return_value = (Mock(), Mock())
+    idle = threading.Event()
+    def no_message(timeout):
+        idle.wait(min(timeout, .05))
+        return False
+    ctx.Pipe.return_value[0].poll.side_effect = no_message
     monkeypatch.setattr(manager, '_ctx', ctx)
     monkeypatch.setattr(manager, '_serve_credentials', Mock())
     reader, writer = Pipe(duplex=False)
     with reader, writer:
         ctx.Process.return_value.sentinel = reader.fileno()
         ctx.finish = writer.close
-        yield ctx
+        try:
+            yield ctx
+        finally:
+            ctx.Process.return_value.is_alive.return_value = False
+            idle.set()
+            writer.close()
+            started = set(threading.enumerate()) - before
+            for thread in started:
+                thread.join(1)
+            assert not [thread.name for thread in started if thread.is_alive()], 'mock worker thread survived'
 
 
 def test_worker_lease_replay_and_dispatch_recheck(api, ctx):
@@ -536,9 +552,11 @@ def test_unusable_paid_fallback_does_not_block_local_submission(api, ctx, monkey
     data = api.get(FEEDBACK).json()
     assert data['status'] == 'ready' and data['route']['fallback'] is None
     assert data['route']['fingerprint'] == api.get('/v1/runtime/sharing').json()['fingerprint']
-    assert api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint'])).is_success
+    with patch.object(api.app.state.job_manager, '_serve_cloud'):
+        assert api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint'])).is_success
     assert not ctx.Process.call_args.kwargs['args'][1].get('billable_fallback_authorized')
     ctx.Process.return_value.start.assert_called_once()
+    ctx.finish()
 
 
 @pytest.mark.parametrize('provider,model,mode,expected_backup,expected_status', [
@@ -585,9 +603,11 @@ def test_take_preview_prices_only_reachable_backup(api, ctx, monkeypatch, provid
             approved = api.post(FEEDBACK + '/approve', json=dict(
                 request_id='once', fingerprint=data['fingerprint'], accepted_max_usd=data['quote']['max_usd']))
             assert approved.is_success, approved.text
-            sent = api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint']))
+            with patch.object(api.app.state.job_manager, '_serve_cloud'):
+                sent = api.post(FEEDBACK, json=dict(request_id='once', fingerprint=data['fingerprint']))
             assert sent.is_success, sent.text
             assert ctx.Process.call_args.kwargs['args'][1]['billable_fallback_authorized'] is False
+            ctx.finish()
     assert data['status'] == expected_status, data
     assert bool(data['route']['fallback']) is expected_backup
     assert ('vendor/backup' in seen) is expected_backup

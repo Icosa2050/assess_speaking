@@ -727,6 +727,11 @@ it.each(["en", "it"] as const)("shows the actual recipient hosts without repeati
     onApproved={async () => undefined} onApprovalStart={() => undefined} onApprovalEnd={() => undefined}
     onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />);
   expect(screen.getByTestId("take.approval")).not.toHaveTextContent("openrouter.ai");
+  view.rerender(<TakeApproval id="test" data={{ ...data, route: { ...data.route,
+    analysis: { ...data.route.analysis!, host: "2001:db8::1" }, fallback: null } }} checking={false}
+    readError={false} busy={false} onApproved={async () => undefined} onApprovalStart={() => undefined}
+    onApprovalEnd={() => undefined} onDecline={() => undefined} refresh={async () => ({ isSuccess: true })} />);
+  expect(screen.getByTestId("take.approval")).toHaveTextContent("[2001:db8::1]");
 });
 
 it.each(["en", "it"] as const)("names Ollama Cloud without a misleading local host (%s)", locale => {
@@ -932,10 +937,11 @@ it.each(["en", "it"] as const)("restores an uncertain approved request after reo
 it.each(["en", "it"] as const)("names prior charge without rounding it down (%s)", async locale => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
   vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...pricedPreview, cost_usd: 0.014,
-    may_have_charged: true });
+    may_have_charged: true, earlier_unknown: true });
   renderWithProviders(page(), { locale });
   const approval = await screen.findByTestId("take.approval");
   expect(approval).toHaveTextContent(locale === "it" ? /tentativo precedente.*1,4 centesimi/s : /earlier attempt.*1\.4 US cents/s);
+  expect(screen.queryByText(createTranslator(locale)("take.unknown"))).toBeNull();
 });
 
 it.each(["en", "it"] as const)("distinguishes unknown from zero prior charge (%s)", async locale => {
@@ -950,6 +956,29 @@ it.each(["en", "it"] as const)("distinguishes unknown from zero prior charge (%s
   await waitFor(() => expect(screen.getByTestId("take.approval")).not.toHaveTextContent(
     /may already have been charged|potrebbe già essere stato addebitato/));
 });
+
+it.each((["en", "it"] as const).flatMap(locale =>
+  (["approval_required", "price_unavailable"] as const).flatMap(status =>
+    [false, true].map(possible => [locale, status, possible] as const))))(
+  "keeps one earlier uncertainty warning in %s %s with possible charge %s",
+  async (locale, status, possible) => {
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+    const data = status === "approval_required"
+      ? { ...pricedPreview, earlier_unknown: true, cost_usd: null, may_have_charged: possible }
+      : { ...pricedPreview, status: "price_unavailable" as const, reason: "price_unavailable" as const,
+        earlier_unknown: true, cost_usd: null, may_have_charged: possible };
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue(data);
+    renderWithProviders(page(), { locale });
+    await screen.findByTestId(status === "approval_required" ? "take.approval" : "take.price_unavailable");
+    const t = createTranslator(locale);
+    if (possible) {
+      expect(screen.queryByText(t("take.unknown"))).toBeNull();
+      expect(screen.getByText(t("take.approval_earlier_unknown"))).toBeVisible();
+    } else {
+      expect(screen.getAllByText(t("take.unknown"))).toHaveLength(1);
+      expect(screen.queryByText(t("take.approval_earlier_unknown"))).toBeNull();
+    }
+  });
 
 it.each(["en", "it"] as const)("unavailable price still shows an earlier charge (%s)", async locale => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
