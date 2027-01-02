@@ -123,6 +123,40 @@ def test_range_recovery_and_anonymous_hub_cache(tmp_path, hub, mode):
     assert not hub.requests
 
 
+@pytest.mark.parametrize("case", ["valid", "corrupt", "cancel"])
+def test_verify_reused_weights_before_publication(tmp_path, hub, case):
+    from app_backend.whisper_downloads import WhisperDownloadManager
+
+    task = transfer(tmp_path, hub.url)
+    folder = task.cache / ("models--" + REPO.replace("/", "--"))
+    blob = folder / "blobs" / SHA
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(bytes(len(WEIGHTS)) if case == "corrupt" else WEIGHTS)
+    snapshot = folder / "snapshots" / REV
+
+    def download(model, *, progress_callback):
+        def progress(event):
+            if case == "cancel" and event["stage"] == "verifying":
+                manager.cancel(model)
+            progress_callback(event)
+        task.download(model, progress_callback=progress)
+
+    manager = WhisperDownloadManager(download)
+    manager.start(MODEL)
+    assert manager.wait(MODEL, 5)
+    assert hub.ranges == ([None] if case == "corrupt" else [])
+    assert blob.read_bytes() == WEIGHTS
+    if case == "cancel":
+        assert manager.status(MODEL).status == "cancelled"
+        assert not (snapshot / ".vostavo-weights.json").exists()
+        assert not (snapshot / "model.bin").is_symlink()
+        assert not (folder / "refs" / "main").exists()
+    else:
+        assert manager.status(MODEL).status == "completed"
+        assert _snapshot_ready(snapshot)
+        assert (snapshot / "model.bin").resolve() == blob
+
+
 @pytest.mark.parametrize("failure", ["digest", "missing", "verify", "retry"])
 def test_failed_or_cancelled_transfer_never_publishes(tmp_path, hub, failure):
     task = transfer(tmp_path, hub.url)
