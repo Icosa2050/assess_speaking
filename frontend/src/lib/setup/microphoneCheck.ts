@@ -32,6 +32,52 @@ export const persistMicrophoneCheck = (check: MicrophoneCheck): void => {
   } catch { /* Keep the pass for this visit if storage is unavailable. */ }
 };
 
+const validTime = (time: unknown, now: number): time is number =>
+  typeof time === "number" && Number.isFinite(time) && now - time <= MAX_AGE_MS && time - now <= FUTURE_SKEW_MS;
+
+// An automatic signal check never stands in for a listener's confirmation.
+const inlineKey = "vostavo.inline-microphone-check.v1";
+interface InlineCheck extends MicrophoneCheck {
+  selectedId: string;
+  groupId: string;
+}
+
+// Group IDs identify hardware only within this document, even for the same device.
+let inlineGroup: Pick<InlineCheck, "deviceId" | "passedAt" | "groupId"> | undefined;
+
+export function bindInlineGroup(deviceId: string, passedAt: number, groupId: string) {
+  inlineGroup = { deviceId, passedAt, groupId };
+}
+
+export function forgetInlineCheck() {
+  inlineGroup = undefined;
+  try { localStorage.removeItem(inlineKey); } catch { /* Storage is optional. */ }
+}
+
+export function rememberInlineCheck(check: InlineCheck) {
+  if (!check.deviceId) return forgetInlineCheck();
+  const { groupId, ...pass } = check;
+  bindInlineGroup(pass.deviceId, pass.passedAt, groupId);
+  try { localStorage.setItem(inlineKey, JSON.stringify({ version: 1, ...pass })); } catch { forgetInlineCheck(); }
+}
+
+export function readInlineCheck(selectedId: string, voiceProcessing: boolean): InlineCheck | undefined {
+  try {
+    const raw = localStorage.getItem(inlineKey);
+    if (!raw) return;
+    const value = JSON.parse(raw);
+    if (value?.version === 1 && validTime(value.passedAt, Date.now()) &&
+        value.selectedId === selectedId && value.voiceProcessing === voiceProcessing &&
+        typeof value.deviceId === "string" && value.deviceId && value.deviceId.length <= 512) {
+      const { deviceId, passedAt } = value;
+      const groupId = inlineGroup && inlineGroup.deviceId === deviceId && inlineGroup.passedAt === passedAt
+        ? inlineGroup.groupId : "";
+      if (deviceId !== "default" || groupId) return { deviceId, passedAt, selectedId, voiceProcessing, groupId };
+    }
+  } catch { /* A missing or unreadable pass requires a check. */ }
+  forgetInlineCheck();
+}
+
 /** Returns a still-valid remembered pass, discarding expired or malformed records. */
 export const readMicrophoneCheck = (now = Date.now()): MicrophoneCheck | null => {
   let raw: string | null;
@@ -40,8 +86,7 @@ export const readMicrophoneCheck = (now = Date.now()): MicrophoneCheck | null =>
   try {
     const value = JSON.parse(raw) as Record<string, unknown> | null;
     if (value && value.version === 1 && typeof value.deviceId === "string" && value.deviceId.length <= 512 &&
-      typeof value.voiceProcessing === "boolean" && typeof value.passedAt === "number" && Number.isFinite(value.passedAt) &&
-      now - value.passedAt <= MAX_AGE_MS && value.passedAt - now <= FUTURE_SKEW_MS) {
+      typeof value.voiceProcessing === "boolean" && validTime(value.passedAt, now)) {
       return { deviceId: value.deviceId, voiceProcessing: value.voiceProcessing, passedAt: value.passedAt };
     }
   } catch { /* Fall through and discard the unreadable record. */ }

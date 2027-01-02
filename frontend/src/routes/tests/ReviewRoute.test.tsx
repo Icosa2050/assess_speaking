@@ -746,8 +746,12 @@ describe("Review route", () => {
             band: "", summary: "", payload: resumablePaidPayload },
         } });
       await waitFor(() => expect(adapter.list).toHaveBeenCalled());
-      const leaveRecovery = screen.queryByRole("button", { name: locale === "it" ? "Continua senza riprendere" : "Continue without resuming" });
-      if (leaveRecovery) fireEvent.click(leaveRecovery);
+      if (draftCase === "other") {
+        const leaveRecovery = await screen.findByRole("button", {
+          name: locale === "it" ? "Continua senza riprendere" : "Continue without resuming",
+        });
+        fireEvent.click(leaveRecovery);
+      }
       const resume = await screen.findByRole("button", { name: locale === "it" ? "Riprendi l’analisi incompleta" : "Resume unfinished analysis" });
       await waitFor(() => expect(resume).toBeEnabled());
       fireEvent.click(resume);

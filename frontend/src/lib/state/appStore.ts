@@ -2,9 +2,11 @@ import { createContext, createElement, useContext, useEffect, useRef, type React
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
+import { INTERNAL_V5 } from "@/lib/navigation";
 import type { MicrophoneStatus } from "@/lib/setup/microphone";
 import {
   clearMicrophoneCheck,
+  forgetInlineCheck,
   deviceChangeInvalidates,
   listAudioInputs,
   persistMicrophoneCheck,
@@ -401,7 +403,10 @@ export const AppStoreProvider = ({
           clearMicrophoneCheck();
         }
       }
+      if (INTERNAL_V5 && state.microphoneStatus !== previous.microphoneStatus &&
+          ["denied", "missing", "silent", "quiet", "clipping", "distorted"].includes(state.microphoneStatus)) forgetInlineCheck();
       if (state.microphoneDeviceId !== previous.microphoneDeviceId || state.microphoneVoiceProcessing !== previous.microphoneVoiceProcessing) {
+        if (INTERNAL_V5) forgetInlineCheck();
         persistMicrophoneChoice({ deviceId: state.microphoneDeviceId, voiceProcessing: state.microphoneVoiceProcessing });
       }
       if (desktopBridge.hasDraftStore()) return;
@@ -416,7 +421,10 @@ export const AppStoreProvider = ({
     // Only an explicit denial invalidates. WebKit reports "prompt" again on each
     // launch, which re-asks for access when recording, not for a new sample.
     const changed = () => {
-      if (permission?.state === "denied") activeStore.getState().invalidateMicrophoneSetup();
+      if (permission?.state === "denied") {
+        if (INTERNAL_V5) forgetInlineCheck();
+        activeStore.getState().invalidateMicrophoneSetup();
+      }
     };
     const checkInputs = (invalidates: (deviceId: string, inputs: MediaDeviceInfo[] | undefined) => boolean, reset: boolean) => {
       const check = ++latestCheck;

@@ -3,10 +3,13 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 
 import { microphoneConstraints, microphoneErrorStatus, type MicrophoneStatus } from "@/lib/setup/microphone";
 import { preferredRecordingMimeType, trimRecordedTake } from "@/lib/setup/audioCapture";
-import { SETTLE_MIN_MS } from "@/lib/setup/inputSettle";
+import { INTERNAL_V5 } from "@/lib/navigation";
+import { bindInlineGroup, forgetInlineCheck, listAudioInputs, rememberedInputMissing } from "@/lib/setup/microphoneCheck";
+import { addSettledRead, emptyLevels, settledVerdict, SETTLE_MIN_MS } from "@/lib/setup/inputSettle";
 import { normalizeTakeMime } from "@/lib/state/draftStore";
 import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib/recordingPolicy";
-import { visibleDeadline } from "@/lib/setup/windowVisibility";
+import type { CheckedInput } from "./TaskMicrophone";
+import { visibleDeadline, watchStart, windowIsCovered } from "@/lib/setup/windowVisibility";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -143,6 +146,7 @@ export const RecorderPanel = ({
   onRecordingActiveChange,
   onRecordingStarted,
   onPlaybackChange,
+  automatic, onAutomatic, onCountdown,
   onMicrophoneStatusChange,
   microphoneSetupPassed = false,
   microphoneDeviceId = "",
@@ -165,6 +169,9 @@ export const RecorderPanel = ({
 }: {
   canRemove: boolean;
   takeChangesDisabled?: boolean;
+  automatic?: CheckedInput;
+  onCountdown?: (count: number) => void;
+  onAutomatic?: (result: "interrupted" | "problem" | "recheck" | null) => void;
   onMicrophoneStatusChange?: (status: MicrophoneStatus) => void;
   microphoneSetupPassed?: boolean;
   microphoneDeviceId?: string;
@@ -185,7 +192,7 @@ export const RecorderPanel = ({
   inputMode: RecordingInputMethod;
   onFileSelected: (file: File | null, durationSec?: number) => void | Promise<void>;
   onInputModeChange: (mode: RecordingInputMethod) => void;
-  onBeforeReplace?: () => boolean | Promise<boolean>;
+  onBeforeReplace?: (switchingMode?: boolean) => boolean | Promise<boolean>;
   onPrepareRecording?: () => boolean | Promise<boolean>;
   onBeforeRemove?: () => boolean | Promise<boolean>;
   onRemove: () => void;
@@ -203,6 +210,7 @@ export const RecorderPanel = ({
   const [levels, setLevels] = useState(idleLevels);
   const [signalWarning, setSignalWarning] = useState("");
   const [silenceWarning, setSilenceWarning] = useState(false);
+  const takeLevels = useRef(emptyLevels());
   const [nothingHeard, setNothingHeard] = useState(false);
   const [playbackReady, setPlaybackReady] = useState(true);
   const [windowCovered, setWindowCovered] = useState(false);
@@ -380,12 +388,14 @@ export const RecorderPanel = ({
         elapsedSecondsRef.current = takeSeconds ?? 0;
         setElapsedSeconds(takeSeconds ?? 0);
         if (autoStopReason === "empty" || autoStopReason === "limit" || autoStopReason === "part_limit") {
+          if (INTERNAL_V5) forgetInlineCheck();
           setNothingHeard(true);
           setRecorderPhase("error");
           setRecorderMessage(translate("speak.recording_nothing_heard"));
         }
         return;
       }
+      if (INTERNAL_V5 && signal.current && settledVerdict(takeLevels.current) !== "needs_review") forgetInlineCheck();
       elapsedSecondsRef.current = Math.floor(postCueSeconds);
       setElapsedSeconds(Math.floor(postCueSeconds));
 
@@ -403,6 +413,7 @@ export const RecorderPanel = ({
 
       if (allowedAnswerSeconds <= 0) {
         setRecorderPhase("error");
+        if (INTERNAL_V5) forgetInlineCheck();
         setNothingHeard(true);
         setRecorderMessage(translate("speak.recording_nothing_heard"));
         setElapsedSeconds(takeSeconds ?? 0);
@@ -438,6 +449,7 @@ export const RecorderPanel = ({
       if (!mountedRef.current || requestIdRef.current !== finalizationId) return;
       if (!trimmed.hasSpeech) {
         setRecorderPhase("error");
+        if (INTERNAL_V5) forgetInlineCheck();
         setNothingHeard(true);
         setRecorderMessage(translate("speak.recording_nothing_heard"));
         setElapsedSeconds(takeSeconds ?? 0);
@@ -552,7 +564,7 @@ export const RecorderPanel = ({
 
   const handleModeChange = (mode: RecordingInputMethod) => {
     if (takeChangesDisabledRef.current) return;
-    afterConfirmation(mode !== inputMode ? onBeforeReplace : undefined, () => {
+    afterConfirmation(mode !== inputMode && onBeforeReplace ? () => onBeforeReplace(true) : undefined, () => {
       if (mode !== inputMode) {
         stopRecording({ discard: true });
         setRecorderMessage("");
@@ -564,12 +576,14 @@ export const RecorderPanel = ({
   };
 
   const handleStartRecording = async (retrying = false) => {
-    if (confirmationPendingRef.current) return;
-    if (takeChangesDisabledRef.current) return;
-    if (inputModeRef.current !== "record" || !mountedRef.current) return;
+    const releaseAutomatic = () => {
+      if (automatic && mountedRef.current) onAutomatic?.(null);
+    };
+    if (confirmationPendingRef.current || takeChangesDisabledRef.current ||
+        inputModeRef.current !== "record" || !mountedRef.current) return releaseAutomatic();
     if (!microphoneSetupPassed) {
       setRecorderMessage(translate("speak.microphone_setup_required"));
-      return;
+      return releaseAutomatic();
     }
     if (typeof window !== "undefined" && window.isSecureContext === false && !isLocalRecordingHost()) {
       onMicrophoneStatusChange?.("unsupported");
@@ -608,10 +622,12 @@ export const RecorderPanel = ({
     }
     const armedMeter = meterContext.current;
     const attemptIsCurrent = () => mountedRef.current && startAttemptRef.current === attempt && inputModeRef.current === "record" && !takeChangesDisabledRef.current;
-    const cancelStart = () => {
+    const cancelStart = (preparationFailed = false) => {
       if (startAttemptRef.current === attempt) {
         startAttemptRef.current += 1;
         confirmationPendingRef.current = false;
+        if (automatic && preparationFailed) setRecorderMessage(translate("speak.recording_failed"));
+        releaseAutomatic();
       }
       if (armedMeter && meterContext.current === armedMeter) {
         cleanupRecorder();
@@ -634,7 +650,7 @@ export const RecorderPanel = ({
       try {
         prepared = await onPrepareRecording();
       } catch { /* Storage failed; keep the microphone closed. */ }
-      if (!prepared || !attemptIsCurrent()) { cancelStart(); return; }
+      if (!prepared || !attemptIsCurrent()) { cancelStart(!prepared); return; }
       confirmationPendingRef.current = false;
     }
 
@@ -677,7 +693,7 @@ export const RecorderPanel = ({
         if (closeTimeoutId !== null) window.clearTimeout(closeTimeoutId);
       }
       if (requestIdRef.current !== requestId) return;
-      const requestDeadline = visibleDeadline(MEDIA_PERMISSION_TIMEOUT_MS, setWindowCovered);
+      const requestDeadline = visibleDeadline(MEDIA_PERMISSION_TIMEOUT_MS, setWindowCovered, Boolean(automatic));
       requestDeadlineRef.current = requestDeadline;
       if (!retrying) captureStartedAtRef.current = Date.now();
       const streamPromise = navigator.mediaDevices.getUserMedia(microphoneConstraints(microphoneDeviceId, microphoneVoiceProcessing));
@@ -700,6 +716,20 @@ export const RecorderPanel = ({
       rememberInputSettings(stream);
       const track = stream.getAudioTracks?.()[0] ?? stream.getTracks()[0];
       if (!track || track.readyState === "ended") throw new DOMException("Microphone input ended", "NotFoundError");
+      // After a reload, bind this document's group only after matching the specific input.
+      const group = automatic?.groupId || (automatic?.passedAt ? track.getSettings?.().groupId : undefined);
+      const inputChanged = () => automatic && ((automatic.deviceId && track.getSettings?.().deviceId !== automatic.deviceId) ||
+        (group && track.getSettings?.().groupId !== group));
+      if (automatic && inputChanged()) {
+        // The default can move without the selected setting changing. Recheck once.
+        if (automatic.remembered) {
+          cleanupRecorder();
+          onAutomatic?.("recheck");
+          return;
+        }
+        throw new DOMException("Microphone changed", "NotFoundError");
+      }
+      if (automatic?.passedAt && group) bindInlineGroup(automatic.deviceId, automatic.passedAt, group);
       // WebKit's VPIO recorder can receive no bytes when it starts before the
       // graph has resumed. Keep the same startup barrier as the mic test.
       if (resumedMeter) {
@@ -786,7 +816,9 @@ export const RecorderPanel = ({
         const now = Date.now();
         return now - liveSince >= SETTLE_MIN_MS || now - recorderStartedAt >= CAPTURE_READY_TIMEOUT_MS - SETTLE_CAP_MARGIN_MS;
       };
+      let counting = false;
       const markCaptureReady = () => {
+        if (counting) return;
         if (captureReadyRef.current || stoppedAtRef.current || requestIdRef.current !== requestId || recorderRef.current?.state !== "recording" ||
           !hasEncodedData || track.muted || track.readyState === "ended" || !inputSettledForCue()) return;
         // VPIO suppresses room noise, so a learner who waits for this cue may
@@ -795,6 +827,28 @@ export const RecorderPanel = ({
         if (Date.now() - recorderStartedAt < fallbackWarmupMs ||
           (microphoneVoiceProcessing && latestEncodedAt - firstEncodedAt < ENCODED_FRAME_SPAN_MS) ||
           Date.now() - latestEncodedAt > RECENT_ENCODED_FRAME_MS) return;
+        // Warm-up is trimmed from the take. Count down only when the encoder is ready.
+        if (automatic) {
+          counting = true;
+          if (signalTimer.current !== null) window.clearTimeout(signalTimer.current);
+          let last = Date.now();
+          const tick = (count: number) => {
+            if (requestIdRef.current !== requestId || recorderRef.current !== recorder) return;
+            if (interrupted.current || windowIsCovered() || Date.now() - last > 2000 || (!count && inputChanged()) ||
+                track.readyState === "ended" || track.muted || Date.now() - latestEncodedAt > RECENT_ENCODED_FRAME_MS) {
+              onAutomatic?.("interrupted");
+              return;
+            }
+            if (!count) { onAutomatic?.(null); beginTake(); return; }
+            onCountdown?.(count);
+            last = Date.now();
+            signalTimer.current = window.setTimeout(() => tick(count - 1), 1000);
+          };
+          tick(3);
+        } else beginTake();
+      };
+      const beginTake = () => {
+        takeLevels.current = emptyLevels();
         captureReadyRef.current = true;
         onRecordingStarted?.();
         if (signalTimer.current !== null) window.clearTimeout(signalTimer.current);
@@ -837,7 +891,7 @@ export const RecorderPanel = ({
       };
       const retryEmptyCapture = (message: string) => {
         if (requestIdRef.current !== requestId || captureReadyRef.current) return;
-        if (retrying) { failCapture(message); return; }
+        if (retrying || automatic) { failCapture(message); return; }
         // This attempt never reached Speak now, so discard it and reopen the
         // input once after VPIO and the audio graph have fully closed.
         recorderFailedRef.current = true;
@@ -896,6 +950,7 @@ export const RecorderPanel = ({
         if (lastMeterReadAt === null || now - lastMeterReadAt >= METER_SAMPLE_STALE_MS) pauseSilenceWait();
         lastMeterReadAt = now;
         if (captureReadyRef.current) {
+          if (INTERNAL_V5) takeLevels.current = addSettledRead(takeLevels.current, rms, peak);
           if (rms >= 0.001) {
             if (!silenceRef.current.aboveSince) silenceRef.current.aboveSince = now;
             if (now - silenceRef.current.aboveSince >= 300) {
@@ -957,6 +1012,11 @@ export const RecorderPanel = ({
       };
       recorder.onstop = () => { void finalizeRecording(recorder); };
 
+      if (automatic && (windowIsCovered() || interrupted.current)) {
+        cleanupRecorder();
+        onAutomatic?.("interrupted");
+        return;
+      }
       setRecorderPhase("warming");
       recorder.start(1_000);
       recorderStartedAt = Date.now();
@@ -977,7 +1037,7 @@ export const RecorderPanel = ({
       signalTimer.current = window.setTimeout(() => {
         if (enforceCaptureLimit()) return;
         markCaptureReady();
-        if (captureReadyRef.current || requestIdRef.current !== requestId) return;
+        if (counting || captureReadyRef.current || requestIdRef.current !== requestId) return;
         if (hasEncodedData) {
           try { recorder.requestData(); } catch { /* Wait for the next regular chunk. */ }
         }
@@ -997,6 +1057,11 @@ export const RecorderPanel = ({
       const graphFailed = error instanceof Error && error.name === "AudioGraphError";
       requestIdRef.current += 1;
       const closed = cleanupRecorder();
+      if (automatic) {
+        onMicrophoneStatusChange?.(microphoneErrorStatus(error));
+        onAutomatic?.("problem");
+        return;
+      }
       if (graphFailed && !retrying) {
         setRecorderPhase("warming");
         void closed.then(() => {
@@ -1013,6 +1078,45 @@ export const RecorderPanel = ({
       setRecorderMessage(graphFailed ? translate("speak.recording_no_signal") : recordingErrorMessage(translate, error));
     }
   };
+
+  const interrupted = useRef(false);
+  useEffect(() => {
+    if (!automatic) return;
+    const interrupt = () => {
+      if (captureReadyRef.current) return;
+      interrupted.current = true;
+      onAutomatic?.("interrupted");
+    };
+    const cleanup = watchStart(interrupt);
+    let live = true;
+    const changed = async () => {
+      // Permission can reveal labels and IDs. Only a visible list can prove
+      // removal. The live track itself identifies a changed system default.
+      const inputs = await listAudioInputs();
+      if (live && inputs?.some(input => input.deviceId) && rememberedInputMissing(automatic.deviceId, inputs)) interrupt();
+    };
+    navigator.mediaDevices?.addEventListener?.("devicechange", changed);
+    const timer = window.setTimeout(() => {
+      if (interrupted.current || Date.now() - automatic.at > 2000) return interrupt();
+      void handleStartRecording();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      live = false;
+      // A late confirmation must not start capture for a superseded automatic input.
+      if (confirmationPendingRef.current) {
+        startAttemptRef.current += 1;
+        confirmationPendingRef.current = false;
+        cleanupRecorder();
+      }
+      navigator.mediaDevices?.removeEventListener?.("devicechange", changed);
+      cleanup();
+    };
+  }, [automatic, cleanupRecorder]);
+
+  useEffect(() => {
+    if (automatic && recorderPhase === "error") onAutomatic?.("problem");
+  }, [recorderPhase, automatic]);
 
   const visibleStatusMessage =
     inputMode === "upload"
@@ -1153,7 +1257,7 @@ export const RecorderPanel = ({
             variant="primary"
             size="large"
             onClick={() => { void handleStartRecording(false); }}
-            disabled={takeChangesDisabled || !microphoneSetupPassed || recorderPhase === "requesting" || recorderPhase === "warming" || recorderPhase === "recording" || recorderPhase === "finalizing"}
+            disabled={Boolean(automatic) || takeChangesDisabled || !microphoneSetupPassed || recorderPhase === "requesting" || recorderPhase === "warming" || recorderPhase === "recording" || recorderPhase === "finalizing"}
             aria-pressed={recorderPhase === "recording"}
             className={styles.controlButton}
             data-testid="speak.record_start"
@@ -1205,6 +1309,7 @@ export const RecorderPanel = ({
               const input = event.currentTarget;
               if (takeChangesDisabledRef.current) { input.value = ""; return; }
               const file = input.files?.[0] ?? null;
+              if (INTERNAL_V5 && !file) return;
               afterConfirmation(onBeforeReplace, () => { void onFileSelected(file); }, () => { input.value = ""; });
             }}
             style={hiddenFileInputStyle}

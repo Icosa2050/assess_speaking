@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Route, Routes } from "react-router-dom";
 import TaskRoute from "@/routes/TaskRoute";
+import { SpeakRoute } from "@/routes/SpeakRoute";
+import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
+import { rememberInlineCheck } from "@/lib/setup/microphoneCheck";
 import { AppFrame } from "@/App";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { readyReadiness, readinessWith } from "@/test/readinessFixtures";
@@ -23,6 +26,12 @@ import * as capabilities from "@/lib/setup/tutorCapabilities";
 import { useTutorChoice } from "@/lib/setup/useTutorStatus";
 import { cloudConsentKey } from "@/lib/setup/sharing";
 import { capturedAudioSeconds, trimRecordedTake } from "@/lib/setup/audioCapture";
+
+const build = vi.hoisted(() => ({ v5: false }));
+vi.mock("@/lib/navigation", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/navigation")>(), get INTERNAL_V5() { return build.v5; },
+}));
+afterEach(() => { build.v5 = false; });
 
 vi.mock("@/lib/setup/audioCapture", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/setup/audioCapture")>();
@@ -737,6 +746,168 @@ describe("Speak route", () => {
     await waitFor(() => expect(goalField).toBeEnabled());
     expect(clearGoal).toBeEnabled();
   });
+  for (const locale of ["en", "it"] as const) {
+    const renderMicrophoneRetry = (passed: boolean) => renderWithProviders(<Routes>
+      <Route path="/speak" element={<SpeakRoute />} />
+      <Route path="/runtime-setup" element={<p>Settings</p>} />
+    </Routes>, { initialEntries: ["/speak"], locale, appState: {
+      ...validDraftState, microphoneSetupPassed: passed, draft: { ...validDraftState.draft, learningLanguage: locale },
+    } });
+
+    it.each(["short", "discarded"])("rechecks the microphone on Speak after a %s take (" + locale + ")", async kind => {
+      build.v5 = true;
+      const { store } = renderMicrophoneRetry(true);
+      fireEvent.click(await screen.findByTestId("speak.record_start"));
+      await screen.findByTestId("speak.record_stop");
+      // An inline pass allows capture but leaves no listener-confirmed calibration.
+      act(() => store.getState().setMicrophoneSetupPassed(false));
+      await stopRecordedTake();
+      const remove = await screen.findByTestId("speak.remove_recording");
+      expect(screen.getByTestId("speak.submit")).toBeDisabled();
+      if (kind === "discarded") {
+        fireEvent.click(remove);
+        await waitFor(() => expect(remove).not.toBeInTheDocument());
+      }
+      fireEvent.click(await screen.findByTestId("speak.microphone_setup"));
+      expect(screen.getByTestId("mic.example")).toHaveAttribute("lang", locale);
+      expect(store.getState().microphoneSetupPassed).toBe(false);
+    });
+
+    for (const storage of ["browser", "failed", "saved"] as const) {
+      const checks = ["checking", "interrupted", "problem", "denied"];
+      const exits = [...checks, "preparing", "countdown"].map(step => ({ step, file: false }));
+      if (storage !== "saved") exits.push(...checks.map(step => ({ step, file: true })));
+      it.each(exits)(`preserves the original take on $step exit (file=$file, ${storage}, ${locale})`, async ({ step, file }) => {
+        build.v5 = true;
+        const adapter = draftAdapterFixture();
+        let finishSave!: () => void;
+        if (storage === "failed") adapter.saveTake.mockRejectedValue(new DraftStoreError("storage", "full"));
+        if (storage === "saved") {
+          const save = adapter.saveTake.getMockImplementation()!;
+          adapter.saveTake.mockImplementationOnce(async (...args) => {
+            await new Promise<void>(resolve => { finishSave = resolve; });
+            return save(...args);
+          });
+        }
+        const { store } = renderWithProviders(<>
+          <LocalDraftConfirmation locale={locale} />
+          <Routes><Route path="/speak" element={<SpeakRoute />} /><Route path="/" element={<p>Back</p>} /></Routes>
+        </>, { initialEntries: ["/", "/speak"], locale, appState: validDraftState,
+          draftAdapter: storage === "browser" ? undefined : adapter });
+        const start = await screen.findByTestId("speak.record_start");
+        const original = new File(["original"], "original.wav", { type: "audio/wav" });
+        vi.mocked(trimRecordedTake).mockResolvedValueOnce({ file: original, duration: 40, hasSignal: true, hasSpeech: true });
+        const revoke = vi.spyOn(URL, "revokeObjectURL");
+        const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+        vi.useFakeTimers();
+        try {
+          fireEvent.click(start);
+          await tick(2000);
+          act(() => store.getState().setMicrophoneSetupPassed(false));
+          fireEvent.click(screen.getByTestId("speak.record_stop"));
+          await tick(50);
+          const url = store.getState().recording.audioPath;
+          expect(url).toBeTruthy();
+          if (storage === "saved") {
+            // The whole recorder is locked while saving. No check can interrupt the write.
+            expect(screen.getByTestId("speak.record_start")).toBeDisabled();
+            expect(screen.queryByTestId("mic.cancel")).toBeNull();
+            await act(async () => finishSave());
+            await tick(10);
+          }
+          if (storage === "failed") expect(screen.getByTestId("speak.local_recovery_notice")).toBeVisible();
+          const automatic = step === "preparing" || step === "countdown";
+          if (automatic) rememberInlineCheck({ deviceId: "mic", groupId: "", selectedId: store.getState().microphoneDeviceId,
+            voiceProcessing: store.getState().microphoneVoiceProcessing, passedAt: Date.now() });
+          else vi.stubGlobal("AudioContext", class { async resume() {} async close() {} });
+          const track = { stop: vi.fn(), getSettings: () => ({ deviceId: "mic" }) };
+          const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+          let late!: () => void;
+          const rejected = step === "denied" || step === "problem";
+          if (rejected) getUserMedia.mockRejectedValueOnce(new DOMException("blocked", step === "denied" ? "NotAllowedError" : "NotFoundError"));
+          else if (step === "countdown") getUserMedia.mockResolvedValueOnce(stream);
+          else getUserMedia.mockReturnValueOnce(new Promise(resolve => { late = () => resolve(stream); }));
+          fireEvent.click(screen.getByTestId("speak.microphone_setup"));
+          await tick(10);
+          await tick(10);
+          if (automatic && storage !== "browser") {
+            // Even after confirming replacement the previous take survives until actual capture.
+            fireEvent.click(screen.getByTestId("local-confirm-accept"));
+            await tick(10);
+          }
+          if (step === "countdown") await tick(2000);
+          if (step === "interrupted") act(() => { window.dispatchEvent(new Event("pagehide")); });
+          expect(getUserMedia).toHaveBeenCalledTimes(2);
+          const t = createTranslator(locale);
+          if (automatic) {
+            expect(screen.getByTestId("mic." + step)).toBeVisible();
+            expect(screen.queryByTestId("mic.file")).toBeNull();
+          } else expect(screen.getByTestId("mic.title")).toHaveTextContent(t(step === "checking" ? "task.check"
+            : step === "interrupted" ? "task.interrupted" : step === "denied" ? "task.allow" : "task.adjust"));
+          const exit = file ? screen.getByTestId("mic.file") : screen.queryByTestId("mic.cancel") ??
+            screen.getByRole("button", { name: t("common.cancel") });
+          fireEvent.click(exit);
+          late?.();
+          await tick(8000);
+          if (file) {
+            fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [] } });
+            expect(screen.queryByRole("dialog")).toBeNull();
+            fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files: [uploadFile] } });
+            fireEvent.click(screen.getByTestId("local-confirm-cancel"));
+            await tick(1);
+            fireEvent.click(screen.getByTestId("speak.input_mode_record"));
+            expect(screen.queryByRole("dialog")).toBeNull();
+            expect(screen.getByTestId("speak.microphone_setup")).toBeEnabled();
+          }
+          expect(screen.getByTestId("speak.remove_recording")).toBeVisible();
+          expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", original.name);
+          expect(document.querySelector("audio")).toHaveAttribute("src", url);
+          expect(document.querySelector("audio")).toHaveAttribute("controls");
+          expect(revoke).not.toHaveBeenCalledWith(url);
+          expect(getUserMedia).toHaveBeenCalledTimes(2);
+          if (!rejected) expect(track.stop).toHaveBeenCalled();
+          expect(FakeMediaRecorder.instances.every(recorder => recorder.state === "inactive")).toBe(true);
+          expect(adapter.saveTake).toHaveBeenCalledTimes(storage === "browser" ? 0 : 1);
+          if (storage !== "browser") expect(adapter.saveTake.mock.calls[0][1]).toBe(original);
+          expect(adapter.discard).not.toHaveBeenCalled();
+        } finally {
+          revoke.mockRestore();
+          vi.useRealTimers();
+        }
+      });
+    }
+
+    it("keeps the public microphone check in runtime setup (" + locale + ")", async () => {
+      renderMicrophoneRetry(false);
+      fireEvent.click(await screen.findByTestId("speak.microphone_setup"));
+      expect(screen.getByText("Settings")).toBeVisible();
+    });
+  }
+
+  it.each(["en", "it"] as const)("returns to the saved take after cancelling automatic replacement (%s)", async locale => {
+    build.v5 = true;
+    const saved = savedDraftFixture();
+    saved.take!.inputMethod = "record";
+    const adapter = draftAdapterFixture([saved]);
+    const { store } = renderWithProviders(<>
+      <LocalDraftConfirmation locale={locale} />
+      <Routes><Route path="/speak" element={<SpeakRoute />} /></Routes>
+    </>, { initialEntries: ["/speak"], locale, draftAdapter: adapter,
+      appState: { ...validDraftState, microphoneSetupPassed: false } });
+    fireEvent.click(await screen.findByRole("button", { name: createTranslator(locale)("draft.resume_action") }));
+    await screen.findByTestId("speak.remove_recording");
+    rememberInlineCheck({ deviceId: "mic", groupId: "", selectedId: store.getState().microphoneDeviceId,
+      voiceProcessing: store.getState().microphoneVoiceProcessing, passedAt: Date.now() });
+    fireEvent.click(screen.getByTestId("speak.microphone_setup"));
+    await screen.findByTestId("mic.preparing");
+    await cancelDraftConfirmation();
+    await waitFor(() => expect(screen.queryByTestId("mic.preparing")).not.toBeInTheDocument());
+    expect(screen.getByTestId("speak.remove_recording")).toBeVisible();
+    expect(screen.getByTestId("speak.download_recording")).toHaveAttribute("download", "saved.wav");
+    expect(adapter.discard).not.toHaveBeenCalled();
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
   it("keeps recording blocked without calibration while upload remains usable", async () => {
     renderWithProviders(<AppFrame />, { initialEntries: ["/speak"], locale: "en",
       appState: { ...validDraftState, microphoneSetupPassed: false } });

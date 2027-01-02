@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   deviceChangeInvalidates,
+  forgetInlineCheck, readInlineCheck, rememberInlineCheck,
   MICROPHONE_CHECK_MAX_AGE_DAYS,
   MICROPHONE_CHECK_STORAGE_KEY,
   persistMicrophoneCheck,
@@ -37,6 +38,31 @@ describe("remembered microphone check", () => {
     window.localStorage.setItem(MICROPHONE_CHECK_STORAGE_KEY, raw);
     expect(readMicrophoneCheck(now)).toBeNull();
     expect(window.localStorage.getItem(MICROPHONE_CHECK_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe("inline microphone identity", () => {
+  const key = "vostavo.inline-microphone-check.v1";
+  const pass = (deviceId: string) => ({ selectedId: "", deviceId, groupId: "this-document", voiceProcessing: true, passedAt: Date.now() });
+
+  it("only compares the group within the document and exact pass that observed it", () => {
+    const saved = pass("mic");
+    rememberInlineCheck(saved);
+    expect(readInlineCheck("", true)).toEqual(expect.objectContaining(saved));
+    expect(JSON.parse(localStorage.getItem(key)!)).not.toHaveProperty("groupId");
+    for (const change of [{ deviceId: "other" }, { passedAt: saved.passedAt - 10 }]) {
+      localStorage.setItem(key, JSON.stringify({ version: 1, ...saved, ...change, groupId: "legacy" }));
+      expect(readInlineCheck("", true)?.groupId).toBe("");
+    }
+  });
+
+  it.each(["default", ""])("requires a fresh check for %s without a group from this document", deviceId => {
+    const saved = pass(deviceId);
+    rememberInlineCheck(saved);
+    if (deviceId) expect(readInlineCheck("", true)?.groupId).toBe(saved.groupId);
+    forgetInlineCheck();
+    localStorage.setItem(key, JSON.stringify({ version: 1, ...saved }));
+    expect(readInlineCheck("", true)).toBeUndefined();
   });
 });
 

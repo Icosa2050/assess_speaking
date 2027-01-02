@@ -6,6 +6,11 @@ import { createTranslator } from "@/lib/i18n";
 import * as capture from "@/lib/setup/audioCapture";
 import { RecorderPanel } from "./RecorderPanel";
 
+const build = vi.hoisted(() => ({ v5: false }));
+vi.mock("@/lib/navigation", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/navigation")>(), get INTERNAL_V5() { return build.v5; },
+}));
+
 const props = { microphoneSetupPassed: true, microphoneVoiceProcessing: false, canRemove: false, inputMode: "record" as const, onInputModeChange: vi.fn(), onRemove: vi.fn(),
   previewUrl: "", showReadyCheckpoint: false, statusMessage: "ready", statusTone: "info" as const, translate: (key: string) => key };
 beforeEach(() => {
@@ -16,6 +21,7 @@ beforeEach(() => {
   }));
 });
 afterEach(() => {
+  build.v5 = false;
   delete (window as Window & { __VOSTAVO_OCCLUDED__?: boolean }).__VOSTAVO_OCCLUDED__;
   vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks();
 });
@@ -160,6 +166,89 @@ function safetyCapture(level: () => number, meterState: () => "running" | "suspe
 async function advanceSafety(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 }
+
+it.each(["clear", "quiet", "clipped", "no speech", "public"])("a %s take only invalidates a bad v5 check", async condition => {
+  build.v5 = condition !== "public";
+  const key = "vostavo.inline-microphone-check.v1";
+  localStorage.setItem(key, "remembered");
+  safetyCapture(() => condition === "clipped" ? 1 : condition === "quiet" || !build.v5 ? 0.003 : 0.04);
+  const selected = vi.fn();
+  vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, duration) =>
+    ({ file, duration, hasSignal: true, hasSpeech: condition !== "no speech" }));
+  render(<RecorderPanel {...props} onFileSelected={selected} maxSeconds={5} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(7000);
+  expect(selected).toHaveBeenCalledTimes(condition === "no speech" ? 0 : 1);
+  expect(localStorage.getItem(key)).toBe(["clear", "public"].includes(condition) ? "remembered" : null);
+  localStorage.removeItem(key);
+});
+
+it.each([true, false])("rechecks a changed input only once (remembered %s)", async remembered => {
+  const instances = safetyCapture(() => 0.02);
+  const result = vi.fn();
+  render(<RecorderPanel {...props} automatic={{ deviceId: "unplugged", remembered, at: Date.now() }}
+    onAutomatic={result} onFileSelected={vi.fn()} />);
+  await advanceSafety(2000);
+  expect(result).toHaveBeenCalledWith(remembered ? "recheck" : "problem");
+  expect(instances).toHaveLength(0);
+});
+
+it.each(["opening", "warm-up", "countdown"].flatMap(phase =>
+  ["same", "added", "hidden", "removed", "moved"].map(change => ({ phase, change }))))(
+  "checks the actual input on devicechange during $phase ($change)", async ({ phase, change }) => {
+    safetyCapture(() => 0.02);
+    const started = vi.fn(), count = vi.fn(), result = vi.fn();
+    let groupId = "group";
+    const track = { stop: vi.fn(), getSettings: () => ({ deviceId: "mic", groupId }) };
+    const ids = change === "removed" ? ["other"] : change === "hidden" ? [""] : change === "added" ? ["mic", "other"] : ["mic"];
+    const devices = Object.assign(new EventTarget(), {
+      enumerateDevices: vi.fn(async () => ids.map(deviceId => ({ kind: "audioinput", deviceId }))),
+      getUserMedia: vi.fn(async () => {
+        if (phase === "opening") devices.dispatchEvent(new Event("devicechange"));
+        return { getTracks: () => [track] };
+      }),
+    });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+    render(<RecorderPanel {...props} automatic={{ deviceId: "mic", groupId: "group", at: Date.now() }}
+      onAutomatic={result} onCountdown={count} onRecordingStarted={started} onFileSelected={vi.fn()} />);
+    await advanceSafety(phase === "countdown" ? 2000 : 100);
+    expect(devices.getUserMedia).toHaveBeenCalledOnce();
+    expect(count.mock.calls.length > 0).toBe(phase === "countdown");
+    if (change === "moved") groupId = "other";
+    if (phase !== "opening") devices.dispatchEvent(new Event("devicechange"));
+    await advanceSafety(5000);
+    const interrupted = change === "removed" || change === "moved";
+    expect(result).toHaveBeenCalledWith(interrupted ? "interrupted" : null);
+    expect(started).toHaveBeenCalledTimes(interrupted ? 0 : 1);
+  });
+
+it.each(["finish", "sleep", "hide", "cancel"])("counts down after encoder warm-up before the take (%s)", async action => {
+  const instances = safetyCapture(() => 0.02);
+  const started = vi.fn(), count = vi.fn(), selected = vi.fn(), result = vi.fn();
+  const { unmount } = render(<RecorderPanel {...props} automatic={{ deviceId: "", at: Date.now() }}
+    onAutomatic={result} onCountdown={count} onRecordingStarted={started} onFileSelected={selected} maxSeconds={5} />);
+  await advanceSafety(2000);
+  expect(count).toHaveBeenCalledWith(3);
+  expect(started).not.toHaveBeenCalled();
+  if (action === "hide") {
+    Object.assign(window, { __VOSTAVO_OCCLUDED__: true });
+    act(() => { window.dispatchEvent(new Event("vostavo:occlusionchange")); });
+  }
+  if (action === "cancel") unmount();
+  if (action === "sleep") vi.setSystemTime(Date.now() + 60_000);
+  await advanceSafety(8000);
+  expect(instances).toHaveLength(1);
+  if (action === "finish") {
+    expect(count.mock.calls).toEqual([[3], [2], [1]]);
+    expect(started).toHaveBeenCalledOnce();
+    expect(selected).toHaveBeenCalledOnce();
+    expect(vi.mocked(capture.trimRecordedTake).mock.calls[0][1]).toBe(5);
+  } else {
+    if (action !== "cancel") expect(result).toHaveBeenCalledWith("interrupted");
+    expect(started).not.toHaveBeenCalled();
+    expect(selected).not.toHaveBeenCalled();
+  }
+});
 
 it("warns and discards a quiet take with a nonzero noise floor, with actions to retry and test the mic", async () => {
   safetyCapture(() => 0);
@@ -636,6 +725,47 @@ it("does not request the microphone after switching to Upload during native conf
   expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
 });
+it.each(["cancel", "dialog throws", "prepare false", "prepare throws", "locked", "upload", "unconfirmed",
+  "locked during dialog", "superseded", "unmounted"])("ends an automatic start safely: %s", async reason => {
+  vi.useFakeTimers();
+  microphone();
+  const close = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = close; });
+  vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
+  const result = vi.fn();
+  const automatic = { deviceId: "mic", at: Date.now() };
+  let release!: (allowed: boolean) => void;
+  const pending = ["locked during dialog", "superseded", "unmounted"].includes(reason);
+  const panel = <RecorderPanel {...props} previewUrl="blob:original" onFileSelected={vi.fn()}
+    automatic={automatic} onAutomatic={result} takeChangesDisabled={reason === "locked"}
+    inputMode={reason === "upload" ? "upload" : "record"} microphoneSetupPassed={reason !== "unconfirmed"}
+    onBeforeReplace={() => {
+      if (reason === "dialog throws") throw Error("dialog");
+      return pending ? new Promise<boolean>(resolve => { release = resolve; }) : reason !== "cancel";
+    }}
+    onPrepareRecording={async () => {
+      if (reason === "prepare throws") throw Error("preparation");
+      return reason !== "prepare false";
+    }} />;
+  const { rerender, unmount } = render(panel);
+  await advanceSafety(1);
+  if (pending) {
+    // Changing a parent callback must not supersede the current confirmation.
+    rerender(<RecorderPanel {...panel.props} onFileSelected={vi.fn()} />);
+    await advanceSafety(1);
+    expect(close).not.toHaveBeenCalled();
+    if (reason === "unmounted") unmount();
+    else rerender(<RecorderPanel {...panel.props} automatic={reason === "superseded" ? undefined : automatic}
+      takeChangesDisabled={reason === "locked during dialog"} />);
+    await act(async () => release(true));
+  }
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  if (!["locked", "upload", "unconfirmed"].includes(reason)) expect(close).toHaveBeenCalledOnce();
+  if (reason === "superseded" || reason === "unmounted") expect(result).not.toHaveBeenCalled();
+  else expect(result.mock.calls).toEqual([[null]]);
+  if (reason.startsWith("prepare")) expect(screen.getByTestId("speak.recording_status")).toHaveTextContent("speak.recording_failed");
+});
+
 it("cancels a pending capture when result handoff locks take changes", async () => {
   const close = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("AudioContext", class { resume = vi.fn().mockResolvedValue(undefined); close = close; });
