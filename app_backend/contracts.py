@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import AwareDatetime, BaseModel, Field, computed_field
 
 from app_core.state import TutorIntent
 
@@ -483,3 +483,35 @@ class SampleItem(BaseModel):
 
 class SamplesResponse(BaseModel):
     items: list[SampleItem]
+
+
+class TakeExercise(BaseModel, extra="forbid", str_max_length=12000):
+    sessionId: str
+    speakerId: str = Field(min_length=1)
+    learningLanguage: str
+    learningLanguageLabel: str
+    cefrLevel: Literal["B1", "B2", "C1"]
+    themeId: str
+    themeLabel: str
+    taskFamily: str
+    durationSec: int = Field(ge=0)
+    promptId: str
+    promptText: str
+    retryOfSessionId: str = ""
+    coachingGoal: str = ""
+    retryGoalEligible: bool = False
+    labelInput: str = ""
+
+
+class TakeContext(BaseModel, extra="forbid", str_max_length=128):
+    setup: TakeExercise
+    recordedAt: AwareDatetime
+    timeZone: str
+    uiLocale: str
+    inputMethod: Literal["record", "upload"]
+    stopReason: str
+    number: int = Field(ge=1)
+    parent: str = ""
+    baseline: str = ""
+    goalLanguage: str = ""
+    selfRating: str = ""

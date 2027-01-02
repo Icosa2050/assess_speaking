@@ -177,6 +177,8 @@ it.each(["en", "it"] as const)("shows one live task and stops once in the first 
   build.v5 = true;
   safetyCapture(() => 0.03);
   const selected = vi.fn();
+  vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async file =>
+    ({ file, duration: 0.05, hasSignal: true, hasSpeech: false }));
   render(<RecorderPanel {...props} task={exercise} goalSeconds={90} translate={createTranslator(locale)}
     onFileSelected={selected} />);
   fireEvent.click(screen.getByTestId("speak.record_start"));

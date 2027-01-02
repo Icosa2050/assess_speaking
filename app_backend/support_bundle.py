@@ -357,6 +357,18 @@ def _add_optional_tree(
     stats: RedactionStats,
 ) -> None:
     for path in _iter_files(root):
+        # Reports contain the recordings directory. Only explicit recording
+        # consent covers published take audio, never exercise or recovery data.
+        relative = path.relative_to(root)
+        if "vostavo-takes-v1" in relative.parts:
+            if folder_name == "recordings" and re.fullmatch(
+                r"vostavo-takes-v1/[a-f0-9]{32}/audio\.(wav|mp3|webm|ogg|opus|m4a|mp4|aac|flac|aiff|aif)", relative.as_posix()
+            ) and (path.parent / "take.json").is_file():
+                try:
+                    archive.write(path, arcname=_relative_entry(root, path, folder_name=folder_name))
+                except OSError:
+                    logger.warning("Skipped an unavailable saved recording.")
+            continue
         entry_name = _relative_entry(root, path, folder_name=folder_name)
         suffix = path.suffix.lower()
         if suffix in _TEXT_LIKE_SUFFIXES:
