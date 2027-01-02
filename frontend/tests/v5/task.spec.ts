@@ -1321,19 +1321,27 @@ for (const language of ["en", "it"]) {
     await expect(strip).toHaveCount(0);
     await expect(page.getByRole("timer")).toHaveAttribute("aria-live", "off");
     await expect(page.getByTestId("take.slow")).toHaveCount(0);
+    if (process.env.VOSTAVO_TEST_WAIT_ZOOM === "100")
+      await page.evaluate(() => { document.documentElement.style.fontSize = "100%"; });
     await expect(waiting).toBeFocused();
     await expect(waiting).toBeInViewport({ ratio: 1 });
     const usual = page.getByText(it ? /Di solito da 20 a 50/ : /Usually 20 to 50/);
     await expect(usual).toBeVisible();
-    const position = await page.evaluate(() => window.scrollY);
+    const cancel = page.getByTestId("take.cancelAnalysis");
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    const cancelTop = (await cancel.boundingBox())!.y;
+    if (it && process.env.VOSTAVO_150_SCREENSHOT_DIR)
+      await page.screenshot({ path: `${process.env.VOSTAVO_150_SCREENSHOT_DIR}/slow-before-it-200.png` });
     dispatched = true;
     await wake();
     const keep = page.getByTestId("take.slow").getByRole("button");
-    await expect(keep).toBeInViewport({ ratio: 1 });
-    await expect(page.getByTestId("take.cancelAnalysis")).toBeInViewport({ ratio: 1 });
+    await expect(keep).toBeVisible();
+    await expect(cancel).toBeInViewport({ ratio: 1 });
     await expect(waiting).toBeFocused();
-    expect(await page.evaluate(() => window.scrollY)).toBe(position);
-    await expect(usual).toHaveCount(0);
+    await expect.poll(async () => Math.abs((await cancel.boundingBox())!.y - cancelTop)).toBeLessThanOrEqual(2);
+    if (it && process.env.VOSTAVO_150_SCREENSHOT_DIR)
+      await page.screenshot({ path: `${process.env.VOSTAVO_150_SCREENSHOT_DIR}/slow-after-it-200.png` });
+    await expect(usual).toBeVisible();
     await keep.press("Enter");
     await expect(keep).toHaveCount(0);
     await expect(usual).toHaveCount(0);

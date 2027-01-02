@@ -1984,7 +1984,11 @@ it("uses acceptance for elapsed, first dispatch for a single notice, latest disp
   expect(screen.queryByTestId("take.slow")).toBeNull();
   now.mockReturnValue(epoch + 75000);
   await check();
-  fireEvent.click((await screen.findByTestId("take.slow")).querySelector("button")!);
+  const slow = await screen.findByTestId("take.slow");
+  expect(screen.getByText(createTranslator("en")("take.usual"))).toBeVisible();
+  expect(screen.getByTestId("take.cancelAnalysis").compareDocumentPosition(slow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(slow).getAllByRole("status")).toHaveLength(1);
+  fireEvent.click(slow.querySelector("button")!);
   view.rerender(<FeedbackProvider>{null}</FeedbackProvider>);
   now.mockReturnValue(epoch + 250000);
   read.mockResolvedValue(fallback);

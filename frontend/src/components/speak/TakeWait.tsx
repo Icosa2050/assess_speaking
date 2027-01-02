@@ -79,8 +79,10 @@ export function FeedbackWait({ job, cancel, check, pending, error, offline, warn
         if (await check()) setChecked(true);
       }}>{t("take.check_original")}</Button>
     </> : <>
-      {!slow && !dismissed && <p>{t("take.usual")}</p>}
+      {!dismissed && <p>{t("take.usual")}</p>}
       <PhaseClock timing={timing} start={job.accepted_at} />
+      {error}
+      <Button data-testid="take.cancelAnalysis" disabled={pending} onClick={cancel}>{t("common.cancel")}</Button>
       {slow && <div data-testid="take.slow">
         <p role="status">{t("take.slow")}</p>
         <Button onClick={event => {
@@ -88,8 +90,6 @@ export function FeedbackWait({ job, cancel, check, pending, error, offline, warn
           dismiss(true);
         }}>{t("take.keep_waiting")}</Button>
       </div>}
-      {error}
-      <Button data-testid="take.cancelAnalysis" disabled={pending} onClick={cancel}>{t("common.cancel")}</Button>
       {job.dispatched_at && <p>{t("take.cancel_wait")}</p>}
       {warning}
     </>}
