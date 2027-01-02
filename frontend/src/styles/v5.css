@@ -152,3 +152,18 @@
 [data-v5] .takeReport > div { background: var(--color-brand-tint); padding: 12px; border-radius: var(--radius-panel); }
 [data-v5] .takeReport p { color: var(--color-text); line-height: 1.3; }
 [data-v5] .takeReport p + p { margin-top: 6px; }
+
+[data-v5] .takeClock { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+[data-v5] .feedbackStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  align-items: center;
+  background: var(--color-brand-tint);
+  border-radius: var(--radius-panel);
+  padding: .75rem 1rem;
+  margin-bottom: var(--reading-gap);
+  overflow-wrap: anywhere;
+}
+[data-v5] .feedbackStrip span { flex: 1 1 12rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

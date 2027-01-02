@@ -1,6 +1,7 @@
+import { FeedbackWait } from "./TakeWait";
 import { useState } from "react";
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { TakeReport } from "./TakeReport";
 import { Button } from "@/components/ui/Button";
 import { apiClient, type ApiClientError, type TakePreview } from "@/lib/api/client";
@@ -41,7 +42,12 @@ export function TakeAlert({ message }: { message: string }) {
 }
 
 export const previewOptions = (id: string) => ({
-  queryKey: ["runtime", "takeFeedback", id], queryFn: () => apiClient.previewTake(id), gcTime: 0,
+  queryKey: ["runtime", "takeFeedback", id], gcTime: 0,
+  queryFn: async () => {
+    const checkedAt = Date.now();
+    const result = await apiClient.previewTake(id);
+    return result?.status === "running" ? { ...result, checkedAt } : result;
+  },
 });
 
 export function RecordAgain({ setup, reason }: { setup: SessionDraft; reason?: string }) {
@@ -59,7 +65,8 @@ function Report({ sessionId, setup, uncertain, reads }: {
 }) {
   const locale = useAppStore(s => s.preferences.uiLocale);
   const t = createTranslator(locale);
-  const [open, setOpen] = useState(false);
+  const { state } = useLocation();
+  const [open, setOpen] = useState(state?.openFeedback === sessionId);
   const detail = useQuery({ queryKey: queryKeys.historyDetail(sessionId), enabled: open,
     queryFn: () => apiClient.getHistoryDetail(sessionId) });
   return open && (!detail.isError || (detail.data && !missingTake(detail.error)))
@@ -99,30 +106,31 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   const cancel = useMutation({ mutationFn: (job: string) => apiClient.cancelAssessment(job),
     onSettled: () => preview.refetch() });
   const { data } = preview;
+  const reads = [...sources, preview];
+  const offline = reads.some(read => read.isError);
+  async function check() {
+    sources.filter(read => read.isError).forEach(read => void read.refetch());
+    return (await preview.refetch()).isSuccess;
+  }
   if (missingTake(preview.error))
     return <RecordAgain setup={setup} reason="missing" />;
   if ((step === "unconfirmed" || notice === "take.another") && data?.status !== "running" && data?.status !== "completed") return <>
     <PhaseHeading>{t(notice ?? "take.unconfirmed")}</PhaseHeading>
     {notice && <Link to="/history">{t("nav.recordings")}</Link>}
-    {(preview.isError || sources.some(read => read.isError)) && <p role="alert">{t("take.load_error")}</p>}
+    {offline && <p role="alert">{t("take.load_error")}</p>}
     <Button disabled={preview.isFetching} onClick={async () => {
-      sources.filter(read => read.isError).forEach(read => void read.refetch());
-      if ((await preview.refetch()).isSuccess) onChecked();
+      if (await check()) onChecked();
     }}>{t(notice ? "task.recheck" : "take.check_status")}</Button>
   </>;
-  const reads = [...sources, preview];
   const warning = <ReadWarning reads={reads} />;
   if (preview.isError && !data) return warning;
   if (!data || step === "sending") return <PhaseHeading loading>{t("shell.loading")}</PhaseHeading>;
   if (data.status === "completed") return <Report key={data.report_id}
     sessionId={data.report_id} setup={setup} uncertain={uncertain} reads={reads} />;
-  if (data.status === "running") return <>
-    <PhaseHeading key="running" active testId="take.analysis">{t("take.analysis")}</PhaseHeading>
-    {warning}
-    {cancel.isError && <TakeAlert message={takeStorageMessage(cancel.error) ?? "take.cancel_error"} />}
-    <Button data-testid="take.cancelAnalysis" disabled={cancel.isPending}
-      onClick={() => cancel.mutate(data.assessment_id)}>{t("common.cancel")}</Button>
-  </>;
+  if (data.status === "running") return <FeedbackWait key={data.assessment_id} job={data}
+    offline={offline} warning={warning} pending={cancel.isPending}
+    error={cancel.isError && <TakeAlert message={takeStorageMessage(cancel.error) ?? "take.cancel_error"} />}
+    cancel={() => cancel.mutate(data.assessment_id)} check={check} />;
   if (practice) return <><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
   if (data.status === "approval_required") return <><PhaseHeading testId="take.approval_required">{t("take.next")}</PhaseHeading>{warning}</>;
   if (data.status === "blocked") {
