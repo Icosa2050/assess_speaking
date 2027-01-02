@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,15 @@ def comparison_key(report: dict, practice: dict | None) -> tuple | None:
     return tuple(identity + [context["goal"], duration, context["version"],
         context["scoring_version"], context["scoring_mode"], context["analysis_signature"],
         context["provider"], context["model"], context.get("asr_provider"), context["whisper_model"]])
+
+
+def _history_instant(row: dict[str, Any]) -> float:
+    try:
+        # Older assessments use local time. Saved recordings include their offset.
+        return datetime.fromisoformat(row["timestamp"]).timestamp()
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        # Keep undated rows eligible without preferring them over dated attempts.
+        return float("-inf")
 
 
 def comparable_history_rows(history_path: Path, report: dict, practice: dict | None,
@@ -63,4 +73,4 @@ def comparable_history_rows(history_path: Path, report: dict, practice: dict | N
             matching.append(row)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    return sorted(matching, key=lambda row: str(row.get("timestamp", "")))
+    return sorted(matching, key=_history_instant)

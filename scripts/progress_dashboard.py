@@ -200,7 +200,7 @@ def load_history(history_path: Path) -> List[Record]:
                     eligibility_state=_payload_eligibility(payload)["state"],
                 )
             )
-    return sorted(rows, key=lambda r: r.timestamp)
+    return sorted(rows, key=lambda r: r.timestamp.timestamp())
 
 
 def summarise(records: Iterable[Record]) -> dict:

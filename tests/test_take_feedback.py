@@ -246,6 +246,10 @@ def test_saved_and_uploaded_worker_send_identical_requests(api, monkeypatch, ctx
     assert len(sent) == 2 and sent[0] == sent[1]
     assert b'I buyed' in sent[1][1]
     speech.assert_called_once()
+    # The upload writes local time, while the saved take retains its recording offset.
+    history = api.get('/v1/history')
+    assert history.is_success and len(history.json()['items']) == 2
+    assert api.get('/v1/runtime/settings').is_success
     expected = dict(status='completed', request_id=body['request_id'], report_id=result['payload']['report']['session_id'])
     assert api.get(FEEDBACK).json() == expected
     assert api.post(FEEDBACK, json=body).json()['assessment_id'] == result['assessment_id']

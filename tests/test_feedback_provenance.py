@@ -50,6 +50,24 @@ def test_matching_provenance_is_verified(tmp_path):
     assert delta["previous_session_id"] == "parent"
 
 
+def test_previous_attempt_uses_the_latest_instant_across_offsets(tmp_path):
+    report, practice = current_report(), context()
+    save_prior(tmp_path, report, practice)
+    history = tmp_path / "history.csv"
+    with history.open() as file:
+        parent, = csv.DictReader(file)
+    earlier = tmp_path / "earlier.json"
+    earlier.write_text(json.dumps({"report": dict(report, session_id="earlier"), "meta": {"practice": practice}}))
+    with history.open("w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=assess_speaking.HISTORY_FIELDNAMES)
+        writer.writeheader()
+        writer.writerow(dict(parent, timestamp="2026-12-31T23:45:00+00:00"))
+        writer.writerow(dict(parent, session_id="earlier", report_path=str(earlier), timestamp="2027-01-01T00:15:00+01:00"))
+    assert [row.session_id for row in progress_dashboard.load_history(history)] == ["earlier", "parent"]
+    delta = assess_speaking.build_progress_delta(history, report, practice=practice)
+    assert delta["previous_session_id"] == "parent"
+
+
 def test_progress_delta_ignores_stale_csv_category_from_conflicting_prior_quote(tmp_path):
     report, practice = current_report(), context()
     sure = {"quote": "abbiamo andato", "correction": "siamo andati", "rule": "Use essere.",
