@@ -242,7 +242,7 @@ const buildProgressItems = (progressDelta: Record<string, unknown>, finalScore: 
   return items;
 };
 
-export const reviewEligibilityState = (payload: Record<string, unknown>): string => {
+export const reviewEligibilityState = (payload: Record<string, unknown>, uncertain = false): string => {
   const report = toRecord(payload.report);
   const checks = toRecord(report.checks);
   const stored = toRecord(report.eligibility);
@@ -253,7 +253,7 @@ export const reviewEligibilityState = (payload: Record<string, unknown>): string
   const computed = (duration !== null && duration < 30) || checks.min_words_pass === false ||
     warnings.includes("llm_skipped_low_word_count") ? "insufficient_speech"
     : ["language_pass", "topic_pass", "content_validity_pass"].some((key) => checks[key] === false) ? "invalid_content"
-      : warnings.includes("transcript_uncertain") ? "content_unverified"
+      : uncertain || warnings.includes("transcript_uncertain") ? "content_unverified"
       : duration === null || ["min_words_pass", "language_pass", "content_validity_pass"].some((key) => checks[key] !== true)
         ? "content_unverified" : "assessable";
   // A stale stored state may only further withhold grades, never revive them.
@@ -261,7 +261,7 @@ export const reviewEligibilityState = (payload: Record<string, unknown>): string
     : typeof stored.state === "string" && stored.state ? stored.state : computed;
 };
 
-export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload" | "reportId" | "scoreOverall" | "summary" | "transcript">): ReviewDisplaySummary => {
+export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload" | "reportId" | "scoreOverall" | "summary" | "transcript"> & { transcriptUncertain?: boolean }): ReviewDisplaySummary => {
   const payload = toRecord(review.payload);
   const meta = toRecord(payload.meta);
   const report = toRecord(payload.report);
@@ -284,7 +284,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
     if (key) quoteGroups.set(key, [...(quoteGroups.get(key) || []), item]);
   });
   const warnings = asTextList(report.warnings);
-  const transcriptUncertain = warnings.includes("transcript_uncertain");
+  const transcriptUncertain = review.transcriptUncertain || warnings.includes("transcript_uncertain");
   const groups = [...quoteGroups.values()];
   const supportedTutorGroups = groups.filter(group => !transcriptUncertain &&
     group.every(item => item.certainty === "sure" && item.asr_artifact === false &&
@@ -352,7 +352,7 @@ export const selectReviewSummary = (review: Pick<ReviewState, "band" | "payload"
   );
 
   const scoreOverall = review.scoreOverall ?? asNumberOrNull(scores.final);
-  const eligibilityState = reviewEligibilityState(payload);
+  const eligibilityState = reviewEligibilityState(payload, transcriptUncertain);
   const notAssessable = eligibilityState !== "assessable";
   // A rejected rubric has no trustworthy score, but the backend still builds
   // deterministic practice guidance. Keep that guidance visible as a fallback.
@@ -525,7 +525,7 @@ const statusMessage = (summary: ReviewDisplaySummary, translate: Translate): str
   return translate("review.status_done");
 };
 
-const modeLabel = (mode: string, translate: Translate): string => {
+export const modeLabel = (mode: string, translate: Translate): string => {
   if (mode === "hybrid") {
     return translate("review.mode_hybrid");
   }
@@ -549,7 +549,25 @@ const gateStatus = (value: boolean | null, translate: Translate): string => {
   return translate("review.gate_unknown");
 };
 
-const gateItems = (summary: ReviewDisplaySummary, translate: Translate) =>
+export const practiceTipLabel = (summary: ReviewDisplaySummary, translate: Translate) =>
+  translate(summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null
+    ? "review.coaching_unavailable_completed" : "review.general_practice_tips");
+
+export const unavailableStep = (summary: ReviewDisplaySummary, translate: Translate) =>
+  summary.warnings.includes("llm_context_too_long") ? translate("review.compact_context_too_long_step")
+    : translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 });
+
+export function PracticeSentences({ summary }: { summary: ReviewDisplaySummary }) {
+  if (!summary.tutorReport?.priorities.length) return null;
+  return <ol style={{ display: "grid", gap: "0.75rem", paddingInlineStart: "1.5rem" }}>
+    {summary.tutorReport.priorities.map((item, index) => <li key={`${index}-${item.pattern}`}>
+      <strong>{item.pattern}</strong>{!summary.tutorReport?.offline && item.explanation && <> — {item.explanation}</>}
+      <ul>{item.practice.map((sentence, drillIndex) => <li key={drillIndex} lang={summary.learningLanguage}>{sentence}</li>)}</ul>
+    </li>)}
+  </ol>;
+}
+
+export const gateItems = (summary: ReviewDisplaySummary, translate: Translate) =>
   [
     ["review-gate-language", translate("review.gate_language"), summary.gates.language_pass],
     ["review-gate-topic", translate("review.gate_theme"), summary.gates.topic_pass],
@@ -825,12 +843,7 @@ export const ReviewSummary = ({
         </section>}
         {summary.tutorReport.priorities.length > 0 && <section data-testid="review-tutor-drills">
           <h3>{translate("tutor.priorities_title")}</h3>
-          <ol style={{ display: "grid", gap: "0.75rem", paddingInlineStart: "1.5rem" }}>
-            {summary.tutorReport.priorities.map((item, index) => <li key={`${index}-${item.pattern}`}>
-              <strong>{item.pattern}</strong>{!summary.tutorReport?.offline && item.explanation && <> — {item.explanation}</>}
-              <ul>{item.practice.map((sentence, drillIndex) => <li key={drillIndex} lang={summary.learningLanguage}>{sentence}</li>)}</ul>
-            </li>)}
-          </ol>
+          <PracticeSentences summary={summary} />
         </section>}
         {(summary.tutorReport.retryTask || (summary.tutorReport.checkQuotes.length > 0 &&
           summary.tutorReport.errors.length > 0 && !summary.transcriptUncertain)) &&
@@ -841,8 +854,7 @@ export const ReviewSummary = ({
       {!summary.tutorReport && <>
       {summary.generalPracticeTips && (
         <p role="status" data-testid="review-general-practice-tips" style={{ margin: 0, color: "var(--color-warning)", fontWeight: 700 }}>
-          {translate(summary.warnings.includes("coaching_unavailable") && summary.scoreOverall !== null
-            ? "review.coaching_unavailable_completed" : "review.general_practice_tips")}
+          {practiceTipLabel(summary, translate)}
         </p>
       )}
       {summary.compactReport && !hideCoachSummary && <>
@@ -858,9 +870,7 @@ export const ReviewSummary = ({
           <div style={{ display: "grid", gap: "var(--space-2)" }}>
           <h3 style={{ margin: 0, color: "var(--color-text)" }}>{translate("review.compact_next_step")}</h3>
           <p lang={summary.compactReport.nextStep ? summary.compactReport.feedbackLanguage : undefined} style={{ margin: 0, color: "var(--color-text)" }}>
-            {visibleCoachingText(summary.compactReport.nextStep, summary.nextFocus) || (summary.warnings.includes("llm_context_too_long")
-              ? translate("review.compact_context_too_long_step")
-              : translate("review.compact_unavailable_step", { duration: summary.targetDurationSec || 90 }))}
+            {visibleCoachingText(summary.compactReport.nextStep, summary.nextFocus) || unavailableStep(summary, translate)}
           </p>
         </div>}
       </>}

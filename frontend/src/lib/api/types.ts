@@ -14,6 +14,9 @@ export type ErrorCode =
   | "configuration_error"
   | "runtime_error"
   | "storage_error"
+  | "busy"
+  | "completed"
+  | "stale_request"
   | "download_busy"
   | "model_integrity"
   | "cancellation_error";
@@ -441,7 +444,7 @@ export interface SharingDestination {
 }
 export type SharingRoute = {
   reason?: "online_unavailable";
-  tutor?: { action: string };
+  tutor?: { action: TutorStatus["action"]; reason?: TutorStatus["reason"] };
   version: 1; fingerprint: string; fallback: SharingDestination | null;
 } & (
   | { available: true; audio: SharingDestination; analysis: SharingDestination }

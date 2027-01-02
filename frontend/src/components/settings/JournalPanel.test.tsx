@@ -301,6 +301,24 @@ describe("journal recovery visibility", () => {
     expect(reconcileFreshJournal).toHaveBeenCalledOnce();
   });
 
+  it("explains how to stop feedback before starting fresh and permits a retry after Cancel", async () => {
+    vi.mocked(startFreshJournal).mockRejectedValueOnce(new JournalHttpError("Finish or cancel active work first.", 409))
+      .mockResolvedValueOnce(undefined);
+    status.mockResolvedValueOnce(damaged);
+    const { queryClient } = renderWithProviders(<JournalPanel locale="en" />);
+    const key = ["runtime", "takeFeedback", "first"];
+    queryClient.setQueryData(key, { status: "running" });
+    fireEvent.click(await screen.findByRole("button", {name: t("journal.fresh")}));
+    const confirm = screen.getByRole("button", {name: t("journal.confirm_fresh")});
+    fireEvent.click(confirm);
+    await screen.findByText(/Cancel feedback first/);
+    expect(reconcileFreshJournal).not.toHaveBeenCalled();
+    queryClient.setQueryData(key, { status: "cancelled" });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(startFreshJournal).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("keeps a definitive HTTP rejection inside the dialog without reconciling browser recovery", async () => {
     vi.mocked(startFreshJournal).mockRejectedValueOnce(new JournalHttpError("The journal is not damaged", 409));
     status.mockResolvedValueOnce(damaged);

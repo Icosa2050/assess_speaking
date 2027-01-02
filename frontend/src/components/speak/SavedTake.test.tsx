@@ -10,6 +10,7 @@ import { renderWithProviders } from "@/test/renderWithProviders";
 import { AppStoreProvider, createAppStore } from "@/lib/state/appStore";
 import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
 import { Recordings, SaveTake } from "./SavedTake";
+import { FeedbackProvider } from "./TakeFeedback";
 
 const id = "a".repeat(32);
 const error = (status: number) => new ApiClientError(status, { code: "backend_unavailable", detail: "test" });
@@ -59,6 +60,26 @@ it("waits for the bounded close even past the output deadline, then allows playb
   expect(document.querySelector("audio[controls]")).toBeVisible();
 });
 
+it.each(["list", "audio", "both"])("keeps the selected take and playback on a failed %s refresh", async source => {
+  const list = vi.spyOn(apiClient, "takes").mockResolvedValue([{ id, duration: 90 }]);
+  const audio = vi.spyOn(apiClient, "takeAudio").mockResolvedValue(new File(["audio"], "take.wav"));
+  const view = renderWithProviders(<FeedbackProvider><Recordings>{() => null}</Recordings></FeedbackProvider>,
+    { initialEntries: ["/history?take=" + id] });
+  const title = await screen.findByTestId("take.saved");
+  await waitFor(() => expect(document.querySelector("audio")).toBeVisible());
+  const player = document.querySelector("audio");
+  const original = title.textContent;
+  if (source !== "audio") list.mockRejectedValueOnce(error(503)).mockRejectedValueOnce(error(503));
+  if (source !== "list") audio.mockRejectedValueOnce(error(503)).mockRejectedValueOnce(error(503));
+  await act(() => view.queryClient.invalidateQueries());
+  await screen.findByRole("alert");
+  expect(screen.getByTestId("take.saved")).toHaveTextContent(original!);
+  expect(player).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(document.querySelector("audio")).toBe(player);
+});
+
 for (const locale of ["en", "it"] as const) {
   it(locale + " carries only the remaining playback delay through a quick save without moving focus", async () => {
     vi.useFakeTimers({ now: 0 });
@@ -75,7 +96,7 @@ for (const locale of ["en", "it"] as const) {
     };
     seed();
     reportPlaybackGate(Promise.resolve(), 3_500);
-    const saved = <Recordings>{() => null}</Recordings>;
+    const saved = <FeedbackProvider><Recordings>{() => null}</Recordings></FeedbackProvider>;
     const view = renderWithProviders(<Routes>
       <Route path="/" element={<SaveTake take={{ id, file, context: "{}" }} release={async () => {}} onCopied={vi.fn()} />} />
       <Route path="/history" element={saved} />

@@ -217,7 +217,12 @@ export function JournalPanel({ locale }: { locale: UiLocale }) {
             await refresh(); setMessage(t("journal.fresh_done"));
           }, async (detail, cause) => {
             if (resetSucceeded) { setError(t("your_data.fresh_refresh_failed", { detail })); return; }
-            if (cause instanceof JournalHttpError) { setFreshError(detail); return; }
+            if (cause instanceof JournalHttpError) {
+              const running = cache.getQueriesData<{ status: string }>({ queryKey: ["runtime", "takeFeedback"] })
+                .some(([, data]) => data?.status === "running");
+              setFreshError(cause.status === 409 && running ? t("take.in_use") : detail);
+              return;
+            }
             let result: Awaited<ReturnType<typeof reconcileFreshJournal>>;
             try { result = await reconcileFreshJournal(requestId, browserTransaction); }
             catch {

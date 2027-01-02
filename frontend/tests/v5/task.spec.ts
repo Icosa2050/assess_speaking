@@ -1087,8 +1087,27 @@ for (const language of ["en", "it"]) {
   test(`one feedback choice keeps transcription local (${language})`, async ({ page }) => {
     const it = language === "it", id = "a".repeat(32);
     let intent = "tutor", cached = false, downloading = false, status = "idle", downloads = 0;
+    let feedback = "approval_required";
+    let transcriptText = "Roma!";
+    await page.route("**/v1/assessments/only/cancel", r => {
+      feedback = "cancelled";
+      return r.fulfill({ json: { status: feedback } });
+    });
+    await page.route("**/v1/takes/" + id, r => r.fulfill(feedback === "running"
+      ? { status: 409, json: { detail: { code: "busy" } } } : { json: {} }));
+    const analysis: string[] = [];
+    await page.route("**/v1/takes/*/feedback", r => {
+      if (r.request().method() === "POST") {
+        analysis.push(r.request().headers()["x-vostavo-audio-route"]);
+        expect(Object.keys(r.request().postDataJSON()).sort()).toEqual(["fingerprint", "request_id"]);
+        feedback = "running";
+        return r.fulfill({ json: { assessment_id: "only", status: "queued" } });
+      }
+      return r.fulfill({ json: { status: feedback, assessment_id: "only", report_id: "report", fingerprint: "a".repeat(64),
+        route: { available: true, analysis: { local: feedback !== "approval_required" } } } });
+    });
     const sends: string[] = [], routes: string[] = [];
-    page.on("request", r => { if (/\/v1\/(assessments|uploads|assessment-route)/.test(r.url())) sends.push(r.url()); });
+    page.on("request", r => { if (/\/v1\/(assessments|uploads|assessment-route)/.test(r.url()) && !r.url().endsWith("/only/cancel")) sends.push(r.url()); });
     await page.route("**/v1/runtime/settings", r => r.fulfill({ json: {
       ui_locale: language, tutor_intent: intent, tutor_revision: 3, asr_provider: "groq", connections: [],
     } }));
@@ -1108,7 +1127,7 @@ for (const language of ["en", "it"]) {
         routes.push(r.request().headers()["x-vostavo-audio-route"]);
         status = "transcribing";
       }
-      return r.fulfill({ json: { status, text: status === "ready" ? "Roma!" : "", uncertain: true } });
+      return r.fulfill({ json: { status, text: status === "ready" ? transcriptText : "", uncertain: feedback === "approval_required" } });
     });
     const wake = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
     const get = page.getByTestId("take.feedback");
@@ -1160,8 +1179,87 @@ for (const language of ["en", "it"]) {
     status = "ready";
     await wake();
     await expect(page.getByTestId("take.transcript")).toHaveText("Roma!");
+    await expect(page.getByTestId("take.approval_required")).toBeVisible();
+    await expect(get).toHaveCount(0);
+    feedback = "interrupted";
+    transcriptText = "Roma! ".repeat(120).trim();
+    await page.setViewportSize({ width: 375, height: 740 });
     await page.reload();
-    await expect(page.getByTestId("take.transcript")).toHaveText("Roma!");
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await expect(page.getByTestId("take.transcript")).toHaveText(transcriptText);
+    await expect(page.getByTestId("take.interrupted")).toBeVisible();
+    expect(analysis).toEqual([]);
+    for (let n = 0; n < 12 && !await get.evaluate(el => el === document.activeElement); n++)
+      await page.keyboard.press("Tab");
+    await expect(get).toBeFocused();
+    await page.keyboard.press("Enter");
+    const waiting = page.getByTestId("take.analysis");
+    await expect(waiting).toBeFocused();
+    await expect(waiting).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("take.transcript")).toBeHidden();
+    await expect(page.getByTestId("take.transcriptSummary")).toBeVisible();
+    await page.locator('nav a[href="/library"]').click();
+    await expect(waiting).toHaveCount(0);
+    await page.goBack();
+    await expect(waiting).toBeFocused();
+    await expect(waiting).toBeInViewport({ ratio: 1 });
+    expect(analysis).toEqual(["local"]);
+    const remove = async () => {
+      await page.getByTestId("take.delete").click();
+      await page.getByTestId("local-confirm-accept").click();
+    };
+    await remove();
+    await expect(page.getByText(it ? /Annulla prima il feedback/ : /Cancel feedback first/)).toBeVisible();
+    await expect(page.locator("audio[controls]")).toBeVisible();
+    await page.getByTestId("take.cancelAnalysis").click();
+    await expect(page.getByTestId("take.cancelled")).toBeVisible();
+    await remove();
+    await expect(page).toHaveURL(/\/history$/);
+    let reports = 0;
+    await page.route("**/v1/history/report*", route => {
+      reports++;
+      return route.fulfill({ json: { payload: { metrics: { duration_sec: 65 }, report: {
+        scores: { final: 3.5, llm: 3.7 }, checks: { language_pass: true, min_words_pass: true, content_validity_pass: true },
+        coaching: { practice_language: "it", feedback_language: language, summary: "Roma",
+          fixes: [{ you_said: "Ho andato", better: "Sono andato", why: it ? "Usa essere." : "Use essere." }],
+          next_step: it ? "Riprova al passato." : "Try again in the past tense." },
+      } } } });
+    });
+    feedback = "completed";
+    await page.goto("/history?take=" + id);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    const heading = page.getByTestId("take.saved");
+    const report = page.getByTestId("take.report");
+    const correction = page.getByTestId("take.fix");
+    await page.getByTestId("take.open").press("Enter");
+    await expect(heading).toHaveAttribute("aria-live", "polite");
+    await expect(heading).toHaveText(it ? "Feedback pronto" : "Feedback ready");
+    await expect(report).toBeFocused();
+    await expect(correction).toContainText("Ho andato");
+    await expect(correction).toContainText("Sono andato");
+    await expect(correction).toContainText(it ? "Usa essere" : "Use essere");
+    await expect(correction).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("take.nextStep")).toBeVisible();
+    await expect(page.getByTestId("take.score")).toBeHidden();
+    const box = await correction.boundingBox();
+    expect(box!.y + box!.height).toBeLessThan((await page.getByTestId("take.details").boundingBox())!.y);
+    await expect(page.getByTestId("history-ai-feedback-label")).toBeVisible();
+    await page.getByTestId("take.details").click();
+    await expect(page.getByTestId("take.score")).toBeVisible();
+    await expect(page.getByTestId("history-detail-caption")).toContainText("report");
+    expect(reports).toBe(1);
+    await page.route("**/v1/history/report*", route => route.fulfill({ json: { payload: {
+      metrics: { duration_sec: 90 }, report: { checks: { language_pass: false, min_words_pass: true } },
+    } } }));
+    await page.reload();
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await page.getByTestId("take.open").press("Enter");
+    const reason = page.getByTestId("review-failed-gate-item-0");
+    await expect(reason).toHaveText(it ? "Lingua" : "Language");
+    await expect(page.getByRole("heading", { name: it ? "Feedback pronto" : "Feedback ready", exact: true })).toHaveCount(1);
+    await expect(reason).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: it ? "Registra di nuovo" : "Record again" })).toBeInViewport({ ratio: 1 });
+    expect(analysis).toEqual(["local"]);
     intent = "local";
     status = "idle";
     cached = false;
