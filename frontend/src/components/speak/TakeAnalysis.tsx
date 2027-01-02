@@ -1,4 +1,4 @@
-import { FeedbackWait } from "./TakeWait";
+import { Charge, FeedbackWait } from "./TakeWait";
 import { useState } from "react";
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
@@ -96,7 +96,8 @@ export function OtherTake({ id }: { id: string }) {
   </p>;
 }
 
-export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncertain, step, notice, onChecked, sources }: {
+export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncertain, step, notice, onChecked, sources, stopped, stopWait }: {
+  stopped: ReadonlySet<string>; stopWait: (id: string) => void;
   sources: TakeRead[];
   uncertain?: boolean; practice: boolean; other?: string; notice?: string; onChecked: () => void;
   id: string; setup: SessionDraft; onStart: (preview: TakePreview) => void; busy: boolean; step?: string;
@@ -104,6 +105,9 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
   const preview = useQuery({ ...previewOptions(id), refetchOnMount: false });
   const cancel = useMutation({ mutationFn: (job: string) => apiClient.cancelAssessment(job),
+    onSuccess: (response, job) => {
+      if (response.phase === "already_sent") stopWait(job);
+    },
     onSettled: () => preview.refetch() });
   const { data } = preview;
   const reads = [...sources, preview];
@@ -125,19 +129,32 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   const warning = <ReadWarning reads={reads} />;
   if (preview.isError && !data) return warning;
   if (!data || step === "sending") return <><PhaseHeading loading>{t("shell.loading")}</PhaseHeading>{warning}</>;
-  if (data.status === "completed") return <Report key={data.report_id}
-    sessionId={data.report_id} setup={setup} uncertain={uncertain} reads={reads} />;
+  if (data.status === "completed") return <><Charge job={data} /><Report key={data.report_id}
+    sessionId={data.report_id} setup={setup} uncertain={uncertain} reads={reads} /></>;
   const currentCancel = data.status === "running" && cancel.variables === data.assessment_id;
   if (data.status === "running") return <FeedbackWait key={data.assessment_id} job={data}
-    offline={offline} warning={warning} pending={currentCancel && cancel.isPending}
+    stopped={stopped.has(data.assessment_id)} offline={offline} warning={warning} pending={currentCancel && cancel.isPending}
     error={currentCancel && cancel.isError && <TakeAlert message={takeStorageMessage(cancel.error) ?? "take.cancel_error"} />}
     cancel={() => cancel.mutate(data.assessment_id)} check={check} />;
-  if (practice) return <><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
-  if (data.status === "approval_required") return <><PhaseHeading testId="take.approval_required">{t("take.next")}</PhaseHeading>{warning}</>;
+  if (data.can_retry === false) return <>
+    <PhaseHeading>{t("take.wait_ended")}</PhaseHeading>
+    <p>{t("take.retry_later")}</p>
+    <Charge job={data} />
+    {offline && <p role="alert">{t("take.load_error")}</p>}
+    <Button data-testid="take.checkOriginal" disabled={preview.isFetching}
+      onClick={() => void check()}>{t("take.check_original")}</Button>
+  </>;
+  if (practice) return <><Charge job={data} /><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
+  if (data.status === "approval_required") return <>
+    <PhaseHeading testId="take.approval_required">{t(data.dispatched_at ? "take.wait_ended" : "take.next")}</PhaseHeading>
+    <Charge job={data} />
+    {warning}
+  </>;
   if (data.status === "blocked") {
     const repair = tutorRepairTarget(data.route.tutor);
     return <div data-testid="take.blocked">
       <PhaseHeading>{t(tutorDetailKey(data.route.tutor) || "first_run.readiness_not_configured")}</PhaseHeading>
+      <Charge job={data} />
       <Link to={repair?.to ?? "/runtime-setup"}>{t(repair?.label ?? "first_run.open_local_setup")}</Link>
       {warning}
     </div>;
@@ -150,6 +167,8 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
     {message === "take.maintenance_saved" ? <TakeAlert message={message} />
       : message ? <PhaseHeading testId={"take." + data.status}>{t(message)}</PhaseHeading>
       : <PhaseHeading actionOnly>{t("take.saved")}</PhaseHeading>}
+    <Charge job={data} />
+    {(data.may_have_charged || (data.cost_usd ?? 0) > 0) && <p>{t("take.new_request")}</p>}
     {other && <OtherTake id={other} />}
     {warning}
     <Button size="large" data-testid="take.feedback" disabled={busy || !!other || preview.isFetching || preview.isError} variant="primary"

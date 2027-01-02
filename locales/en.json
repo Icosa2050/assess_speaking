@@ -661,6 +661,14 @@
     "microphone_pick_unavailable": "Your chosen microphone is not available. In use instead: {device}"
   },
   "take": {
+    "sent": "The request has already been sent. We’ll save the answer if it arrives.",
+    "cancel_wait": "Cancel stops the wait. The request has already been sent.",
+    "retry_later": "The outcome of the earlier request is unknown. Check again in a few minutes.",
+    "new_request": "Trying again starts a new request that may cost money.",
+    "uncertain_charge": "This attempt may have been charged.",
+    "charged": "This attempt cost {amount}.",
+    "reported_cost": "{cents} US cents",
+    "tiny_cost": "less than 0.01 US cents",
     "next_step": "Transcript ready. Return to the recording for the next step.",
     "not_prepared": "Feedback could not be prepared",
     "check_status": "Check status",

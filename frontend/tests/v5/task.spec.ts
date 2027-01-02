@@ -1090,7 +1090,12 @@ for (const language of ["en", "it"]) {
     let feedback = "approval_required";
     let sent: string | undefined;
     let transcriptText = "Roma!";
+    let crossed = false;
     await page.route("**/v1/assessments/only/cancel", r => {
+      if (crossed) {
+        sent = new Date().toISOString();
+        return r.fulfill({ json: { status: "running", phase: "already_sent", assessment_id: "only" } });
+      }
       feedback = "cancelled";
       return r.fulfill({ json: { status: feedback } });
     });
@@ -1105,6 +1110,7 @@ for (const language of ["en", "it"]) {
         return r.fulfill({ json: { assessment_id: "only", status: "queued" } });
       }
       return r.fulfill({ json: { status: feedback, dispatched_at: sent, assessment_id: "only", report_id: "report", fingerprint: "a".repeat(64),
+        may_have_charged: crossed && !!sent && feedback === "running",
         route: { available: true, analysis: { local: feedback !== "approval_required" } } } });
     });
     const sends: string[] = [], routes: string[] = [];
@@ -1255,9 +1261,29 @@ for (const language of ["en", "it"]) {
           next_step: it ? "Riprova al passato." : "Try again in the past tense." },
       } } } });
     });
-    feedback = "completed";
+    // A queued screen can be stale by the time the server receives Cancel.
+    feedback = "running";
+    sent = undefined;
+    crossed = true;
     await page.goto("/history?take=" + id);
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await page.getByTestId("take.cancelAnalysis").click();
+    const sentNotice = page.getByText(it ? /già stata inviata/ : /already been sent/);
+    const charge = page.getByTestId("take.charge");
+    const check = page.getByTestId("take.checkOriginal");
+    await expect(sentNotice).toBeVisible();
+    await expect(charge).toBeVisible();
+    await expect(check).toBeInViewport({ ratio: 1 });
+    await check.press("Enter");
+    await expect(page.getByText(it ? /Stiamo ancora aspettando/ : /still waiting for the answer/)).toBeVisible();
+    await expect(check).toBeInViewport({ ratio: 1 });
+    await expect(check).toBeFocused();
+    await expect(sentNotice).toHaveCount(0);
+    await expect(charge).toBeVisible();
+    feedback = "completed";
+    await check.click();
+    await expect(page.getByTestId("take.open")).toBeVisible();
+    expect(reports).toBe(0);
     const heading = page.getByTestId("take.saved");
     const report = page.getByTestId("take.report");
     const correction = page.getByTestId("take.fix");

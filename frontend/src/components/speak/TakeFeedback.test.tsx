@@ -775,7 +775,7 @@ it("keeps Cancel working through a failed transcript refresh", async () => {
 
 it.each(["transcript", "preview", "detail", "all"])("keeps an open report through a failed %s refresh", async source => {
   const transcript = vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
-  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "completed", report_id: "one" });
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "completed", report_id: "one", cost_usd: 0.0309 });
   const detail = vi.spyOn(apiClient, "getHistoryDetail").mockResolvedValue({ payload: {} });
   const send = vi.spyOn(apiClient, "analyseTake");
   const view = renderWithProviders(page(), { locale: "it" });
@@ -791,6 +791,7 @@ it.each(["transcript", "preview", "detail", "all"])("keeps an open report throug
   expect(details).toHaveFocus();
   expect(details.parentElement).toHaveAttribute("open");
   expect(screen.getByTestId("take.report")).toBeVisible();
+  expect(screen.getByTestId("take.charge")).toHaveTextContent("3,09 centesimi di dollaro USA");
   fireEvent.click(screen.getByRole("button", { name: "Controlla di nuovo" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(details.parentElement).toHaveAttribute("open");
@@ -1232,4 +1233,145 @@ it("starts the legacy clock when the job first arrives off-page", async () => {
   view.rerender(page());
   expect(await screen.findByRole("timer")).toHaveTextContent("1:32");
   expect(screen.queryByTestId("take.slow")).toBeNull();
+});
+
+for (const locale of ["en", "it"] as const) {
+  it.each(["not sent", "paid 429", "free before fallback", "paid lost", "paid zero"])(
+    "asks the server to settle Cancel from a queued screen (%s, " + locale + ")", async outcome => {
+      vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+      const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+      const cancel = vi.spyOn(apiClient, "cancelAssessment").mockImplementation(async () => {
+        if (outcome === "not sent") {
+          read.mockResolvedValue({ ...preview, status: "cancelled", may_have_charged: false });
+          return { ...job, status: "cancelled", phase: "cancelled", progress: 1 };
+        }
+        read.mockResolvedValue({ ...job, dispatched_at: at(4),
+          may_have_charged: outcome === "paid lost" });
+        return { ...job, phase: "already_sent", progress: 0 };
+      });
+      renderWithProviders(page(), { locale });
+      fireEvent.click(await screen.findByTestId("take.cancelAnalysis"));
+      const sent = locale === "it" ? /già stata inviata/ : /already been sent/;
+      if (outcome === "not sent") {
+        await screen.findByTestId("take.cancelled");
+        expect(screen.queryByText(sent)).toBeNull();
+      } else {
+        expect(await screen.findByText(sent)).toBeVisible();
+        expect(await screen.findByTestId("take.checkOriginal")).toBeEnabled();
+        expect(screen.queryByTestId("take.cancelled")).toBeNull();
+      }
+      expect(!!screen.queryByText(locale === "it" ? /potrebbe essere stato addebitato/ : /may have been charged/))
+        .toBe(outcome === "paid lost");
+      expect(cancel).toHaveBeenCalledTimes(1);
+    });
+}
+
+it("checks the original charge before offering another attempt", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({
+    ...preview, status: "interrupted", may_have_charged: true, can_retry: false,
+  });
+  const post = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page());
+  expect(await screen.findByText(/may have been charged/)).toBeVisible();
+  expect(screen.queryByTestId("take.feedback")).toBeNull();
+  expect(screen.getByText(/Check again in a few minutes/)).toBeVisible();
+  const check = screen.getByTestId("take.checkOriginal");
+  read.mockRejectedValueOnce(offline).mockRejectedValueOnce(offline);
+  fireEvent.click(check);
+  await waitFor(() => expect(screen.getByRole("alert")).toBeVisible(), { timeout: 2500 });
+  expect(screen.getByTestId("take.charge")).toHaveTextContent(/may have been charged/);
+  expect(check).toBeEnabled();
+  read.mockResolvedValue({ ...preview, status: "interrupted", can_retry: true, cost_usd: .05234567 });
+  fireEvent.click(check);
+  expect(await screen.findByTestId("take.feedback")).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText(/5\.23 US cents/)).toBeVisible();
+  expect(screen.queryByText(/may have been charged/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("does not describe a sent but uncharged request as unsent", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({
+    ...preview, status: "approval_required", dispatched_at: at(250), cost_usd: 0, may_have_charged: false,
+  });
+  renderWithProviders(page());
+  expect(await screen.findByTestId("take.approval_required")).toHaveTextContent("Feedback interrupted");
+  expect(screen.queryByText(/nothing was sent|may have been charged/i)).toBeNull();
+});
+
+it.each(["failed", "completed"] as const)("remembers already_sent across visits and only announces a late report (%s)", async status => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+  const detail = vi.spyOn(apiClient, "getHistoryDetail");
+  const cancel = vi.spyOn(apiClient, "cancelAssessment").mockResolvedValue({ ...job, phase: "already_sent", progress: 0 });
+  const view = renderWithProviders(page());
+  fireEvent.click(await screen.findByTestId("take.cancelAnalysis"));
+  await screen.findByTestId("take.checkOriginal");
+  view.rerender(elsewhere());
+  expect(screen.queryByTestId("take.strip")).toBeNull();
+  view.rerender(page());
+  expect(await screen.findByTestId("take.checkOriginal")).toBeEnabled();
+  view.rerender(elsewhere());
+  read.mockResolvedValue(status === "completed" ? { status, report_id: "late" } : { ...preview, status, may_have_charged: true });
+  await act(() => view.queryClient.invalidateQueries({ queryKey: feedbackKey }));
+  if (status === "completed") expect(await screen.findByRole("link", { name: "Open feedback" })).toBeVisible();
+  else {
+    expect(screen.queryByTestId("take.strip")).toBeNull();
+    view.rerender(page());
+    expect(await screen.findByText(/may have been charged/)).toBeVisible();
+  }
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(detail).not.toHaveBeenCalled();
+});
+
+it("checks after a lost Cancel reply without claiming a stop or sending again", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+  vi.spyOn(apiClient, "cancelAssessment").mockRejectedValue(new TypeError());
+  const post = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page());
+  fireEvent.click(await screen.findByTestId("take.cancelAnalysis"));
+  await screen.findByRole("alert");
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId("take.cancelAnalysis")).toBeEnabled();
+  expect(screen.queryByTestId("take.cancelled")).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+for (const locale of ["en", "it"] as const) {
+  it.each([
+    [0.030875250000000003, "3.09"], [9e-7, "<"], [0.00005, "<"], [0.0125, "1.25"], [0.3087525, "30.88"],
+    [0, ""], [null, "?"],
+  ] as const)("shows reported USD %s in US cents without rounding to zero (" + locale + ")", async (cost, expected) => {
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...preview, status: "failed", cost_usd: cost, may_have_charged: cost !== 0 });
+    renderWithProviders(page(), { locale });
+    await screen.findByTestId("take.failed");
+    const amount = screen.queryByTestId("take.charge");
+    if (!expected) return void expect(amount).toBeNull();
+    if (expected === "?") return void expect(amount).toHaveTextContent(/may have been charged|potrebbe essere stato addebitato/);
+    const it = locale === "it";
+    const text = expected === "<" ? (it ? "meno di 0,01" : "less than 0.01") : it ? expected.replace(".", ",") : expected;
+    expect(amount).toHaveTextContent(text + (it ? " centesimi di dollaro USA" : " US cents"));
+  });
+}
+
+it("does not revive a cancelled wait's late failure when another wait is cancelled", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake");
+  vi.spyOn(apiClient, "cancelAssessment").mockImplementation(async assessment_id =>
+    ({ ...job, assessment_id, phase: "already_sent", progress: 0 }));
+  const view = renderWithProviders(elsewhere());
+  for (const id of ["one", "two"]) {
+    read.mockResolvedValue({ ...job, assessment_id: "job-" + id });
+    view.rerender(<FeedbackProvider><TakeFeedback id={id} setup={question} /></FeedbackProvider>);
+    fireEvent.click(await screen.findByTestId("take.cancelAnalysis"));
+    await screen.findByTestId("take.checkOriginal");
+    view.rerender(elsewhere());
+    read.mockResolvedValue({ ...preview, status: "failed" });
+    await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", id] }));
+    expect(screen.queryByTestId("take.strip")).toBeNull();
+  }
 });
