@@ -1,4 +1,4 @@
-import { FeedbackProvider } from "@/components/speak/TakeFeedback";
+import { FeedbackProvider, FeedbackStrip } from "@/components/speak/TakeFeedback";
 import { Fragment, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { applyAppearance, systemPrefersDark } from "@/lib/state/appearance";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
@@ -235,7 +235,7 @@ export const AppFrame = () => {
     <FeedbackScope><Routes>
       <Route
         element={
-          <AppShell locale={locale}
+          <AppShell locale={locale} notice={INTERNAL_V5 && <FeedbackStrip />}
             busy={menuHidden}
             reloadLabel={translate("nav.reload_page")}
             appName={translate("home.title")}

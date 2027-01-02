@@ -8,6 +8,8 @@ import { reportPlaybackGate } from "@/lib/recording/playbackGate";
 import { boundedAudioGraphClose } from "@/lib/setup/audioMeter";
 import { renderWithProviders } from "@/test/renderWithProviders";
 import { AppStoreProvider, createAppStore } from "@/lib/state/appStore";
+import type { WhisperModelStatusResponse } from "@/lib/api/types";
+import { buildSessionDraft } from "@/lib/state/sessionDraft";
 import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
 import { Recordings, SaveTake } from "./SavedTake";
 import { FeedbackProvider } from "./TakeFeedback";
@@ -47,6 +49,151 @@ async function discard() {
 }
 
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+function openRecording(locale: "en" | "it", duration = 90) {
+  const setup = buildSessionDraft({ learningLanguage: locale, promptText: "Roma" });
+  const context = { setup, stopReason: "", recordedAt: "2027-01-01T10:00:00Z" };
+  vi.spyOn(apiClient, "takes").mockResolvedValue([{ id, duration, context }]);
+  return renderWithProviders(<FeedbackProvider><Recordings>{() => null}</Recordings></FeedbackProvider>,
+    { locale, initialEntries: ["/history?take=" + id] });
+}
+
+for (const locale of ["en", "it"] as const) {
+  const italian = locale === "it";
+  it(locale + " leaves focus on the known waiting phase when reopening before the transcript loads", async () => {
+    vi.spyOn(apiClient, "takeAudio").mockResolvedValue(new File(["audio"], "take.wav"));
+    vi.spyOn(apiClient, "takeTranscript").mockReturnValue(new Promise(() => {}));
+    const job = { status: "running", assessment_id: "one", checkedAt: Date.now() } as const;
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+    const view = openRecording(locale);
+    view.queryClient.setQueryData(["runtime", "takeFeedback", id], job);
+    expect(await screen.findByTestId("take.analysis")).toHaveFocus();
+  });
+
+  it(locale + " retains a readable entry through an unavailable list refresh until an audio 404", async () => {
+    const audio = vi.spyOn(apiClient, "takeAudio").mockResolvedValue(new File(["audio"], "take.wav"));
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue({ status: "ready", text: "Roma" });
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "running", assessment_id: "one" });
+    const view = openRecording(locale);
+    const cancel = await screen.findByTestId("take.cancelAnalysis");
+    const player = document.querySelector("audio[controls]");
+    const refresh = async () => {
+      vi.mocked(apiClient.takes).mockResolvedValueOnce([{ id, duration: 0, unavailable: true }]);
+      await act(() => view.queryClient.invalidateQueries({ queryKey: ["retainedTakes", id] }));
+    };
+    await refresh();
+    expect(await screen.findByRole("alert")).toHaveTextContent(italian ? /Impossibile aprire/ : /open your recordings/);
+    expect(screen.getByTestId("take.saved")).toHaveTextContent(italian ? "Registrazione salvata" : "Recording saved");
+    expect(screen.getByTestId("take.prompt")).toHaveTextContent("Roma");
+    expect(player).toBeVisible();
+    expect(cancel).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: italian ? "Controlla di nuovo" : "Check again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(apiClient.takes).toHaveBeenCalledTimes(3);
+    expect(audio).toHaveBeenCalledOnce();
+    await refresh();
+    audio.mockRejectedValue(error(404));
+    await act(() => view.queryClient.invalidateQueries({ queryKey: ["retainedAudio", id] }));
+    await screen.findByText(italian ? "Registrazione non disponibile" : "Recording unavailable");
+    expect(player).not.toBeInTheDocument();
+    expect(cancel).not.toBeInTheDocument();
+  });
+
+  it(locale + " keeps a never-readable entry unavailable", async () => {
+    vi.spyOn(apiClient, "takes").mockResolvedValue([{ id, duration: 0, unavailable: true }]);
+    const audio = vi.spyOn(apiClient, "takeAudio");
+    renderWithProviders(<FeedbackProvider><Recordings>{() => null}</Recordings></FeedbackProvider>,
+      { locale, initialEntries: ["/history?take=" + id] });
+    await screen.findByText(italian ? "Registrazione non disponibile" : "Recording unavailable");
+    expect(audio).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("take.feedback")).toBeNull();
+  });
+
+  it(locale + " can cancel or open existing feedback while the first audio read is pending or fails", async () => {
+    let reject!: (error: Error) => void;
+    const pending = new Promise<Blob>((_, fail) => { reject = fail; });
+    const audio = vi.spyOn(apiClient, "takeAudio").mockReturnValueOnce(pending)
+      .mockRejectedValueOnce(error(503)).mockResolvedValue(new File(["audio"], "take.wav"));
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue({ status: "ready", text: "Roma" });
+    const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "running", assessment_id: "one" });
+    const send = vi.spyOn(apiClient, "analyseTake");
+    const view = openRecording(locale);
+    const cancel = await screen.findByTestId("take.cancelAnalysis");
+    expect(cancel).toBeEnabled();
+    expect(document.querySelector("audio")).toBeNull();
+    reject(error(503));
+    expect(await screen.findByRole("alert", {}, { timeout: 2500 })).toHaveTextContent(
+      italian ? /Impossibile aprire le registrazioni/ : /open your recordings/);
+    expect(screen.getByTestId("take.saved")).toHaveTextContent(italian ? "Registrazione salvata" : "Recording saved");
+    expect(screen.getByTestId("take.prompt")).toHaveTextContent("Roma");
+    expect(screen.getByTestId("take.analysis")).toHaveTextContent(italian ? "In attesa del feedback" : "Waiting for feedback");
+    expect(cancel).toBeEnabled();
+    expect(screen.getByTestId("take.delete")).toBeEnabled();
+    read.mockResolvedValue({ status: "completed", report_id: "original" });
+    await act(() => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", id] }));
+    const open = await screen.findByTestId("take.open");
+    expect(open).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: italian ? "Controlla di nuovo" : "Check again" }));
+    await waitFor(() => expect(document.querySelector("audio[controls]")).toBeVisible());
+    expect(open).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(audio).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it(locale + " still marks a confirmed missing recording unavailable and allows deletion", async () => {
+    vi.spyOn(apiClient, "takeAudio").mockRejectedValue(error(404));
+    vi.spyOn(apiClient, "takeTranscript").mockResolvedValue({ status: "ready", text: "Roma" });
+    vi.spyOn(apiClient, "previewTake").mockResolvedValue({ status: "running", assessment_id: "one" });
+    openRecording(locale);
+    await screen.findByText(italian ? "Registrazione non disponibile" : "Recording unavailable");
+    expect(screen.queryByTestId("take.analysis")).toBeNull();
+    expect(screen.queryByTestId("take.feedback")).toBeNull();
+    expect(screen.getByTestId("take.delete")).toBeEnabled();
+  });
+}
+
+it("keeps the short-take actions under an audio error without asking for feedback", async () => {
+  vi.spyOn(apiClient, "takeAudio").mockRejectedValue(error(503));
+  const read = vi.spyOn(apiClient, "takeTranscript");
+  openRecording("en", 25);
+  await screen.findByRole("alert", {}, { timeout: 2500 });
+  expect(screen.getByTestId("take.saved")).toHaveTextContent("Too short for feedback");
+  expect(screen.getByTestId("take.again")).toBeEnabled();
+  expect(screen.getByTestId("take.delete")).not.toBeVisible();
+  fireEvent.click(screen.getByTestId("take.more"));
+  expect(screen.getByTestId("take.delete")).toBeVisible();
+  expect(screen.getByTestId("take.prompt")).toHaveTextContent("Roma");
+  expect(read).not.toHaveBeenCalled();
+});
+
+it.each(["idle", "ready"])("does not start a new request before playback loads (%s)", async status => {
+  vi.spyOn(apiClient, "takeAudio").mockRejectedValueOnce(error(503)).mockRejectedValueOnce(error(503))
+    .mockResolvedValue(new File(["audio"], "take.wav"));
+  const transcript = vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(
+    status === "idle" ? { status: "idle" } : { status: "ready", text: "Roma" });
+  vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue({ cached: true } as WhisperModelStatusResponse);
+  let finishPreview!: () => void;
+  const pending = new Promise<void>(resolve => { finishPreview = resolve; });
+  vi.spyOn(apiClient, "previewTake").mockImplementation(async () => {
+    await pending;
+    return { status: "transcribe_first" };
+  });
+  const send = vi.spyOn(apiClient, "analyseTake");
+  openRecording("en");
+  await screen.findByRole("alert", {}, { timeout: 2500 });
+  finishPreview();
+  if (status === "ready") expect(await screen.findByTestId("take.feedback")).toBeDisabled();
+  else expect(screen.queryByTestId("take.feedback")).toBeNull();
+  expect(transcript).toHaveBeenCalledWith(id);
+  expect(transcript).not.toHaveBeenCalledWith(id, "start");
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  await waitFor(() => expect(document.querySelector("audio[controls]")).toBeVisible());
+  await waitFor(() => expect(screen.getByTestId("take.feedback")).toBeEnabled());
+  expect(send).not.toHaveBeenCalled();
+});
 
 it("waits for the bounded close even past the output deadline, then allows playback", async () => {
   vi.useFakeTimers({ now: 0 });

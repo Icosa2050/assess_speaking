@@ -1,3 +1,4 @@
+import { newTiming, PhaseClock, WaitProvider } from "./TakeWait";
 import { Link, useLocation } from "react-router-dom";
 import { Fragment, createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +19,11 @@ import type { SessionDraft } from "@/lib/state/sessionDraft";
 const model = whisperStatusQueryOptions(LOCAL_WHISPER_MODEL);
 const key = (id: string) => ["takeTranscript", id];
 const working = (data?: TakeTranscript) => data?.status === "transcribing" || data?.status === "stopping";
-type Attempt = { id: string; step: "waiting" | "starting" | "running" | "paused" | "stopping" | "cancelled" | "failed" | "sending" | "unconfirmed" | "notice"; message?: string };
+type Attempt = { timing?: ReturnType<typeof newTiming>; id: string; step: "waiting" | "starting" | "running" | "paused" | "stopping" | "cancelled" | "failed" | "sending" | "unconfirmed" | "notice"; message?: string };
+
+type Notice = Pick<SessionDraft, "promptText" | "learningLanguage"> & {
+  id: string; assessment?: string; report?: string; message?: string;
+};
 
 // Only this window's explicit press can advance from download to transcription.
 // Navigation preserves it. A new app session only reads the stored result.
@@ -29,6 +34,7 @@ function useFlow() {
   const [retried, setRetried] = useState<ReadonlySet<string>>(new Set());
   const current = useRef<Attempt | undefined>(undefined);
   function move(next?: Attempt) {
+    if (next?.step === "failed") finish(next.id);
     current.current = next;
     setAttempt(next);
   }
@@ -54,24 +60,50 @@ function useFlow() {
     activeJob.current = id;
     setActive(id);
   }, []);
-  const [finished, setFinished] = useState<string>();
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const follow = useCallback((id: string, setup: SessionDraft, assessment?: string) => {
+    const item = { id, promptText: setup.promptText, learningLanguage: setup.learningLanguage, assessment };
+    // Rediscovering a job must keep the other transcript's pending notice.
+    const pendingId = assessment ? current.current?.id : undefined;
+    setNotices(old => [...old.filter(n => n.id !== id && (n.message || n.id === pendingId)), item]);
+    if (assessment) watch(id);
+  }, [watch]);
+  const finish = useCallback((id: string, result?: TakePreview | "transcript" | "unconfirmed") => {
+    const status = typeof result === "string" ? result : result?.status;
+    if (status === "cancelled") return;
+    const report = typeof result === "object" && result.status === "completed" ? result.report_id : undefined;
+    const message = report ? "take.ready" : status === "unconfirmed" ? "take.unconfirmed"
+      : status === "approval_required" || status === "blocked" || status === "transcript" ? "take.next_step"
+      : "take.not_prepared";
+    setNotices(old => old.map(n => n.id === id && !n.message ? { ...n, report, message } : n));
+  }, []);
+  const dismiss = useCallback((id: string, assessment?: string) => {
+    const matches = (n: Notice) => n.message && n.id === id && (!assessment || n.assessment === assessment);
+    setNotices(old => old.some(matches) ? old.filter(n => !matches(n)) : old);
+  }, []);
   // Keep the worker observable on leaving the take, independently of live capture.
   const job = useQuery({ ...previewOptions(active ?? ""), enabled: !!active,
     // Attaching the background observer must not re-read the just-opened take.
     staleTime: pollingIntervals.assessmentMs, refetchInterval: pollingIntervals.assessmentMs });
+  const runningId = job.data?.status === "running" ? job.data.assessment_id : undefined;
   useEffect(() => {
     if (!active) return;
     if (missingTake(job.error)) watch(undefined);
-    else if (job.data && job.data.status !== "running") {
-      if (job.data.status === "completed") setFinished(active);
+    else if (runningId) {
+      setNotices(old => old.map(n => n.id === active && n.assessment !== runningId ? { ...n, assessment: runningId } : n));
+    } else if (job.data) {
+      finish(active, job.data);
       watch(undefined);
     }
-  }, [active, job.data, job.error]);
+  }, [active, job.data?.status, runningId, job.error, finish]);
   const busy = !!attempt && !["failed", "cancelled", "notice", "unconfirmed"].includes(attempt.step);
 
   async function analyse(id: string, accepted?: TakePreview) {
     if (current.current?.step === "sending") return;
-    const defer = () => move({ id, step: "notice", message: "take.another" });
+    const defer = () => {
+      finish(id, "transcript");
+      move({ id, step: "notice", message: "take.another" });
+    };
     if (activeJob.current) return defer();
     const pending: Attempt = { id, step: "sending" };
     move(pending);
@@ -81,7 +113,11 @@ function useFlow() {
     try {
       const preview = accepted ?? await client.fetchQuery(options);
       if (!preview || current.current !== pending || mode() === "chatgpt_handoff") return;
-      if (!accepted && preview.status !== "ready") return;
+      if (!accepted && preview.status !== "ready") {
+        if (preview.status === "running") watch(id);
+        else finish(id, preview);
+        return;
+      }
       if (!("fingerprint" in preview)) return;
       if (activeJob.current) return defer();
       const previous = receipts.current.get(id);
@@ -100,19 +136,37 @@ function useFlow() {
       watch(id);
       void client.invalidateQueries(options);
     } catch (error) {
-      if (current.current !== pending || !submitting) return;
+      if (current.current !== pending) return;
+      if (!submitting) {
+        if (!missingTake(error)) finish(id);
+        return;
+      }
       const failure = error as ApiClientError;
       const status = failure?.responseStatus;
       const storage = takeStorageMessage(error);
       if (status && status < 500) receipts.current.delete(id);
-      if (error instanceof AssessmentAgeError) {
+      if (status === 409 && failure.code === "completed") {
+        // The take may have no mounted reader. Recover the report with one GET, never another POST.
+        try {
+          const result = await client.fetchQuery({ ...options, retry: false });
+          if (result?.status === "completed") return finish(id, result);
+        } catch (lookup) {
+          if (missingTake(lookup)) return;
+        }
+        finish(id, "unconfirmed");
+        move({ id, step: "unconfirmed" });
+      } else if (error instanceof AssessmentAgeError) {
+        finish(id);
         move({ id, step: "notice", message: error.messageKey });
       } else if (storage) {
+        finish(id);
         move({ id, step: "notice", message: storage });
       } else if (status >= 500 || error instanceof TypeError || ["AbortError", "TimeoutError"].includes(failure?.name)) {
+        finish(id, "unconfirmed");
         move({ id, step: "unconfirmed" });
       } else {
-        if (failure?.code !== "completed") move({ id, step: "notice", message: failure?.code === "busy" ? "take.another"
+        if (!missingTake(error)) finish(id, failure?.code === "busy" ? "transcript" : undefined);
+        move({ id, step: "notice", message: failure?.code === "busy" ? "take.another"
           : status === 409 ? "take.changed" : "take.feedback_failed" });
         void client.invalidateQueries(options);
       }
@@ -132,7 +186,7 @@ function useFlow() {
       return next;
     });
     remember("local");
-    move({ id, step: "waiting" });
+    move({ id, step: "waiting", timing: newTiming() });
     const data = client.getQueryData(model.queryKey);
     if (!data?.cached && !["running", "queued"].includes(data?.download?.status ?? "") && !shortage(data)) {
       transfer("download");
@@ -150,10 +204,14 @@ function useFlow() {
       if (current.current !== request) return;
       if (action === "start" && result.status === "ready") return void analyse(id);
       if (pause && (working(result) || result.status === "cancelled")) move({ id, step: "paused" });
-      else if (action === "start" && working(result)) move({ id, step: "running" });
-      else move();
+      else if (action === "start" && working(result)) move({ id, step: "running", timing: newTiming() });
+      else {
+        if (pause && result.status === "ready") finish(id, "transcript");
+        else if (action === "start" && result.status !== "cancelled") finish(id);
+        move();
+      }
     } catch (error) {
-      if (current.current === request) move({ id, step: "failed", message: takeStorageMessage(error) });
+      if (current.current === request) move(missingTake(error) ? undefined : { id, step: "failed", message: takeStorageMessage(error) });
       void client.invalidateQueries({ queryKey: key(id) });
     } finally {
       if (action === "start" && current.current?.id === id && current.current.step === "stopping") {
@@ -168,14 +226,18 @@ function useFlow() {
     enabled: !!workerId, refetchInterval: pollingIntervals.liveMs, gcTime: 0 });
   useEffect(() => {
     if (!workerId || current.current !== attempt) return;
-    if (worker.isError && (missingTake(worker.error) || !working(worker.data))) return move({ id: workerId, step: "failed" });
+    if (missingTake(worker.error)) return move();
+    if (worker.isError && !working(worker.data)) return move({ id: workerId, step: "failed" });
     if (attempt?.step === "running" && hasCapturePriority()) return void submit(workerId, "cancel", true);
     if (!worker.data || working(worker.data)) return;
     if (attempt?.step === "running" && worker.data.status === "ready") return void analyse(workerId);
     if (attempt?.step === "paused" && worker.data.status === "cancelled" && !practice && choice() === "local") {
       move({ id: workerId, step: "waiting" });
-    } else move();
-  }, [attempt, workerId, captureActive, practice, worker.data, worker.isError, worker.error]);
+    } else {
+      if (worker.data.status !== "cancelled") finish(workerId, worker.data.status === "ready" ? "transcript" : undefined);
+      move();
+    }
+  }, [attempt, workerId, captureActive, practice, worker.data, worker.error, worker.isError, finish]);
 
   function cancel(id: string) {
     if (current.current?.id === id && current.current.step === "waiting") {
@@ -205,7 +267,7 @@ function useFlow() {
     if (current.current?.id === id) move();
     receipts.current.delete(id);
     if (active === id) watch(undefined);
-    if (finished === id) setFinished(undefined);
+    dismiss(id);
     client.removeQueries(previewOptions(id));
     client.removeQueries({ queryKey: key(id) });
   }
@@ -213,35 +275,58 @@ function useFlow() {
     if (current.current?.id === id && !busy) move();
   }
   return { attempt, begin, cancel, forget, practice, pending, retried, busy, analyse, checked,
-    active, watch, finished, setFinished };
+    active, runningId, follow, notices, dismiss, liveRead: active ? job : workerId ? worker : undefined };
 }
 
 const Feedback = createContext<ReturnType<typeof useFlow> | null>(null);
 export function FeedbackProvider({ children }: { children: ReactNode }) {
   const flow = useFlow();
-  const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
-  const hidden = useMenuHidden();
-  const capture = useCaptureActive();
-  const here = new URLSearchParams(useLocation().search).get("take");
+  const here = useCurrentTake();
   useEffect(() => {
-    if (here === flow.finished) flow.setFinished(undefined);
-  }, [here, flow.finished]);
-  return <Feedback.Provider value={flow}>
-    {!hidden && !capture && flow.finished && here !== flow.finished &&
-      <p role="status"><Link to={"/history?take=" + encodeURIComponent(flow.finished)}>{t("take.ready")}</Link></p>}
-    {children}
-  </Feedback.Provider>;
+    if (here) flow.dismiss(here);
+  }, [here, flow.notices, flow.dismiss]);
+  return <WaitProvider running={flow.runningId}><Feedback.Provider value={flow}>{children}</Feedback.Provider></WaitProvider>;
 }
 export const useFeedbackFlow = () => useContext(Feedback)!;
 
-type FeedbackProps = { id: string; setup: SessionDraft; sources?: TakeRead[] };
+function useCurrentTake() {
+  const { pathname, search } = useLocation();
+  return pathname === "/history" ? new URLSearchParams(search).get("take") : null;
+}
+
+export function FeedbackStrip() {
+  const { active, attempt, busy, notices, dismiss, liveRead } = useFeedbackFlow();
+  const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
+  const hidden = useMenuHidden();
+  const capture = useCaptureActive();
+  const here = useCurrentTake();
+  const running = active ?? (busy ? attempt?.id : undefined);
+  const live = running !== here && notices.find(n => n.id === running && !n.message);
+  const item = live || notices.find(n => n.message && n.id !== here);
+  if (!item || hidden || capture) return null;
+  const text = item.message ?? (active || attempt?.step === "sending" ? "take.waiting"
+    : attempt?.step === "waiting" ? "task.downloading" : "take.transcribing");
+  return <aside key={item.assessment ?? item.id} className="feedbackStrip" data-testid="take.strip">
+    <strong role="status">{t(text)}</strong>
+    <span lang={item.learningLanguage}>{item.promptText}</span>
+    <Link to={"/history?take=" + encodeURIComponent(item.id)} state={{ openFeedback: item.report }}>
+      {t(item.report ? "take.open" : "take.return")}
+    </Link>
+    {live && liveRead && !missingTake(liveRead.error) && <ReadWarning reads={[liveRead]} />}
+    {!live && <Button data-testid="take.dismiss" variant="quiet" onClick={() => dismiss(item.id, item.assessment)}>
+      {t("primary_setup.dismiss_notice")}
+    </Button>}
+  </aside>;
+}
+
+type FeedbackProps = { id: string; setup: SessionDraft; sources?: TakeRead[]; audioReady?: boolean };
 export function TakeFeedback(props: FeedbackProps) {
   return <TakePhases key={props.id}><FeedbackSteps {...props} /></TakePhases>;
 }
 
-function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
+function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackProps) {
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
-  const { active: request, attempt, begin, cancel, practice, pending, retried, busy, analyse, checked, watch } = useFeedbackFlow();
+  const { active: request, attempt, begin, cancel, practice, pending, retried, busy, analyse, checked, follow } = useFeedbackFlow();
   const other = request && request !== id ? request : busy && attempt?.id !== id ? attempt?.id : undefined;
   const step = attempt?.id === id ? attempt.step : undefined;
   const storage = step === "failed" ? attempt?.message : undefined;
@@ -254,42 +339,53 @@ function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
   const warning = <ReadWarning reads={reads} />;
   // Observe priority without mounting a second reader when the order changes.
   const preview = useQuery({ ...previewOptions(id), enabled: false });
+  const openingReport = useLocation().state?.openFeedback;
   const status = missingTake(preview.error) ? undefined : preview.data?.status;
-  useEffect(() => { if (status === "running" && !request) watch(id); }, [id, status, request, watch]);
+  const assessment = !missingTake(preview.error) && preview.data?.status === "running" ? preview.data.assessment_id : undefined;
+  useEffect(() => {
+    if (assessment && !request) follow(id, setup, assessment);
+  }, [id, setup, assessment, request, follow]);
+  const [observed] = useState(newTiming);
   useEffect(() => {
     if (step === "unconfirmed" && (status === "running" || status === "completed")) checked(id);
   }, [id, step, status, checked]);
   const online = choice() === "online";
-  const download = useQuery({ ...model, enabled: !practice && !!data && data.status !== "ready" && data.status !== "no_speech",
+  const download = useQuery({ ...model, enabled: audioReady && !practice && !!data && data.status !== "ready" && data.status !== "no_speech",
     refetchInterval: false });
   const cancelButton = <Button data-testid="take.cancel" disabled={step === "stopping" || data?.status === "stopping"}
     onClick={() => cancel(id)}>{t(step === "waiting" && !download.data?.cached ? "task.cancel_download" : "common.cancel")}</Button>;
-  if (missingTake(error)) return <RecordAgain setup={setup} reason="missing" />;
+  if (missingTake(error) || missingTake(preview.error)) return <RecordAgain setup={setup} reason="missing" />;
   if (step === "starting" || step === "stopping" || working(data)) return <div>
     <PhaseHeading active loading={step === "starting"} testId="take.transcribing">{t(step === "stopping" || data?.status === "stopping"
       ? "take.stopping" : "take.transcribing")}</PhaseHeading>
+    {step !== "stopping" && data?.status === "transcribing" && <>
+      <PhaseClock timing={attempt?.id === id ? attempt.timing ?? observed : observed} start={data.started_at} />
+      <p>{t("take.can_leave")}</p>
+    </>}
     {warning}
     {storage && <TakeAlert message={storage} />}
     {cancelButton}
   </div>;
-  if (isError && !data) return warning;
-  if (isPending) return <p role="status">{t("shell.loading")}</p>;
-  if (data?.status === "ready" && step !== "waiting") {
-    const collapse = status === "running" || status === "completed" || step === "sending";
+  // A known job or report can be read independently of a fresh transcript.
+  const ready = data?.status === "ready";
+  const known = status === "running" || status === "completed";
+  if (known || (!data && openingReport) || (ready && step !== "waiting")) {
+    const collapse = known || step === "sending";
     const priority = status !== "ready" || preview.data?.earlier_unknown || step || other;
-    const transcript = <>
+    const transcript = ready && <>
       <p data-testid="take.transcript" lang={setup.learningLanguage}>{data.text}</p>
       {data.uncertain && <p>{t("review.transcript_uncertain")}</p>}
     </>;
-    const analysis = <TakeAnalysis uncertain={data.uncertain} id={id} setup={setup} practice={practice} busy={busy} other={other} step={step}
+    const analysis = <TakeAnalysis uncertain={data?.uncertain} id={id} setup={setup} practice={practice}
+      busy={busy || !audioReady || !ready} other={other} step={step}
       sources={reads}
       notice={step === "notice" ? attempt?.message : undefined} onChecked={() => checked(id)}
-      onStart={data => data.status === "transcribe_first" ? begin(id) : void analyse(id, data)} />;
+      onStart={data => { follow(id, setup); if (data.status === "transcribe_first") begin(id); else void analyse(id, data); }} />;
     const analysisNode = <Fragment key="analysis">
       {preview.data?.earlier_unknown && <p role="status">{t("take.unknown")}</p>}
       {analysis}
     </Fragment>;
-    const transcriptNode = !collapse ? <Fragment key="transcript">{transcript}</Fragment> : <details key="transcript">
+    const transcriptNode = !ready ? null : !collapse ? <Fragment key="transcript">{transcript}</Fragment> : <details key="transcript">
         <summary data-testid="take.transcriptSummary">{t("review.transcript_title")}</summary>
         {transcript}
       </details>;
@@ -297,12 +393,16 @@ function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
       {priority ? [analysisNode, transcriptNode] : [transcriptNode, analysisNode]}
     </section>;
   }
+  if (isError && !data) return warning;
+  if (isPending) return <><p role="status">{t("shell.loading")}</p>{warning}</>;
   if (practice) return <><p data-testid="take.practice">{t("task.practice_audio")}</p>{warning}</>;
   if (data?.status === "no_speech") return <><RecordAgain setup={setup} reason="no_speech" />{warning}</>;
   const active = !download.data?.cached && ["running", "queued"].includes(download.data?.download?.status ?? "");
   if (step === "waiting") return <>{active
-    ? <TranscriptionChoice saved onCancel={() => cancel(id)} />
+    ? <><TranscriptionChoice saved onCancel={() => cancel(id)} /><PhaseClock timing={attempt?.timing ?? observed} /></>
     : <div><p role="status">{t(isRecording() ? "take.after_recording" : "shell.loading")}</p>{cancelButton}</div>}{warning}</>;
+  // Follow already accepted work independently of playback. A new request still needs the file.
+  if (!audioReady) return warning;
   const transferFailed = !download.data?.cached && download.data?.download?.status === "failed";
   const failed = (step === "failed" || data?.status === "failed") && !transferFailed && !download.isError;
   const recheck = (shortage(download.data) > 0 || download.isError) && !download.data?.cached;
@@ -323,7 +423,7 @@ function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
     {!recheck && download.data && !download.data.cached && !active && <p>{t("take.download_first")}</p>}
     <Button size="large" data-testid="take.feedback" variant="primary"
       disabled={!!pending || download.isPending || !!other}
-      onClick={() => recheck ? void download.refetch() : begin(id)}>
+      onClick={() => { if (recheck) return void download.refetch(); follow(id, setup); begin(id); }}>
       {t(recheck ? "task.recheck" : online ? "task.mac" : transferFailed ? "runtime_setup.whisper_download_retry" :
         data?.status === "model" ? "task.download" :
         failed || data?.status === "load" || data?.status === "storage" ? "speak.recording_try_again" : "take.feedback")}

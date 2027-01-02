@@ -199,7 +199,7 @@ const requestBlob = async (
 };
 
 export type TakePreview = (
-  | { status: "running"; assessment_id: string }
+  | { status: "running"; assessment_id: string; accepted_at?: string; dispatched_at?: string | null; last_dispatched_at?: string | null; checkedAt?: number }
   | { status: "completed"; report_id: string }
   | { status: "transcribe_first" | "too_short" | "no_speech" | "too_few_words" | "wrong_language" }
   | { status: "blocked" | "approval_required"; route: SharingRoute }
@@ -207,6 +207,7 @@ export type TakePreview = (
 ) & { request_id?: string; earlier_unknown?: boolean };
 
 export type TakeTranscript = {
+  started_at?: string;
   status: "idle" | "transcribing" | "stopping" | "cancelled" | "failed" | "model" | "load" | "storage" | "ready" | "no_speech";
   text?: string;
   uncertain?: boolean;

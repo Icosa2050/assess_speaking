@@ -55,6 +55,19 @@ async function openReport(report: Record<string, unknown>, duration = 65, provid
   await screen.findByTestId("take.details");
 }
 const checks = { language_pass: true, min_words_pass: true, content_validity_pass: true, topic_pass: true };
+for (const locale of ["en", "it"] as const) {
+  it.each([true, false])(locale + " marks only saved next steps with the report language (saved=%s)", async saved => {
+    const language = locale === "it" ? "en" : "it";
+    const next = language === "en" ? "Try again" : "Riprova";
+    await openReport({ checks, scores: { final: 3 }, input: { feedback_language: language },
+      ...(saved ? { coaching: { summary: "OK", next_step: next, practice_language: "en", feedback_language: language } }
+        : { warnings: ["llm_unavailable"] }) }, 65, undefined, locale);
+    const text = screen.getByTestId("take.nextStep").querySelector("p");
+    expect(text).toHaveTextContent(saved ? next : /90/);
+    expect(text?.getAttribute("lang")).toBe(saved ? language : null);
+  });
+}
+
 it.each([
   ["language_pass", "Language"], ["topic_pass", "Theme"], ["content_validity_pass", "Content validity"],
   ["duration_pass", "Duration"], ["min_words_pass", "Word count"],

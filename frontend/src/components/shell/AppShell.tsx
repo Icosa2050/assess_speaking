@@ -26,6 +26,7 @@ type NavGroup = {
 
 type AppShellProps = {
   busy?: boolean;
+  notice?: ReactNode;
   locale?: import("@/lib/state/sessionDraft").UiLocale;
   homeLabel?: string;
   reloadLabel?: string;
@@ -88,6 +89,7 @@ const routeIcons: Record<string, IconName> = {
 
 export const AppShell = ({
   busy,
+  notice,
   locale = "en",
   homeLabel,
   reloadLabel,
@@ -184,6 +186,7 @@ export const AppShell = ({
           </div>
         </header>}
 
+        {notice}
         <BackendUnreachableBanner locale={locale} />
         <JournalRecoveryNotice locale={locale} />
         <div className={INTERNAL_V5 ? undefined : styles.layout}>

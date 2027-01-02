@@ -1088,6 +1088,7 @@ for (const language of ["en", "it"]) {
     const it = language === "it", id = "a".repeat(32);
     let intent = "tutor", cached = false, downloading = false, status = "idle", downloads = 0;
     let feedback = "approval_required";
+    let sent: string | undefined;
     let transcriptText = "Roma!";
     await page.route("**/v1/assessments/only/cancel", r => {
       feedback = "cancelled";
@@ -1103,7 +1104,7 @@ for (const language of ["en", "it"]) {
         feedback = "running";
         return r.fulfill({ json: { assessment_id: "only", status: "queued" } });
       }
-      return r.fulfill({ json: { status: feedback, assessment_id: "only", report_id: "report", fingerprint: "a".repeat(64),
+      return r.fulfill({ json: { status: feedback, dispatched_at: sent, assessment_id: "only", report_id: "report", fingerprint: "a".repeat(64),
         route: { available: true, analysis: { local: feedback !== "approval_required" } } } });
     });
     const sends: string[] = [], routes: string[] = [];
@@ -1176,8 +1177,15 @@ for (const language of ["en", "it"]) {
       await get.click();
     }
     await expect(page.getByTestId("take.transcribing")).toBeVisible();
+    await page.locator('nav a[href="/library"]').click();
+    const next = page.getByTestId("take.strip");
+    await expect(next).toBeVisible();
     status = "ready";
     await wake();
+    await expect(next).toContainText(it ? "Trascrizione pronta" : "Transcript ready");
+    expect(analysis).toEqual([]);
+    await next.getByRole("link").click();
+    await expect(next).toHaveCount(0);
     await expect(page.getByTestId("take.transcript")).toHaveText("Roma!");
     await expect(page.getByTestId("take.approval_required")).toBeVisible();
     await expect(get).toHaveCount(0);
@@ -1200,9 +1208,31 @@ for (const language of ["en", "it"]) {
     await expect(page.getByTestId("take.transcriptSummary")).toBeVisible();
     await page.locator('nav a[href="/library"]').click();
     await expect(waiting).toHaveCount(0);
+    const strip = page.getByTestId("take.strip");
+    await expect(strip).toContainText(it ? "In attesa del feedback" : "Waiting for feedback");
+    await expect(strip).toContainText("Roma");
+    await expect(strip.getByRole("link")).toHaveAttribute("href", "/history?take=" + id);
     await page.goBack();
+    await expect(strip).toHaveCount(0);
+    await expect(page.getByRole("timer")).toHaveAttribute("aria-live", "off");
+    await expect(page.getByTestId("take.slow")).toHaveCount(0);
     await expect(waiting).toBeFocused();
     await expect(waiting).toBeInViewport({ ratio: 1 });
+    const usual = page.getByText(it ? /Di solito da 20 a 50/ : /Usually 20 to 50/);
+    await expect(usual).toBeVisible();
+    const position = await page.evaluate(() => window.scrollY);
+    sent = new Date(Date.now() - 76000).toISOString();
+    await wake();
+    const keep = page.getByTestId("take.slow").getByRole("button");
+    await expect(keep).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("take.cancelAnalysis")).toBeInViewport({ ratio: 1 });
+    await expect(waiting).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(position);
+    await expect(usual).toHaveCount(0);
+    await keep.press("Enter");
+    await expect(keep).toHaveCount(0);
+    await expect(usual).toHaveCount(0);
+    await expect(waiting).toBeFocused();
     expect(analysis).toEqual(["local"]);
     const remove = async () => {
       await page.getByTestId("take.delete").click();
