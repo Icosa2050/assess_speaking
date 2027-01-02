@@ -350,7 +350,8 @@ def _split_pipe_categories(value: str) -> list[str]:
     return [item.strip() for item in str(value).split("|") if item.strip()]
 
 
-def build_progress_delta(history_path: Path, report: dict, *, practice: dict | None = None) -> Optional[dict]:
+def build_progress_delta(history_path: Path, report: dict, *, practice: dict | None = None,
+                         current_timestamp: str | None = None) -> Optional[dict]:
     speaker_id = str(report.get("input", {}).get("speaker_id") or "").strip()
     learning_language = str(report.get("input", {}).get("learning_language") or report.get("input", {}).get("expected_language") or "").strip().lower()
     task_family = str(report.get("input", {}).get("task_family") or "").strip()
@@ -373,7 +374,7 @@ def build_progress_delta(history_path: Path, report: dict, *, practice: dict | N
 
     # CSV rows alone do not carry enough provenance to compare analysis settings.
     from assessment_runtime.comparison import comparable_history_rows
-    prior_rows = comparable_history_rows(history_path, report, practice, prior_rows)
+    prior_rows = comparable_history_rows(history_path, report, practice, prior_rows, current_timestamp)
     if not prior_rows:
         return None
 

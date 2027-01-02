@@ -50,6 +50,35 @@ def test_matching_provenance_is_verified(tmp_path):
     assert delta["previous_session_id"] == "parent"
 
 
+def test_runner_compares_only_recordings_at_or_before_the_current_take(tmp_path):
+    from assessment_runtime.checkpoints import StageCache
+    from assessment_runtime.runner import AssessmentRunRequest, execute_assessment_run
+
+    def run(session, timestamp, *, parent="", issue=True):
+        cache = tmp_path / session
+        StageCache(cache).seed_attempt(session, timestamp)
+        report = current_report()
+        report["input"]["scoring_model_version"] = "v1"
+        if issue:
+            report["rubric"]["coherence_issues"] = [
+                dict(category="underdeveloped_detail", explanation="No detail", examples=[])]
+        result = dict(report=report, metrics=report["metrics"], transcript_full="ciao mondo",
+                      transcript_preview="ciao mondo", llm_rubric="{}")
+        with mock.patch.object(assess_speaking, "run_assessment", return_value=result):
+            return execute_assessment_run(AssessmentRunRequest(audio=tmp_path / "take.wav",
+                log_dir=tmp_path, stage_cache_dir=cache, target_cefr="B1", retry_of_session_id=parent,
+                use_take_transcript=True)).report.get("progress_delta")
+
+    run("newer", "2026-12-01T23:30:00+00:00")
+    assert not run("oldest", "2026-12-01T20:00:00+00:00", issue=False)
+    current = run("middle", "2026-12-02T00:15:00+01:00")
+    assert current["previous_session_id"] == "oldest"
+    assert current["same_task_family_sessions_before"] == 1
+    assert current["repeating_coherence_categories"] == []
+    assert run("equal", "2026-12-01T23:15:00+00:00")["previous_session_id"] == "middle"
+    assert run("retry", "2026-12-01T19:00:00+00:00", parent="newer")["previous_session_id"] == "newer"
+
+
 def test_previous_attempt_uses_the_latest_instant_across_offsets(tmp_path):
     report, practice = current_report(), context()
     save_prior(tmp_path, report, practice)

@@ -16,8 +16,10 @@ from urllib import error, request
 from urllib.parse import urlsplit
 
 from assess_core.schemas import CompactFeedback, CompactFix, PRACTICE_LANGUAGES, UI_LANGUAGES, RubricResult, SchemaValidationError
+from app_core.local_http import open_local_request
 from app_core.runtime_providers import normalize_provider, runtime_base_url, service_base_url
 from app_core.tutor_billing import tutor_request_may_bill
+from app_core.tutor_capabilities import is_local_tutor_endpoint
 from assessment_runtime.output_validation import (
     UncertainTranscriptEvidenceError,
     generation_json_schema,
@@ -114,6 +116,11 @@ def _http_error_detail(exc: error.HTTPError, limit: int = 600) -> str:
         return "provider error body could not be read"
 
 
+def _open_request(req: request.Request, timeout_sec: float):
+    opener = open_local_request if is_local_tutor_endpoint(req.full_url) else request.urlopen
+    return opener(req, timeout=timeout_sec)
+
+
 def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeout_sec: float) -> dict[str, Any]:
     from assessment_runtime.cloud_transport import before_send, mark_request_dispatched
     if read_key := before_send.get():
@@ -129,7 +136,7 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
     )
     try:
         mark_request_dispatched()
-        with request.urlopen(req, timeout=timeout_sec) as response:
+        with _open_request(req, timeout_sec) as response:
             raw = response.read().decode("utf-8")
     except error.HTTPError as exc:
         provider_policy = payload.get('provider')
@@ -205,7 +212,7 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeo
 def _get_json(url: str, headers: dict[str, str], timeout_sec: float) -> dict[str, Any]:
     req = request.Request(url, headers=headers, method="GET")
     try:
-        with request.urlopen(req, timeout=timeout_sec) as response:
+        with _open_request(req, timeout_sec) as response:
             raw = response.read().decode("utf-8")
     except error.HTTPError as exc:
         detail = _http_error_detail(exc)

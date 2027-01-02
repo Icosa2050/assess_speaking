@@ -5,8 +5,9 @@ import socket
 import ssl
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
-from urllib import error
+from urllib import error, request
 
 from assess_core.schemas import SchemaValidationError
 from assessment_runtime import llm_client
@@ -39,6 +40,55 @@ VALID_JSON = """
 
 
 class LlmClientTests(unittest.TestCase):
+    def test_post_transport_matches_sharing_endpoint(self):
+        for host in ("localhost", "localhost.", "127.0.0.2", "[::1]", "localhost.example.invalid"):
+            with self.subTest(host=host), mock.patch.object(llm_client, "open_local_request") as direct, \
+                    mock.patch.object(request, "urlopen") as normal:
+                used, unused = (normal, direct) if host.endswith(".invalid") else (direct, normal)
+                used.return_value = io.BytesIO(b"{}")
+                llm_client._post_json(f"https://{host}/v1/chat/completions", {}, {}, 3)
+                used.assert_called_once_with(mock.ANY, timeout=3)
+                unused.assert_not_called()
+
+    def test_loopback_requests_ignore_proxy_and_refuse_redirects(self):
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append((self.command, self.path))
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if self.path.endswith("/redirect"):
+                    self.send_response(302)
+                    self.send_header("Location", "/elsewhere")
+                else:
+                    self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            do_GET = do_POST
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            base = f"http://127.0.0.1:{server.server_port}"
+            thread = threading.Thread(target=server.serve_forever, args=(.05,), daemon=True)
+            thread.start()
+            try:
+                # This same listener sees absolute URLs if used as a proxy.
+                with mock.patch.object(request, "_opener", None), \
+                        mock.patch.object(request, "getproxies", return_value={"http": base}), \
+                        mock.patch.object(request, "proxy_bypass", return_value=False):
+                    self.assertEqual(llm_client._post_json(base + "/chat", {"prompt": "fixture"}, {}, 2), {})
+                    self.assertEqual(seen, [("POST", "/chat")])
+                    with self.assertRaisesRegex(LLMClientError, "HTTP 302"):
+                        llm_client._post_json(base + "/redirect", {"prompt": "fixture"}, {}, 2)
+                    self.assertEqual(llm_client._get_json(base + "/tags", {}, 2), {})
+                    with self.assertRaisesRegex(LLMClientError, "HTTP 302"):
+                        llm_client._get_json(base + "/redirect", {}, 2)
+                    self.assertEqual(seen, [("POST", "/chat"), ("POST", "/redirect"),
+                                            ("GET", "/tags"), ("GET", "/redirect")])
+            finally:
+                server.shutdown()
+                thread.join(timeout=2)
+
     @mock.patch("assessment_runtime.llm_client._post_json")
     def test_ollama_requests_bounded_json_without_thinking(self, mock_post):
         mock_post.return_value = {"message": {"content": VALID_JSON}, "done": True, "done_reason": "stop"}
@@ -485,7 +535,7 @@ class LlmClientTests(unittest.TestCase):
         self.assertIn("Unexpected chat completion payload", str(ctx.exception))
         mock_post.assert_called_once()
 
-    @mock.patch("assessment_runtime.llm_client.request.urlopen")
+    @mock.patch("assessment_runtime.llm_client.open_local_request")
     def test_get_json_rejects_null_payload(self, mock_urlopen):
         response = mock.Mock()
         response.read.return_value = b"null"
@@ -494,7 +544,7 @@ class LlmClientTests(unittest.TestCase):
             llm_client._get_json("http://localhost:11434/api/tags", {}, timeout_sec=3.0)
         self.assertIn("expected object, got NoneType", str(ctx.exception))
 
-    @mock.patch("assessment_runtime.llm_client.request.urlopen", side_effect=error.URLError("offline"))
+    @mock.patch("assessment_runtime.llm_client.open_local_request", side_effect=error.URLError("offline"))
     def test_get_json_maps_network_error(self, _mock_urlopen):
         with self.assertRaises(LLMClientError) as ctx:
             llm_client._get_json("http://localhost:11434/api/tags", {}, timeout_sec=3.0)

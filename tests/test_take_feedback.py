@@ -217,7 +217,7 @@ def test_saved_and_uploaded_worker_send_identical_requests(api, monkeypatch, ctx
         value = _sample_tutor().to_dict()
         return BytesIO(json.dumps({'choices': [{'message': {'content': json.dumps(value)}}]}).encode())
 
-    monkeypatch.setattr('assessment_runtime.llm_client.request.urlopen', post)
+    monkeypatch.setattr('assessment_runtime.llm_client.open_local_request', post)
     monkeypatch.setattr('assess_speaking.load_audio_features', lambda *args, **kwargs: {'duration_sec': 90., 'pauses': []})
     words = json.loads(set_text(api).read_text())['result']
     speech = Mock(return_value=words)
@@ -301,6 +301,43 @@ def finish(api, ctx, request_id, failure=None, link_failure=False):
     tutor.assert_called_once()
     ctx.Process.return_value.is_alive.return_value = False
     return Path(job), _read_json(Path(job))
+
+
+@pytest.mark.parametrize('stop', ['storage', 'cancel'])
+def test_committed_history_wins_over_late_failure_or_cancel(api, ctx, stop):
+    body = request(api)
+    if stop == 'storage':
+        with patch('assess_speaking.append_session_jsonl', side_effect=OSError(28, 'full')):
+            path, job = finish(api, ctx, body['request_id'])
+        assert job['status'] == 'failed' and job['error']['code'] == 'storage_error'
+    else:
+        # Stop the synthetic worker between committing history and reporting success.
+        with patch('assess_speaking.append_session_jsonl', side_effect=SystemExit), pytest.raises(SystemExit):
+            finish(api, ctx, body['request_id'])
+        path = Path(ctx.Process.call_args.kwargs['args'][0])
+        process = ctx.Process.return_value
+        process.terminate.side_effect = lambda: setattr(process.is_alive, 'return_value', False)
+        assert api.post(f'/v1/assessments/{path.stem}/cancel').json()['status'] == 'cancelled'
+    row, = api.get('/v1/history').json()['items']
+    if stop == 'storage':
+        # A late storage error in the job must not erase a known cost in the receipt.
+        receipt = api.app.state.takes.path(IDENTITY) / 'feedback.json'
+        link = json.loads(receipt.read_text())
+        link['outcome']['cost_usd'] = .031
+        receipt.write_text(json.dumps(link))
+    for pruned in (False, True):
+        if pruned:
+            path.unlink()
+        data = api.get(FEEDBACK).json()
+        assert data['status'] == 'completed' and data['report_id'] == row['session_id']
+        assert 'error' not in data
+        if stop == 'storage':
+            assert data['cost_usd'] == .031
+        assert api.post(FEEDBACK, json=body).json()['assessment_id'] == path.stem
+        retry = api.post(FEEDBACK, json=dict(body, request_id='another'))
+        assert retry.status_code == 409 and 'completed' in retry.text
+    ctx.Process.return_value.start.assert_called_once()
+    assert api.get('/v1/history').json()['items'] == [row]
 
 
 def test_link_error_cannot_lose_finished_feedback(api, ctx):

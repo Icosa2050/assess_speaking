@@ -8,6 +8,7 @@ from typing import Callable
 from urllib import request
 from urllib.parse import urlsplit, urlunsplit
 
+from app_core.local_http import open_local_request
 from app_core.runtime_providers import service_base_url
 
 RECOMMENDED_OLLAMA_MODEL = "qwen3.5:4b"
@@ -15,13 +16,8 @@ PULL_MAX_SECONDS = 30 * 60
 PULL_READ_TIMEOUT_SECONDS = 20
 
 
-class _NoRedirect(request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 def _open_local_request(req: request.Request):
-    return request.build_opener(request.ProxyHandler({}), _NoRedirect).open(req, timeout=PULL_READ_TIMEOUT_SECONDS)
+    return open_local_request(req, timeout=PULL_READ_TIMEOUT_SECONDS)
 
 
 def _read_update_line(response, deadline: float) -> bytes:

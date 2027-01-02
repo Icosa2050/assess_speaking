@@ -146,10 +146,17 @@ def install_take_feedback(app, sharing, runtime, history_payload):
             outcome = link.get('outcome') or dict(status='interrupted')
         if outcome['status'] == 'completed' and not history_payload(outcome['report_id']):
             return {}
-        if outcome['status'] == 'interrupted':
+        if outcome['status'] in ('failed', 'cancelled', 'interrupted'):
+            # History can commit before the final journal append or worker exit.
             report_id = job_id.removeprefix('asmt_')
             if history_payload(report_id):
-                return dict(status='completed', report_id=report_id)
+                completed = dict(status='completed', report_id=report_id)
+                cost = outcome.get('cost_usd')
+                if cost is None:
+                    cost = (link.get('outcome') or {}).get('cost_usd')
+                if cost is not None:
+                    completed['cost_usd'] = cost
+                return completed
         return outcome
 
     def check(key, record, audio):

@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 
 from app_backend.app import create_app
 from app_backend.config import build_backend_runtime_config
-from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, _NoRedirect, _open_local_request, _read_update_line, local_ollama_pull_url, pull_ollama_model
+from app_backend.ollama_pulls import RECOMMENDED_OLLAMA_MODEL, _open_local_request, _read_update_line, local_ollama_pull_url, pull_ollama_model
+from app_core.local_http import NoRedirect
 from app_core.runtime_providers import runtime_base_url
 from app_core.services import build_provider_connection
 from app_core.runtime_connections import serialize_connections
@@ -60,7 +61,7 @@ def test_local_pull_ignores_environment_proxy_for_ipv6_loopback():
         _open_local_request(request.Request("http://[::1]:11434/api/pull"))
     handlers = build_opener.call_args.args
     assert any(isinstance(handler, request.ProxyHandler) and handler.proxies == {} for handler in handlers)
-    assert _NoRedirect in handlers
+    assert NoRedirect in handlers
 
 
 def test_trickling_update_cannot_outlive_download_deadline():
@@ -121,7 +122,7 @@ def test_pull_hides_malformed_provider_response():
 
 
 def test_pull_never_follows_local_server_redirect():
-    assert _NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://example.test/secret") is None
+    assert NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://example.test/secret") is None
 
 
 def test_pull_route_starts_job_and_reports_completion(tmp_path, monkeypatch):

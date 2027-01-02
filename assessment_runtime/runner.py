@@ -270,7 +270,7 @@ def _execute_assessment_run(
     meta = _build_meta(request=request, report=report, timestamp=timestamp)
     meta["analysis_timestamp"] = run_dt.isoformat(timespec="seconds")
     progress_delta = None if request.coaching_resume_payload else assess_cli.build_progress_delta(
-        resolved_log_dir / "history.csv", report, practice=meta["practice"],
+        resolved_log_dir / "history.csv", report, practice=meta["practice"], current_timestamp=meta["timestamp"],
     )
     if progress_delta:
         report["progress_delta"] = progress_delta

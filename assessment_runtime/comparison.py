@@ -42,15 +42,18 @@ def _history_instant(row: dict[str, Any]) -> float:
 
 
 def comparable_history_rows(history_path: Path, report: dict, practice: dict | None,
-                            rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                            rows: list[dict[str, Any]], current_timestamp: str | None = None) -> list[dict[str, Any]]:
     key = comparison_key(report, practice)
     if key is None:
         return []
     matching = []
     retry_parent = (practice or {}).get("retry_of_session_id")
+    cutoff = _history_instant({"timestamp": current_timestamp}) if current_timestamp and not retry_parent else None
     for row in rows:
         try:
             if not isinstance(row, dict):
+                continue
+            if cutoff is not None and _history_instant(row) > cutoff:
                 continue
             path = Path(row.get("report_path") or "").resolve()
             # Only saved reports from this isolated history directory are eligible.
