@@ -10,6 +10,7 @@ import { renderWithProviders } from "@/test/renderWithProviders";
 import { AppStoreProvider, createAppStore } from "@/lib/state/appStore";
 import { LocalDraftConfirmation } from "@/components/ui/LocalDraftConfirmation";
 import { Recordings, SaveTake } from "./SavedTake";
+import { FeedbackProvider } from "./TakeFeedback";
 
 const id = "a".repeat(32);
 const error = (status: number) => new ApiClientError(status, { code: "backend_unavailable", detail: "test" });
@@ -75,7 +76,7 @@ for (const locale of ["en", "it"] as const) {
     };
     seed();
     reportPlaybackGate(Promise.resolve(), 3_500);
-    const saved = <Recordings>{() => null}</Recordings>;
+    const saved = <FeedbackProvider><Recordings>{() => null}</Recordings></FeedbackProvider>;
     const view = renderWithProviders(<Routes>
       <Route path="/" element={<SaveTake take={{ id, file, context: "{}" }} release={async () => {}} onCopied={vi.fn()} />} />
       <Route path="/history" element={saved} />
