@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/Button";
 import type { TakePreview } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
 import { useAppStore } from "@/lib/state/appStore";
+import { reportedCost } from "@/lib/setup/tutorAmounts";
 import { PhaseHeading } from "./TakePhase";
 
 type Timing = { first: number; elapsed: number; warned?: boolean };
@@ -39,7 +40,16 @@ export function PhaseClock({ timing, start }: { timing: Timing; start?: string |
 
 export const newTiming = (): Timing => ({ first: Date.now(), elapsed: 0 });
 
-export function FeedbackWait({ job, cancel, check, pending, error, offline, warning }: {
+export function Charge({ job }: { job: TakePreview }) {
+  const locale = useAppStore(s => s.preferences.uiLocale);
+  const t = createTranslator(locale);
+  const cost = reportedCost(job.cost_usd, locale);
+  if (!cost && (!job.may_have_charged || job.cost_usd === 0)) return null;
+  return <p data-testid="take.charge">{cost ? t("take.charged", { amount: cost }) : t("take.uncertain_charge")}</p>;
+}
+
+export function FeedbackWait({ job, cancel, check, pending, error, offline, warning, stopped }: {
+  stopped: boolean;
   job: Extract<TakePreview, { status: "running" }>; cancel: () => void; check: () => Promise<boolean>;
   pending: boolean; error: ReactNode; offline: boolean; warning: ReactNode;
 }) {
@@ -53,7 +63,7 @@ export function FeedbackWait({ job, cancel, check, pending, error, offline, warn
   const observed = job.checkedAt ?? NaN;
   const first = Date.parse(job.dispatched_at ?? "");
   const last = Date.parse(job.last_dispatched_at ?? "");
-  const ended = Number.isFinite(first) && observed - (Number.isFinite(last) ? last : first) >= 240_000;
+  const ended = stopped || Number.isFinite(first) && observed - (Number.isFinite(last) ? last : first) >= 240_000;
   const slow = !ended && !dismissed && observed - first >= 75_000;
   useEffect(() => {
     times.set(job.assessment_id, timing);
@@ -62,7 +72,8 @@ export function FeedbackWait({ job, cancel, check, pending, error, offline, warn
   return <section className="accentPanel">
     <PhaseHeading active testId="take.analysis">{t(ended ? "take.wait_ended" : "take.waiting")}</PhaseHeading>
     {ended ? <>
-      {checked && <p role="status">{t("take.still_waiting")}</p>}
+      {checked ? <p role="status">{t("take.still_waiting")}</p> : stopped && <p>{t("take.sent")}</p>}
+      <Charge job={job} />
       {offline && <p role="alert">{t("take.load_error")}</p>}
       <Button data-testid="take.checkOriginal" disabled={pending} onClick={async () => {
         if (await check()) setChecked(true);
@@ -79,6 +90,7 @@ export function FeedbackWait({ job, cancel, check, pending, error, offline, warn
       </div>}
       {error}
       <Button data-testid="take.cancelAnalysis" disabled={pending} onClick={cancel}>{t("common.cancel")}</Button>
+      {job.dispatched_at && <p>{t("take.cancel_wait")}</p>}
       {warning}
     </>}
   </section>;

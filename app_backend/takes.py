@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.formparsers import MultiPartException
 
+from assessment_runtime.cloud_transport import DispatchBlocked
 from app_backend.contracts import TakeContext
 from app_backend.journal import digest, read_json
 from app_backend.uploads import UploadRejected, ensure_copy_space, parse_upload, validate_audio_duration
@@ -181,14 +182,25 @@ class Takes:
             return {'id': key}
 
 
-def link_feedback(audio, job_id, request, *, previous, outcome=None):
+def link_feedback(audio, job_id, request, *, previous, accepted_at=None, outcome=None):
     # The report can outlive job metadata. No extra copy of the recording or text.
+    if outcome is not None:
+        from app_backend.take_dispatch import receipt
+        with receipt(audio, job_id, request['request_id']) as (link, path):
+            link['outcome'] = outcome
+            atomic_json(path, link)
+        return
     prior_ids = previous.get('prior_ids', [])
     if previous.get('request_id') and previous['assessment_id'] != job_id:
         prior_ids = [*prior_ids, previous['request_id']]
-    atomic_json(audio.parent / 'feedback.json', dict(take_id=request['audio_id'], assessment_id=job_id,
-        prior_ids=prior_ids, earlier_unknown=previous.get('earlier_unknown', False),
-        request_id=request['request_id'], fingerprint=request['sharing_fingerprint'], outcome=outcome))
+    with locked_file(audio.parent.parent / '.lock'):
+        atomic_json(audio.parent / 'feedback.json', dict(take_id=request['audio_id'], assessment_id=job_id,
+            request_id=request['request_id'], fingerprint=request['sharing_fingerprint'], outcome=None,
+            prior_ids=prior_ids, earlier_unknown=previous.get('earlier_unknown', False),
+            accepted_at=accepted_at, dispatched_at=None, last_dispatched_at=None,
+            cancel_requested=False, billable_sent=False,
+            route=dict(provider=request['provider'], model=request['llm_model'], connection_id=request['llm_connection_id']),
+            accepted_max_usd=None, reservation_id=None))
 
 
 def feedback_outcome(status, payload, error):
@@ -210,18 +222,18 @@ def feedback_outcome(status, payload, error):
     return outcome
 
 
-def remember_outcome(audio, job_id, outcome):
+def remember_outcome(audio, job_id, outcome, request_id):
     # A worker can finish after cancellation or a retry. Only update its own link.
     try:
         path = audio.parent / 'feedback.json'
         if path.is_symlink() or not path.is_file():
             return
         link = read_json(path)
-        if (link.get('assessment_id') == job_id and link.get('take_id') == audio.parent.name
+        if (link.get('assessment_id') == job_id and link.get('request_id') == request_id and link.get('take_id') == audio.parent.name
                 and link.get('outcome') != outcome):
             link_feedback(audio, job_id, dict(audio_id=link['take_id'], request_id=link['request_id'],
                           sharing_fingerprint=link['fingerprint']), previous=link, outcome=outcome)
-    except (OSError, ValueError, KeyError, AttributeError, RecursionError):
+    except (OSError, ValueError, KeyError, AttributeError, RecursionError, DispatchBlocked):
         import logging
         logging.getLogger(__name__).warning("Could not update the saved feedback link.")
 

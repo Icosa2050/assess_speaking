@@ -10,6 +10,8 @@ from typing import NamedTuple
 
 import httpx
 
+from assessment_runtime.cloud_transport import DispatchBlocked, mark_deadline_dispatched
+
 from app_core.cloud_policy import CloudPolicyError, SpendingLedger, SpendingLimitError, money
 
 BASE = 'https://openrouter.ai/api/v1'
@@ -357,11 +359,14 @@ def complete(*, root: Path, connection, api_key: str, mode: str, settings, promp
                 result = with_total_deadline(send, min(timeout, tutor_deadline))
             else:
                 result = send()
+        except DispatchBlocked:
+            if reservation:
+                ledger.record_reply(reservation, original, 0, source='not_sent')
+            raise
         except (OpenRouterError, TimeoutError) as exc:
             if isinstance(exc, TimeoutError):
                 # The deadline returns while its POST thread may still run.
-                from assessment_runtime.cloud_transport import mark_request_dispatched
-                mark_request_dispatched()
+                mark_deadline_dispatched()
             status = getattr(exc, 'status', None)
             reported_cost = getattr(exc, 'cost_usd', None)
             rejected_before_generation = bool(getattr(exc, 'not_sent', False) or

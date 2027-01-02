@@ -60,6 +60,10 @@ function useFlow() {
     activeJob.current = id;
     setActive(id);
   }, []);
+  const [stopped, setStopped] = useState<ReadonlySet<string>>(new Set());
+  const stopWait = useCallback((id: string) => {
+    setStopped(previous => previous.has(id) ? previous : new Set(previous).add(id));
+  }, []);
   const [notices, setNotices] = useState<Notice[]>([]);
   const follow = useCallback((id: string, setup: SessionDraft, assessment?: string) => {
     const item = { id, promptText: setup.promptText, learningLanguage: setup.learningLanguage, assessment };
@@ -86,16 +90,18 @@ function useFlow() {
     // Attaching the background observer must not re-read the just-opened take.
     staleTime: pollingIntervals.assessmentMs, refetchInterval: pollingIntervals.assessmentMs });
   const runningId = job.data?.status === "running" ? job.data.assessment_id : undefined;
+  const cancelledWait = job.data?.status === "running" && job.data.cancel_requested;
   useEffect(() => {
     if (!active) return;
     if (missingTake(job.error)) watch(undefined);
     else if (runningId) {
+      if (cancelledWait) stopWait(runningId);
       setNotices(old => old.map(n => n.id === active && n.assessment !== runningId ? { ...n, assessment: runningId } : n));
     } else if (job.data) {
       finish(active, job.data);
       watch(undefined);
     }
-  }, [active, job.data?.status, runningId, job.error, finish]);
+  }, [active, job.data?.status, runningId, cancelledWait, job.error, finish, stopWait]);
   const busy = !!attempt && !["failed", "cancelled", "notice", "unconfirmed"].includes(attempt.step);
 
   async function analyse(id: string, accepted?: TakePreview) {
@@ -275,7 +281,7 @@ function useFlow() {
     if (current.current?.id === id && !busy) move();
   }
   return { attempt, begin, cancel, forget, practice, pending, retried, busy, analyse, checked,
-    active, runningId, follow, notices, dismiss, liveRead: active ? job : workerId ? worker : undefined };
+    active, runningId, follow, notices, dismiss, liveRead: active ? job : workerId ? worker : undefined, stopped, stopWait };
 }
 
 const Feedback = createContext<ReturnType<typeof useFlow> | null>(null);
@@ -295,14 +301,16 @@ function useCurrentTake() {
 }
 
 export function FeedbackStrip() {
-  const { active, attempt, busy, notices, dismiss, liveRead } = useFeedbackFlow();
+  const { active, attempt, busy, notices, dismiss, liveRead, stopped } = useFeedbackFlow();
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
   const hidden = useMenuHidden();
   const capture = useCaptureActive();
   const here = useCurrentTake();
   const running = active ?? (busy ? attempt?.id : undefined);
-  const live = running !== here && notices.find(n => n.id === running && !n.message);
-  const item = live || notices.find(n => n.message && n.id !== here);
+  // A cancelled wait can still produce a report. Announce only that result.
+  const visible = (n: Notice) => !n.assessment || !stopped.has(n.assessment) || !!n.report;
+  const live = running !== here && notices.find(n => n.id === running && !n.message && visible(n));
+  const item = live || notices.find(n => n.message && n.id !== here && visible(n));
   if (!item || hidden || capture) return null;
   const text = item.message ?? (active || attempt?.step === "sending" ? "take.waiting"
     : attempt?.step === "waiting" ? "task.downloading" : "take.transcribing");
@@ -326,7 +334,7 @@ export function TakeFeedback(props: FeedbackProps) {
 
 function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackProps) {
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
-  const { active: request, attempt, begin, cancel, practice, pending, retried, busy, analyse, checked, follow } = useFeedbackFlow();
+  const { active: request, attempt, begin, cancel, practice, pending, retried, busy, analyse, checked, follow, stopped, stopWait } = useFeedbackFlow();
   const other = request && request !== id ? request : busy && attempt?.id !== id ? attempt?.id : undefined;
   const step = attempt?.id === id ? attempt.step : undefined;
   const storage = step === "failed" ? attempt?.message : undefined;
@@ -379,10 +387,11 @@ function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackP
     const analysis = <TakeAnalysis uncertain={data?.uncertain} id={id} setup={setup} practice={practice}
       busy={busy || !audioReady || !ready} other={other} step={step}
       sources={reads}
+      stopped={stopped} stopWait={stopWait}
       notice={step === "notice" ? attempt?.message : undefined} onChecked={() => checked(id)}
       onStart={data => { follow(id, setup); if (data.status === "transcribe_first") begin(id); else void analyse(id, data); }} />;
     const analysisNode = <Fragment key="analysis">
-      {preview.data?.earlier_unknown && <p role="status">{t("take.unknown")}</p>}
+      {preview.data?.earlier_unknown && preview.data.can_retry !== false && <p role="status">{t("take.unknown")}</p>}
       {analysis}
     </Fragment>;
     const transcriptNode = !ready ? null : !collapse ? <Fragment key="transcript">{transcript}</Fragment> : <details key="transcript">

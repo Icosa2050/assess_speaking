@@ -661,6 +661,13 @@
     "microphone_pick_unavailable": "Das gewählte Mikrofon ist nicht verfügbar. Stattdessen verwendet: {device}"
   },
   "take": {
+    "sent": "Die Anfrage wurde bereits gesendet. Wenn eine Antwort eintrifft, speichern wir sie.",
+    "cancel_wait": "Abbrechen beendet die Wartezeit. Die Anfrage wurde bereits gesendet.",
+    "retry_later": "Wie die frühere Anfrage ausgegangen ist, ist unklar. Schau in ein paar Minuten noch einmal nach.",
+    "uncertain_charge": "Dieser Versuch wurde möglicherweise berechnet.",
+    "charged": "Dieser Versuch hat {amount} gekostet.",
+    "reported_cost": "{cents} US-Cent",
+    "tiny_cost": "weniger als 0,01 US-Cent",
     "next_step": "Transkript fertig. Kehre zur Aufnahme zurück, um fortzufahren.",
     "not_prepared": "Das Feedback konnte nicht erstellt werden",
     "check_status": "Status prüfen",

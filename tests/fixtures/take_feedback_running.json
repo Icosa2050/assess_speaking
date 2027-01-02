@@ -1,0 +1,29 @@
+{
+  "accepted": {
+    "status": "running",
+    "assessment_id": "asmt_11111111111111111111111111111111",
+    "request_id": "once",
+    "accepted_at": "2027-01-01T09:59:50+00:00",
+    "dispatched_at": null,
+    "last_dispatched_at": null,
+    "may_have_charged": false
+  },
+  "dispatched": {
+    "status": "running",
+    "assessment_id": "asmt_11111111111111111111111111111111",
+    "request_id": "once",
+    "accepted_at": "2027-01-01T09:59:50+00:00",
+    "dispatched_at": "2027-01-01T10:00:00+00:00",
+    "last_dispatched_at": "2027-01-01T10:00:00+00:00",
+    "may_have_charged": false
+  },
+  "fallback": {
+    "status": "running",
+    "assessment_id": "asmt_11111111111111111111111111111111",
+    "request_id": "once",
+    "accepted_at": "2027-01-01T09:59:50+00:00",
+    "dispatched_at": "2027-01-01T10:00:00+00:00",
+    "last_dispatched_at": "2027-01-01T10:03:20+00:00",
+    "may_have_charged": false
+  }
+}
