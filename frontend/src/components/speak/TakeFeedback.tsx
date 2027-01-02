@@ -63,9 +63,11 @@ function useFlow() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const follow = useCallback((id: string, setup: SessionDraft, assessment?: string) => {
     const item = { id, promptText: setup.promptText, learningLanguage: setup.learningLanguage, assessment };
-    setNotices(old => [...old.filter(n => n.message && n.id !== id), item]);
+    // Rediscovering a job must keep the other transcript's pending notice.
+    const pendingId = assessment ? current.current?.id : undefined;
+    setNotices(old => [...old.filter(n => n.id !== id && (n.message || n.id === pendingId)), item]);
     if (assessment) watch(id);
-  }, []);
+  }, [watch]);
   const finish = useCallback((id: string, result?: TakePreview | "transcript" | "unconfirmed") => {
     const status = typeof result === "string" ? result : result?.status;
     if (status === "cancelled") return;
@@ -98,7 +100,10 @@ function useFlow() {
 
   async function analyse(id: string, accepted?: TakePreview) {
     if (current.current?.step === "sending") return;
-    const defer = () => move({ id, step: "notice", message: "take.another" });
+    const defer = () => {
+      finish(id, "transcript");
+      move({ id, step: "notice", message: "take.another" });
+    };
     if (activeJob.current) return defer();
     const pending: Attempt = { id, step: "sending" };
     move(pending);

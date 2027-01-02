@@ -575,7 +575,7 @@ it.each(["start", "poll", "preview"] as const)("releases a ready transcript when
     return finished ? { status: "completed", report_id: "original" } : job;
   });
   const take = (id: string) => <FeedbackProvider><TakeFeedback id={id} setup={question} /></FeedbackProvider>;
-  const view = renderWithProviders(take("B"));
+  const view = renderWithProviders(take("B"), { initialEntries: ["/history?take=B"] });
   await press();
   await screen.findByText("Check status");
   view.rerender(take("A"));
@@ -586,6 +586,9 @@ it.each(["start", "poll", "preview"] as const)("releases a ready transcript when
   view.rerender(take("B"));
   await screen.findByTestId("take.analysis");
   await act(async () => release());
+  view.rerender(elsewhere());
+  expect(await screen.findByText(nextStep)).toBeVisible();
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/history?take=A");
   view.rerender(take("A"));
   expect(await screen.findByTestId("take.transcript")).toHaveTextContent(ready.text);
   await screen.findByText(/still working on other feedback/);
