@@ -320,6 +320,70 @@ it.each(["speech", "keep", "empty", "limit", "public"])("counts the five-second 
   }
 });
 
+it.each([
+  { pauses: [2_000], late: false },
+  { pauses: [10_000], late: false },
+  { pauses: [2_000, 10_000], late: false },
+  { pauses: [10_000], late: true },
+  { pauses: [60_000], late: true },
+])("keeps the encoded endpoint over $pauses ms with late chunk: $late", async ({ pauses, late }) => {
+  build.v5 = true;
+  const recorders = safetyCapture(() => 0.03), selected = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(8_500); // Cue at 1.5 s, last encoded chunk at 8 s.
+  const recorder = recorders[0];
+  recorder.emit = vi.fn(); // No further audio on resume or flush.
+  for (const ms of pauses) {
+    fireEvent.click(screen.getByTestId("record.discard"));
+    await advanceSafety(1_000);
+    if (late) recorder.ondataavailable?.({ data: new Blob(["final pre-pause audio"]) });
+    await advanceSafety(ms - 1_000);
+    if (ms < 60_000) {
+      fireEvent.click(screen.getByTestId("record.resume"));
+      await advanceSafety(500);
+    }
+  }
+  await advanceSafety(6_000);
+  expect(selected).toHaveBeenCalledOnce();
+  expect(vi.mocked(capture.trimRecordedTake).mock.calls[0][1]).toBe(late ? 7 : 6.5);
+  expect(screen.getByTestId("speak.recording_status")).toHaveTextContent(
+    pauses[0] === 60_000 ? "task.pause_timeout" : "task.interrupted_take");
+});
+
+it.each(["before", "during"])("counts only active time when muted %s a pause", async when => {
+  build.v5 = true;
+  const recorders = safetyCapture(() => 0.03), input = microphoneWithTrack(), selected = vi.fn();
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={selected} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(6_000);
+  input.track.muted = when === "before";
+  await advanceSafety(300); // First muted reading at 6.1 s, then 200 ms muted.
+  fireEvent.click(screen.getByTestId("record.discard"));
+  input.track.muted = true;
+  await advanceSafety(10_000);
+  fireEvent.click(screen.getByTestId("record.resume"));
+  await advanceSafety(when === "before" ? 5_700 : 5_900);
+  expect(recorders[0].state).toBe("recording");
+  expect(selected).not.toHaveBeenCalled();
+  await advanceSafety(100);
+  expect(selected).toHaveBeenCalledOnce();
+});
+
+it("keeps the silence clock when the first resumed chunk precedes the meter", async () => {
+  build.v5 = true;
+  const recorders = safetyCapture(() => 0);
+  render(<RecorderPanel {...props} task={exercise} onFileSelected={vi.fn()} />);
+  fireEvent.click(screen.getByTestId("speak.record_start"));
+  await advanceSafety(6_500);
+  fireEvent.click(screen.getByTestId("record.discard"));
+  await advanceSafety(10_000);
+  fireEvent.click(screen.getByTestId("record.resume"));
+  recorders[0].emit();
+  await advanceSafety(5_000);
+  expect(screen.getByTestId("speak.keep_recording")).toHaveFocus();
+});
+
 it.each(["resume", "discard", "timeout", "cap"])("pauses audio, both clocks and silence until %s", async mode => {
   build.v5 = true;
   const recorders = safetyCapture(() => mode === "cap" ? 0.04 : 0), selected = vi.fn();

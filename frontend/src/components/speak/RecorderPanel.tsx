@@ -220,6 +220,7 @@ export const RecorderPanel = ({
   const [paused, setPaused] = useState(false);
   const pausedAt = useRef(0);
   const resumedAt = useRef(0);
+  const resumeClocks = useRef<((paused: number, resumed: number) => void) | null>(null);
   const silenceEnabled = useRef(true);
   const [silenceWarning, setSilenceWarning] = useState(false);
   const takeLevels = useRef(emptyLevels());
@@ -358,6 +359,7 @@ export const RecorderPanel = ({
     startedAtRef.current = 0;
     stoppedAtRef.current = 0;
     pausedAt.current = resumedAt.current = 0;
+    resumeClocks.current = null;
     if (mountedRef.current) setPaused(false);
     return closed;
   }, [clearCaptureWatchdogs, clearStopFallback, clearTimer, stopStream]);
@@ -950,6 +952,19 @@ export const RecorderPanel = ({
         permission?.removeEventListener?.("change", changed);
       };
       let mutedSince = 0;
+      resumeClocks.current = (paused, resumed) => {
+        // A final chunk can arrive during pause. It represents audio only up to the pause.
+        const gap = resumed - paused;
+        const shift = (at: number) => at ? Math.min(at, paused) + gap : 0;
+        startedAtRef.current = shift(startedAtRef.current);
+        captureStartedAtRef.current = shift(captureStartedAtRef.current);
+        latestEncodedAt = shift(latestEncodedAt);
+        if (lastMeterReadAt !== null) lastMeterReadAt = shift(lastMeterReadAt);
+        mutedSince = track.muted ? shift(mutedSince) || resumed : 0;
+        silenceRef.current.lastSpeechAt = shift(silenceRef.current.lastSpeechAt);
+        silenceRef.current.warningAt = shift(silenceRef.current.warningAt);
+        silenceRef.current.aboveSince = 0;
+      };
       meterTimer.current = window.setInterval(() => {
         if (pausedAt.current) {
           if (!stoppedAtRef.current && Date.now() - pausedAt.current >= 60_000) {
@@ -1213,13 +1228,7 @@ export const RecorderPanel = ({
       if (recorder?.state !== "paused" || !pausedAt.current) return;
       try { recorder.resume(); } catch { stop(); return; }
       resumedAt.current = Date.now();
-      const gap = resumedAt.current - pausedAt.current;
-      // Move both origins equally so warm-up trimming and the hard cap stay aligned.
-      startedAtRef.current += gap;
-      captureStartedAtRef.current += gap;
-      silenceRef.current.lastSpeechAt += gap;
-      if (silenceRef.current.warningAt) silenceRef.current.warningAt += gap;
-      silenceRef.current.aboveSince = 0;
+      resumeClocks.current?.(pausedAt.current, resumedAt.current);
       pausedAt.current = 0;
       setPaused(false);
     };
