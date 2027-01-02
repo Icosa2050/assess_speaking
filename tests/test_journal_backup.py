@@ -480,6 +480,21 @@ def test_status_exposes_damaged_purge_without_restore_transaction(tmp_path):
     assert purge.read_text() == '{damaged purge fixture'
 
 
+@pytest.mark.parametrize('phase', ['moving', 'complete'])
+def test_recover_old_purge_plan_restores_take_audio(tmp_path, phase):
+    from app_core.app_data import TAKES_DIRNAME
+    j = journal(tmp_path)
+    source = j.config.app_data.recordings_dir / TAKES_DIRNAME / ('a' * 32) / 'audio.wav'
+    source.parent.mkdir(parents=True)
+    token = 'b' * 32
+    target = source.with_name('.audio.wav.purge_' + token)
+    target.write_bytes(b'original')
+    private_json(j.directory / 'purge.json', dict(id=token, phase=phase, trash={},
+        moves=[dict(source=str(source), target=str(target))]))
+    assert journal(tmp_path).recovery_error is None
+    assert source.read_bytes() == b'original'
+
+
 def test_shared_cache_file_survives_purge_without_stranding_recovery(tmp_path):
     j = journal(tmp_path); seed(j); j.archive_attempt('session0')
     cache = j.config.jobs_dir / 'asmt_fixture-stages'; cache.mkdir()

@@ -931,6 +931,19 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
             return assessment_route(_load_persisted_state(runtime_config), route_settings(audio_route), selection,
                                     ledger=SpendingLedger(root))
 
+    def history_payload(session_id):
+        return _find_history_payload(session_id, runtime_config.app_data.reports_dir) or app.state.journal.archived_payload(session_id)
+
+    def take_route():
+        from app_backend.sharing import assessment_route
+        from app_backend.take_request import PreviewLedger
+        return assessment_route(_load_persisted_state(runtime_config), route_settings("local"), {},
+                                ledger=PreviewLedger(runtime_config.app_data.root))
+
+    from app_backend.take_request import install_take_feedback
+    install_take_feedback(app, take_route, lambda: resolve_connection_runtime(
+        active_connection(_load_persisted_state(runtime_config).prefs)), history_payload)
+
     @app.get("/v1/runtime/sharing", tags=[PRODUCT_API_TAG])
     def current_sharing_route(audio_route: AudioPreview = None):
         return sharing_route({}, audio_route)
@@ -1131,7 +1144,7 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
 
     @app.get("/v1/history/{session_id}", response_model=HistoryDetailResponse, tags=[PRODUCT_API_TAG])
     def history_detail(session_id: str) -> HistoryDetailResponse:
-        payload = _find_history_payload(session_id, runtime_config.app_data.reports_dir) or app.state.journal.archived_payload(session_id)
+        payload = history_payload(session_id)
         if payload is None:
             raise _http_error(404, ErrorCode.VALIDATION, f"History entry {session_id} does not exist.")
         return HistoryDetailResponse(payload=payload)

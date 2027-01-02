@@ -28,7 +28,7 @@ from assess_core.settings import Settings
 from app_core.runtime_providers import default_base_url, normalize_provider, resolved_base_url
 from assessment_runtime.asr import available_asr_providers, transcribe as _transcribe
 from assessment_runtime.feedback_claims import FEEDBACK_CLAIM_POLICY
-from assessment_runtime.take_transcript import LOCAL_ASR_DECODING_POLICY, read_transcript
+from assessment_runtime.take_transcript import LOCAL_ASR_DECODING_POLICY, OutdatedTranscript, SnapshotChanged, read_transcript, _digest
 from assessment_runtime.transcript_quality import TRANSCRIPT_QUALITY_POLICY, transcript_quality
 from assessment_runtime.recording_policy import require_review_duration
 from assessment_runtime.assessment_prompts import (
@@ -350,7 +350,8 @@ def _split_pipe_categories(value: str) -> list[str]:
     return [item.strip() for item in str(value).split("|") if item.strip()]
 
 
-def build_progress_delta(history_path: Path, report: dict, *, practice: dict | None = None) -> Optional[dict]:
+def build_progress_delta(history_path: Path, report: dict, *, practice: dict | None = None,
+                         current_timestamp: str | None = None) -> Optional[dict]:
     speaker_id = str(report.get("input", {}).get("speaker_id") or "").strip()
     learning_language = str(report.get("input", {}).get("learning_language") or report.get("input", {}).get("expected_language") or "").strip().lower()
     task_family = str(report.get("input", {}).get("task_family") or "").strip()
@@ -373,7 +374,7 @@ def build_progress_delta(history_path: Path, report: dict, *, practice: dict | N
 
     # CSV rows alone do not carry enough provenance to compare analysis settings.
     from assessment_runtime.comparison import comparable_history_rows
-    prior_rows = comparable_history_rows(history_path, report, practice, prior_rows)
+    prior_rows = comparable_history_rows(history_path, report, practice, prior_rows, current_timestamp)
     if not prior_rows:
         return None
 
@@ -730,6 +731,16 @@ def _is_confident_language_mismatch(
     return probability >= LANGUAGE_MISMATCH_CONFIDENCE_THRESHOLD
 
 
+def transcript_blocker(result, language, duration):
+    """Apply the analysis language and word rules before offering approval."""
+    if _is_confident_language_mismatch(str(result.get("detected_language") or language), language,
+                                       _language_probability(result.get("language_probability"))):
+        return "wrong_language"
+    metrics = metrics_from(result["words"], {"duration_sec": duration, "pauses": []},
+                           language_code=language, language_profile_key=default_language_profile_key(language))
+    return "too_few_words" if metrics["word_count"] < Settings.from_env().min_word_count else None
+
+
 def _validate_rubric_payload(payload: Optional[dict]) -> RubricResult | None:
     if payload is None:
         return None
@@ -896,6 +907,7 @@ def run_assessment(
     cloud_broker: bool = False,
     cached_only: bool = False,
     use_take_transcript: bool = False,
+    take_checks: dict | None = None,
 ) -> dict:
     settings = Settings.from_env()
     manual_handoff = provider == "chatgpt_handoff"
@@ -1035,9 +1047,10 @@ def run_assessment(
 
         if use_take_transcript:
             # Feedback and retries consume the reviewed words from this same take.
-            stored = read_transcript(audio, audio_hash, chosen_language)
+            stored = read_transcript(audio, audio_hash, chosen_language,
+                                     expected_checksum=take_checks["transcript"] if take_checks else None)
             if cloud_asr or not stored or not stored[1]["text"].strip():
-                raise ValueError("Check the saved recording and transcript before requesting feedback.")
+                raise OutdatedTranscript("Transcribe this recording before requesting feedback.")
             whisper_model, asr_result = stored
             chosen_asr_provider = "faster_whisper"
         else:
@@ -1086,6 +1099,8 @@ def run_assessment(
                     history_path, speaker_id=chosen_speaker_id, language=chosen_language,
                     exclude_session_id=stage_cache.attempt_id() if stage_cache else None,
                 ))
+                if take_checks and _digest(recent_errors) != take_checks["history"]:
+                    raise SnapshotChanged("Review the changed context before sending.")
                 prompt = tutor_prompt(
                     transcript, language=chosen_language, feedback_language=chosen_feedback_language,
                     target_cefr=target_cefr, theme=theme, target_duration_sec=target_duration_sec,

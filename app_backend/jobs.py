@@ -29,6 +29,7 @@ from app_backend.contracts import (
     JobStatus,
     UploadResponse,
 )
+from assessment_runtime.take_transcript import OutdatedTranscript, SnapshotChanged
 from assessment_runtime.runner import AssessmentRunRequest, execute_assessment_run
 from assessment_runtime.asr import MissingLocalWhisperModelError
 from assessment_runtime.recording_policy import RecordingTooShortError
@@ -183,7 +184,7 @@ def recover_incomplete_job_metadata(jobs_dir: Path) -> int:
         payload["updated_at"] = payload["completed_at"]
         payload["phase_started_at"] = payload["completed_at"]
         payload["error"] = ErrorResponse(
-            code=ErrorCode.RUNTIME,
+            code=ErrorCode.FEEDBACK_INTERRUPTED if (payload.get("request") or {}).get("use_take_transcript") else ErrorCode.RUNTIME,
             detail="Backend restarted before the assessment finished.",
         ).model_dump()
         _write_json(job_file, payload)
@@ -302,6 +303,10 @@ def _update_job_file(
         current["error"] = error
     current.update(extra)
     _write_json(path, current)
+    if status in TERMINAL_JOB_STATUSES and (current.get("request") or {}).get("use_take_transcript"):
+        from app_backend.takes import feedback_outcome, remember_outcome
+        outcome = feedback_outcome(status, current.get("payload"), (error or {}).get("code"))
+        remember_outcome(Path(current["audio_path"]), path.stem, outcome)
     return current
 
 
@@ -346,6 +351,8 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             result = credentials.recv()
         except (EOFError, OSError):
             raise LLMClientError("The account session ended. Reconnect your account.") from None
+        if result.get("error") == ErrorCode.TRANSCRIBE_FIRST.value:
+            raise OutdatedTranscript()
         if request_payload.get("direct_account") and "token" not in result:
             raise SharingChangedError(SHARING_CHANGED)
         if not request_payload.get("direct_account") and not result.get("token"):
@@ -474,10 +481,17 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
             # this callback; only native transcription gets the alarm.
             if asr_alarm_supported:
                 signal.setitimer(signal.ITIMER_REAL, _local_asr_timeout_sec(validated_duration_sec))
+        if request_payload.get("use_take_transcript"):
+            from assessment_runtime.checkpoints import StageCache
+            # A report can be found after job cleanup even if its final receipt write failed.
+            StageCache(Path(request_payload["stage_cache_dir"])).seed_attempt(
+                path.stem.removeprefix("asmt_"), request_payload["recorded_at"])
         result = execute_assessment_run(
             AssessmentRunRequest(
                 audio=Path(audio_path),
                 cached_only=request_payload.get("cached_only", False),
+                use_take_transcript=request_payload.get("use_take_transcript", False),
+                take_checks=request_payload.get("take_checks"),
                 whisper_model=request_payload.get("asr_model") if request_payload.get("asr_provider") == "groq" else request_payload["whisper"],
                 asr_provider="groq" if request_payload.get("asr_provider") == "groq" else None,
                 cloud_asr=(lambda: cloud_request({"operation": "asr", "language": request_payload.get("expected_language")})) if request_payload.get("asr_provider") == "groq" else None,
@@ -525,7 +539,13 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
         )
     except Exception as exc:  # quality: allow[broad-except] worker boundary must persist a failed job
         detail = str(exc)
-        if isinstance(exc, MissingLocalWhisperModelError):
+        if isinstance(exc, OutdatedTranscript):
+            code, detail = ErrorCode.TRANSCRIBE_FIRST, "Transcribe this recording before requesting feedback."
+        elif isinstance(exc, SnapshotChanged):
+            code, detail = ErrorCode.SHARING_CHANGED, SHARING_CHANGED
+        elif request_payload.get("use_take_transcript") and isinstance(exc, OSError):
+            code, detail = ErrorCode.STORAGE, "Check storage space and try again."
+        elif isinstance(exc, MissingLocalWhisperModelError):
             code = ErrorCode.MISSING_WHISPER_MODEL
         elif isinstance(exc, RecordingTooShortError):
             code = ErrorCode.RECORDING_TOO_SHORT
@@ -748,7 +768,7 @@ class JobManager:
         return candidate
 
     def submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None,
-               llm_connection_id: str = "", direct_key_reader=None) -> AssessmentCreateResponse:
+               llm_connection_id: str = "", direct_key_reader=None, take=None) -> AssessmentCreateResponse:
         # Replaying an accepted job never starts a download or changes its worker policy.
         identity = _sanitize_request_metadata(request.model_dump(exclude={"cached_only"}))
 
@@ -852,14 +872,14 @@ class JobManager:
                     if upload_limits(self.uploads_dir)["available_bytes"] <= 0:
                         raise OSError("Not enough free disk space to analyse audio. Free some space and retry.")
                     return self._submit(request, credential_ref=credential_ref, cloud_runtime=cloud_runtime,
-                                        llm_connection_id=llm_connection_id, direct_key_reader=direct_key_reader)
+                                        llm_connection_id=llm_connection_id, direct_key_reader=direct_key_reader, take=take)
             assert deadline is not None
             time.sleep(min(0.05, max(0, deadline - time.monotonic())))
 
     def _submit(self, request: AssessmentCreateRequest, *, credential_ref: str = "", cloud_runtime=None,
-               llm_connection_id: str = "", direct_key_reader=None) -> AssessmentCreateResponse:
+               llm_connection_id: str = "", direct_key_reader=None, take=None) -> AssessmentCreateResponse:
         assessment_id = f"asmt_{uuid4().hex}"
-        audio_path = self._resolve_audio_path(request.audio_id)
+        audio_path = take.audio if take else self._resolve_audio_path(request.audio_id)
         worker_request = {
             **request.model_dump(),
             "log_dir": str(self._config.app_data.reports_dir),
@@ -874,6 +894,8 @@ class JobManager:
             fallback = cloud_runtime.connections.get(fallback_id) if fallback_id else None
             worker_request["billable_fallback_authorized"] = bool(fallback is not None and
                 tutor_request_may_bill(fallback.provider_kind, fallback.default_model, fallback.base_url))
+        if take:
+            worker_request.update(use_take_transcript=True, take_checks=take.checks, recorded_at=take.recorded_at)
         created_at = _now_iso()
         payload = {
             "assessment_id": assessment_id,
@@ -897,6 +919,8 @@ class JobManager:
             prior = _read_json(_job_file(self._config.jobs_dir, request.resume_assessment_id))
             if not prior or prior.get("status") not in TERMINAL_JOB_STATUSES_NORMALIZED or prior.get("request", {}).get("audio_id") != request.audio_id:
                 raise ValueError("Choose a retained terminal assessment of the same recording to resume.")
+            if prior["request"].get("use_take_transcript"):
+                raise ValueError("Open the saved recording to request feedback again.")
             if prior["request"].get("cached_only"):
                 worker_request["cached_only"] = payload["request"]["cached_only"] = True
             cache_root = Path(prior.get("stage_cache_dir") or (self._config.jobs_dir / (request.resume_assessment_id + "-stages")))
@@ -960,6 +984,9 @@ class JobManager:
             _write_json(job_file, payload)
             if index_file is not None:
                 _write_json(index_file, {"request_id": request.request_id, "assessment_id": assessment_id})
+            if take:
+                from app_backend.takes import link_feedback
+                link_feedback(audio_path, assessment_id, worker_request, previous=take.previous)
             process.start()
         except BaseException:  # quality: allow[broad-except] discard unaccepted jobs and close IPC on failed spawn, then re-raise
             try:
@@ -972,6 +999,8 @@ class JobManager:
                     child.close()
             raise
         self._processes[assessment_id] = process
+        if take:
+            take.launched(process)
         logger.info("Assessment queued: %s", assessment_id)
         if child is not None:
             try:
@@ -1112,6 +1141,8 @@ class JobManager:
                     break
                 try:
                     result = {"token": direct_key_reader() if direct_key_reader else access_token(credential_ref)}
+                except OutdatedTranscript:
+                    result = {"error": ErrorCode.TRANSCRIBE_FIRST.value}
                 except CloudPolicyError:
                     result = {"error": SHARING_CHANGED}
                 except ChatGPTAuthError as exc:
@@ -1164,14 +1195,30 @@ class JobManager:
             payload["phase_started_at"] = payload["completed_at"]
             timed_out_asr = hasattr(signal, "SIGALRM") and process.exitcode == -signal.SIGALRM and payload.get("last_phase") == "transcribing"
             payload["error"] = ErrorResponse(
-                code=ErrorCode.RUNTIME,
+                code=ErrorCode.FEEDBACK_INTERRUPTED if (payload.get("request") or {}).get("use_take_transcript") else ErrorCode.RUNTIME,
                 detail="Speech recognition took too long. Your audio file is saved. Try again or choose a shorter one."
                 if timed_out_asr else f"Assessment worker exited unexpectedly with code {process.exitcode}.",
             ).model_dump()
             _write_json(_job_file(self._config.jobs_dir, assessment_id), payload)
+            if (payload.get("request") or {}).get("use_take_transcript"):
+                from app_backend.takes import remember_outcome
+                remember_outcome(Path(payload["audio_path"]), assessment_id, {"status": "interrupted"})
         logger.info("Assessment finished: %s status=%s", assessment_id, payload.get("status"))
         self._processes.pop(assessment_id, None)
         return payload
+
+    def peek_take_job(self, assessment_id: str, take_id: str):
+        """Read a receipt without reconciling, joining or rewriting worker state."""
+        with self._submit_lock:
+            job = _read_json(_job_file(self._config.jobs_dir, assessment_id))
+            request = job.get("request") or {}
+            if not request.get("use_take_transcript") or request.get("audio_id") != take_id:
+                return None
+            if job.get("status") in INCOMPLETE_JOB_STATUSES:
+                process = self._processes.get(assessment_id)
+                if not process or not process.is_alive():
+                    return None
+            return job
 
     def get_status(self, assessment_id: str) -> AssessmentStatusResponse | None:
         with self._submit_lock:
@@ -1262,6 +1309,9 @@ class JobManager:
             }
         )
         _write_json(_job_file(self._config.jobs_dir, assessment_id), payload)
+        if (payload.get("request") or {}).get("use_take_transcript"):
+            from app_backend.takes import remember_outcome
+            remember_outcome(Path(payload["audio_path"]), assessment_id, {"status": "cancelled"})
         self._processes.pop(assessment_id, None)
         return self.get_status(assessment_id)
 

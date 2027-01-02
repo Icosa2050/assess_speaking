@@ -20,6 +20,7 @@ from app_backend.contracts import (
     SupportBundleCreateRequest,
     SupportBundleCreateResponse,
 )
+from app_core.app_data import TAKES_DIRNAME
 from app_core.bootstrap import build_runtime_metadata
 
 SUPPORT_BUNDLE_RETENTION_HOURS = 24
@@ -360,9 +361,9 @@ def _add_optional_tree(
         # Reports contain the recordings directory. Only explicit recording
         # consent covers published take audio, never exercise or recovery data.
         relative = path.relative_to(root)
-        if "vostavo-takes-v1" in relative.parts:
+        if TAKES_DIRNAME in relative.parts:
             if folder_name == "recordings" and re.fullmatch(
-                r"vostavo-takes-v1/[a-f0-9]{32}/audio\.(wav|mp3|webm|ogg|opus|m4a|mp4|aac|flac|aiff|aif)", relative.as_posix()
+                re.escape(TAKES_DIRNAME) + r"/[a-f0-9]{32}/audio\.(wav|mp3|webm|ogg|opus|m4a|mp4|aac|flac|aiff|aif)", relative.as_posix()
             ) and (path.parent / "take.json").is_file():
                 try:
                     archive.write(path, arcname=_relative_entry(root, path, folder_name=folder_name))

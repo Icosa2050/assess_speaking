@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,16 +32,28 @@ def comparison_key(report: dict, practice: dict | None) -> tuple | None:
         context["provider"], context["model"], context.get("asr_provider"), context["whisper_model"]])
 
 
+def _history_instant(row: dict[str, Any]) -> float:
+    try:
+        # Older assessments use local time. Saved recordings include their offset.
+        return datetime.fromisoformat(row["timestamp"]).timestamp()
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        # Keep undated rows eligible without preferring them over dated attempts.
+        return float("-inf")
+
+
 def comparable_history_rows(history_path: Path, report: dict, practice: dict | None,
-                            rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                            rows: list[dict[str, Any]], current_timestamp: str | None = None) -> list[dict[str, Any]]:
     key = comparison_key(report, practice)
     if key is None:
         return []
     matching = []
     retry_parent = (practice or {}).get("retry_of_session_id")
+    cutoff = _history_instant({"timestamp": current_timestamp}) if current_timestamp and not retry_parent else None
     for row in rows:
         try:
             if not isinstance(row, dict):
+                continue
+            if cutoff is not None and _history_instant(row) > cutoff:
                 continue
             path = Path(row.get("report_path") or "").resolve()
             # Only saved reports from this isolated history directory are eligible.
@@ -63,4 +76,4 @@ def comparable_history_rows(history_path: Path, report: dict, practice: dict | N
             matching.append(row)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    return sorted(matching, key=lambda row: str(row.get("timestamp", "")))
+    return sorted(matching, key=_history_instant)

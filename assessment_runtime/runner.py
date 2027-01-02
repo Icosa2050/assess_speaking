@@ -49,6 +49,7 @@ class AssessmentRunRequest:
     on_local_asr_ready: Callable[[], None] | None = None
     on_local_asr_complete: Callable[[], None] | None = None
     cached_only: bool = False
+    take_checks: dict | None = None
     use_take_transcript: bool = False  # Internal only, set by the owner of the retained take lease.
 
 
@@ -227,7 +228,7 @@ def _execute_assessment_run(
         provider=request.provider,
         asr_provider=request.asr_provider,
         **({"cached_only": True} if request.cached_only else {}),
-        **({"use_take_transcript": True} if request.use_take_transcript else {}),
+        **({"use_take_transcript": True, "take_checks": request.take_checks} if request.use_take_transcript else {}),
         feedback_enabled=request.feedback_enabled,
         train_dir=request.train_dir,
         target_cefr=request.target_cefr,
@@ -269,7 +270,7 @@ def _execute_assessment_run(
     meta = _build_meta(request=request, report=report, timestamp=timestamp)
     meta["analysis_timestamp"] = run_dt.isoformat(timespec="seconds")
     progress_delta = None if request.coaching_resume_payload else assess_cli.build_progress_delta(
-        resolved_log_dir / "history.csv", report, practice=meta["practice"],
+        resolved_log_dir / "history.csv", report, practice=meta["practice"], current_timestamp=meta["timestamp"],
     )
     if progress_delta:
         report["progress_delta"] = progress_delta
@@ -278,6 +279,12 @@ def _execute_assessment_run(
 
     output = _build_stdout_payload(assessment, meta=meta, report=report)
     stdout_json = json.dumps(output, ensure_ascii=False, indent=2)
+
+    # The broker has already accounted for any charge. A failed feedback
+    # attempt belongs to the job, not to the learner's practice history.
+    if request.use_take_transcript and not report.get("rubric"):
+        return AssessmentRunResult(meta=meta, output=output, stdout_json=stdout_json, report=report,
+            report_path=None, saved_payload={**output, "transcript_full": assessment["transcript_full"]})
 
     if request.no_log:
         return AssessmentRunResult(

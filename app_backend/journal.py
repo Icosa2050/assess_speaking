@@ -20,6 +20,7 @@ import time
 from uuid import uuid4
 import zipfile
 
+from app_core.app_data import TAKES_DIRNAME
 from app_core.cloud_policy import atomic_json, locked_file
 from app_core.journal_lock import journal_guard, JournalMaintenanceError
 
@@ -770,9 +771,8 @@ class Journal:
         roots = (self.config.app_data.reports_dir.resolve(), self.config.jobs_dir.resolve())
         candidates, references, completed_jobs, caches = set(), set(), [], set()
         jobs = list(self.config.jobs_dir.glob('*.json'))
-        # Standalone take manifests aren't reports. Learner backup exports
-        # report-linked media only until standalone take restore is supported.
-        takes = self.config.app_data.recordings_dir / 'vostavo-takes-v1'
+        # A take owns its audio even when no other report references it.
+        takes = self.config.app_data.recordings_dir / TAKES_DIRNAME
         reports = [p for p in self.config.app_data.reports_dir.rglob('*.json') if not p.is_relative_to(takes)]
         if len(reports) + len(jobs) > 20000:
             raise JournalError('Too many retained files to prove a safe purge. Keep this attempt archived.')
@@ -845,8 +845,9 @@ class Journal:
             elif len(value) < 1024 and Path(value).suffix.lower() in {'.wav', '.webm', '.m4a', '.mp4', '.mp3', '.flac', '.ogg', '.opus', '.aac', '.aiff', '.aif'}:
                 references.add(str((self.config.app_data.reports_dir / value).resolve()))
         removable = []
+        takes_root = takes.resolve()
         for path in candidates:
-            if str(path) in references:
+            if path.is_relative_to(takes_root) or str(path) in references:
                 continue
             if path.is_symlink() or not any(path.is_relative_to(root) for root in roots):
                 raise JournalError('Only app-managed regular files can be removed.')
@@ -914,10 +915,18 @@ class Journal:
         if not re.fullmatch('[0-9a-f]{32}', str(state.get('id', ''))) or state.get('phase') not in {'moving', 'complete'}:
             raise JournalError('Invalid purge recovery journal.')
         roots = (self.config.app_data.reports_dir.resolve(), self.config.jobs_dir.resolve())
+        takes_root = (self.config.app_data.recordings_dir / TAKES_DIRNAME).resolve()
         for move in state['moves']:
             source, target = Path(move['source']), Path(move['target'])
             if source.is_symlink() or target.is_symlink() or not any(source.resolve().is_relative_to(root) for root in roots) or target.parent != source.parent or target.name != '.' + source.name + '.purge_' + state['id']:
                 raise JournalError('Invalid purge recovery location; files were retained.')
+            # Older purge plans could have moved a take along with its report.
+            if source.resolve().is_relative_to(takes_root):
+                if target.exists():
+                    if source.exists() or not target.is_file():
+                        raise JournalError('A purge recovery file conflicts with another file. Both were retained.')
+                    os.replace(target, source)
+                continue
             replacement = state.get('rewrites', {}).get(str(source))
             if replacement:
                 temporary = Path(replacement['temporary'])

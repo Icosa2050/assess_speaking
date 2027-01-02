@@ -9,6 +9,10 @@ class OutdatedTranscript(RuntimeError):
     """Stored words have valid integrity but require current decoding settings."""
 
 
+class SnapshotChanged(RuntimeError):
+    """The learner must confirm a new text or context before sending."""
+
+
 def _digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest()
 
@@ -19,11 +23,11 @@ def transcript_record(audio_sha256, language, model, result):
     return dict(data, checksum=_digest(data))
 
 
-def read_transcript(audio, audio_sha256, language):
+def read_transcript(audio, audio_sha256, language, *, expected_checksum=None):
     path = audio.parent / 'transcript.json'
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024 * 1024:
-        return None
     try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024 * 1024:
+            return None
         data = json.loads(path.read_bytes())
         checksum = data.pop('checksum')
         result = data['result']
@@ -33,7 +37,9 @@ def read_transcript(audio, audio_sha256, language):
                 and checksum == _digest(data)):
             if data['policy'] != LOCAL_ASR_DECODING_POLICY:
                 raise OutdatedTranscript()
+            if expected_checksum and expected_checksum != checksum:
+                raise SnapshotChanged('Review the changed transcript before sending.')
             return data['model'], result
-    except (AttributeError, KeyError, TypeError, RecursionError, ValueError):
+    except (AttributeError, FileNotFoundError, KeyError, TypeError, RecursionError, ValueError):
         pass
     return None
