@@ -12,6 +12,7 @@ import { useStartTask } from "@/lib/setup/useStartTask";
 import { useAppStore } from "@/lib/state/appStore";
 import type { SessionDraft } from "@/lib/state/sessionDraft";
 
+export const missingTake = (error: unknown) => (error as { responseStatus?: number } | null)?.responseStatus === 404;
 export const previewOptions = (id: string) => ({
   queryKey: ["runtime", "takeFeedback", id], queryFn: () => apiClient.previewTake(id), gcTime: 0,
 });
@@ -34,7 +35,9 @@ function Report({ sessionId, setup, uncertain }: { sessionId: string; setup: Ses
     queryFn: () => apiClient.getHistoryDetail(sessionId) });
   return open && !detail.isError
     ? <TakeReport retry={<RecordAgain setup={setup} />} sessionId={sessionId} payload={detail.data?.payload} uncertain={uncertain} />
-    : <>{detail.isError && <p role="alert">{t("history.details_error")}</p>}
+    : <>
+      <PhaseHeading actionOnly>{t("take.ready")}</PhaseHeading>
+      {detail.isError && <p role="alert">{t("history.details_error")}</p>}
       <Button data-testid="take.open" variant="primary" onClick={() => open ? void detail.refetch() : setOpen(true)}>
         {t("take.open")}
       </Button></>;
@@ -61,7 +64,7 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   const cancel = useMutation({ mutationFn: (job: string) => apiClient.cancelAssessment(job),
     onSettled: () => preview.refetch() });
   const { data } = preview;
-  if (preview.isError && (preview.error as { responseStatus?: number }).responseStatus === 404)
+  if (missingTake(preview.error))
     return <RecordAgain setup={setup} reason="missing" />;
   if ((step === "unconfirmed" || notice === "take.another") && data?.status !== "running" && data?.status !== "completed") return <>
     <PhaseHeading>{t(notice ?? "take.unconfirmed")}</PhaseHeading>
@@ -71,12 +74,14 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
       if ((await preview.refetch()).isSuccess) onChecked();
     }}>{t(notice ? "task.recheck" : "take.check_status")}</Button>
   </>;
-  if (preview.isError) return <><p role="alert">{t("take.load_error")}</p>
+  if (preview.isError && data?.status !== "running") return <><p role="alert">{t("take.load_error")}</p>
     <Button onClick={() => void preview.refetch()}>{t("task.recheck")}</Button></>;
   if (!data || step === "sending") return <PhaseHeading loading>{t("shell.loading")}</PhaseHeading>;
-  if (data.status === "completed") return <><PhaseHeading actionOnly>{t("take.ready")}</PhaseHeading><Report key={data.report_id} sessionId={data.report_id} setup={setup} uncertain={uncertain} /></>;
+  if (data.status === "completed") return <Report key={data.report_id}
+    sessionId={data.report_id} setup={setup} uncertain={uncertain} />;
   if (data.status === "running") return <>
     <PhaseHeading key="running" active testId="take.analysis">{t("take.analysis")}</PhaseHeading>
+    {preview.isError && <p role="alert">{t("take.load_error")}</p>}
     {cancel.isError && <p role="alert">{t("take.cancel_error")}</p>}
     <Button data-testid="take.cancelAnalysis" disabled={cancel.isPending}
       onClick={() => cancel.mutate(data.assessment_id)}>{t("common.cancel")}</Button>

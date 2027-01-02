@@ -584,6 +584,39 @@ it.each(["entry", "start", "scroll", "focus", "failure"])("moves to the active p
   expect(away).toHaveFocus();
 });
 
+it("keeps the active phase, collapsed transcript and Cancel through a failed status poll", async () => {
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
+  const read = vi.spyOn(apiClient, "previewTake").mockResolvedValue(job);
+  const cancel = vi.spyOn(apiClient, "cancelAssessment").mockResolvedValue({
+    status: "cancelled", assessment_id: "live", phase: "cancelled", progress: 1,
+  });
+  const view = renderWithProviders(page());
+  const phase = await screen.findByTestId("take.analysis");
+  const button = screen.getByTestId("take.cancelAnalysis");
+  const transcript = screen.getByTestId("take.transcriptSummary");
+  transcript.focus();
+  const poll = () => view.queryClient.invalidateQueries({ queryKey: ["runtime", "takeFeedback", "test"] });
+  expect(read).toHaveBeenCalledOnce();
+  read.mockRejectedValue(Object.assign(new Error("offline"), { responseStatus: 503 }));
+  await act(poll);
+  await screen.findByRole("alert");
+  expect(phase).toBeVisible();
+  expect(button).toBeEnabled();
+  expect(transcript).toHaveFocus();
+  expect(screen.getByTestId("take.transcript")).not.toBeVisible();
+  expect(read).toHaveBeenCalledTimes(3); // Opening, poll and its one normal retry.
+  read.mockResolvedValue(job);
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(cancel).toHaveBeenCalledWith("live");
+  expect(read).toHaveBeenCalledTimes(4); // Cancel checks the job once.
+  expect(transcript).toHaveFocus();
+  read.mockResolvedValue({ ...preview, status: "cancelled" });
+  await act(poll);
+  await screen.findByTestId("take.cancelled");
+  expect(read).toHaveBeenCalledTimes(5);
+});
+
 it("holds the second take during a poll outage and releases it on a confirmed 404", async () => {
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
   const post = vi.spyOn(apiClient, "analyseTake");

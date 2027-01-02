@@ -1256,6 +1256,7 @@ for (const language of ["en", "it"]) {
     await page.getByTestId("take.open").press("Enter");
     const reason = page.getByTestId("review-failed-gate-item-0");
     await expect(reason).toHaveText(it ? "Lingua" : "Language");
+    await expect(page.getByRole("heading", { name: it ? "Feedback pronto" : "Feedback ready", exact: true })).toHaveCount(1);
     await expect(reason).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("button", { name: it ? "Registra di nuovo" : "Record again" })).toBeInViewport({ ratio: 1 });
     expect(analysis).toEqual(["local"]);

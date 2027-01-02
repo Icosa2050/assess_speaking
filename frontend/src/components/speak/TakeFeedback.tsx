@@ -4,7 +4,7 @@ import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
 import { mutationKey, shortage, TranscriptionChoice, useTransfer } from "@/components/task/TranscriptionChoice";
 import { PhaseHeading, TakePhases } from "./TakePhase";
-import { OtherTake, RecordAgain, TakeAnalysis, previewOptions } from "./TakeAnalysis";
+import { OtherTake, RecordAgain, TakeAnalysis, missingTake, previewOptions } from "./TakeAnalysis";
 import { apiClient, type ApiClientError, type TakePreview, type TakeTranscript } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
 import { pollingIntervals } from "@/lib/query/queryClient";
@@ -51,10 +51,11 @@ function useFlow() {
   const [finished, setFinished] = useState<string>();
   // Keep the worker observable on leaving the take, independently of live capture.
   const job = useQuery({ ...previewOptions(active ?? ""), enabled: !!active,
-    refetchOnMount: false, refetchInterval: pollingIntervals.assessmentMs });
+    // Attaching the background observer must not re-read the just-opened take.
+    staleTime: pollingIntervals.assessmentMs, refetchInterval: pollingIntervals.assessmentMs });
   useEffect(() => {
     if (!active) return;
-    if ((job.error as ApiClientError | null)?.responseStatus === 404) watch(undefined);
+    if (missingTake(job.error)) watch(undefined);
     else if (job.data && job.data.status !== "running") {
       if (job.data.status === "completed") setFinished(active);
       watch(undefined);
@@ -239,14 +240,14 @@ function FeedbackSteps({ id, setup }: FeedbackProps) {
   });
   // Observe priority without mounting a second reader when the order changes.
   const preview = useQuery({ ...previewOptions(id), enabled: false });
-  const status = preview.isError ? undefined : preview.data?.status;
+  const status = missingTake(preview.error) ? undefined : preview.data?.status;
   useEffect(() => { if (status === "running" && !request) watch(id); }, [id, status, request, watch]);
   const online = choice() === "online";
   const download = useQuery({ ...model, enabled: !practice && !!data && data.status !== "ready" && data.status !== "no_speech",
     refetchInterval: false });
   const cancelButton = <Button data-testid="take.cancel" disabled={step === "stopping" || data?.status === "stopping"}
     onClick={() => cancel(id)}>{t(step === "waiting" && !download.data?.cached ? "task.cancel_download" : "common.cancel")}</Button>;
-  if ((error as ApiClientError | null)?.responseStatus === 404) return <RecordAgain setup={setup} reason="missing" />;
+  if (missingTake(error)) return <RecordAgain setup={setup} reason="missing" />;
   if (step === "starting" || step === "stopping" || working(data)) return <div>
     <PhaseHeading active loading={step === "starting"} testId="take.transcribing">{t(step === "stopping" || data?.status === "stopping"
       ? "take.stopping" : "take.transcribing")}</PhaseHeading>
