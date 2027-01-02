@@ -579,6 +579,10 @@ def _job_worker(job_file: str, request_payload: dict[str, Any], audio_path: str,
                 return
             if str(exc) == "cancelled":
                 code, detail = ErrorCode.FEEDBACK_INTERRUPTED, "Feedback was interrupted."
+            elif str(exc) == "review_limit":
+                code, detail = ErrorCode.REVIEW_LIMIT, ErrorCode.REVIEW_LIMIT.value
+            elif str(exc) in ("price_changed", "approval_required", "price_unavailable"):
+                code, detail = ErrorCode.SHARING_CHANGED, SHARING_CHANGED
             else:
                 code, detail = ErrorCode.STORAGE, "Check storage space and try again."
         elif isinstance(exc, OutdatedTranscript):
@@ -1031,7 +1035,8 @@ class JobManager:
                 _write_json(index_file, {"request_id": request.request_id, "assessment_id": assessment_id})
             if take:
                 from app_backend.takes import link_feedback
-                link_feedback(audio_path, assessment_id, worker_request, previous=take.previous, accepted_at=created_at)
+                link_feedback(audio_path, assessment_id, worker_request, previous=take.previous, accepted_at=created_at,
+                              accepted_max_usd=take.accepted_max_usd)
             process.start()
         except BaseException:  # quality: allow[broad-except] discard unaccepted jobs and close IPC on failed spawn, then re-raise
             try:

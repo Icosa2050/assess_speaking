@@ -1761,6 +1761,29 @@ def test_free_model_on_paid_account_does_not_offer_review_limit(tmp_path, monkey
     assert getattr(caught.value, 'action', None) != 'review_limit'
 
 
+def test_cancel_before_free_model_send_releases_paid_mode_reservation(tmp_path, monkeypatch):
+    from assessment_runtime.cloud_transport import DispatchBlocked, take_dispatch
+
+    def handler(request):
+        assert request.method == 'GET'
+        if request.url.path.endswith('/models'):
+            return httpx.Response(200, json=catalog('vendor/model:free'))
+        return httpx.Response(200, json={'data': {'limit': 5, 'limit_remaining': 5}})
+
+    transport(monkeypatch, handler)
+    guard = Mock()
+    guard.mark.side_effect = DispatchBlocked('not_sent')
+    token = take_dispatch.set(guard)
+    try:
+        with pytest.raises(DispatchBlocked, match='not_sent'):
+            complete(root=tmp_path, connection=connection(), api_key='fixture', mode='paid',
+                     settings=CloudSettings(), prompt='fixture', schema=None, timeout=1)
+    finally:
+        take_dispatch.reset(token)
+    guard.mark.assert_called_once()
+    assert not SpendingLedger(tmp_path).summary()['unresolved_requests']
+
+
 @pytest.mark.parametrize('outcome', ['reported', 'unknown', 'damaged', 'io', 'rejected', 'timeout', 'nested-timeout', 'server-error'])
 def test_late_paid_reply_survives_ledger_changes(tmp_path, monkeypatch, caplog, outcome):
     from datetime import UTC, datetime

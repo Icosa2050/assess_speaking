@@ -188,6 +188,11 @@ class SpendingLedger:
         with locked_file(self.lock):
             self._checked_spending(datetime.now(UTC).strftime('%Y-%m'), budget)
 
+    def check_reservation(self, amount: Decimal, budget: float) -> None:
+        """Apply the send-time monthly limit without writing a reservation."""
+        with locked_file(self.lock):
+            self._checked_spending(datetime.now(UTC).strftime('%Y-%m'), budget, money(amount))
+
     def reserve(self, amount: Decimal, budget: float, connection_id: str) -> str:
         return self.reserve_for_send(amount, budget, connection_id)[0]
 

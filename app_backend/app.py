@@ -934,15 +934,26 @@ def create_app(config: BackendRuntimeConfig | None = None) -> FastAPI:
     def history_payload(session_id):
         return _find_history_payload(session_id, runtime_config.app_data.reports_dir) or app.state.journal.archived_payload(session_id)
 
-    def take_route():
+    def take_route(selection=None, audio_route="local"):
         from app_backend.sharing import assessment_route
         from app_backend.take_request import PreviewLedger
-        return assessment_route(_load_persisted_state(runtime_config), route_settings("local"), {},
+        return assessment_route(_load_persisted_state(runtime_config), route_settings(audio_route), selection or {},
                                 ledger=PreviewLedger(runtime_config.app_data.root))
 
     from app_backend.take_request import install_take_feedback
+    def approval_account(connection_id):
+        account = next((item for item in _load_persisted_state(runtime_config).prefs.connections
+                        if item.connection_id == connection_id), None)
+        return (account, _saved_connection_api_key(account)) if account else (None, '')
+
+    def take_cloud_runtime(verify_route):
+        from app_backend.cloud_runtime import CloudRuntime
+        return CloudRuntime(runtime_config.app_data.root, _load_persisted_state(runtime_config),
+                            committed_account_key, settings=route_settings('local'), verify_route=verify_route)
+
     install_take_feedback(app, take_route, lambda: resolve_connection_runtime(
-        active_connection(_load_persisted_state(runtime_config).prefs)), history_payload)
+        active_connection(_load_persisted_state(runtime_config).prefs)), history_payload,
+        approval_account, take_cloud_runtime)
 
     @app.get("/v1/runtime/sharing", tags=[PRODUCT_API_TAG])
     def current_sharing_route(audio_route: AudioPreview = None):
