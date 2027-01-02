@@ -374,13 +374,18 @@ def test_worker_uses_cached_local_only_even_with_groq_configured(config, monkeyp
     sender.send.assert_called_with(('model', None))
 
 
-def test_short_and_storage_failure_keep_audio(config, monkeypatch):
+def test_short_take_keeps_audio_without_transcription(config):
+    api = client(config)
+    assert save(api, sample(frames=16000*29)).is_success
+    assert api.post(TRANSCRIPT, headers=LOCAL).status_code == 400
+    assert api.get(PATH + '/audio').is_success
+    assert api.delete(PATH).is_success
+
+
+def test_transcript_storage_failure_keeps_audio_for_retry(config, monkeypatch):
     from app_backend import take_transcription as tx
     api = client(config)
-    save(api, sample(frames=16000*29))
-    assert api.post(TRANSCRIPT, headers=LOCAL).status_code == 400
-    assert api.delete(PATH).is_success
-    save(api, sample(frames=16000*30))
+    assert save(api, sample(frames=16000*30)).is_success
     monkeypatch.setattr(tx, '_worker', _successful)
     with patch.object(tx, 'atomic_json', side_effect=OSError('private path')):
         api.post(TRANSCRIPT, headers=LOCAL)
