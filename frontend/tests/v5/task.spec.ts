@@ -140,6 +140,16 @@ for (const language of ["en", "it"]) {
     await page.goto("/");
     await page.getByTestId("task." + language).click();
     const tracks = () => page.evaluate(() => (window as any).tracks.map((t: MediaStreamTrack) => t.readyState));
+    const checkQuit = async (recording: boolean) => {
+      await page.evaluate(() => (window as any).__VOSTAVO_DESKTOP_QUIT_REQUEST__(1, document.body.dataset.quitPrompt || "Quit?"));
+      const stay = page.getByTestId("local-confirm-cancel");
+      await expect(stay).toBeFocused();
+      await expect(stay).toHaveText(recording
+        ? language === "it" ? "Continua a registrare" : "Keep recording"
+        : language === "it" ? "Torna indietro" : "Go back");
+      await expect(page.getByTestId("local-confirm-accept")).toHaveText(language === "it" ? "Chiudi e perdi la registrazione" : "Close and lose recording");
+      await stay.click();
+    };
     const before = await page.evaluate(() => history.state.idx);
     await expect(page.getByTestId("transcription")).toContainText(language === "it" ? "1,6 GB" : "1.6 GB");
     expect(commands).toEqual([]);
@@ -151,9 +161,11 @@ for (const language of ["en", "it"]) {
     await expect(page.getByTestId("mic.cancel")).toHaveText(language === "it" ? "Interrompi la prova" : "Stop test");
     await expect(page.getByRole("timer")).toBeVisible();
     await checkCue(page);
+    await checkQuit(false);
     expect(await page.evaluate(() => history.state.idx)).toBe(before + 1);
     await expect(page.getByTestId("mic.countdown")).toContainText("3", { timeout: 20_000 });
     await checkCue(page, true);
+    await checkQuit(false);
     await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
     await page.setViewportSize({ width: 1100, height: 760 });
     expect(await tracks()).toEqual(["ended", "live"]);
@@ -216,11 +228,7 @@ for (const language of ["en", "it"]) {
     await expect(quit).toHaveAttribute("data-quit-prompt", prompt);
     await page.keyboard.press("Escape");
     await expect(area).toBeFocused();
-    await page.evaluate(() => (window as any).__VOSTAVO_DESKTOP_QUIT_REQUEST__(1, document.body.dataset.quitPrompt));
-    await expect(page.getByTestId("local-confirm-cancel")).toBeFocused();
-    await expect(page.getByTestId("local-confirm-cancel")).toHaveText(language === "it" ? "Continua a registrare" : "Keep recording");
-    await expect(page.getByTestId("local-confirm-accept")).toHaveText(language === "it" ? "Chiudi e perdi la registrazione" : "Close and lose recording");
-    await page.getByTestId("local-confirm-cancel").click();
+    await checkQuit(true);
     await page.getByTestId("record.discard").click();
     await page.getByTestId("record.confirm").click();
     await expect(quit).toHaveAttribute("data-quit-prompt", "");

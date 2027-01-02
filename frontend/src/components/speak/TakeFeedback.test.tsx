@@ -134,6 +134,7 @@ it("pauses the running worker off-page and restarts only after capture and worke
   await waitFor(() => expect(actions).toEqual(["start"]));
   view.rerender(<FeedbackProvider><Capture on={false} preparing /></FeedbackProvider>);
   await waitFor(() => expect(actions).toEqual(["start", "cancel"]));
+  expect(isRecording()).toBe(false);
   view.rerender(<FeedbackProvider><Capture on /></FeedbackProvider>);
   view.rerender(<FeedbackProvider><Capture on={false} /></FeedbackProvider>);
   // The cancel POST starts before the off-page observer is mounted again.

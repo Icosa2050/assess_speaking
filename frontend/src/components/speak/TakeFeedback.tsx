@@ -8,7 +8,7 @@ import { createTranslator } from "@/lib/i18n";
 import { pollingIntervals } from "@/lib/query/queryClient";
 import { choice, remember } from "@/lib/setup/transcriptionChoice";
 import { useStartTask } from "@/lib/setup/useStartTask";
-import { isRecording, useCaptureActive } from "@/lib/setup/useTakeGuard";
+import { hasCapturePriority, isRecording, useCaptureActive } from "@/lib/setup/useTakeGuard";
 import { LOCAL_WHISPER_MODEL, whisperStatusQueryOptions } from "@/lib/setup/useWhisperModelDownload";
 import { useAppStore, useAppStoreApi } from "@/lib/state/appStore";
 import type { SessionDraft } from "@/lib/state/sessionDraft";
@@ -40,7 +40,7 @@ function useFlow() {
     }
   }, [pending, client, transfer]);
   const practice = useAppStore(s => s.preferences.feedbackMode === "chatgpt_handoff");
-  const recording = useCaptureActive();
+  const captureActive = useCaptureActive();
   const waiting = attempt?.step === "waiting";
   const download = useQuery({ ...model, enabled: waiting });
 
@@ -91,12 +91,12 @@ function useFlow() {
   useEffect(() => {
     if (!workerId || current.current !== attempt) return;
     if (worker.isError) return move({ id: workerId, step: "failed" });
-    if (attempt?.step === "running" && isRecording()) return void submit(workerId, "cancel", true);
+    if (attempt?.step === "running" && hasCapturePriority()) return void submit(workerId, "cancel", true);
     if (!worker.data || working(worker.data)) return;
     if (attempt?.step === "paused" && worker.data.status === "cancelled" && !practice && choice() === "local") {
       move({ id: workerId, step: "waiting" });
     } else move();
-  }, [attempt, workerId, recording, practice, worker.data, worker.isError]);
+  }, [attempt, workerId, captureActive, practice, worker.data, worker.isError]);
 
   function cancel(id: string) {
     if (current.current?.id === id && current.current.step === "waiting") {
@@ -116,11 +116,11 @@ function useFlow() {
     if (pending || download.isFetching) return;
     if (download.isError) return move({ id, step: "failed" });
     if (download.data?.cached) {
-      if (!isRecording()) void submit(id, "start");
+      if (!hasCapturePriority()) void submit(id, "start");
     } else if (!["running", "queued"].includes(download.data?.download?.status ?? "")) {
       move({ id, step: "failed" });
     }
-  }, [attempt, waiting, practice, recording, pending, download.data, download.isFetching, download.isError]);
+  }, [attempt, waiting, practice, captureActive, pending, download.data, download.isFetching, download.isError]);
 
   function forget(id: string) {
     if (current.current?.id === id) move();
