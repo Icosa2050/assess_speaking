@@ -642,7 +642,7 @@ def test_cancel_and_real_post_have_one_winner(api, ctx, order):
             pause()
 
     with patch.object(TakeDispatch, 'mark', before_post), \
-            patch('assessment_runtime.llm_client.request.urlopen', post), \
+            patch('assessment_runtime.llm_client.open_local_request', post), \
             patch('assess_speaking.load_audio_features', return_value={'duration_sec': 90., 'pauses': []}), \
             ThreadPoolExecutor(1) as pool:
         future = pool.submit(_job_worker, job, worker, audio, channel)
@@ -814,6 +814,61 @@ def test_deadline_and_connection_failure_keep_only_possible_sends(api, ctx):
         take_dispatch.reset(token)
 
 
+def test_paid_committed_history_survives_late_failure(api, ctx, monkeypatch):
+    from threading import Event, Thread
+    from types import SimpleNamespace
+    from app_backend.cloud_runtime import CloudRuntime
+    from app_backend.jobs import _job_worker, _read_json
+    from test_cloud_plan import connection as account, AppPreferences
+    from test_paid_tutor_outcome_table import provider_server
+    from test_tutor import TRANSCRIPT
+
+    set_text(api, (TRANSCRIPT + ' ') * 4)
+    body = request(api)
+    model = 'vendor/paid'
+    state = SimpleNamespace(prefs=AppPreferences(connections=[account(model)], active_connection_id='source'))
+    runtime = CloudRuntime(api.app.state.runtime_config.app_data.root, state, lambda _: 'fixture-key',
+                           settings=CloudSettings(openrouter_modes={'source': 'paid'}))
+    guard, receipt = start_dispatch(api, ctx, runtime)
+    job, worker, audio, _ = ctx.Process.call_args.kwargs['args']
+    # Inject a paid route only in the synthetic worker, after local submission.
+    worker = dict(worker, cloud_broker=True, direct_account=False, provider='openrouter',
+                  llm_model=model, llm_base_url=None)
+    process = ctx.Process.return_value
+    with provider_server('valid', .031) as (base, posts), \
+            patch('assess_speaking.load_audio_features', return_value={'duration_sec': 90., 'pauses': []}), \
+            patch('assess_speaking.append_session_jsonl', side_effect=OSError(28, 'full')):
+        monkeypatch.setattr('app_core.openrouter_cloud.BASE', base)
+        client_pipe, server_pipe = Pipe()
+        broker = Thread(target=api.app.state.job_manager._serve_cloud,
+                        args=(process, server_pipe, runtime, Event(), guard), daemon=True)
+        broker.start()
+        try:
+            _job_worker(job, worker, audio, client_pipe)
+        finally:
+            process.is_alive.return_value = False
+            client_pipe.close()
+            broker.join(2)
+            server_pipe.close()
+        assert not broker.is_alive()
+        assert _read_json(Path(job))['error']['code'] == 'storage_error'
+        link = json.loads(receipt.read_text())
+        assert link['billable_sent'] and link['outcome']['cost_usd'] == .031
+        row, = api.get('/v1/history').json()['items']
+        for pruned in (False, True):
+            if pruned:
+                Path(job).unlink()
+            data = api.get(FEEDBACK).json()
+            assert data['status'] == 'completed' and data['report_id'] == row['session_id']
+            assert data['cost_usd'] == .031 and data['may_have_charged'] is True
+            assert api.post(FEEDBACK, json=body).json()['assessment_id'] == Path(job).stem
+            retry = api.post(FEEDBACK, json=dict(body, request_id='another'))
+            assert retry.status_code == 409 and 'completed' in retry.text
+        assert len(posts) == 1
+        process.start.assert_called_once()
+        assert api.get('/v1/history').json()['items'] == [row]
+
+
 def test_no_post_if_receipt_write_fails(api, ctx):
     from app_backend.jobs import _job_worker
     configure(api, provider='openai_compatible')
@@ -821,7 +876,7 @@ def test_no_post_if_receipt_write_fails(api, ctx):
     job, worker, audio, _ = ctx.Process.call_args.kwargs['args']
     channel = Mock()
     channel.recv.return_value = {'token': ''}
-    with patch('assessment_runtime.llm_client.request.urlopen') as post, \
+    with patch('assessment_runtime.llm_client.open_local_request') as post, \
             patch('app_backend.take_dispatch.atomic_json', side_effect=OSError(28, 'full')), \
             patch('assess_speaking.load_audio_features', return_value={'duration_sec': 90., 'pauses': []}):
         _job_worker(job, worker, audio, channel)
