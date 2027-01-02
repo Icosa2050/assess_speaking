@@ -491,6 +491,30 @@ for (const locale of ["en", "it"]) {
     expect(entriesAfter.map((entry: { manifest: { setup: { speakerId: string } } }) =>
       entry.manifest.setup.speakerId)).toEqual(["Bea", "Cleo", "Dan"]);
     expect(entriesAfter[2].manifest.setup.promptText).toBe(question);
+
+    // Keep the check audible, then silence the synthetic input for the take.
+    await expect(page.locator('[data-timed="true"]').getByTestId("mic.example")).toBeVisible();
+    await page.evaluate(() => {
+      const request = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        const stream = await request(constraints);
+        stream.getAudioTracks()[0].enabled = false;
+        navigator.mediaDevices.getUserMedia = request;
+        return stream;
+      };
+    });
+    await expect(page.getByTestId("record.area")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("timer")).not.toHaveText("0:00");
+    await page.getByTestId("speak.record_stop").click();
+    await expect(page.getByTestId("speak.try_again")).toBeEnabled();
+    const check = page.getByTestId("speak.microphone_setup");
+    await expect(check).toHaveCount(0);
+    await page.getByTestId("speak.input_mode_upload").click();
+    await page.getByTestId("speak.input_mode_record").click();
+    await expect(page.getByTestId("speak.try_again")).toHaveCount(0);
+    await expect(check).toBeEnabled();
+    await check.click();
+    await expect(page.getByTestId("mic.example")).toHaveAttribute("lang", locale);
   });
 }
 

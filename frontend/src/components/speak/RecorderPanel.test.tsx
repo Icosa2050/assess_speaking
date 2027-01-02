@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { createTranslator } from "@/lib/i18n";
+import type { RecordingInputMethod } from "@/lib/state/sessionDraft";
 import * as capture from "@/lib/setup/audioCapture";
 import { RecorderPanel } from "./RecorderPanel";
 
@@ -272,6 +273,60 @@ it("accepts a playable file after a failed import", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
   expect(selected).toHaveBeenCalledWith(good, 12);
 });
+
+it.each(["upload", "cancel file", "invalid file", "device change", "unplug", "denied", "public"])(
+  "keeps one way to record after a silent take and %s", async path => {
+    build.v5 = path !== "public";
+    safetyCapture(() => 0);
+    const input = microphoneWithTrack();
+    const devices = Object.assign(new EventTarget(), navigator.mediaDevices);
+    const permission = Object.assign(new EventTarget(), { state: "granted" });
+    vi.stubGlobal("navigator", { mediaDevices: devices, permissions: { query: async () => permission } });
+    vi.mocked(capture.trimRecordedTake).mockImplementationOnce(async (file, duration) =>
+      ({ file, duration, hasSignal: false, hasSpeech: false }));
+    const setup = vi.fn(), selected = vi.fn();
+    function Panel({ passed }: { passed: boolean }) {
+      const [mode, change] = useState<RecordingInputMethod>("record");
+      return <RecorderPanel {...props} inputMode={mode} onInputModeChange={change}
+        task={build.v5 ? exercise : undefined} microphoneSetupPassed={passed} onSetupMicrophone={setup} onFileSelected={selected} />;
+    }
+    const view = render(<Panel passed />);
+    fireEvent.click(screen.getByTestId("speak.record_start"));
+    await advanceSafety(3000);
+    await act(async () => screen.getByTestId("speak.record_stop").click());
+    expect(screen.getByTestId("speak.try_again")).toBeEnabled();
+    // Inline readiness lasts only for capture. The public flow retains its own pass.
+    view.rerender(<Panel passed={!build.v5} />);
+    expect(screen.queryByTestId("speak.microphone_setup")).toBeNull();
+    expect(screen.getByTestId("speak.test_microphone")).toBeEnabled();
+    if (path === "device change" || path === "unplug" || path === "denied") {
+      act(() => {
+        if (path === "unplug") input.end();
+        if (path === "denied") { permission.state = "denied"; permission.dispatchEvent(new Event("change")); }
+        else devices.dispatchEvent(new Event("devicechange"));
+      });
+      view.rerender(<Panel passed={false} />);
+      expect(screen.queryByTestId("speak.microphone_setup")).toBeNull();
+      fireEvent.click(screen.getByTestId("speak.try_again"));
+      expect(setup).toHaveBeenCalledOnce();
+    } else {
+      fireEvent.click(screen.getByTestId("speak.input_mode_upload"));
+      if (path === "cancel file" || path === "invalid file") {
+        const files = path === "cancel file" ? [] : [new File(["bad"], "bad.txt")];
+        fireEvent.change(screen.getByTestId("speak.upload_input"), { target: { files } });
+        if (files.length) expect(screen.getByRole("alert")).toHaveTextContent("draft.format_error");
+      }
+      fireEvent.click(screen.getByTestId("speak.input_mode_record"));
+      expect(screen.queryByTestId("speak.try_again")).toBeNull();
+      if (path === "public") expect(screen.getByTestId("speak.record_start")).toBeEnabled();
+      else {
+        expect(screen.getByTestId("speak.microphone_setup")).toBeEnabled();
+        fireEvent.click(screen.getByTestId("speak.microphone_setup"));
+        expect(setup).toHaveBeenCalledOnce();
+      }
+    }
+    expect(selected).not.toHaveBeenCalled();
+  });
 
 const silenceKey = "vostavo.stop-on-silence.v1";
 it.each(["speech", "keep", "empty", "limit", "public"])("counts the five-second warning inside fifteen seconds (%s)", async mode => {

@@ -1186,6 +1186,7 @@ export const RecorderPanel = ({
     if (automatic && recorderPhase === "error") onAutomatic?.("problem");
   }, [recorderPhase, automatic]);
 
+  const silentRetry = nothingHeard && recorderPhase === "error" && (microphoneSetupPassed || Boolean(task));
   const visibleStatusMessage =
     inputMode === "upload"
       ? statusMessage
@@ -1345,7 +1346,7 @@ export const RecorderPanel = ({
             gap: "0.625rem",
           }}
         >
-          {!microphoneSetupPassed && !(task && nothingHeard) ? <div data-testid="speak.microphone_setup_required">
+          {!microphoneSetupPassed && !silentRetry ? <div data-testid="speak.microphone_setup_required">
             <p>{translate("speak.microphone_setup_required")}</p>
             {onSetupMicrophone ? <Button type="button" data-testid="speak.microphone_setup" onClick={onSetupMicrophone} disabled={takeChangesDisabled}>
               {translate("runtime_setup.setup_guide_check_microphone")}
@@ -1379,7 +1380,7 @@ export const RecorderPanel = ({
               {translate("speak.recording_stop")}
             </Button>
           ) : null}
-          {nothingHeard && recorderPhase === "error" && (microphoneSetupPassed || task) ? <div className={styles.retryActions}>
+          {silentRetry ? <div className={styles.retryActions}>
             <Button type="button" data-testid="speak.try_again" onClick={() => { if (task) onSetupMicrophone?.(); else void handleStartRecording(false); }}>
               {translate(task ? "review.record_again" : "speak.recording_try_again")}
             </Button>
