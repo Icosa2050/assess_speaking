@@ -23,6 +23,7 @@
     "card_reset": "El nuevo mes empieza el {date}. Los cargos pendientes siguen reservados.",
     "login_expired": "El inicio de sesión ha caducado. Vuelve a conectar OpenRouter.",
     "login_failed": "No se pudo iniciar sesión. Vuelve a conectar OpenRouter.",
+    "browser_not_open": "Tu navegador no se ha abierto. Usa el enlace de abajo para continuar con el inicio de sesión.",
     "login_cancelled": "Inicio de sesión cancelado. Puedes conectarte más tarde.",
     "choice_changed": "La configuración del Tutor ha cambiado. Revísala y vuelve a elegir.",
     "practice_still_on": "Sigues practicando sin comentarios del tutor.",

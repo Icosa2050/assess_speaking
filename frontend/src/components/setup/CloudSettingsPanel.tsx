@@ -83,6 +83,7 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
   const [costs, setCosts] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [attempt, setAttempt] = useState(""); const [url, setUrl] = useState("");
+  const [manualAttempt, setManualAttempt] = useState("");
   const initialized = useRef(false);
   const signedInCallback = useRef(onSignedIn);
   signedInCallback.current = onSignedIn;
@@ -203,7 +204,19 @@ export function CloudSettingsPanel({locale, connections, secondaryId, choicePend
     })}>{removeAccountLabels[locale]}</Button></>}
     {connections.some(c=>c.provider_metadata.persistent === false) && <p>{recovery[2]}</p>}
     <h2>{t[0]}</h2><p>{t[18]}</p><p>{t[26]}</p>
-    <Button type="button" disabled={busy||Boolean(attempt)} onClick={()=>void act(async()=>{const result=await cloudRequest<{attempt_id:string;authorization_url:string}>("/openrouter/sign-in","POST");setAttempt(result.attempt_id);setUrl(result.authorization_url);await cloudRequest(`/openrouter/attempts/${result.attempt_id}/open-browser`,"POST");}, INTERNAL_V5 ? translate("tutor_access.login_failed") : undefined)}>{t[15]}</Button>
+    <Button type="button" disabled={busy || Boolean(attempt)} onClick={() => void act(async () => {
+      const result = await cloudRequest<{attempt_id: string; authorization_url: string}>("/openrouter/sign-in", "POST");
+      setAttempt(result.attempt_id);
+      setUrl(result.authorization_url);
+      setManualAttempt("");
+      try {
+        await cloudRequest(`/openrouter/attempts/${result.attempt_id}/open-browser`, "POST");
+      } catch (error) {
+        if (!INTERNAL_V5) throw error;
+        setManualAttempt(result.attempt_id);
+      }
+    }, INTERNAL_V5 ? translate("tutor_access.login_failed") : undefined)}>{t[15]}</Button>
+    {url && attempt && manualAttempt === attempt && <p role="status">{translate("tutor_access.browser_not_open")}</p>}
     {url&&<a href={url} target="_blank" rel="noopener noreferrer">{t[16]}</a>}
     {attempt&&<Button type="button" onClick={()=>void act(async()=>{await cloudRequest("/openrouter/cancel","POST");setAttempt("");setUrl("");})}>{t[17]}</Button>}
       {settings && connections.filter(c => c.provider_key === "openrouter" && c.provider_metadata.auth === "openrouter-pkce" &&

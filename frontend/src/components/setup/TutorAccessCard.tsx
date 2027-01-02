@@ -78,7 +78,7 @@ export function TutorAccessCard({ active, revision, intent, locale, repair }: {
       {active && (review || paid && ready) && <Button onClick={() => repair("cloud", active.connection_id)}>
         {t("tutor_access.review_limit")}</Button>}
       {revision !== undefined && (!active || (tutor && !ready && !review)) && <Button variant="primary"
-        onClick={() => repair(editor ? "connection" : "cloud", active?.connection_id ?? "__new__")}>
+        onClick={() => repair(editor ? "connection" : "cloud", active && tutor?.reason !== "route_disabled" ? active.connection_id : "__new__")}>
         {t(tutor?.action === "test_connection" ? "runtime_setup.test_connection" : "tutor_access.setup_feedback")}
       </Button>}
       {paid && cloud.isSuccess && !cloud.isFetching && <Spending data={cloud.data} locale={locale} />}

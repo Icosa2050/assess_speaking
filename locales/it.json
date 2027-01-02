@@ -23,6 +23,7 @@
     "card_reset": "Il nuovo mese inizia il {date}. Gli importi in sospeso restano riservati.",
     "login_expired": "L’accesso è scaduto. Collega di nuovo OpenRouter.",
     "login_failed": "Accesso non riuscito. Riprova a collegare OpenRouter.",
+    "browser_not_open": "Il browser non si è aperto. Usa il link qui sotto per continuare l’accesso.",
     "login_cancelled": "Accesso annullato. Puoi collegarti più tardi.",
     "choice_changed": "Le impostazioni del Tutor sono cambiate. Controllale e scegli di nuovo.",
     "practice_still_on": "Stai ancora facendo pratica senza feedback.",

@@ -23,6 +23,7 @@
     "card_reset": "Der neue Monat beginnt am {date}. Ausstehende Beträge bleiben reserviert.",
     "login_expired": "Die Anmeldung ist abgelaufen. Verbinde OpenRouter erneut.",
     "login_failed": "Die Anmeldung ist fehlgeschlagen. Verbinde OpenRouter erneut.",
+    "browser_not_open": "Dein Browser hat sich nicht geöffnet. Nutze den Link unten, um die Anmeldung fortzusetzen.",
     "login_cancelled": "Anmeldung abgebrochen. Du kannst dich später anmelden.",
     "choice_changed": "Die Tutor-Einstellungen haben sich geändert. Prüfe sie und wähle erneut.",
     "practice_still_on": "Du übst weiterhin ohne Feedback.",

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
@@ -32,7 +32,43 @@ for (const locale of ["en", "it"] as const) {
     fireEvent.click(connect);
     expect(await screen.findByText(t("tutor_access.login_" + (status === "start error" ? "failed" : status)))).toBeVisible();
     expect(connect).toBeEnabled();
+    expect(screen.queryByRole("link")).toBeNull();
     expect(screen.queryByText("raw failure")).toBeNull();
+  });
+
+  it.each(["waiting", "connected", "expired", "cancelled"])("handles a browser launch failure while %s " + locale, async status => {
+    let finishLaunch!: (response: Response) => void;
+    const launch = new Promise<Response>(resolve => { finishLaunch = resolve; });
+    const signedIn = vi.fn();
+    let polls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/sign-in")) return Response.json({ attempt_id: "test", authorization_url: "https://example.invalid" });
+      if (url.endsWith("/open-browser")) return launch;
+      if (url.endsWith("/test")) return Response.json({ status: ++polls === 1 ? status : "connected", connection_id: "private" });
+      return Response.json({});
+    }));
+    renderWithProviders(<CloudSettingsPanel locale={locale} connections={[]} onSignedIn={signedIn} />);
+    const connect = screen.getByRole("button", { name: /^(Connect|Collega) OpenRouter$/ });
+    fireEvent.click(connect);
+    const success = status === "waiting" || status === "connected";
+    const result = t(success ? "tutor_access.signed_in" : "tutor_access.login_" + status);
+    const link = locale === "it" ? "Continua nel browser" : "Continue in your browser";
+    if (status === "waiting") await screen.findByRole("link", { name: link });
+    else await screen.findByText(result);
+    await act(async () => finishLaunch(Response.json({ detail: "raw failure" }, { status: 400 })));
+    expect(screen.queryByText(t("tutor_access.login_failed"))).toBeNull();
+    if (status === "waiting") {
+      expect(screen.getByText(t("tutor_access.browser_not_open"))).toBeVisible();
+      expect(screen.getByRole("link", { name: link })).toHaveAttribute("href", "https://example.invalid");
+      expect(connect).toBeDisabled();
+      await screen.findByText(result, {}, { timeout: 3000 });
+      expect(polls).toBe(2);
+    }
+    expect(screen.getByText(result)).toBeVisible();
+    expect(screen.queryByRole("link", { name: link })).toBeNull();
+    expect(screen.queryByText(t("tutor_access.browser_not_open"))).toBeNull();
+    if (success) expect(signedIn).toHaveBeenCalledWith("private", undefined);
+    else expect(signedIn).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -43,9 +79,14 @@ for (const locale of ["en", "it"] as const) {
     ["credential_missing", "sign_in", "tutor_access.setup_feedback", "cloud", "managed"],
     ["access_missing", "choose_access", "tutor_access.setup_feedback", "cloud", "managed"],
     ["spending_limit", "review_limit", "tutor_access.review_limit", "cloud", "managed"],
+    ["route_disabled", "keep_practising", "tutor_access.setup_feedback", "cloud", "ollama_local"],
   ] as const)("repairs %s for the active account %# " + locale, async (reason, action, label, section, provider) => {
-    const active = provider !== "managed" ? { ...account, provider_choice: provider, provider_label: provider,
-      provider_key: provider === "ollama_cloud" ? "ollama" : provider, provider_metadata: {} } : account;
+    const active: RuntimeSettingsConnection = provider === "managed" ? account : {
+      ...account, provider_choice: provider, provider_label: provider, provider_metadata: {},
+      provider_key: provider.startsWith("ollama_") ? "ollama" : provider,
+      ...(provider === "ollama_local" && { is_local: true, base_url: "http://localhost:11434", requires_api_key: false,
+        has_api_key: false, secret_state: "absent", model: "llama3" }),
+    };
     const tutor: TutorStatus = { reason, action, can_request: false, revision: 5 };
     vi.spyOn(apiClient, "getReadiness").mockResolvedValue({ ready: false, checks: [], tutor });
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ settings: { openrouter_modes: { private: "paid" } },
@@ -55,7 +96,7 @@ for (const locale of ["en", "it"] as const) {
     const repair = vi.fn();
     renderWithProviders(<TutorAccessCard locale={locale} active={active} revision={5} intent="local" repair={repair} />, { queryClient });
     fireEvent.click(await screen.findByRole("button", { name: t(label) }));
-    expect(repair).toHaveBeenCalledWith(section, "private");
+    expect(repair).toHaveBeenCalledWith(section, reason === "route_disabled" ? "__new__" : "private");
     expect(screen.getByRole("switch")).toHaveAccessibleDescription(/.+/);
     if (provider !== "managed" && provider !== "openrouter") {
       expect(screen.getByRole("heading")).toHaveTextContent(provider);

@@ -23,6 +23,7 @@
     "card_reset": "New month starts on {date}. Pending charges stay reserved.",
     "login_expired": "Sign-in expired. Connect OpenRouter again.",
     "login_failed": "Sign-in failed. Try connecting OpenRouter again.",
+    "browser_not_open": "Your browser didn’t open. Use the link below to continue signing in.",
     "login_cancelled": "Sign-in cancelled. You can connect later.",
     "choice_changed": "Your Tutor settings changed. Check them and choose again.",
     "practice_still_on": "You’re still practising without feedback.",
