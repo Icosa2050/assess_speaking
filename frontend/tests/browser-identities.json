@@ -447,6 +447,11 @@
     [
       "v5/task.spec.ts",
       "v5",
+      "a native copy releases the quit warning until the next recording"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
       "one Start checks the microphone, counts down and records (en)"
     ],
     [
@@ -482,6 +487,11 @@
     [
       "v5/task.spec.ts",
       "v5",
+      "a saved recording survives an interrupted setup cleanup and remains deletable"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
       "choosing a meal after a finished trip clears the old report (en)"
     ],
     [
@@ -498,6 +508,16 @@
       "v5/task.spec.ts",
       "v5",
       "make room for a fourth learner and start the same long question (it)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "unsaved recording stays through retry, reload and confirmed deletion (en)"
+    ],
+    [
+      "v5/task.spec.ts",
+      "v5",
+      "unsaved recording stays through retry, reload and confirmed deletion (it)"
     ]
   ],
   "connections": [

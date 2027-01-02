@@ -162,6 +162,7 @@ export const RecorderPanel = ({
   downloadName,
   inputMode,
   onFileSelected,
+  onCopyOnly,
   onInputModeChange,
   onBeforeReplace,
   onPrepareRecording,
@@ -198,7 +199,8 @@ export const RecorderPanel = ({
   onPlaybackChange?: (playing: boolean) => void;
   downloadName?: string;
   inputMode: RecordingInputMethod;
-  onFileSelected: (file: File | null, durationSec?: number) => void | Promise<void>;
+  onCopyOnly?: (file: File) => void;
+  onFileSelected: (file: File | null, durationSec?: number, stopReason?: string) => void | Promise<void>;
   onInputModeChange: (mode: RecordingInputMethod) => void;
   onBeforeReplace?: (switchingMode?: boolean) => boolean | Promise<boolean>;
   onPrepareRecording?: () => boolean | Promise<boolean>;
@@ -457,6 +459,12 @@ export const RecorderPanel = ({
         trimmed = await trimRecordedTake(encodedFile, postCueSeconds, 0.05, 0.15, allowedAnswerSeconds);
       } catch {
         if (mountedRef.current && requestIdRef.current === finalizationId) {
+          // Untrimmed bytes can contain microphone warm-up. Never hand them
+          // to storage or analysis, even on retry.
+          if (task && onCopyOnly && encodedFile.size) {
+            onCopyOnly(encodedFile);
+            return;
+          }
           setRecorderPhase("error");
           setRecorderMessage(translate("speak.recording_trim_failed"));
           setElapsedSeconds(takeSeconds ?? 0);
@@ -475,7 +483,10 @@ export const RecorderPanel = ({
       }
       const duration = trimmed.duration;
       setElapsedSeconds(Math.floor(duration));
-      await onFileSelected(trimmed.file, duration);
+      if (task) await onFileSelected(trimmed.file, duration,
+        interruption ? interruptionMessage(interruption) : autoStopReason === "limit" ? "speak.recording_limit_reached"
+          : autoStopReason === "pause" ? "task.pause_timeout" : autoStopReason ? "task.silence_stop" : "");
+      else await onFileSelected(trimmed.file, duration);
       if (mountedRef.current) {
         setRecorderPhase("idle");
         const shortNotice = !isReviewableTake(duration) ? translate("speak.recording_too_short") : "";
@@ -490,7 +501,7 @@ export const RecorderPanel = ({
           : shortNotice);
       }
     },
-    [cleanupRecorder, maxSeconds, onFileSelected, onMicrophoneStatusChange, takeSeconds, translate],
+    [cleanupRecorder, maxSeconds, onFileSelected, onCopyOnly, task, onMicrophoneStatusChange, takeSeconds, translate],
   );
 
   const stopRecording = useCallback(
@@ -1218,7 +1229,7 @@ export const RecorderPanel = ({
     silenceRef.current.warningAt = 0;
     setSilenceWarning(false);
   };
-  useHideMenu(INTERNAL_V5 && recorderPhase === "recording");
+  useHideMenu(INTERNAL_V5 && recorderPhase === "recording", "recording");
   if (task && recorderPhase === "recording") {
     const stop = (discard = false) => {
       if (!recorderRef.current || stoppedAtRef.current) return;
@@ -1421,8 +1432,11 @@ export const RecorderPanel = ({
               const selection = ++requestIdRef.current;
               const duration = error ? undefined : await capturedAudioSeconds(file, true);
               if (!mountedRef.current || selection !== requestIdRef.current || takeChangesDisabledRef.current) return;
-              setFileError(error || (!duration ? "speak.upload_duration_unknown" : ""));
-              if (duration) afterConfirmation(onBeforeReplace, () => { void onFileSelected(file, duration); });
+              // A new file can still be decoded locally from its frames. Never
+              // replace an existing take until the webview has verified the import.
+              const problem = error || (!duration && (previewUrl || canRemove) ? "speak.upload_duration_unknown" : "");
+              setFileError(problem);
+              if (!problem) afterConfirmation(onBeforeReplace, () => { void onFileSelected(file, duration); });
             }}
             style={hiddenFileInputStyle}
             data-testid="speak.upload_input"

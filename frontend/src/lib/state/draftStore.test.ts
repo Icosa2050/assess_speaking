@@ -229,6 +229,14 @@ describe("desktop draft adapter", () => {
     expect(savedAt).not.toBe(file.lastModified);
   });
 
+  it("distinguishes a full disk from other file creation failures", async () => {
+    const fake = bridge();
+    const adapter = createDraftStoreAdapter(fake);
+    vi.mocked(fake.saveSetup).mockRejectedValueOnce("draft_disk_full").mockRejectedValueOnce("Could not create private draft file");
+    await expect(adapter.saveSetup(setup)).rejects.toMatchObject({ kind: "disk_full" });
+    await expect(adapter.saveSetup(setup)).rejects.toMatchObject({ kind: "storage" });
+  });
+
   it("classifies draft caps and refuses malformed take metadata before loading", async () => {
     const fake = bridge();
     vi.mocked(fake.saveSetup).mockRejectedValue(new Error("Three learner drafts are already saved"));

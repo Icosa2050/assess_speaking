@@ -1,14 +1,14 @@
 import { stubLocalTutor, stubReadyReadiness } from "./readinessStub";
 import type { Page } from "./fixtures";
 
-export const injectDraftBridge = async (page: Page) => page.addInitScript(({ apiBaseUrl }) => {
+export const injectDraftBridge = async (page: Page, unique = false) => page.addInitScript(({ apiBaseUrl, unique }) => {
   const key = "draft-playwright-v1";
   type Entry = { manifest: Record<string, any>; chunks: string[] };
   const read = (): Entry[] => JSON.parse(localStorage.getItem(key) || "[]");
   const write = (entries: Entry[]) => localStorage.setItem(key, JSON.stringify(entries));
   const pending = new Map<string, { draftId: string; revision: number; take: Record<string, any>; chunks: string[]; size: number }>();
   let sequence = 1;
-  const id = () => (sequence++).toString(16).padStart(32, "0");
+  const id = () => unique ? crypto.randomUUID().replaceAll("-", "") : (sequence++).toString(16).padStart(32, "0");
   const encode = (bytes: number[]) => {
     let binary = "";
     for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -96,7 +96,7 @@ export const injectDraftBridge = async (page: Page) => page.addInitScript(({ api
     apiBaseUrl, deploymentMode: "local", launchMode: "packaged",
     packagingSafe: true, authMode: "guest", draftStore: store,
   };
-}, { apiBaseUrl: process.env.VOSTAVO_FIXTURE_BACKEND_URL || "http://127.0.0.1:8800" });
+}, { unique, apiBaseUrl: process.env.VOSTAVO_FIXTURE_BACKEND_URL || "http://127.0.0.1:8800" });
 
 export type Requests = { uploads: number; assessments: number; uploadId?: string; assessmentId?: string;
   assessmentBodies?: Record<string, unknown>[];

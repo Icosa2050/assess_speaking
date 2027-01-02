@@ -294,7 +294,7 @@ export const formatTrendSummary = (
   });
 };
 
-export const HistoryRoute = () => {
+export const HistoryRoute = ({ hasTakes = false }: { hasTakes?: boolean } = {}) => {
   const firstTakeRecorded = hasFirstTakeMilestone();
   const [archiveConfirm, setArchiveConfirm] = useState(false);
   const [archiveBusy, setArchiveBusy] = useState(false);
@@ -387,6 +387,7 @@ export const HistoryRoute = () => {
   }
 
   if (!historyQuery.isPending && allRecords.length === 0) {
+    if (hasTakes) return null;
     return (
       <div className={layoutStyles.stack}>
         {firstTakeRecorded ? <section data-testid="history-empty" data-semantic-id="history-empty">

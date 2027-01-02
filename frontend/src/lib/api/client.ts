@@ -184,7 +184,27 @@ const requestBlob = async (
   return response.blob();
 };
 
+export interface RetainedTake {
+  id: string;
+  duration: number;
+  localDate?: string;
+  unavailable?: boolean;
+  context?: { setup: import("@/lib/state/sessionDraft").SessionDraft; stopReason: string; recordedAt: string };
+}
+
+const takeHeaders = { "X-Vostavo-Client": "desktop" };
 export const createApiClient = (baseUrl?: string) => ({
+  takes: () => requestJson<RetainedTake[]>("/v1/takes", {}, { baseUrl, headers: takeHeaders }),
+  verifiedTake: (id: string) => requestJson<RetainedTake>(`/v1/takes/${pathSegment(id)}`, {}, { baseUrl, headers: takeHeaders }),
+  takeAudio: (id: string) => requestBlob(`/v1/takes/${pathSegment(id)}/audio`, { headers: takeHeaders }, { baseUrl }),
+  deleteTake: (id: string) => requestJson(`/v1/takes/${pathSegment(id)}`, { method: "DELETE" }, { baseUrl, headers: takeHeaders }),
+  saveTake(id: string, context: string, file: File) {
+    const body = new FormData();
+    body.append("context", context);
+    body.append("file", file);
+    return requestJson<RetainedTake>(`/v1/takes/${pathSegment(id)}`, { method: "PUT", body },
+      { baseUrl, headers: takeHeaders, timeoutMs: UPLOAD_TIMEOUT_MS });
+  },
   getUploadByRequest: (requestId: string, take: { sha256: string; originalName: string }, options?: ClientOptions) =>
     requestJson<UploadRequestLookupResponse>(`/v1/uploads/by-request/${pathSegment(requestId)}?${new URLSearchParams({ sha256: take.sha256, original_name: take.originalName })}`, { method: "GET" }, { ...options, baseUrl }),
   getAssessmentByRequest: (requestId: string, identity: { audioId: string; speakerId: string; sharingFingerprint: string }, options?: ClientOptions) =>

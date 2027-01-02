@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
@@ -7,13 +7,13 @@ import { apiClient } from "@/lib/api/client";
 import { createTranslator, uiLocaleNativeName } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { MIN_REVIEW_SECONDS } from "@/lib/recordingPolicy";
-import { confirmLocalDraft } from "@/lib/runtime/confirmLocalDraft";
+import { useStartTask } from "@/lib/setup/useStartTask";
 import { draftThemeLabel, promptTooLong, themeEntryId } from "@/lib/setup/sessionSetupContent";
-import { initialPracticeLanguage, rememberPracticeLanguage } from "@/lib/setup/practiceLanguagePreference";
+import { initialPracticeLanguage } from "@/lib/setup/practiceLanguagePreference";
 import { useAppStore } from "@/lib/state/appStore";
 import { useDraftRecovery } from "@/lib/state/DraftRecoveryProvider";
-import { DraftStoreError, draftStoreErrorKey, normalizedLearner, sameDraftAttempt } from "@/lib/state/draftStore";
-import { buildSessionDraft, createDraftSessionId, freshAttempt, CEFR_LEVELS, DURATION_OPTIONS, hasSetupDraft, type SessionDraft } from "@/lib/state/sessionDraft";
+import { normalizedLearner } from "@/lib/state/draftStore";
+import { buildSessionDraft, createDraftSessionId, CEFR_LEVELS, DURATION_OPTIONS, freshAttempt, hasSetupDraft, type SessionDraft } from "@/lib/state/sessionDraft";
 import styles from "./TaskRoute.module.css";
 
 const languages = ["en", "it"] as const;
@@ -47,6 +47,10 @@ export default function TaskRoute() {
 }
 
 function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "fresh" | "continue" }) {
+  const { state } = useLocation();
+  const focusTask = useCallback((heading: HTMLHeadingElement | null) => {
+    if (state?.focusTask) heading?.focus();
+  }, [state]);
   const library = pathname === "/library";
   const navigate = useNavigate();
   const locale = useAppStore(s => s.preferences.uiLocale);
@@ -66,17 +70,7 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
   const [language, setLanguage] = useState(() => initialPracticeLanguage(languages, draft.learningLanguage));
   const [custom, setCustom] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const mounted = useRef(false);
-  const unlock = useCallback(() => setBusy(false), []);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      window.removeEventListener("popstate", unlock);
-    };
-  }, [unlock]);
+  const { start, busy, error, setError } = useStartTask();
   const held = mode === "resume";
   const code = language === "it" ? "it" : "en";
   const practice = createTranslator(code);
@@ -102,35 +96,6 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     else updateDraft(next);
     setLanguage(next.learningLanguage);
     if (library) navigate("/session-setup");
-  }
-
-  async function start() {
-    const next = mode === "fresh" ? freshAttempt(task) : task;
-    const previous = recovery.findLearner(task.speakerId);
-    if (previous?.take) return recovery.manageDrafts();
-    let leaving = false;
-    setBusy(true);
-    setError("");
-    try {
-      // Compare the exercise before assigning a new attempt identity.
-      if (previous && !sameDraftAttempt(previous, task)) {
-        if (!await confirmLocalDraft(t("draft.replace_setup_confirm", { learner: task.speakerId }))) return;
-        await recovery.replaceSetup(next, previous);
-      } else await recovery.saveSetup(next);
-      if (!mounted.current) return;
-      if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);
-      applySetup(next);
-      rememberPracticeLanguage(code);
-      navigate("/speak", { state: { startTask: Date.now() } });
-      leaving = true;
-      // Back before Speak renders can leave this same task mounted.
-      window.addEventListener("popstate", unlock, { once: true });
-    } catch (reason) {
-      setError(reason instanceof DraftStoreError ? draftStoreErrorKey(reason.kind) : "draft.storage_error");
-    } finally {
-      // A second click before Speak mounts would push the same route twice.
-      if (!leaving) setBusy(false);
-    }
   }
 
   const manage = recovery.supported && (recovery.hasStoredEntries || recovery.error) &&
@@ -184,7 +149,7 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
 
   return <section className="reading">
     <strong><span lang={code}>{uiLocaleNativeName(code)}</span> · {task.cefrLevel} · {clock(task.durationSec)}</strong>
-    <h2 data-testid="task.prompt" lang={code}>{task.promptText}</h2>
+    <h2 ref={focusTask} tabIndex={-1} data-testid="task.prompt" lang={code}>{task.promptText}</h2>
     {prepared && locale !== code && <details><summary data-testid="task.meaning">{t("task.meaning")}</summary>
       <p data-testid="task.translation" lang={locale}>{t(`task.${prepared}_question`)}</p></details>}
     <p>{t(`task.${prepared ?? "custom"}_aim`)}</p>
@@ -193,7 +158,9 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
       {error && <p role="alert">{t(error)}</p>}
       {manage}
       <Button size="large" data-testid="task.start" variant="primary" disabled={editing || busy}
-        onClick={start}><Icon name="microphone" size={18} />{t("task.start")}</Button>
+        onClick={() => start(task, () => {
+          if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);
+        }, { fresh: mode === "fresh" })}><Icon name="microphone" size={18} />{t("task.start")}</Button>
     </div>
     <details inert={busy} open={editing} onToggle={event => setEditing(event.currentTarget.open)}>
       <summary data-testid="task.options">{t("task.options")}</summary>

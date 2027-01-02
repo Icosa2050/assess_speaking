@@ -47,6 +47,8 @@
   padding: var(--panel-padding);
 }
 
+[data-v5] .takeRow { display: grid; gap: 6px; padding: 14px; border-radius: var(--radius-panel); background: var(--color-brand-tint); }
+[data-v5] .takeRow span:first-child { font-size: .875rem; color: var(--color-text); font-weight: 500; }
 [data-v5] .reading:has(.micCue) { gap: 12px; }
 [data-v5] .reading:has(.micCue) h2 { font-size: 1.25rem; }
 [data-v5] .micCue { gap: 10px; grid-template-columns: minmax(0, 1fr); line-height: 1.25; }
@@ -105,3 +107,18 @@
 /* Leave room for Stop when focus scrolls the silence action into view. */
 [data-v5] .recordStage [role="alert"] button { scroll-margin-block-end: max(80px, 5rem); }
 [data-v5] .recordStage [role="alert"] p { width: 100%; color: var(--color-rec-warning); }
+
+[data-v5] .pendingTake {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  background: var(--color-bg);
+  color: var(--color-text);
+  border: none;
+  padding: 0;
+}
+[data-v5] .pendingTake .reading {
+  width: min(100% - 32px, 610px);
+  padding-block: clamp(18px, 3vw, 34px);
+}

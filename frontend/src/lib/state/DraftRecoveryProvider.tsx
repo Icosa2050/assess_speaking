@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { createTranslator } from "@/lib/i18n";
+import { INTERNAL_V5 } from "@/lib/navigation";
 import { apiClient, ApiClientError } from "@/lib/api/client";
 import type { AssessmentRequestLookupResponse, JobStatus } from "@/lib/api/types";
 import type { DraftSubmission, SavedDraft } from "@/lib/runtime/desktopBridge";
@@ -173,6 +174,17 @@ export const DraftRecoveryProvider = ({ children, adapter = createDraftStoreAdap
         let cleanupError: DraftStoreError | null = null;
         try { await withinBootDeadline(() => adapter.abortAbandoned(listing), deadline); }
         catch (error) { cleanupError = error as DraftStoreError; }
+        // An interrupted save can leave the setup behind after its audio is durable.
+        if (INTERNAL_V5) {
+          for (const draft of listing.drafts) {
+            if (draft.take) continue;
+            const saved = await withinBootDeadline(() => apiClient.verifiedTake(draft.draftId), deadline).catch(() => null);
+            if (saved?.id === draft.draftId && !saved.unavailable && saved.context?.setup.sessionId === draft.setup.sessionId) {
+              await adapter.discard(draft.draftId).catch(() => undefined);
+              listing.drafts = listing.drafts.filter(entry => entry !== draft);
+            }
+          }
+        }
         const brief = readLegacyRetryBrief();
         if (brief && !listing.drafts.some(item => item.speakerId === normalizedLearner(brief.draft.speakerId)) && !listing.unreadableIds.length) {
           try {

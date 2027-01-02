@@ -145,7 +145,10 @@ mod tests {
     }
 
     fn directory() -> PathBuf {
-        let path = std::env::temp_dir().join(format!("vostavo-support-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("vostavo-support-test-{}-{nonce}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         fs::create_dir_all(path.join("tmp/support-bundles")).unwrap(); path
     }
     #[test]
