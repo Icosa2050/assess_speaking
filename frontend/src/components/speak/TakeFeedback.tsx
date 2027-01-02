@@ -319,12 +319,12 @@ export function FeedbackStrip() {
   </aside>;
 }
 
-type FeedbackProps = { id: string; setup: SessionDraft; sources?: TakeRead[] };
+type FeedbackProps = { id: string; setup: SessionDraft; sources?: TakeRead[]; audioReady?: boolean };
 export function TakeFeedback(props: FeedbackProps) {
   return <TakePhases key={props.id}><FeedbackSteps {...props} /></TakePhases>;
 }
 
-function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
+function FeedbackSteps({ id, setup, sources = [], audioReady = true }: FeedbackProps) {
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
   const { active: request, attempt, begin, cancel, practice, pending, retried, busy, analyse, checked, follow } = useFeedbackFlow();
   const other = request && request !== id ? request : busy && attempt?.id !== id ? attempt?.id : undefined;
@@ -349,7 +349,7 @@ function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
     if (step === "unconfirmed" && (status === "running" || status === "completed")) checked(id);
   }, [id, step, status, checked]);
   const online = choice() === "online";
-  const download = useQuery({ ...model, enabled: !practice && !!data && data.status !== "ready" && data.status !== "no_speech",
+  const download = useQuery({ ...model, enabled: audioReady && !practice && !!data && data.status !== "ready" && data.status !== "no_speech",
     refetchInterval: false });
   const cancelButton = <Button data-testid="take.cancel" disabled={step === "stopping" || data?.status === "stopping"}
     onClick={() => cancel(id)}>{t(step === "waiting" && !download.data?.cached ? "task.cancel_download" : "common.cancel")}</Button>;
@@ -366,7 +366,7 @@ function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
     {cancelButton}
   </div>;
   if (isError && !data) return warning;
-  if (isPending) return <p role="status">{t("shell.loading")}</p>;
+  if (isPending) return <><p role="status">{t("shell.loading")}</p>{warning}</>;
   if (data?.status === "ready" && step !== "waiting") {
     const collapse = status === "running" || status === "completed" || step === "sending";
     const priority = status !== "ready" || preview.data?.earlier_unknown || step || other;
@@ -374,7 +374,7 @@ function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
       <p data-testid="take.transcript" lang={setup.learningLanguage}>{data.text}</p>
       {data.uncertain && <p>{t("review.transcript_uncertain")}</p>}
     </>;
-    const analysis = <TakeAnalysis uncertain={data.uncertain} id={id} setup={setup} practice={practice} busy={busy} other={other} step={step}
+    const analysis = <TakeAnalysis uncertain={data.uncertain} id={id} setup={setup} practice={practice} busy={busy || !audioReady} other={other} step={step}
       sources={reads}
       notice={step === "notice" ? attempt?.message : undefined} onChecked={() => checked(id)}
       onStart={data => { follow(id, setup); if (data.status === "transcribe_first") begin(id); else void analyse(id, data); }} />;
@@ -396,6 +396,8 @@ function FeedbackSteps({ id, setup, sources = [] }: FeedbackProps) {
   if (step === "waiting") return <>{active
     ? <><TranscriptionChoice saved onCancel={() => cancel(id)} /><PhaseClock timing={attempt?.timing ?? observed} /></>
     : <div><p role="status">{t(isRecording() ? "take.after_recording" : "shell.loading")}</p>{cancelButton}</div>}{warning}</>;
+  // Follow already accepted work independently of playback. A new request still needs the file.
+  if (!audioReady) return warning;
   const transferFailed = !download.data?.cached && download.data?.download?.status === "failed";
   const failed = (step === "failed" || data?.status === "failed") && !transferFailed && !download.isError;
   const recheck = (shortage(download.data) > 0 || download.isError) && !download.data?.cached;

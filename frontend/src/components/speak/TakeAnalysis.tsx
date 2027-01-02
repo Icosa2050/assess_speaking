@@ -124,7 +124,7 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
   </>;
   const warning = <ReadWarning reads={reads} />;
   if (preview.isError && !data) return warning;
-  if (!data || step === "sending") return <PhaseHeading loading>{t("shell.loading")}</PhaseHeading>;
+  if (!data || step === "sending") return <><PhaseHeading loading>{t("shell.loading")}</PhaseHeading>{warning}</>;
   if (data.status === "completed") return <Report key={data.report_id}
     sessionId={data.report_id} setup={setup} uncertain={uncertain} reads={reads} />;
   if (data.status === "running") return <FeedbackWait key={data.assessment_id} job={data}
