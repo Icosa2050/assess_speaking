@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 import shutil
@@ -449,7 +450,58 @@ def _resolve_cached_model_path(model_size: str) -> str | None:
     return None
 
 
+def _damaged_snapshot(path: Path) -> bool:
+    # Only after a load failure. A memory or I/O error is not proof of damage.
+    blobs = (path.parent.parent / "blobs").resolve()
+    for name in ("model.bin", "config.json", "tokenizer.json", "vocabulary.json",
+                 "vocabulary.txt", "preprocessor_config.json"):
+        file = path / name
+        if not file.is_file():
+            continue
+        target = file.resolve(strict=True)
+        if file.is_symlink() and target.parent != blobs:
+            continue
+        oid = target.name if target.parent == blobs else ""
+        if name == "model.bin" or len(oid) == 64:
+            if len(oid) == 64 and all(c in "0123456789abcdef" for c in oid):
+                with file.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != oid:
+                        return True
+            if name == "model.bin":
+                continue
+        data = file.read_bytes()
+        if len(oid) == 40 and all(c in "0123456789abcdef" for c in oid):
+            if hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest() != oid:
+                return True
+        if name.endswith(".json"):
+            try:
+                json.loads(data)
+            except ValueError:
+                return True
+    return False
+
+
+def mark_unusable_snapshot(model_size: str) -> bool:
+    """Offer Download only for a missing snapshot or verified corruption."""
+    try:
+        cached = _resolve_cached_model_path(model_size)
+        if not cached:
+            return True
+        path = Path(cached)
+        for root in _default_hf_cache_roots():
+            folder = root / ("models--" + _model_repo_id(model_size).replace("/", "--")) / "snapshots"
+            if path.parent == folder and path.resolve() == root.resolve() / path.relative_to(root):
+                if _damaged_snapshot(path):
+                    (path / ".vostavo-unusable").touch(exist_ok=False)
+                    return True
+    except (OSError, RuntimeError, MemoryError):
+        pass
+    return False
+
+
 def _snapshot_ready(path: Path) -> bool:
+    if (path / ".vostavo-unusable").exists():
+        return False
     # Newly verified snapshots can detect truncation or a redirected link
     # offline. Existing Hub snapshots have no Vostavo metadata.
     marker = path / ".vostavo-weights.json"

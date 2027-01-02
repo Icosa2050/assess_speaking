@@ -415,3 +415,42 @@ def test_cancel_during_longest_retry(monkeypatch):
     with httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(503))) as client:
         with pytest.raises(InterruptedError):
             _stream(client, "https://example.org/model", BytesIO(), 10, cancel)
+
+
+@patch.dict(os.environ)
+def test_plain_download_repairs_only_a_marked_model(tmp_path, hub, monkeypatch):
+    from app_backend.app import create_app
+    from app_backend.config import build_backend_runtime_config
+    from fastapi.testclient import TestClient
+    from assessment_runtime import asr
+
+    config = build_backend_runtime_config(app_data_dir=tmp_path / "app", cache_dir=tmp_path / "cache", port=8774)
+    task = WhisperTransfer(config.app_data.root, config.app_data.whisper_cache_dir, api=HfApi(endpoint=hub.url, token=False))
+    monkeypatch.setattr(asr, "_whisper_cache_root", lambda: task.cache)
+    with patch("app_backend.app.WhisperTransfer", return_value=task):
+        app = create_app(config)
+    client = TestClient(app)
+    url = f"/v1/runtime/whisper-models/{MODEL}"
+
+    # A marker for another model must not change the ordinary download path.
+    other = task.cache / "models--other" / "snapshots" / REV
+    other.mkdir(parents=True)
+    (other / ".vostavo-unusable").touch()
+    with patch("app_backend.app.download_whisper_model") as plain:
+        assert client.post(url + "/download").status_code == 202
+        assert app.state.whisper_downloads.wait(MODEL, 5)
+        plain.assert_called_once()
+
+    task.download(MODEL, progress_callback=lambda _: None)
+    snapshot = Path(asr._resolve_cached_model_path(MODEL))
+    weights = snapshot / 'model.bin'
+    weights.write_bytes(bytes(len(WEIGHTS)))
+    assert asr.mark_unusable_snapshot(MODEL)
+    assert not _snapshot_ready(snapshot)
+    with patch("app_backend.app.download_whisper_model") as plain:
+        assert client.post(url + "/download").status_code == 202
+        assert app.state.whisper_downloads.wait(MODEL, 5)
+        plain.assert_not_called()
+    assert not (snapshot / ".vostavo-unusable").exists()
+    assert _snapshot_ready(snapshot) and weights.read_bytes() == WEIGHTS
+    assert client.get(url).json()["cached"] is True

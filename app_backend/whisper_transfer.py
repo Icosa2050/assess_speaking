@@ -132,13 +132,21 @@ class WhisperTransfer:
             pass  # A missing or unrecognised file is never ours to delete.
         self.receipt.unlink(missing_ok=True)
 
+    def _model_folder(self, repo):
+        return self.cache / repo_folder_name(repo_id=repo, repo_type="model")
+
+    def needs_repair(self, model_size):
+        # A plain Hub download would reuse the damaged blob already in the cache.
+        snapshots = self._model_folder(_model_repo_id(model_size)) / "snapshots"
+        return any(snapshots.glob("*/.vostavo-unusable"))
+
     def download(self, model_size, *, progress_callback):
         self.receipt.parent.mkdir(parents=True, exist_ok=True)
         with WeakFileLock(self.receipt.with_suffix(".lock"), timeout=1):
             self._cleanup()
             progress_callback({"stage": "checking_cache"})
             repo = _model_repo_id(model_size)
-            folder = self.cache / repo_folder_name(repo_id=repo, repo_type="model")
+            folder = self._model_folder(repo)
             if any(_snapshot_ready(p) for p in (folder / "snapshots").glob("*")):
                 return
             _check_download_disk_space(MODEL_DOWNLOAD_BYTES)
@@ -159,11 +167,13 @@ class WhisperTransfer:
                 if directory.resolve() != directory:
                     raise ValueError("Invalid model location")
                 directory.mkdir(parents=True, exist_ok=True)
+            invalid = snapshot / ".vostavo-unusable"
+            repair = invalid.exists()
             for sibling in info.siblings:
                 if sibling.rfilename in _SMALL:
                     progress_callback({"stage": "starting_download"})
                     hf_hub_download(repo, sibling.rfilename, revision=info.sha, token=False,
-                                    endpoint=self.api.endpoint, cache_dir=self.cache, etag_timeout=10)
+                                    endpoint=self.api.endpoint, cache_dir=self.cache, etag_timeout=10, force_download=repair)
 
             def report(stage, count):
                 progress_callback(dict(stage=stage, downloaded_bytes=count, total_bytes=item.size))
@@ -171,7 +181,7 @@ class WhisperTransfer:
             blob = folder / "blobs" / digest
             link = snapshot / "model.bin"
             with WeakFileLock(lock, timeout=5):
-                if (blob.is_symlink() or not blob.is_file() or blob.stat().st_size != item.size
+                if (repair or blob.is_symlink() or not blob.is_file() or blob.stat().st_size != item.size
                         or _sha256(blob, report, downloaded=0) != digest):
                     url = hf_hub_url(repo, "model.bin", revision=info.sha, endpoint=self.api.endpoint)
                     self._fetch(url, blob, item.size, report)
@@ -184,6 +194,8 @@ class WhisperTransfer:
                     temporary.replace(link)
                 finally:
                     temporary.unlink(missing_ok=True)
+                if repair:
+                    invalid.unlink(missing_ok=True)
                 if link.resolve() != blob or not _snapshot_ready(snapshot):
                     raise ModelIntegrityError("Incomplete transcription model")
                 ref = folder / "refs" / "main"

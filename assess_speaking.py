@@ -28,6 +28,7 @@ from assess_core.settings import Settings
 from app_core.runtime_providers import default_base_url, normalize_provider, resolved_base_url
 from assessment_runtime.asr import available_asr_providers, transcribe as _transcribe
 from assessment_runtime.feedback_claims import FEEDBACK_CLAIM_POLICY
+from assessment_runtime.take_transcript import LOCAL_ASR_DECODING_POLICY, read_transcript
 from assessment_runtime.transcript_quality import TRANSCRIPT_QUALITY_POLICY, transcript_quality
 from assessment_runtime.recording_policy import require_review_duration
 from assessment_runtime.assessment_prompts import (
@@ -109,7 +110,6 @@ LMS_TOKEN_ENVS = {
 NONE_SENTINELS = {"", "none", "null"}
 TRANSCRIPTION_BASIS = "automatic_asr"
 TRANSCRIPTION_CAVEAT = "Assessment is based on automatic transcription and may contain ASR errors."
-LOCAL_ASR_DECODING_POLICY = "local_v2"
 SCORING_MODEL_VERSION = "hybrid_language_profile_v2"
 LANGUAGE_MISMATCH_CONFIDENCE_THRESHOLD = 0.75
 HISTORY_FIELDNAMES = [
@@ -895,6 +895,7 @@ def run_assessment(
     history_path: Path | None = None,
     cloud_broker: bool = False,
     cached_only: bool = False,
+    use_take_transcript: bool = False,
 ) -> dict:
     settings = Settings.from_env()
     manual_handoff = provider == "chatgpt_handoff"
@@ -950,7 +951,7 @@ def run_assessment(
     import hashlib
     stage_cache = StageCache(stage_cache_dir) if stage_cache_dir else None
     audio_hash = ""
-    if stage_cache:
+    if stage_cache or use_take_transcript:
         with audio.open("rb") as handle:
             audio_hash = hashlib.file_digest(handle, "sha256").hexdigest()
     def cached(name, identity, produce):
@@ -1032,8 +1033,16 @@ def run_assessment(
                 if on_local_asr_complete is not None:
                     on_local_asr_complete()
 
-        asr_result = cached("transcript", {"asr_provider": chosen_asr_provider, "model": whisper_model, "normalization_policy": "groq_v3" if cloud_asr else LOCAL_ASR_DECODING_POLICY, "compute": chosen_asr_compute_type, "fallback": chosen_asr_fallback, "language": chosen_language},
-            lambda: cloud_asr() if cloud_asr else transcribe_local())
+        if use_take_transcript:
+            # Feedback and retries consume the reviewed words from this same take.
+            stored = read_transcript(audio, audio_hash, chosen_language)
+            if cloud_asr or not stored or not stored[1]["text"].strip():
+                raise ValueError("Check the saved recording and transcript before requesting feedback.")
+            whisper_model, asr_result = stored
+            chosen_asr_provider = "faster_whisper"
+        else:
+            asr_result = cached("transcript", {"asr_provider": chosen_asr_provider, "model": whisper_model, "normalization_policy": "groq_v3" if cloud_asr else LOCAL_ASR_DECODING_POLICY, "compute": chosen_asr_compute_type, "fallback": chosen_asr_fallback, "language": chosen_language},
+                lambda: cloud_asr() if cloud_asr else transcribe_local())
         timings_ms["asr"] = _elapsed_ms(stage_start)
 
         metrics = metrics_from(
