@@ -783,6 +783,38 @@ def test_worker_broker_charge_across_completions(api, ctx, first, second, billab
     assert json.loads(path.read_text())['outcome'].get('cost_usd') == expected
 
 
+def test_running_feedback_matches_window_fixtures(api, ctx):
+    """Pin only the job identity and clock. Exercise the real receipt and GET route."""
+    from uuid import UUID
+
+    fixtures = json.loads((Path(__file__).parent / 'fixtures' / 'take_feedback_running.json').read_text())
+
+    def check(stage):
+        response = api.get(FEEDBACK)
+        assert response.status_code == 200
+        data = response.json()
+        assert data == fixtures[stage]
+        assert data['may_have_charged'] is False
+        for field in ('accepted_at', 'dispatched_at', 'last_dispatched_at'):
+            if stage == 'accepted' and field != 'accepted_at':
+                assert data[field] is None
+            else:
+                assert datetime.fromisoformat(data[field]).tzinfo == UTC
+
+    with patch('app_backend.jobs.uuid4', return_value=UUID('1' * 32)), patch(
+            'app_backend.jobs.datetime', wraps=datetime) as clock:
+        clock.now.return_value = datetime(2027, 1, 1, 9, 59, 50, tzinfo=UTC)
+        guard, _ = start_dispatch(api, ctx)
+    check('accepted')
+    with patch('app_backend.take_dispatch.datetime') as clock:
+        clock.now.return_value = datetime(2027, 1, 1, 10, tzinfo=UTC)
+        guard.mark()
+        check('dispatched')
+        clock.now.return_value += timedelta(seconds=200)
+        guard.mark()
+        check('fallback')
+
+
 def test_deadline_and_connection_failure_keep_only_possible_sends(api, ctx):
     from assessment_runtime.cloud_transport import (DispatchBlocked, mark_deadline_dispatched,
         mark_request_dispatched, take_dispatch, track_request_dispatched)

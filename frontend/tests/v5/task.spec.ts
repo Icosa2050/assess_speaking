@@ -2,6 +2,7 @@ import { expect, test, type Page } from "../fixtures";
 import { injectDraftBridge } from "../draftRecoveryFixture";
 import { testWav } from "../testAudio";
 import { readyReadiness, stubReadyReadiness } from "../readinessStub";
+import running from "../../../tests/fixtures/take_feedback_running.json" with { type: "json" };
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/v1/runtime/whisper-models/**", route => route.fulfill({ json: { cached: true } }));
@@ -1088,12 +1089,13 @@ for (const language of ["en", "it"]) {
     const it = language === "it", id = "a".repeat(32);
     let intent = "tutor", cached = false, downloading = false, status = "idle", downloads = 0;
     let feedback = "approval_required";
-    let sent: string | undefined;
+    let requestId = running.accepted.request_id;
+    let dispatched = false;
     let transcriptText = "Roma!";
     let crossed = false;
     await page.route("**/v1/assessments/only/cancel", r => {
       if (crossed) {
-        sent = new Date().toISOString();
+        dispatched = true;
         return r.fulfill({ json: { status: "running", phase: "already_sent", assessment_id: "only" } });
       }
       feedback = "cancelled";
@@ -1106,11 +1108,15 @@ for (const language of ["en", "it"]) {
       if (r.request().method() === "POST") {
         analysis.push(r.request().headers()["x-vostavo-audio-route"]);
         expect(Object.keys(r.request().postDataJSON()).sort()).toEqual(["fingerprint", "request_id"]);
+        requestId = r.request().postDataJSON().request_id;
         feedback = "running";
         return r.fulfill({ json: { assessment_id: "only", status: "queued" } });
       }
-      return r.fulfill({ json: { status: feedback, dispatched_at: sent, assessment_id: "only", report_id: "report", fingerprint: "a".repeat(64),
-        may_have_charged: crossed && !!sent && feedback === "running",
+      if (feedback === "running") return r.fulfill({ json: {
+        ...(dispatched ? running.dispatched : running.accepted), assessment_id: "only", request_id: requestId,
+        ...(crossed && dispatched && { cancel_requested: true, may_have_charged: true }),
+      } });
+      return r.fulfill({ json: { status: feedback, report_id: "report", fingerprint: "a".repeat(64),
         route: { available: true, analysis: { local: feedback !== "approval_required" } } } });
     });
     const sends: string[] = [], routes: string[] = [];
@@ -1197,6 +1203,8 @@ for (const language of ["en", "it"]) {
     await expect(get).toHaveCount(0);
     feedback = "interrupted";
     transcriptText = "Roma! ".repeat(120).trim();
+    // The shared GET fixtures are accepted 86s ago and dispatched 76s ago.
+    await page.clock.setFixedTime(new Date("2027-01-01T10:01:16Z"));
     await page.setViewportSize({ width: 375, height: 740 });
     await page.reload();
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
@@ -1227,7 +1235,7 @@ for (const language of ["en", "it"]) {
     const usual = page.getByText(it ? /Di solito da 20 a 50/ : /Usually 20 to 50/);
     await expect(usual).toBeVisible();
     const position = await page.evaluate(() => window.scrollY);
-    sent = new Date(Date.now() - 76000).toISOString();
+    dispatched = true;
     await wake();
     const keep = page.getByTestId("take.slow").getByRole("button");
     await expect(keep).toBeInViewport({ ratio: 1 });
@@ -1263,9 +1271,16 @@ for (const language of ["en", "it"]) {
     });
     // A queued screen can be stale by the time the server receives Cancel.
     feedback = "running";
-    sent = undefined;
+    requestId = "second";
+    dispatched = false;
     crossed = true;
     await page.goto("/history?take=" + id);
+    await expect(waiting).toBeVisible();
+    // Rediscovering a queued job after a hard reload must not take focus from the title.
+    await page.reload();
+    await expect(page.getByRole("timer")).toHaveText("1:26");
+    await expect(page.getByTestId("take.saved")).toBeFocused();
+    await expect(usual).toBeVisible();
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     await page.getByTestId("take.cancelAnalysis").click();
     const sentNotice = page.getByText(it ? /già stata inviata/ : /already been sent/);
