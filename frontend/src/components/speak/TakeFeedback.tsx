@@ -248,7 +248,7 @@ function FeedbackSteps({ id, setup }: FeedbackProps) {
     onClick={() => cancel(id)}>{t(step === "waiting" && !download.data?.cached ? "task.cancel_download" : "common.cancel")}</Button>;
   if ((error as ApiClientError | null)?.responseStatus === 404) return <RecordAgain setup={setup} reason="missing" />;
   if (step === "starting" || step === "stopping" || working(data)) return <div>
-    <PhaseHeading active testId="take.transcribing">{t(step === "stopping" || data?.status === "stopping"
+    <PhaseHeading active loading={step === "starting"} testId="take.transcribing">{t(step === "stopping" || data?.status === "stopping"
       ? "take.stopping" : "take.transcribing")}</PhaseHeading>
     {isError && <p role="alert">{t("take.load_error")}</p>}
     {cancelButton}
@@ -262,7 +262,7 @@ function FeedbackSteps({ id, setup }: FeedbackProps) {
       <p data-testid="take.transcript" lang={setup.learningLanguage}>{data.text}</p>
       {data.uncertain && <p>{t("review.transcript_uncertain")}</p>}
     </>;
-    const analysis = <TakeAnalysis id={id} setup={setup} practice={practice} busy={busy} other={other} step={step}
+    const analysis = <TakeAnalysis uncertain={data.uncertain} id={id} setup={setup} practice={practice} busy={busy} other={other} step={step}
       notice={step === "notice" ? attempt?.message : undefined} onChecked={() => checked(id)}
       onStart={data => data.status === "transcribe_first" ? begin(id) : void analyse(id, data)} />;
     const analysisNode = <Fragment key="analysis">

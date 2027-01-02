@@ -1103,7 +1103,7 @@ for (const language of ["en", "it"]) {
         feedback = "running";
         return r.fulfill({ json: { assessment_id: "only", status: "queued" } });
       }
-      return r.fulfill({ json: { status: feedback, assessment_id: "only", fingerprint: "a".repeat(64),
+      return r.fulfill({ json: { status: feedback, assessment_id: "only", report_id: "report", fingerprint: "a".repeat(64),
         route: { available: true, analysis: { local: feedback !== "approval_required" } } } });
     });
     const sends: string[] = [], routes: string[] = [];
@@ -1127,7 +1127,7 @@ for (const language of ["en", "it"]) {
         routes.push(r.request().headers()["x-vostavo-audio-route"]);
         status = "transcribing";
       }
-      return r.fulfill({ json: { status, text: status === "ready" ? transcriptText : "", uncertain: true } });
+      return r.fulfill({ json: { status, text: status === "ready" ? transcriptText : "", uncertain: feedback === "approval_required" } });
     });
     const wake = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
     const get = page.getByTestId("take.feedback");
@@ -1215,7 +1215,50 @@ for (const language of ["en", "it"]) {
     await expect(page.getByTestId("take.cancelled")).toBeVisible();
     await remove();
     await expect(page).toHaveURL(/\/history$/);
+    let reports = 0;
+    await page.route("**/v1/history/report*", route => {
+      reports++;
+      return route.fulfill({ json: { payload: { metrics: { duration_sec: 65 }, report: {
+        scores: { final: 3.5, llm: 3.7 }, checks: { language_pass: true, min_words_pass: true, content_validity_pass: true },
+        coaching: { practice_language: "it", feedback_language: language, summary: "Roma",
+          fixes: [{ you_said: "Ho andato", better: "Sono andato", why: it ? "Usa essere." : "Use essere." }],
+          next_step: it ? "Riprova al passato." : "Try again in the past tense." },
+      } } } });
+    });
+    feedback = "completed";
     await page.goto("/history?take=" + id);
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    const heading = page.getByTestId("take.saved");
+    const report = page.getByTestId("take.report");
+    const correction = page.getByTestId("take.fix");
+    await page.getByTestId("take.open").press("Enter");
+    await expect(heading).toHaveAttribute("aria-live", "polite");
+    await expect(heading).toHaveText(it ? "Feedback pronto" : "Feedback ready");
+    await expect(report).toBeFocused();
+    await expect(correction).toContainText("Ho andato");
+    await expect(correction).toContainText("Sono andato");
+    await expect(correction).toContainText(it ? "Usa essere" : "Use essere");
+    await expect(correction).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("take.nextStep")).toBeVisible();
+    await expect(page.getByTestId("take.score")).toBeHidden();
+    const box = await correction.boundingBox();
+    expect(box!.y + box!.height).toBeLessThan((await page.getByTestId("take.details").boundingBox())!.y);
+    await expect(page.getByTestId("history-ai-feedback-label")).toBeVisible();
+    await page.getByTestId("take.details").click();
+    await expect(page.getByTestId("take.score")).toBeVisible();
+    await expect(page.getByTestId("history-detail-caption")).toContainText("report");
+    expect(reports).toBe(1);
+    await page.route("**/v1/history/report*", route => route.fulfill({ json: { payload: {
+      metrics: { duration_sec: 90 }, report: { checks: { language_pass: false, min_words_pass: true } },
+    } } }));
+    await page.reload();
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await page.getByTestId("take.open").press("Enter");
+    const reason = page.getByTestId("review-failed-gate-item-0");
+    await expect(reason).toHaveText(it ? "Lingua" : "Language");
+    await expect(reason).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: it ? "Registra di nuovo" : "Record again" })).toBeInViewport({ ratio: 1 });
+    expect(analysis).toEqual(["local"]);
     intent = "local";
     status = "idle";
     cached = false;

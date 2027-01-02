@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { HistoryDetailPanel } from "@/components/history/HistoryDetailPanel";
+import { TakeReport } from "./TakeReport";
 import { Button } from "@/components/ui/Button";
 import { apiClient, type TakePreview } from "@/lib/api/client";
 import { createTranslator } from "@/lib/i18n";
@@ -26,16 +26,14 @@ export function RecordAgain({ setup, reason }: { setup: SessionDraft; reason?: s
   </>;
 }
 
-function Report({ sessionId, setup }: { sessionId: string; setup: SessionDraft }) {
+function Report({ sessionId, setup, uncertain }: { sessionId: string; setup: SessionDraft; uncertain?: boolean }) {
   const locale = useAppStore(s => s.preferences.uiLocale);
   const t = createTranslator(locale);
   const [open, setOpen] = useState(false);
   const detail = useQuery({ queryKey: queryKeys.historyDetail(sessionId), enabled: open,
     queryFn: () => apiClient.getHistoryDetail(sessionId) });
   return open && !detail.isError
-    ? <HistoryDetailPanel locale={locale} translate={t} error={null} isLoading={detail.isPending}
-      payload={detail.data?.payload ?? null} record={{ sessionId, theme: setup.themeLabel,
-        languageLabel: setup.learningLanguageLabel, scoreValue: null, bandLabel: "" }} />
+    ? <TakeReport retry={<RecordAgain setup={setup} />} sessionId={sessionId} payload={detail.data?.payload} uncertain={uncertain} />
     : <>{detail.isError && <p role="alert">{t("history.details_error")}</p>}
       <Button data-testid="take.open" variant="primary" onClick={() => open ? void detail.refetch() : setOpen(true)}>
         {t("take.open")}
@@ -54,8 +52,8 @@ export function OtherTake({ id }: { id: string }) {
   </p>;
 }
 
-export function TakeAnalysis({ id, setup, onStart, busy, other, practice, step, notice, onChecked }: {
-  practice: boolean; other?: string; notice?: string; onChecked: () => void;
+export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncertain, step, notice, onChecked }: {
+  uncertain?: boolean; practice: boolean; other?: string; notice?: string; onChecked: () => void;
   id: string; setup: SessionDraft; onStart: (preview: TakePreview) => void; busy: boolean; step?: string;
 }) {
   const t = createTranslator(useAppStore(s => s.preferences.uiLocale));
@@ -76,7 +74,7 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, step, 
   if (preview.isError) return <><p role="alert">{t("take.load_error")}</p>
     <Button onClick={() => void preview.refetch()}>{t("task.recheck")}</Button></>;
   if (!data || step === "sending") return <PhaseHeading loading>{t("shell.loading")}</PhaseHeading>;
-  if (data.status === "completed") return <><PhaseHeading>{t("take.ready")}</PhaseHeading><Report sessionId={data.report_id} setup={setup} /></>;
+  if (data.status === "completed") return <><PhaseHeading actionOnly>{t("take.ready")}</PhaseHeading><Report key={data.report_id} sessionId={data.report_id} setup={setup} uncertain={uncertain} /></>;
   if (data.status === "running") return <>
     <PhaseHeading key="running" active testId="take.analysis">{t("take.analysis")}</PhaseHeading>
     {cancel.isError && <p role="alert">{t("take.cancel_error")}</p>}
@@ -84,11 +82,11 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, step, 
       onClick={() => cancel.mutate(data.assessment_id)}>{t("common.cancel")}</Button>
   </>;
   if (practice) return <p data-testid="take.practice">{t("task.practice_audio")}</p>;
-  if (data.status === "approval_required") return <p data-testid="take.approval_required">{t("take.next")}</p>;
+  if (data.status === "approval_required") return <PhaseHeading testId="take.approval_required">{t("take.next")}</PhaseHeading>;
   if (data.status === "blocked") {
     const repair = tutorRepairTarget(data.route.tutor);
     return <div data-testid="take.blocked">
-      <p>{t(tutorDetailKey(data.route.tutor) || "first_run.readiness_not_configured")}</p>
+      <PhaseHeading>{t(tutorDetailKey(data.route.tutor) || "first_run.readiness_not_configured")}</PhaseHeading>
       <Link to={repair?.to ?? "/runtime-setup"}>{t(repair?.label ?? "first_run.open_local_setup")}</Link>
     </div>;
   }

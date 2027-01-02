@@ -363,19 +363,20 @@ it.each(["llm_context_too_long", "llm_unavailable", "llm_invalid_schema", "stora
   });
 
 it.each([
-  ["busy", 409, /working on other feedback/i],
-  ["storage_error", 507, /free up space/i],
-] as const)("distinguishes %s from a changed preview", async (code, status, message) => {
+  ["busy", 409, /working on other feedback/i, "en"],
+  ["busy", 409, /preparando un altro feedback/i, "it"],
+  ["storage_error", 507, /free up space/i, "en"],
+] as const)("distinguishes %s from a changed preview (%s %s %s)", async (code, status, message, locale) => {
   localStorage.setItem("vostavo.setup.age-band.v1", "18_plus");
   vi.spyOn(apiClient, "takeTranscript").mockResolvedValue(ready);
   vi.spyOn(apiClient, "previewTake").mockResolvedValue(preview);
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ detail: { code } }, { status }));
-  renderWithProviders(page());
+  renderWithProviders(page(), { locale });
   await press();
   await screen.findByText(message);
   if (code === "busy") {
-    expect(screen.getByRole("link", { name: "Recordings" })).toHaveAttribute("href", "/history");
-    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(screen.getByRole("link", { name: locale === "it" ? "Registrazioni" : "Recordings" })).toHaveAttribute("href", "/history");
+    fireEvent.click(screen.getByRole("button", { name: locale === "it" ? "Controlla di nuovo" : "Check again" }));
   }
   await waitFor(() => expect(screen.getByTestId("take.feedback")).toBeEnabled());
 });
@@ -619,4 +620,16 @@ it("can open an answer already requested before switching to practice only", asy
   fireEvent.click(await screen.findByTestId("take.open"));
   await waitFor(() => expect(detail).toHaveBeenCalledWith("original"));
   expect(post).not.toHaveBeenCalled();
+});
+
+it.each(["blocked", "approval_required"] as const)("focuses %s after the explicit transcription action", async status => {
+  vi.spyOn(apiClient, "getWhisperModelStatus").mockResolvedValue(model(true));
+  vi.spyOn(apiClient, "takeTranscript").mockResolvedValueOnce({ status: "idle" }).mockResolvedValue(ready);
+  vi.spyOn(apiClient, "previewTake").mockResolvedValue({ ...preview, status });
+  const send = vi.spyOn(apiClient, "analyseTake");
+  renderWithProviders(page());
+  await press();
+  const result = await screen.findByTestId("take." + status);
+  expect(result.contains(document.activeElement)).toBe(true);
+  expect(send).not.toHaveBeenCalled();
 });

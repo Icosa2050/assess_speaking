@@ -1,3 +1,4 @@
+import { previewOptions } from "./TakeAnalysis";
 import { TakeFeedback, useFeedbackFlow } from "./TakeFeedback";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -206,6 +207,7 @@ function SavedTake({ item }: { item: RetainedTake }) {
   const [deleting, setDeleting] = useState(false);
   const { id, context } = item;
   const flow = useFeedbackFlow();
+  const { data: phase } = useQuery({ ...previewOptions(id), enabled: false, select: result => result.status });
   useEffect(() => {
     if (flow.active !== id && error === "take.in_use") setError("");
   }, [flow.active, id]);
@@ -239,7 +241,7 @@ function SavedTake({ item }: { item: RetainedTake }) {
     <strong>{takeLabel(item, t)}</strong>
     {context?.stopReason && <p role="status">{t(context.stopReason)}</p>}
     <h2 ref={title} tabIndex={-1} aria-live="polite" data-testid="take.saved">
-      {t(unavailable ? "take.unavailable" : short ? "take.short" : "take.saved")}
+      {t(unavailable ? "take.unavailable" : short ? "take.short" : phase === "completed" ? "take.ready" : "take.saved")}
     </h2>
     {short && audio.data && <>
       <p>{t("take.short_saved")}</p>
