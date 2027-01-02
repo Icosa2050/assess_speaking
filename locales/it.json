@@ -664,7 +664,6 @@
     "sent": "La richiesta è già stata inviata. Se arriva una risposta, la salveremo.",
     "cancel_wait": "Annulla interrompe l’attesa. La richiesta è già stata inviata.",
     "retry_later": "Non sappiamo come si è conclusa la richiesta precedente. Ricontrolla tra qualche minuto.",
-    "new_request": "Se riprovi, invii una nuova richiesta che potrebbe avere un costo.",
     "uncertain_charge": "Questo tentativo potrebbe essere stato addebitato.",
     "charged": "Questo tentativo è costato {amount}.",
     "reported_cost": "{cents} centesimi di dollaro USA",

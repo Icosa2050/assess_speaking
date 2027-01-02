@@ -664,7 +664,6 @@
     "sent": "The request has already been sent. We’ll save the answer if it arrives.",
     "cancel_wait": "Cancel stops the wait. The request has already been sent.",
     "retry_later": "The outcome of the earlier request is unknown. Check again in a few minutes.",
-    "new_request": "Trying again starts a new request that may cost money.",
     "uncertain_charge": "This attempt may have been charged.",
     "charged": "This attempt cost {amount}.",
     "reported_cost": "{cents} US cents",

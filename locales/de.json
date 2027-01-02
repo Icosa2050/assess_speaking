@@ -664,7 +664,6 @@
     "sent": "Die Anfrage wurde bereits gesendet. Wenn eine Antwort eintrifft, speichern wir sie.",
     "cancel_wait": "Abbrechen beendet die Wartezeit. Die Anfrage wurde bereits gesendet.",
     "retry_later": "Wie die frühere Anfrage ausgegangen ist, ist unklar. Schau in ein paar Minuten noch einmal nach.",
-    "new_request": "Ein weiterer Versuch startet eine neue Anfrage, die Kosten verursachen kann.",
     "uncertain_charge": "Dieser Versuch wurde möglicherweise berechnet.",
     "charged": "Dieser Versuch hat {amount} gekostet.",
     "reported_cost": "{cents} US-Cent",

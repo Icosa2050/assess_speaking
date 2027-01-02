@@ -1010,6 +1010,37 @@ def test_second_paid_post_is_not_killed(api, ctx):
     assert view['last_dispatched_at'] == (now - timedelta(seconds=50)).isoformat()
 
 
+@pytest.mark.parametrize('route,wait', [
+    ('local', False), ('free', False), ('paid', True), ('free_then_paid', True), ('paid_zero', False),
+])
+def test_restart_only_delays_a_possible_second_charge(api, ctx, route, wait):
+    from decimal import Decimal
+    from app_core.cloud_policy import SpendingLedger
+    guard, path = start_dispatch(api, ctx)
+    if route.startswith('free'):
+        guard.request.update(provider='openrouter', llm_model='vendor/model:free')
+    if route in ('local', 'free', 'free_then_paid'):
+        guard.mark()
+    if 'paid' in route:
+        guard.request.update(provider='openrouter', llm_model='vendor/paid')
+        guard.mark()
+    if route == 'paid_zero':
+        ledger = SpendingLedger(api.app.state.runtime_config.app_data.root)
+        reservation = ledger.reserve(Decimal('.12'), 1, 'source')
+        ledger.reconcile(reservation, 0)
+        path.write_text(json.dumps(dict(json.loads(path.read_text()), reservation_id=reservation)))
+    reopened = client(api.app.state.runtime_config)
+    reopened.headers.update(LOCAL)
+    view = reopened.get(FEEDBACK).json()
+    assert view['status'] == 'interrupted' and view['earlier_unknown']
+    assert view['may_have_charged'] is wait
+    assert view['can_retry'] is (not wait)
+    with patch.object(reopened.app.state.job_manager, 'submit', return_value={'status': 'queued'}) as submit:
+        response = reopened.post(FEEDBACK, json=dict(request_id='new', fingerprint=view['fingerprint']))
+        assert response.status_code == (409 if wait else 200)
+        assert submit.call_count == (0 if wait else 1)
+
+
 @pytest.mark.parametrize('legacy', [True, False])
 def test_original_request_has_a_bounded_wait(api, ctx, legacy):
     from decimal import Decimal
@@ -1022,6 +1053,7 @@ def test_original_request_has_a_bounded_wait(api, ctx, legacy):
     link = dict(json.loads(path.read_text()), reservation_id=reservation, billable_sent=True,
                 dispatched_at=(now - timedelta(seconds=300)).isoformat(), accepted_max_usd='0.12')
     if legacy:
+        link.pop('billable_sent')
         link.pop('last_dispatched_at', None)
         link['dispatched_at'] = last.isoformat()
     else:

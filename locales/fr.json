@@ -664,7 +664,6 @@
     "sent": "La demande a déjà été envoyée. Si une réponse arrive, elle sera enregistrée.",
     "cancel_wait": "Annuler arrête l’attente. La demande a déjà été envoyée.",
     "retry_later": "On ne sait pas si la demande précédente a abouti. Vérifie à nouveau dans quelques minutes.",
-    "new_request": "Si tu réessaies, tu envoies une nouvelle demande qui peut être payante.",
     "uncertain_charge": "Cet essai a peut-être été facturé.",
     "charged": "Cet essai a coûté {amount}.",
     "reported_cost": "{cents} centimes de dollar américain",

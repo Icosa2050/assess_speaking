@@ -168,7 +168,6 @@ export function TakeAnalysis({ id, setup, onStart, busy, other, practice, uncert
       : message ? <PhaseHeading testId={"take." + data.status}>{t(message)}</PhaseHeading>
       : <PhaseHeading actionOnly>{t("take.saved")}</PhaseHeading>}
     <Charge job={data} />
-    {(data.may_have_charged || (data.cost_usd ?? 0) > 0) && <p>{t("take.new_request")}</p>}
     {other && <OtherTake id={other} />}
     {warning}
     <Button size="large" data-testid="take.feedback" disabled={busy || !!other || preview.isFetching || preview.isError} variant="primary"

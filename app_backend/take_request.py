@@ -173,7 +173,7 @@ def install_take_feedback(app, sharing, runtime, history_payload):
             pass
         return {'earlier_unknown': True}
 
-    def last(link):
+    def job_outcome(link):
         if not (job_id := link.get('assessment_id')):
             return {}
         job = manager.peek_take_job(job_id, link['take_id'])
@@ -202,10 +202,17 @@ def install_take_feedback(app, sharing, runtime, history_payload):
                     completed['cost_usd'] = cost
                 return completed
         if outcome['status'] == 'interrupted':
-            stamp = _coerce_timestamp(latest)
+            outcome.update(dispatched_at=first, last_dispatched_at=latest)
+        return outcome
+
+    def last(link):
+        outcome = job_outcome(link)
+        if outcome:
+            charge(app.state.runtime_config.app_data.root, link, outcome)
+        if outcome.get('status') == 'interrupted':
+            stamp = _coerce_timestamp(outcome['last_dispatched_at'])
             age = (datetime.now(UTC) - stamp).total_seconds() if stamp else -1
-            outcome.update(can_retry=not (0 <= age < PAID_TUTOR_TOTAL_DEADLINE_SEC + 5),
-                           dispatched_at=first, last_dispatched_at=latest)
+            outcome['can_retry'] = not (outcome['may_have_charged'] and 0 <= age < PAID_TUTOR_TOTAL_DEADLINE_SEC + 5)
         return outcome
 
     def check(key, record, audio):
@@ -222,8 +229,6 @@ def install_take_feedback(app, sharing, runtime, history_payload):
         with app.state.chatgpt_auth.lock, PREFERENCES_LOCK:
             link = link_for(audio)
             previous = last(link)
-            if previous:
-                charge(app.state.runtime_config.app_data.root, link, previous)
             if link.get('request_id'):
                 previous['request_id'] = link['request_id']
             if previous.get('status') in ('running', 'completed'):

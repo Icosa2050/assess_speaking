@@ -664,7 +664,6 @@
     "sent": "La solicitud ya se ha enviado. Si llega una respuesta, la guardaremos.",
     "cancel_wait": "Cancelar detiene la espera. La solicitud ya se ha enviado.",
     "retry_later": "No sabemos cómo terminó la solicitud anterior. Vuelve a comprobarlo en unos minutos.",
-    "new_request": "Si lo vuelves a intentar, enviarás una nueva solicitud que puede tener un coste.",
     "uncertain_charge": "Es posible que se te haya cobrado este intento.",
     "charged": "Este intento costó {amount}.",
     "reported_cost": "{cents} centavos de dólar estadounidense",

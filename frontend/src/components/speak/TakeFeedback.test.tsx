@@ -1287,6 +1287,7 @@ it("checks the original charge before offering another attempt", async () => {
   expect(await screen.findByTestId("take.feedback")).toBeEnabled();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByText(/5\.23 US cents/)).toBeVisible();
+  expect(screen.queryByText(/new request that may cost money/)).toBeNull();
   expect(screen.queryByText(/may have been charged/)).toBeNull();
   expect(post).not.toHaveBeenCalled();
 });
