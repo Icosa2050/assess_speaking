@@ -1,4 +1,5 @@
-import { lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FeedbackProvider } from "@/components/speak/TakeFeedback";
+import { Fragment, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { applyAppearance, systemPrefersDark } from "@/lib/state/appearance";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -64,6 +65,8 @@ const routeDefinitions: AppRouteDefinition[] = [
   { path: "/guide", navKey: "nav.guide", titleKey: "guide.title", bodyKey: "guide.body" },
   { path: "/settings", navKey: "nav.settings", titleKey: "settings.title", bodyKey: "settings.body" },
 ];
+
+const FeedbackScope = INTERNAL_V5 ? FeedbackProvider : Fragment;
 
 export const AppFrame = () => {
   const navigate = useNavigate();
@@ -229,7 +232,7 @@ export const AppFrame = () => {
         {translate("primary_setup.cloud_tutor_option")}</button> : null}
       {" "}<button type="button" onClick={() => setLocalTutorNotice(false)}>{translate("primary_setup.dismiss_notice")}</button>
     </div> : null}
-    <Routes>
+    <FeedbackScope><Routes>
       <Route
         element={
           <AppShell locale={locale}
@@ -258,7 +261,7 @@ export const AppFrame = () => {
         path="*"
         element={<Navigate replace to="/" />}
       />
-    </Routes>
+    </Routes></FeedbackScope>
     </>
   );
 };

@@ -8,7 +8,7 @@ import { apiClient } from "@/lib/api/client";
 import { createTranslator, uiLocaleNativeName } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query/queryClient";
 import { MIN_REVIEW_SECONDS } from "@/lib/recordingPolicy";
-import { useStartTask } from "@/lib/setup/useStartTask";
+import { preparedTopic, topics, useStartTask } from "@/lib/setup/useStartTask";
 import { draftThemeLabel, promptTooLong, themeEntryId } from "@/lib/setup/sessionSetupContent";
 import { initialPracticeLanguage } from "@/lib/setup/practiceLanguagePreference";
 import { useAppStore } from "@/lib/state/appStore";
@@ -18,7 +18,6 @@ import { buildSessionDraft, createDraftSessionId, CEFR_LEVELS, DURATION_OPTIONS,
 import styles from "./TaskRoute.module.css";
 
 const languages = ["en", "it"] as const;
-const topics = ["trip", "meal", "choice"];
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 const defaultNameKey = "vostavo.default-learner.v1";
 
@@ -89,7 +88,7 @@ function TaskContent({ pathname, mode }: { pathname: string; mode: "resume" | "f
     });
   }
   const task = hasSetupDraft(draft) && draft.learningLanguage === code ? draft : exercise(code, "trip");
-  const prepared = topics.find(id => task.promptId === `task-${id}-${code}` && task.promptText === practice(`task.${id}_question`));
+  const prepared = preparedTopic(task);
   function choose(next: SessionDraft) {
     if (held) return;
     if (!draft.speakerId && !recent) defaultName(t("task.learner"), true);

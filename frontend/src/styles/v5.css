@@ -143,3 +143,6 @@
   width: min(100% - 32px, 610px);
   padding-block: clamp(18px, 3vw, 34px);
 }
+
+[data-v5] .shortTake { background: var(--color-warning-bg); }
+[data-v5] .shortTake strong { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.025em; }

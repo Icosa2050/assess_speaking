@@ -11,7 +11,7 @@ import { MIN_CAPTURE_SECONDS, MIN_REVIEW_SECONDS, isReviewableTake } from "@/lib
 import { reportPlaybackGate } from "@/lib/recording/playbackGate";
 import { createPortal } from "react-dom";
 import { RecordingStage, stopOnSilence, type LiveTask } from "./RecordingStage";
-import { useHideMenu } from "@/lib/setup/useTakeGuard";
+import { useCapturePriority, useHideMenu } from "@/lib/setup/useTakeGuard";
 import type { CheckedInput } from "./TaskMicrophone";
 import { visibleDeadline, watchStart, windowIsCovered } from "@/lib/setup/windowVisibility";
 import { Icon } from "@/components/ui/Icon";
@@ -1236,6 +1236,7 @@ export const RecorderPanel = ({
     silenceRef.current.warningAt = 0;
     setSilenceWarning(false);
   };
+  useCapturePriority(INTERNAL_V5 && Boolean(automatic));
   useHideMenu(INTERNAL_V5 && recorderPhase === "recording", "recording");
   if (task && recorderPhase === "recording") {
     const stop = (discard = false) => {
